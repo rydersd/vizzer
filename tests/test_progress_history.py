@@ -252,3 +252,51 @@ def test_non_observer_without_persisted_updated_at_stages_nothing(tmp_path):
     staged = prepare_progress_history(graph, _cfg(), tmp_path, observer=False)
     assert staged.content is None
     assert any("has no updatedAt yet" in warning for warning in graph.warnings)
+
+
+def test_refresh_off_the_writer_branch_renders_history_but_never_writes_it(
+    tmp_path, make_repo, capsys
+):
+    repo, _ = _history_repo(tmp_path, make_repo)
+    config = repo / "vizzer" / "vizzer.toml"
+    ledger = repo / "vizzer" / "progress-history.json"
+
+    config.write_text(config.read_text() + 'writer_branch = "release"\n', encoding="utf-8")
+    assert main(["refresh", "--root", str(repo)]) == 0
+    assert not ledger.exists(), "a checkout off the writer branch must not write the history"
+    capsys.readouterr()
+    assert main(["check", "--root", str(repo)]) == 0, capsys.readouterr().out
+
+    config.write_text(config.read_text().replace('"release"', '"main"'), encoding="utf-8")
+    assert main(["refresh", "--root", str(repo)]) == 0
+    assert ledger.exists(), "the writer branch writes the history"
+
+
+def test_history_union_keeps_both_sides_and_resolves_fields_against_the_base():
+    def event(at, detail):
+        return {"at": at, "kind": "lifecycle", "source": "story lifecycle header", "detail": detail}
+
+    base = {"items": {"story:a": {"status": "ready", "events": []}}}
+    main_side = {"schema": 1, "updatedAt": "2026-08-02T00:00:00Z", "items": {
+        "story:a": {"status": "ready", "events": [event("2026-08-01T00:00:00Z", "a")]},
+        "story:main-only": {"status": "ready", "events": []},
+    }}
+    branch = {"schema": 1, "updatedAt": "2026-08-03T00:00:00Z", "items": {
+        "story:a": {"status": "building", "events": [
+            event("2026-08-01T00:00:00Z", "a"), event("2026-08-03T00:00:00Z", "ready → building")]},
+        "story:branch-only": {"status": "ready", "events": []},
+    }}
+    notes = []
+
+    merged, added = progress_history.union_history(branch, main_side, base, notes)
+
+    assert added == 1 and set(merged["items"]) == {"story:a", "story:main-only", "story:branch-only"}
+    record = merged["items"]["story:a"]
+    assert record["status"] == "building", "only the branch changed status"
+    assert [e["detail"] for e in record["events"]] == ["a", "ready → building"]
+    assert merged["updatedAt"] == "2026-08-03T00:00:00Z" and notes == []
+
+    main_side["items"]["story:a"]["status"] = "blocked"
+    merged, _ = progress_history.union_history(branch, main_side, base, notes)
+    assert merged["items"]["story:a"]["status"] == "building"
+    assert notes and "both sides changed it" in notes[0]

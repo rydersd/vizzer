@@ -48,7 +48,7 @@ from .discussion_queue import (
     discussion_queue_snapshot, read_discussion_queue, restore_discussion_queue,
 )
 from .model import Graph, owner_question_fingerprint
-from .progress_history import ProgressHistory, prepare_progress_history
+from .progress_history import ProgressHistory, prepare_progress_history, writes_history
 from .reconcile import build_graph
 from .render import render_all
 from .render.velocity import stage_merge_ledger
@@ -1445,7 +1445,11 @@ def _build_fresh_graph(root: Path, command: str) -> tuple[Config, Graph, Progres
     except Exception as exc:
         print(f"{command}: sync failed: {exc}")
         return None
-    progress = prepare_progress_history(graph, cfg, root)
+    writer = writes_history(cfg, root)
+    progress = prepare_progress_history(graph, cfg, root, observer=writer)
+    if not writer:
+        # Off the configured writer branch the history is rendered, never written.
+        progress = ProgressHistory(progress.path, None, progress.warnings)
     return cfg, graph, progress
 
 
@@ -1833,7 +1837,8 @@ def _check(root: Path, structural: bool) -> int:
         elif expected_graph.dumps() != disk_text:
             stale.add(GRAPH_RELPATH.as_posix())
 
-    if progress.path is not None:
+    # Off the writer branch refresh never writes the history, so it cannot be stale here.
+    if progress.path is not None and writes_history(cfg, root):
         try:
             history_relpath = progress.path.relative_to(root.resolve()).as_posix()
         except ValueError:

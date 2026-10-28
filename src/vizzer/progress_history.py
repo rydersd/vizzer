@@ -243,6 +243,27 @@ def _render_progress(record: dict, cfg: Config) -> dict:
     return rendered
 
 
+def writes_history(cfg: Config, root: Path) -> bool:
+    """Whether this checkout's refresh may rewrite the committed history.
+
+    The history records WHEN a refresh first saw each change, so one observer
+    owns it: ``progress.writer_branch``. Every other checkout reads it and
+    renders from an in-memory update. Unset means every refresh writes (the
+    single-checkout default).
+    """
+    branch = cfg.get("progress.writer_branch", "")
+    if not branch:
+        return True
+    try:
+        current = subprocess.run(
+            ["git", "-C", str(root), "symbolic-ref", "--short", "-q", "HEAD"],
+            capture_output=True, text=True, check=False,
+        ).stdout.strip()
+    except OSError:
+        return False
+    return current == branch
+
+
 def prepare_progress_history(graph: Graph, cfg: Config, root: Path,
                              now: datetime | None = None,
                              observer: bool = True) -> ProgressHistory:
@@ -355,3 +376,74 @@ def prepare_progress_history(graph: Graph, cfg: Config, root: Path,
     content = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
     graph.progress_history = payload
     return ProgressHistory(path, content, [])
+
+
+_MISSING = object()
+
+
+def _union_events(*sides: object) -> list[dict]:
+    """Union of event lists, first occurrence per (at, kind, detail), oldest first, ledger-capped."""
+    seen, out = set(), []
+    for raw in sides:
+        for event in _validated_events(raw):
+            key = (event["at"], event["kind"], event["detail"])
+            if key not in seen:
+                seen.add(key)
+                out.append(event)
+    return sorted(out, key=lambda event: event["at"])[-_MAX_EVENTS:]
+
+
+def _merge_record(key: str, ours: dict, theirs: dict, base: dict,
+                  ours_wins: bool, notes: list[str]) -> dict:
+    """One story both sides know: union events, resolve each other field against the base."""
+    merged = dict(theirs)
+    for field in sorted((set(ours) | set(theirs) | set(base)) - {"events"}):
+        o, t, b = (side.get(field, _MISSING) for side in (ours, theirs, base))
+        if o == t or o == b:
+            chosen = t  # identical, or only main changed it
+        elif t == b:
+            chosen = o  # only the branch changed it
+        else:
+            chosen = o if ours_wins else t
+            notes.append(f"ledger CONFLICT {key} {field}: both sides changed it; "
+                         f"took the {'branch' if ours_wins else 'main'} value (later updatedAt)")
+        if chosen is _MISSING:
+            merged.pop(field, None)
+        else:
+            merged[field] = chosen
+    events = _union_events(theirs.get("events"), ours.get("events"))
+    if events or "events" in theirs or "events" in ours:
+        merged["events"] = events
+    return merged
+
+
+def union_history(ours: dict, theirs: dict, base: dict | None = None,
+                  notes: list[str] | None = None) -> tuple[dict, int]:
+    """Resolve a Git conflict on the history: union by story, main's record first.
+
+    ``ours`` is the branch, ``theirs`` is main, ``base`` the merge base (empty
+    when Git has none). A story only one side knows is kept. For a story both
+    sides know: events are the union of both sides (deduplicated by
+    (at, kind, detail), oldest first, capped as the history caps them); every
+    other field resolves against the base, taking the one side that changed it,
+    or the side with the later ``updatedAt`` when both did (a line is appended
+    to ``notes``). Returns (history, stories added).
+    """
+    notes = notes if notes is not None else []
+    base_items = (base or {}).get("items")
+    base_items = base_items if isinstance(base_items, dict) else {}
+    ours_wins = ours.get("updatedAt", "") > theirs.get("updatedAt", "")
+    merged = dict(theirs["items"])
+    added = 0
+    for key, record in ours["items"].items():
+        if key not in merged:
+            merged[key] = record
+            added += 1
+        elif isinstance(record, dict) and isinstance(merged[key], dict):
+            old = base_items.get(key)
+            merged[key] = _merge_record(key, record, merged[key], old if isinstance(old, dict) else {},
+                                        ours_wins, notes)
+    out = dict(theirs)
+    out["items"] = merged
+    out["updatedAt"] = max(ours.get("updatedAt", ""), theirs.get("updatedAt", ""))
+    return out, added

@@ -154,7 +154,9 @@ DEFAULTS = {
     # Optional generated semantic history; prose and raw git timestamps are excluded.
     "progress": {"history_path": "", "hot_window_days": 7,
                  "stalled_after_days": 14, "stall_max_days": 90,
-                 "backfill_days": 7, "backfill_max_commits_per_story": 48},
+                 "backfill_days": 7, "backfill_max_commits_per_story": 48,
+                 # Branch whose refresh owns the history; empty means every refresh writes.
+                 "writer_branch": ""},
 }
 
 _KEY_RE = re.compile(r"^([A-Za-z0-9_-]+)\s*=\s*(.+)$")
@@ -436,6 +438,8 @@ class Config:
         history_path = self.get("progress.history_path", "")
         if not isinstance(history_path, str):
             raise ConfigError("progress.history_path must be a string")
+        if not isinstance(self.get("progress.writer_branch", ""), str):
+            raise ConfigError("progress.writer_branch must be a string")
         for key in ("hot_window_days", "stalled_after_days", "stall_max_days",
                     "backfill_days", "backfill_max_commits_per_story"):
             value = self.get(f"progress.{key}")

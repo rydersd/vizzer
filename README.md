@@ -229,9 +229,10 @@ The one file you edit. Keys and defaults:
 | `activity.path` | `""` | Optional repo-relative schema-1 live-agent checkpoint feed. |
 | `activity.stale_after_minutes` | `120` | Age after which work stays visible but stops animating. |
 | `activity.trail_rounds` | `5` | Recent explicit checkpoints retained per agent for straight-line traversal trails (2–8). |
-| `questions.answers_path` | `"vizzer/question-answers.json"` | Repo-local, model-neutral authority for accepted owner answers. |
+| `questions.answers_path` | `"vizzer/question-answers.json"` | Repo-local, model-neutral authority for accepted owner answers. On a merge conflict, union both sides by revision with `vizzer.question_answers.union_answer_ledger_texts`; one revision answered two ways is refused. |
 | `discussions.queue_path` | `"vizzer/discussion-queue.json"` | Audited provider lanes behind the dossier's `Chat` split action and generated discussion queue Markdown. |
-| `progress.history_path` | `""` | Optional generated semantic-history ledger; never hand-edit it. |
+| `progress.history_path` | `""` | Optional generated semantic-history ledger; never hand-edit it. On a merge conflict, union both sides with `vizzer.progress_history.union_history`. |
+| `progress.writer_branch` | `""` | Branch whose `refresh` owns the history file. Empty means every refresh writes it; otherwise other checkouts render from it without writing it, and `check` does not report it stale there. |
 | `progress.hot_window_days` | `7` | Brightness window for recent progress trails. |
 | `velocity.merges_path` | `"vizzer/velocity-merges.json"` | PR-merge ledger written by `refresh`, the only Git read behind the committed views; `check`/`render` read it alone. On a merge conflict, union both sides keyed on `pr` with `vizzer.velocity.union_merge_ledger_texts` — a line union (`merge=union`) is not valid JSON. |
 | `progress.stalled_after_days` | `14` | No-progress age before previously started work shows `?`. |
