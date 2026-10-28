@@ -1,6 +1,8 @@
 import json
 from datetime import datetime, timezone
 
+import pytest
+
 from vizzer.config import Config, DEFAULTS, deep_merge
 from vizzer.model import (
     ActiveWork, Graph, Group, Item, OwnerQuestion, OwnerQuestionOption,
@@ -134,3 +136,46 @@ def test_agent_ops_is_optional_and_uses_configured_ledger_and_story_glob(tmp_pat
     assert set(output) == {"agent-ops.md", "agent-ops.html"}
     assert "model-x" in output["agent-ops.md"]
     assert "T-shirt" in output["agent-ops.md"]
+
+
+def _lane(**overrides):
+    record = {
+        "lane": "alpha", "model": "model-x", "effort": "high", "est": "S",
+        "dispatched": "2026-08-01T00:00:00Z", "tokens": 10, "continuations": 0,
+        "wander": [], "idleEvents": [], "evidence": [],
+    }
+    record.update(overrides)
+    return record
+
+
+@pytest.mark.parametrize("record", [
+    _lane(tokens=float("nan")),
+    _lane(tokens=float("inf")),
+    _lane(continuations=True),
+    {"kind": "sample", "lane": "alpha", "at": "2026-08-01T00:00:00Z", "state": "working",
+     "logAgeSeconds": 1, "pid": True, "errorSignature": None},
+])
+def test_agent_lane_ledger_refuses_non_finite_numbers_and_boolean_counts(tmp_path, record):
+    from vizzer.agent_lanes import AgentLaneError, read_ledger
+
+    (tmp_path / "lanes.jsonl").write_text(json.dumps(record) + "\n", encoding="utf-8")
+    with pytest.raises(AgentLaneError):
+        read_ledger(tmp_path, "lanes.jsonl")
+
+
+def test_agent_ops_latest_sample_compares_instants_not_stamp_strings(tmp_path):
+    # 10:00+10:00 is 00:00Z: earlier than 01:00Z although it sorts later as text.
+    rows = [
+        _lane(),
+        {"kind": "sample", "lane": "alpha", "at": "2026-08-01T01:00:00Z",
+         "state": "quiet", "logAgeSeconds": 5, "pid": None, "errorSignature": None},
+        {"kind": "sample", "lane": "alpha", "at": "2026-08-01T10:00:00+10:00",
+         "state": "dead", "logAgeSeconds": 9, "pid": None, "errorSignature": None},
+    ]
+    (tmp_path / "lanes.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    cfg = _cfg(agent_ops={"enabled": True, "ledger_path": "lanes.jsonl"})
+
+    markdown = agent_ops.render(Graph(), cfg, tmp_path)["agent-ops.md"]
+
+    assert "| `alpha` | `quiet` | 5s |" in markdown

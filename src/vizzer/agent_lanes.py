@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 
@@ -25,7 +26,14 @@ def _need(record: dict, name: str, kind: str, line: int):
 
 
 def _number(value) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    # NaN and infinity parse from JSON but poison every sum and comparison.
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value))
+
+
+def _count(value) -> bool:
+    """A non-negative integer; ``bool`` is an ``int`` subclass and is refused."""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 def _validate_lane(record: dict, line: int) -> None:
@@ -44,7 +52,7 @@ def _validate_lane(record: dict, line: int) -> None:
         raise AgentLaneError(f"agent operations ledger line {line} has invalid outcome")
     if not _number(record["tokens"]) or record["tokens"] < 0:
         raise AgentLaneError(f"agent operations ledger line {line} has invalid tokens")
-    if not isinstance(record["continuations"], int) or record["continuations"] < 0:
+    if not _count(record["continuations"]):
         raise AgentLaneError(f"agent operations ledger line {line} has invalid continuations")
     if not all(isinstance(record[name], list) for name in ("wander", "idleEvents", "evidence")):
         raise AgentLaneError(f"agent operations ledger line {line} has invalid event lists")
@@ -60,7 +68,7 @@ def _validate_sample(record: dict, line: int) -> None:
     if not _number(record["logAgeSeconds"]) or record["logAgeSeconds"] < 0:
         raise AgentLaneError(f"agent operations sample line {line} has invalid log age")
     if record["pid"] is not None and (
-        not isinstance(record["pid"], int) or record["pid"] <= 0
+        not _count(record["pid"]) or record["pid"] <= 0
     ):
         raise AgentLaneError(f"agent operations sample line {line} has invalid pid")
     if record["errorSignature"] is not None and not isinstance(

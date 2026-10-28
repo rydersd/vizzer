@@ -31,6 +31,20 @@ def _elapsed(start, end):
     return max(0.0, (right - left).total_seconds()) if left and right else None
 
 
+def _earlier(record: dict, current: dict) -> bool:
+    """True when RECORD was sampled before CURRENT.
+
+    Stamps are compared as instants, so `10:00+10:00` (00:00Z) is earlier than
+    `01:00Z`; a string comparison gets that backwards. When either stamp is
+    unparseable, or one carries an offset and the other does not, the ledger's
+    append order decides and the later line wins.
+    """
+    new, old = _time(record.get("at")), _time(current.get("at"))
+    if new is None or old is None or (new.tzinfo is None) != (old.tzinfo is None):
+        return False
+    return new < old
+
+
 def _duration(seconds) -> str:
     if seconds is None:
         return "unknown"
@@ -86,7 +100,7 @@ def _markdown(records: list[dict], burns: dict[str, list[tuple[str, float]]]) ->
     for record in records:
         if record.get("kind") == "sample":
             lane = record["lane"]
-            if lane not in samples or record.get("at", "") > samples[lane].get("at", ""):
+            if lane not in samples or not _earlier(record, samples[lane]):
                 samples[lane] = record
     terminal = [record for record in lanes.values() if record.get("outcome")]
     lines = [
