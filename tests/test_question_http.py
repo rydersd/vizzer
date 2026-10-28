@@ -504,3 +504,34 @@ def test_two_same_revision_answers_serialize_to_one_acceptance(
         assert len(ledger["answers"]) == 1
     finally:
         _stop(server, thread, context_connection)
+
+
+def test_question_http_forwards_testing_plan_case_selection(tmp_path, make_repo):
+    repo = _prepare_repo(tmp_path, make_repo)
+    planned = _question()
+    planned["testingPlan"] = [
+        {"id": "single", "action": "Join one path", "expected": "One undo restores it."},
+        {"id": "mixed", "action": "Join a path and a group", "expected": "Group semantics shown."},
+    ]
+    _write_feed(repo, planned)
+    assert main(["refresh", "--root", str(repo)]) == 0
+    server, thread, connection, guarded = _start(repo)
+    endpoint = f"/api/questions/{quote('question:route', safe='')}/answer"
+    try:
+        status, context = _request(connection, "GET", "/api/questions")
+        assert status == 200
+        payload = {
+            "expectedRevision": 0,
+            "expectedFingerprint": context["questions"][0]["fingerprint"],
+            "answer": {"kind": "option", "optionId": "shared"},
+        }
+        status, refused = _request(connection, "POST", endpoint, payload, guarded)
+        assert status == 400
+        assert "included case ids" in refused["error"]
+
+        payload["answer"]["includedCaseIds"] = ["single"]
+        status, accepted = _request(connection, "POST", endpoint, payload, guarded)
+        assert status == 200
+        assert accepted["decision"]["includedCaseIds"] == ["single"]
+    finally:
+        _stop(server, thread, connection)

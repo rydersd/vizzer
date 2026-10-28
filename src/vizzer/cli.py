@@ -702,7 +702,7 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                 if not isinstance(answer, dict):
                     raise QuestionAnswerError("answer must be a JSON object")
                 answer_required = {"kind"}
-                answer_allowed = answer_required | {"optionId", "text"}
+                answer_allowed = answer_required | {"optionId", "text", "includedCaseIds"}
                 answer_missing = sorted(answer_required - set(answer))
                 answer_unknown = sorted(set(answer) - answer_allowed)
                 if answer_missing or answer_unknown:
@@ -726,6 +726,7 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                                 "kind": answer["kind"],
                                 "optionId": answer.get("optionId"),
                                 "text": answer.get("text"),
+                                "includedCaseIds": answer.get("includedCaseIds"),
                             }], body["expectedRevision"],
                         )
                     except _AnswerNotRecorded as exc:
@@ -789,7 +790,7 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                     if not isinstance(value, dict):
                         raise QuestionAnswerError("answer must be a JSON object")
                     value_required = {"kind"}
-                    value_allowed = value_required | {"optionId", "text"}
+                    value_allowed = value_required | {"optionId", "text", "includedCaseIds"}
                     value_missing = sorted(value_required - set(value))
                     value_unknown = sorted(set(value) - value_allowed)
                     if value_missing or value_unknown:
@@ -803,6 +804,7 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                         "kind": value["kind"],
                         "optionId": value.get("optionId"),
                         "text": value.get("text"),
+                        "includedCaseIds": value.get("includedCaseIds"),
                     })
                 with _mutation_guard(root):
                     authority = _answer_authority(root)
