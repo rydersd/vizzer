@@ -433,7 +433,10 @@ The optional activity feed records a story id, agent/task label, state, exact
 `completed/total` checkpoints, timestamp, current checkpoint, and optional explicit
 related story ids. Its separate optional `questions` array records only researched
 owner decisions: a stable id, story and owner, 2–3 options with tradeoffs, one
-recommended option and rationale, a falsifier, and evidence. A blocked work record
+recommended option and rationale, a falsifier, and evidence. A question may also
+carry a `testingPlan` of up to 100 `{id, action, expected}` cases; its answer then
+records `includedCaseIds`, the cases the owner selected, which the decision journal
+lists as coverage intent, never as evidence that a test ran. A blocked work record
 does not become a question by implication. Open questions remain in `questions`;
 accepted answers move into the configured answer overlay with the exact question
 snapshot and fingerprint, answer kind/value, author, timestamp, and monotonic
