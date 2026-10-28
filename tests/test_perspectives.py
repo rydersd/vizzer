@@ -179,3 +179,23 @@ def test_agent_ops_latest_sample_compares_instants_not_stamp_strings(tmp_path):
     markdown = agent_ops.render(Graph(), cfg, tmp_path)["agent-ops.md"]
 
     assert "| `alpha` | `quiet` | 5s |" in markdown
+
+
+@pytest.mark.parametrize("raised,expected", [
+    ("2026-08-01T10:00:00.250+10:00", "2026-08-01T00:00:00Z"),
+    ("2026-08-01T00:00:00", "2026-08-01T00:00:00Z"),
+    ("next tuesday", None),
+])
+def test_question_raised_at_is_reported_as_one_utc_spelling(tmp_path, raised, expected):
+    feed = tmp_path / "records/activity.json"
+    feed.parent.mkdir()
+    feed.write_text(json.dumps({
+        "schema": 1, "questions": [{"id": "question:route", "raisedAt": raised}],
+    }), encoding="utf-8")
+    cfg = _cfg(activity={"path": "records/activity.json"})
+
+    [age] = question_ages(Graph(owner_questions=[_question()]), cfg, tmp_path,
+                          datetime(2026, 8, 3, tzinfo=timezone.utc))
+
+    assert age.raised_at == expected
+    assert age.source == ("raisedAt" if expected else "unknown")

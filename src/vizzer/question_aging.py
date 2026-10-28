@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .model import OwnerQuestion
@@ -22,6 +22,20 @@ class QuestionAge:
     over_budget: bool
 
 
+def _utc_stamp(value: object) -> str | None:
+    """*value* as a UTC ``...Z`` stamp to the second, or None when it is not a time.
+
+    ``parse_time`` is lenient (a zoneless value reads as UTC; any offset
+    ``fromisoformat`` takes is accepted), so every stamp this module reports
+    goes through here and two spellings of one instant read the same.
+    """
+    parsed = parse_time(value) if isinstance(value, str) else None
+    if parsed is None:
+        return None
+    return (parsed.astimezone(timezone.utc).replace(microsecond=0)
+            .isoformat().replace("+00:00", "Z"))
+
+
 def raised_at_overrides(cfg, root: Path) -> dict[str, str]:
     activity_path = cfg.get("activity.path", "")
     if not isinstance(activity_path, str) or not activity_path:
@@ -33,14 +47,14 @@ def raised_at_overrides(cfg, root: Path) -> dict[str, str]:
     questions = payload.get("questions", []) if isinstance(payload, dict) else []
     if not isinstance(questions, list):
         return {}
-    return {
-        raw["id"]: raw["raisedAt"]
-        for raw in questions
-        if isinstance(raw, dict)
-        and isinstance(raw.get("id"), str)
-        and isinstance(raw.get("raisedAt"), str)
-        and parse_time(raw["raisedAt"]) is not None
-    }
+    overrides = {}
+    for raw in questions:
+        if not isinstance(raw, dict) or not isinstance(raw.get("id"), str):
+            continue
+        stamp = _utc_stamp(raw.get("raisedAt"))
+        if stamp is not None:
+            overrides[raw["id"]] = stamp
+    return overrides
 
 
 def _raised_at(
@@ -52,8 +66,9 @@ def _raised_at(
         git_introduced(str(root.resolve()), activity_path, question_id)
         if activity_path else None
     )
-    if introduced and parse_time(introduced):
-        return introduced, "git"
+    stamp = _utc_stamp(introduced)
+    if stamp is not None:
+        return stamp, "git"
     return None, "unknown"
 
 
