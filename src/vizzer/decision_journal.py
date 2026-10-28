@@ -269,6 +269,17 @@ def _recommendation_deviation(decision: OwnerDecision) -> str:
     )
 
 
+def testing_plan_lines(question, selected=None) -> list[str]:
+    if not question.testing_plan:
+        return []
+    lines = ["", "### Testing plan (not execution evidence)", ""]
+    for case in question.testing_plan:
+        inclusion = "Proposed" if selected is None else (
+            "Included" if case["id"] in selected else "Excluded")
+        lines.append(f"- {inclusion} · `{case['id']}`: {case['action']} — Expected: {case['expected']}")
+    return [*lines, "", "No test execution or pass is certified by this decision.", ""]
+
+
 def render_evolution_event(decision: OwnerDecision) -> str:
     """Human- and LLM-readable append-only story event."""
     question = decision.question
@@ -304,6 +315,7 @@ def render_evolution_event(decision: OwnerDecision) -> str:
         "### Owner answer",
         "",
         f"**{selected}** — {selected_detail}",
+        *testing_plan_lines(question, decision.included_case_ids),
         "",
         "### Deviation from recommendation",
         "",

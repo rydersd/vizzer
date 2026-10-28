@@ -5,7 +5,7 @@ from pathlib import Path
 
 from ..config import Config
 from ..decision_journal import (
-    decision_application_is_recorded, decision_is_journaled,
+    decision_application_is_recorded, decision_is_journaled, testing_plan_lines,
 )
 from ..model import Graph
 from .common import item_link, source_link_prefix
@@ -24,6 +24,7 @@ def _question_block(question, item, prefix: str) -> list[str]:
         f"- **State:** open — answer required",
         "",
         question.prompt,
+        *testing_plan_lines(question),
         "",
         "Options:",
         "",
@@ -83,6 +84,7 @@ def _decision_block(decision, item, prefix: str, graph: Graph, root: Path) -> li
         f"**Question:** {question.prompt}",
         "",
         f"**Owner answer:** {selected_label} — {selected}",
+        *testing_plan_lines(question, decision.included_case_ids),
         "",
         f"**Recommendation at decision time:** "
         f"`{question.recommendation.option_id}` — "

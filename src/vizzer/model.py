@@ -87,6 +87,7 @@ class OwnerQuestion:
     recommendation: OwnerQuestionRecommendation
     falsifier: str
     evidence: list[str]
+    testing_plan: list[dict] = field(default_factory=list)
 
 
 def owner_question_fingerprint(question: OwnerQuestion) -> str:
@@ -97,8 +98,12 @@ def owner_question_fingerprint(question: OwnerQuestion) -> str:
     remains open.  List order is meaningful presentation data, while object key
     order is not.
     """
+    payload = asdict(question)
+    # Do not invalidate every historical owner answer when adding this feature.
+    if not question.testing_plan:
+        payload.pop("testing_plan")
     canonical = json.dumps(
-        asdict(question), sort_keys=True, separators=(",", ":"),
+        payload, sort_keys=True, separators=(",", ":"),
         ensure_ascii=False,
     ).encode("utf-8")
     return hashlib.sha256(canonical).hexdigest()
@@ -116,6 +121,21 @@ class OwnerDecision:
     kind: str
     option_id: str | None = None
     text: str | None = None
+    included_case_ids: list[str] | None = None
+
+
+def validate_plan_selection(question: OwnerQuestion, selected: object) -> None:
+    """Coverage intent only. This does not certify any execution result."""
+    if not question.testing_plan:
+        if selected is not None:
+            raise ValueError("case selection requires a testing plan")
+        return
+    if not isinstance(selected, list) or not all(isinstance(v, str) for v in selected):
+        raise ValueError("testing plan answer requires included case ids")
+    if len(selected) != len(set(selected)):
+        raise ValueError("included case ids must be unique")
+    if set(selected) - {case["id"] for case in question.testing_plan}:
+        raise ValueError("included case ids must name proposed cases")
 
 
 @dataclass
@@ -362,6 +382,7 @@ def owner_question_from_dict(data: dict) -> OwnerQuestion:
             recommendation=recommendation,
             falsifier=data["falsifier"],
             evidence=data["evidence"],
+            testing_plan=data.get("testing_plan", []),
         )
     except (KeyError, TypeError) as exc:
         raise ValueError("graph owner question has unknown or missing fields") from exc
@@ -388,6 +409,17 @@ def owner_question_from_dict(data: dict) -> OwnerQuestion:
         isinstance(value, str) and value for value in question.evidence
     ):
         raise ValueError("graph owner question evidence must be non-empty strings")
+    if not isinstance(question.testing_plan, list) or len(question.testing_plan) > 100:
+        raise ValueError("testing plan must contain at most 100 cases")
+    case_ids = set()
+    for case in question.testing_plan:
+        if not isinstance(case, dict) or set(case) != {"id", "action", "expected"}:
+            raise ValueError("testing plan cases require id, action and expected only")
+        if not all(isinstance(v, str) and v.strip() and len(v) <= 2000 for v in case.values()):
+            raise ValueError("testing plan case text must contain 1..2000 characters")
+        if case["id"] in case_ids:
+            raise ValueError("testing plan case ids must be unique")
+        case_ids.add(case["id"])
     return question
 
 
@@ -397,7 +429,7 @@ def owner_decision_from_dict(data: dict) -> OwnerDecision:
             "question", "fingerprint", "revision", "answered_at", "answered_by",
             "kind", "option_id", "text",
         }
-        if set(data) != allowed:
+        if set(data) - {"included_case_ids"} != allowed:
             raise TypeError
         decision = OwnerDecision(
             question=owner_question_from_dict(data["question"]),
@@ -408,6 +440,7 @@ def owner_decision_from_dict(data: dict) -> OwnerDecision:
             kind=data["kind"],
             option_id=data["option_id"],
             text=data["text"],
+            included_case_ids=data.get("included_case_ids"),
         )
     except (KeyError, TypeError) as exc:
         raise ValueError("graph owner decision has unknown or missing fields") from exc
@@ -434,6 +467,7 @@ def owner_decision_from_dict(data: dict) -> OwnerDecision:
             raise ValueError("graph freeform decision must contain text only")
     else:
         raise ValueError("graph owner decision kind must be option or freeform")
+    validate_plan_selection(decision.question, decision.included_case_ids)
     return decision
 
 

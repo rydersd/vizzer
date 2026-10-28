@@ -202,3 +202,86 @@ def test_answers_path_cannot_escape_project_or_follow_leaf_symlink(tmp_path):
     with pytest.raises(QuestionAnswerError, match="not a symlink"):
         read_answers(_cfg(), tmp_path)
     assert outside.read_text(encoding="utf-8") == "do not overwrite"
+
+
+def _planned_question():
+    question = _question(question_id="question:coverage")
+    question.testing_plan = [
+        {"id": "single", "action": "Join one path", "expected": "One undo restores it."},
+        {"id": "mixed", "action": "Join a path and a group", "expected": "Group semantics shown."},
+    ]
+    return question
+
+
+def test_testing_plan_selection_is_recorded_and_journaled_as_coverage_not_evidence(tmp_path):
+    from vizzer.decision_journal import render_evolution_event
+
+    question = _planned_question()
+    ledger, decision = append_answer(
+        _graph(question), _cfg(), tmp_path, question.id,
+        expected_revision=0, expected_fingerprint=owner_question_fingerprint(question),
+        kind="option", option_id="shared", included_case_ids=["mixed"],
+    )
+
+    assert ledger["answers"][0]["includedCaseIds"] == ["mixed"]
+    assert ledger["answers"][0]["question"]["testing_plan"] == question.testing_plan
+    rebuilt = _graph(_planned_question())
+    reconcile_answers(rebuilt, _cfg(), tmp_path)
+    assert rebuilt.owner_decisions[0].included_case_ids == ["mixed"]
+    event = render_evolution_event(decision)
+    assert "Included · `mixed`" in event and "Excluded · `single`" in event
+    assert "No test execution or pass is certified" in event
+
+
+@pytest.mark.parametrize("planned,selected", [
+    (True, None), (True, ["unknown"]), (True, ["single", "single"]), (True, [3]),
+    (False, []),
+])
+def test_testing_plan_selection_fails_closed(tmp_path, planned, selected):
+    question = _planned_question() if planned else _question()
+    with pytest.raises(QuestionAnswerError):
+        append_answer(
+            _graph(question), _cfg(), tmp_path, question.id,
+            expected_revision=0, expected_fingerprint=owner_question_fingerprint(question),
+            kind="option", option_id="shared", included_case_ids=selected,
+        )
+    assert not (tmp_path / "vizzer/question-answers.json").exists()
+
+
+def test_question_without_plan_keeps_its_historical_fingerprint():
+    import hashlib
+    from dataclasses import asdict
+
+    question = _question()
+    payload = asdict(question)
+    payload.pop("testing_plan")
+    legacy = hashlib.sha256(json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    ).encode("utf-8")).hexdigest()
+
+    assert owner_question_fingerprint(question) == legacy
+    assert owner_question_fingerprint(_planned_question()) != owner_question_fingerprint(
+        _question(question_id="question:coverage"))
+
+
+def test_answer_ledger_union_keeps_both_branches_and_refuses_a_split_answer(tmp_path):
+    from vizzer.question_answers import union_answer_ledger_texts
+
+    first, second = _question(question_id="question:first"), _question(question_id="question:second")
+    graph = Graph(items=[Item(id="story:a", title="A")], owner_questions=[first, second])
+    path = tmp_path / "vizzer/question-answers.json"
+
+    def answer(question, revision, option):
+        append_answer(graph, _cfg(), tmp_path, question.id, expected_revision=revision,
+                      expected_fingerprint=owner_question_fingerprint(question),
+                      kind="option", option_id=option)
+        return path.read_text(encoding="utf-8")
+
+    base = answer(first, 0, "shared")
+    ours = answer(second, 1, "shared")
+    path.write_text(base, encoding="utf-8")
+    theirs = answer(second, 1, "native")
+
+    assert json.loads(union_answer_ledger_texts(base, ours))["revision"] == 2
+    with pytest.raises(QuestionAnswerError, match="revision 2"):
+        union_answer_ledger_texts(ours, theirs)

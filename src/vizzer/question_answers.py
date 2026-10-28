@@ -17,7 +17,7 @@ import tempfile
 
 from .model import (
     Graph, OwnerDecision, OwnerQuestion, owner_question_fingerprint,
-    owner_question_from_dict,
+    owner_question_from_dict, validate_plan_selection,
 )
 from .decision_journal import decision_is_journaled, unrecorded_story_notes
 
@@ -83,7 +83,7 @@ def _validate_answer(entry: object, previous_revision: int,
         "revision", "questionId", "question", "fingerprint", "answeredAt",
         "answeredBy", "kind", "optionId", "text",
     }
-    unknown = sorted(set(entry) - allowed)
+    unknown = sorted(set(entry) - allowed - {"includedCaseIds"})
     missing = sorted(allowed - set(entry))
     if unknown or missing:
         field = (unknown or missing)[0]
@@ -149,6 +149,10 @@ def _validate_answer(entry: object, previous_revision: int,
             )
     else:
         raise QuestionAnswerError("question answer kind must be option or freeform")
+    try:
+        validate_plan_selection(question, entry.get("includedCaseIds"))
+    except ValueError as exc:
+        raise QuestionAnswerError(str(exc)) from exc
     seen.add(identity)
     return dict(entry)
 
@@ -186,6 +190,37 @@ def _validate_ledger(data: object) -> dict:
     return {"schema": SCHEMA, "revision": revision, "answers": answers}
 
 
+def union_answer_ledger_texts(ours: str, theirs: str) -> str:
+    """Union two valid ledgers by ``revision`` for a merge; raise when they disagree.
+
+    The ledger is append-only and revision-ordered, so two branches that each
+    appended (a served checkout answering while a pull request carries earlier
+    rows to the main line) conflict textually but not in substance. A revision both sides hold must
+    be byte-for-byte the same answer; one revision answered two ways is an owner
+    decision the merge cannot make, so it raises instead of choosing. The union
+    is re-validated, which also refuses a revision gap.
+    """
+    by_revision: dict[int, dict] = {}
+    for label, text in (("ours", ours), ("theirs", theirs)):
+        try:
+            ledger = _validate_ledger(json.loads(text))
+        except (json.JSONDecodeError, QuestionAnswerError) as exc:
+            raise QuestionAnswerError(f"{label} question answers ledger: {exc}") from None
+        for answer in ledger["answers"]:
+            held = by_revision.setdefault(answer["revision"], answer)
+            if json.dumps(held, sort_keys=True) != json.dumps(answer, sort_keys=True):
+                raise QuestionAnswerError(
+                    f"revision {answer['revision']} holds a different answer on each side"
+                )
+    answers = [by_revision[n] for n in sorted(by_revision)]
+    merged = _validate_ledger({
+        "schema": SCHEMA,
+        "revision": answers[-1]["revision"] if answers else 0,
+        "answers": answers,
+    })
+    return json.dumps(merged, indent=2, ensure_ascii=False) + "\n"
+
+
 def read_answers(cfg, root: Path, *, strict: bool = True) -> tuple[dict | None, list[str]]:
     """Read ``(ledger, warnings)``; a missing ledger is revision zero."""
     try:
@@ -216,6 +251,7 @@ def _decision(answer: dict) -> OwnerDecision:
         kind=answer["kind"],
         option_id=answer["optionId"],
         text=answer["text"],
+        included_case_ids=answer.get("includedCaseIds"),
     )
 
 
@@ -337,6 +373,7 @@ def question_to_api(question: OwnerQuestion) -> dict:
         "falsifier": question.falsifier,
         "evidence": list(question.evidence),
         "fingerprint": owner_question_fingerprint(question),
+        **({"testingPlan": question.testing_plan} if question.testing_plan else {}),
     }
 
 
@@ -350,6 +387,8 @@ def decision_to_api(decision: OwnerDecision) -> dict:
         "kind": decision.kind,
         "optionId": decision.option_id,
         "text": decision.text,
+        **({"includedCaseIds": decision.included_case_ids}
+           if decision.question.testing_plan else {}),
     }
 
 
@@ -445,7 +484,7 @@ def prepare_answers(graph: Graph, cfg, root: Path, answers: list[dict], *,
         if not isinstance(answer, dict):
             raise QuestionAnswerError("each answer must be a JSON object")
         required = {"questionId", "expectedFingerprint", "kind"}
-        allowed = required | {"optionId", "text"}
+        allowed = required | {"optionId", "text", "includedCaseIds"}
         missing = sorted(required - set(answer))
         unknown = sorted(set(answer) - allowed)
         if missing or unknown:
@@ -497,6 +536,11 @@ def prepare_answers(graph: Graph, cfg, root: Path, answers: list[dict], *,
             text = text.strip()
         else:
             raise QuestionAnswerError("answer kind must be option or freeform")
+        selected = answer.get("includedCaseIds")
+        try:
+            validate_plan_selection(question, selected)
+        except ValueError as exc:
+            raise QuestionAnswerError(str(exc)) from exc
         new_entries.append({
             "revision": ledger["revision"] + offset,
             "questionId": question.id,
@@ -507,6 +551,7 @@ def prepare_answers(graph: Graph, cfg, root: Path, answers: list[dict], *,
             "kind": kind,
             "optionId": option_id,
             "text": text,
+            **({"includedCaseIds": selected} if question.testing_plan else {}),
         })
     revision = ledger["revision"] + len(new_entries)
     updated = {
@@ -521,7 +566,8 @@ def prepare_answers(graph: Graph, cfg, root: Path, answers: list[dict], *,
 def append_answer(graph: Graph, cfg, root: Path, question_id: str, *,
                   expected_revision: int, expected_fingerprint: str,
                   kind: str, option_id: str | None = None,
-                  text: str | None = None) -> tuple[dict, OwnerDecision]:
+                  text: str | None = None,
+                  included_case_ids: list[str] | None = None) -> tuple[dict, OwnerDecision]:
     """Compatibility wrapper for one-answer callers."""
     ledger, decisions = append_answers(
         graph, cfg, root, [{
@@ -530,6 +576,7 @@ def append_answer(graph: Graph, cfg, root: Path, question_id: str, *,
             "kind": kind,
             "optionId": option_id,
             "text": text,
+            "includedCaseIds": included_case_ids,
         }], expected_revision=expected_revision,
     )
     return ledger, decisions[0]
