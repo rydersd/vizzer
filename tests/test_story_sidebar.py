@@ -71,3 +71,28 @@ def test_detail_identity_changes_with_authored_sections(tmp_path):
     story.write_text("## Definition of done\n- Revised check.\n", encoding="utf-8")
     _provide, identify = object_detail_providers(tmp_path)
     assert identify(item) != before
+
+
+def test_combined_acceptance_and_tests_section_fills_both_slots_when_alone():
+    sections = extract_story_sidebar_sections(
+        "# Story\n\n## Acceptance criteria → named tests\n- Drag snaps → `test_snap`.\n"
+    )
+    assert sections["definition_of_done"] == "- Drag snaps → `test_snap`."
+    assert sections["acceptance"] == "- Drag snaps → `test_snap`."
+
+    separate = extract_story_sidebar_sections(
+        "# Story\n\n## Acceptance criteria\n- Drag snaps.\n\n"
+        "## Acceptance criteria and tests\n- `test_snap`.\n"
+    )
+    assert separate["acceptance"] == "- Drag snaps."
+    assert separate["definition_of_done"] == "- `test_snap`."
+
+
+def test_scenarios_heading_is_acceptance_only_when_it_leads():
+    lead = extract_story_sidebar_sections(
+        "# Story\n\n## Scenarios (user-action granularity)\n- Given a grid, when I drag, it snaps.\n"
+        "\n## Added scenarios\n- Later amendment.\n"
+    )
+    assert lead["acceptance"] == "- Given a grid, when I drag, it snaps."
+    amendment = extract_story_sidebar_sections("# Story\n\n## Added scenarios\n- Later amendment.\n")
+    assert amendment["acceptance"] is None

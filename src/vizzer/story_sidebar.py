@@ -54,11 +54,23 @@ def _kind(heading: str) -> str | None:
          and words & {"step", "steps", "instruction", "instructions", "checklist"})
             or {"owner", "test", "list"} <= words):
         return "review_steps"
-    if ("dod" in words or {"definition", "done"} <= words
-            or {"acceptance", "tests"} <= words
-            or {"named", "tests"} <= words):
+    if "dod" in words or {"definition", "done"} <= words:
         return "definition_of_done"
-    if "acceptance" in words and ("criteria" in words or len(words) == 1):
+    if {"acceptance", "criteria"} <= words and words & {"test", "tests"}:
+        # "Acceptance criteria -> named tests": one section that is both the
+        # criteria and the test list. It stays the Definition of Done, and also
+        # serves as Acceptance when the story has no other.
+        return "acceptance_and_tests"
+    if {"acceptance", "tests"} <= words or {"named", "tests"} <= words:
+        return "definition_of_done"
+    if "acceptance" in words and ("criteria" in words or len(words) == 1
+                                  or words & {"scenario", "scenarios"}):
+        return "acceptance"
+    # Stories often carry Given/When/Then as a prose list under a "Scenarios
+    # (user-action granularity)" heading with no Gherkin fence. That is the
+    # acceptance contract. Only a heading that STARTS with the word counts, so
+    # "Added scenarios" and similar amendments do not displace the original.
+    if normalized.split()[:1] in (["scenario"], ["scenarios"]):
         return "acceptance"
     return None
 
@@ -72,12 +84,20 @@ def extract_story_sidebar_sections(markdown: str) -> dict[str, str | None]:
         "blockers": None,
         "next_action": None,
     }
+    combined = None
     for match in _HEADING_RE.finditer(markdown):
         kind = _kind(match.group(2))
+        if kind == "acceptance_and_tests":
+            content = _section_after(markdown, match)
+            if content and combined is None:
+                combined = content
+            kind = "definition_of_done"
         if kind and sections[kind] is None:
             content = _section_after(markdown, match)
             if content:
                 sections[kind] = content
+    if sections["acceptance"] is None and combined is not None:
+        sections["acceptance"] = combined
     if sections["acceptance"] is None:
         gherkin = _GHERKIN_RE.search(markdown)
         if gherkin and gherkin.group(1).strip():
