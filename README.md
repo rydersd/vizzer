@@ -486,6 +486,15 @@ implementation decisions. Product, scope, or contract disagreements must link an
 open owner question and escalate; two models agreeing does not manufacture product
 authority. That would be efficient, certainly, but also nonsense.
 
+Workstream history entries record revision, time, actor, and rationale only, and a
+new discussion body is capped at 8 KiB; keep long reports elsewhere and summarize
+them in one line. A file written before those limits keeps loading unchanged.
+`workstreams compact --expected-revision N` shrinks it once: it copies the whole
+file outside the repository first (`--archive-dir`, else
+`$VIZZER_WORKSTREAMS_ARCHIVE_DIR`, else `~/.local/share/vizzer/workstreams-archive`),
+then drops history snapshots and truncates oversize bodies to their first line plus
+the archive path. A file that is already compact is left untouched.
+
 Served mode exposes a read-only `/api/workstreams` snapshot so a long-running view
 can update without regenerating HTML. Agents mutate through the atomic CLI; owner
 priority and question decisions keep their separate guarded loopback controls.

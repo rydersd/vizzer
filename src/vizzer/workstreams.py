@@ -20,9 +20,24 @@ from .story_aliases import load_story_aliases
 
 
 SCHEMA = 1
-MAX_WORKSTREAMS = 100
+MAX_WORKSTREAMS = 128
 MAX_DISCUSSIONS = 1000
 MAX_HISTORY = 100
+# History entries are metadata only ({revision, updatedAt, actor, rationale}).
+# Embedding a full state snapshot in every entry grew a busy project's file
+# past a hosted Git file-size limit, and nothing reads history[].state, so
+# writers no longer add it. A legacy entry that still carries one loads without
+# validating it and passes through untouched until `compact_workstreams`
+# archives the file outside the repository and strips it, so no ordinary write
+# silently discards a snapshot.
+HISTORY_FIELDS = ("revision", "updatedAt", "actor", "rationale")
+# A discussion is a coordination note, not a document. 8 KiB holds a long
+# reasoned paragraph or a verdict summary several times over; bodies past it
+# are pasted review packets and verdicts, which do not belong in a committed file.
+MAX_DISCUSSION_BODY = 8 * 1024  # UTF-8 bytes
+OVERSIZE_BODY_HINT = "keep long reports out of workstreams; summarize in one line"
+COMPACT_ARCHIVE_ENV = "VIZZER_WORKSTREAMS_ARCHIVE_DIR"
+DEFAULT_COMPACT_ARCHIVE_DIR = "~/.local/share/vizzer/workstreams-archive"
 WORKSTREAM_STATUSES = {"planned", "active", "review", "integrating", "blocked", "done"}
 SESSION_STATES = {"active", "paused", "stopped"}
 SESSION_ROLES = {"lead", "reviewer", "observer"}
@@ -274,8 +289,10 @@ def _validate_overlay(value: object, graph: Graph) -> dict:
         raise WorkstreamError(f"workstream history must have at most {MAX_HISTORY} entries")
     previous = 0
     for index, entry in enumerate(history, 1):
-        required = {"revision", "updatedAt", "actor", "rationale", "state"}
-        if not isinstance(entry, dict) or set(entry) != required:
+        required = set(HISTORY_FIELDS)
+        # Legacy entries also carry a full "state" snapshot: accepted and kept
+        # verbatim (never validated) until explicit compaction strips it.
+        if not isinstance(entry, dict) or set(entry) - {"state"} != required:
             raise WorkstreamError(f"workstream history entry #{index} is malformed")
         entry_revision = entry["revision"]
         if (isinstance(entry_revision, bool) or not isinstance(entry_revision, int)
@@ -285,7 +302,6 @@ def _validate_overlay(value: object, graph: Graph) -> dict:
         _now(entry["updatedAt"])
         _text(entry["actor"], f"workstream history entry #{index} actor")
         _text(entry["rationale"], f"workstream history entry #{index} rationale")
-        _validate_state(entry["state"], graph)
     if revision == 0:
         if history or value["updatedAt"] is not None:
             raise WorkstreamError("revision-zero workstreams cannot have history")
@@ -356,6 +372,7 @@ def apply_workstreams(cfg, root: Path, graph: Graph, state: dict, *,
         )
     aliases, _, _, _ = load_story_aliases(root, cfg, set(graph.item_map()))
     normalized = _validate_state(_resolve_story_aliases(state, aliases), graph)
+    _refuse_new_oversize_bodies(current["state"], normalized)
     timestamp, _ = _now(now)
     revision = current["revision"] + 1
     actor = _text(actor, "workstream actor")
@@ -368,7 +385,7 @@ def apply_workstreams(cfg, root: Path, graph: Graph, state: dict, *,
     history = list(authored_overlay.get("history", [])) if isinstance(authored_overlay, dict) else []
     history.append({
         "revision": revision, "updatedAt": timestamp, "actor": actor,
-        "rationale": rationale, "state": normalized,
+        "rationale": rationale,
     })
     updated = {
         "schema": SCHEMA, "revision": revision, "updatedAt": timestamp,
@@ -377,6 +394,119 @@ def apply_workstreams(cfg, root: Path, graph: Graph, state: dict, *,
     }
     _atomic_write(_configured_path(cfg, root, "definitions_path"), updated)
     return updated
+
+
+def _body_bytes(body: str) -> int:
+    return len(body.encode("utf-8"))
+
+
+def _refuse_new_oversize_bodies(current: dict, proposed: dict) -> None:
+    """Refuse a new or edited discussion body over the cap.
+
+    Legacy oversize bodies already in the file are tolerated byte-for-byte
+    until ``compact_workstreams`` truncates them, so an unrelated write is
+    never blocked by history it did not author.
+    """
+    existing = {entry["id"]: entry["body"] for entry in current["discussions"]}
+    for entry in proposed["discussions"]:
+        size = _body_bytes(entry["body"])
+        if size > MAX_DISCUSSION_BODY and existing.get(entry["id"]) != entry["body"]:
+            raise WorkstreamError(
+                f"discussion {entry['id']} body is {size} bytes; the limit is "
+                f"{MAX_DISCUSSION_BODY} — {OVERSIZE_BODY_HINT}"
+            )
+
+
+def compact_archive_dir(root: Path, override: str | None = None) -> Path:
+    raw = override or os.environ.get(COMPACT_ARCHIVE_ENV) or DEFAULT_COMPACT_ARCHIVE_DIR
+    directory = Path(raw).expanduser().resolve()
+    project = root.resolve()
+    if directory == project or project in directory.parents:
+        raise WorkstreamError(
+            f"compaction archive {directory} must be outside the repository"
+        )
+    return directory
+
+
+def _truncated_body(body: str, archive: Path) -> str:
+    lines = [line.strip() for line in body.strip().splitlines() if line.strip()]
+    first = (lines[0] if lines else "(empty)")[:300]
+    return f"{first}\n(full text archived at {archive})"
+
+
+def compact_workstreams(cfg, root: Path, graph: Graph, *, expected_revision: int,
+                        archive_dir: str | None = None,
+                        actor: str = "vizzer workstreams compact",
+                        now: str | None = None) -> dict:
+    """One-time shrink: archive outside the repo, truncate oversize bodies.
+
+    Returns ``{"changed", "archive", "truncated", "overlay"}``. Idempotent: a
+    file with no oversize body and no history snapshot is left untouched (no
+    archive, no revision bump). History snapshots are dropped by the reader, so
+    the write below persists metadata-only history.
+    """
+    path = _configured_path(cfg, root, "definitions_path")
+    current, _ = read_workstreams(cfg, root, graph)
+    if current["revision"] != expected_revision:
+        raise WorkstreamConflict(
+            f"stale workstream revision {expected_revision}; current is {current['revision']}"
+        )
+    raw = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    has_snapshots = any("state" in entry for entry in current["history"])
+    oversize = [
+        entry["id"] for entry in current["state"]["discussions"]
+        if _body_bytes(entry["body"]) > MAX_DISCUSSION_BODY
+    ]
+    # Also measure the stored bytes: a legacy body padded past the cap with
+    # whitespace validates under it, and must not slip past as "already
+    # compact". Rewriting persists the normalized (stripped) text.
+    padded = any(
+        isinstance(entry, dict) and isinstance(entry.get("body"), str)
+        and _body_bytes(entry["body"]) > MAX_DISCUSSION_BODY
+        for entry in raw.get("state", {}).get("discussions", [])
+    )
+    if not has_snapshots and not oversize and not padded:
+        return {"changed": False, "archive": None, "truncated": [], "overlay": current}
+    timestamp, parsed = _now(now)
+    directory = compact_archive_dir(root, archive_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    stamp = parsed.strftime("%Y%m%dT%H%M%SZ")
+    archive = directory / f"{path.stem}-r{current['revision']}-{stamp}.json"
+    suffix = 1
+    while archive.exists():
+        suffix += 1
+        archive = directory / f"{path.stem}-r{current['revision']}-{stamp}-{suffix}.json"
+    # Copy the bytes first, before anything is rewritten: the archive is the
+    # only full copy of the truncated text once the compacted file is written.
+    descriptor = os.open(archive, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "wb") as handle:
+        handle.write(path.read_bytes())
+        handle.flush()
+        os.fsync(handle.fileno())
+    state = copy.deepcopy(current["state"])
+    truncated = set(oversize)
+    for entry in state["discussions"]:
+        if entry["id"] in truncated:
+            entry["body"] = _truncated_body(entry["body"], archive)
+    revision = current["revision"] + 1
+    rationale = (
+        f"compact: {len(oversize)} oversize discussion bodies truncated, "
+        f"history snapshots dropped; full file archived at {archive}"
+    )
+    updated = {
+        "schema": SCHEMA, "revision": revision, "updatedAt": timestamp,
+        "actor": actor, "rationale": rationale, "state": _validate_state(state, graph),
+        "history": [*(
+            {field: entry[field] for field in HISTORY_FIELDS}
+            for entry in current["history"]
+        ), {
+            "revision": revision, "updatedAt": timestamp, "actor": actor,
+            "rationale": rationale,
+        }][-MAX_HISTORY:],
+    }
+    _atomic_write(path, updated)
+    return {"changed": True, "archive": str(archive), "truncated": oversize,
+            "overlay": updated}
 
 
 def restore_workstreams(cfg, root: Path, graph: Graph, overlay: dict) -> None:
@@ -398,6 +528,11 @@ def append_discussion(cfg, root: Path, graph: Graph, *, expected_revision: int,
     if current["revision"] != expected_revision:
         raise WorkstreamConflict(
             f"stale workstream revision {expected_revision}; current is {current['revision']}"
+        )
+    if isinstance(body, str) and _body_bytes(body) > MAX_DISCUSSION_BODY:
+        raise WorkstreamError(
+            f"discussion body is {_body_bytes(body)} bytes; the limit is "
+            f"{MAX_DISCUSSION_BODY} — {OVERSIZE_BODY_HINT}"
         )
     timestamp, _ = _now(now)
     state = copy.deepcopy(current["state"])

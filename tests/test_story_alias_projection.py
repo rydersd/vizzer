@@ -64,7 +64,9 @@ def test_workstream_edit_preserves_retired_ids_in_authored_history(tmp_path):
     )
     path = tmp_path / "vizzer/workstreams.json"
     payload = json.loads(path.read_text())
-    payload["history"][0]["state"]["workstreams"][0]["storyIds"] = ["story:retired"]
+    # New writes keep history metadata-only; a legacy entry still carries a
+    # snapshot, which must survive verbatim with its retired Story ID.
+    payload["history"][0]["state"] = _state("story:retired")
     path.write_text(json.dumps(payload))
     preserved = copy.deepcopy(payload["history"])
 
@@ -86,7 +88,9 @@ def test_workstream_rollback_restores_authored_history_ids_exactly(tmp_path):
     )
     path = tmp_path / "vizzer/workstreams.json"
     payload = json.loads(path.read_text())
-    payload["history"][0]["state"]["workstreams"][0]["storyIds"] = ["story:retired"]
+    # New writes keep history metadata-only; a legacy entry still carries a
+    # snapshot, which must survive verbatim with its retired Story ID.
+    payload["history"][0]["state"] = _state("story:retired")
     path.write_text(json.dumps(payload))
     snapshot = snapshot_workstreams_source(cfg, tmp_path, graph)
     apply_workstreams(

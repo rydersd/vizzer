@@ -288,3 +288,77 @@ lease_minutes = 30
 
     assert results == [0, 3]
     assert json.loads((repo / "vizzer/workstreams.json").read_text())["revision"] == 1
+
+
+def _note(cfg, tmp_path, graph, revision, discussion_id, body):
+    return append_discussion(
+        cfg, tmp_path, graph, expected_revision=revision, workstream_id="tokens",
+        discussion_id=discussion_id, author="Agent", kind="proposal", scope="implementation",
+        body=body,
+    )
+
+
+def test_history_is_metadata_only_and_new_oversize_bodies_are_refused(tmp_path):
+    from vizzer.workstreams import HISTORY_FIELDS, MAX_DISCUSSION_BODY
+
+    cfg, graph = _cfg(tmp_path), _graph()
+    apply_workstreams(cfg, tmp_path, graph, _state(), expected_revision=0,
+                      actor="Agent", rationale="Plan")
+    path = tmp_path / "vizzer/workstreams.json"
+    # A legacy file: a history snapshot and an oversize body written before the cap.
+    legacy = json.loads(path.read_text())
+    legacy["history"][0]["state"] = _state()
+    legacy["state"]["discussions"].append({
+        "id": "legacy", "workstreamId": "tokens", "author": "Agent", "kind": "proposal",
+        "scope": "implementation", "body": "x" * (MAX_DISCUSSION_BODY + 1),
+        "createdAt": legacy["updatedAt"], "replyTo": None, "ownerQuestionId": None,
+    })
+    path.write_text(json.dumps(legacy))
+
+    with pytest.raises(WorkstreamError, match="limit is"):
+        _note(cfg, tmp_path, graph, 1, "long", "y" * (MAX_DISCUSSION_BODY + 1))
+    updated = _note(cfg, tmp_path, graph, 1, "short", "Summary in one line.")
+
+    written = json.loads(path.read_text())
+    assert written["history"][0]["state"] == _state(), "legacy snapshot passes through"
+    assert set(written["history"][-1]) == set(HISTORY_FIELDS)
+    assert [entry["id"] for entry in updated["state"]["discussions"]] == ["legacy", "short"]
+
+
+def test_compact_archives_outside_the_repo_before_truncating_and_is_idempotent(tmp_path):
+    from vizzer.workstreams import HISTORY_FIELDS, MAX_DISCUSSION_BODY, compact_workstreams
+
+    project, archive_dir = tmp_path / "proj", tmp_path / "archive"
+    project.mkdir()
+    cfg, graph = _cfg(project), _graph()
+    apply_workstreams(cfg, project, graph, _state(), expected_revision=0,
+                      actor="Agent", rationale="Plan")
+    path = project / "vizzer/workstreams.json"
+    legacy = json.loads(path.read_text())
+    legacy["history"][0]["state"] = _state()
+    long_body = "First line of a pasted report.\n" + "z" * MAX_DISCUSSION_BODY
+    legacy["state"]["discussions"].append({
+        "id": "legacy", "workstreamId": "tokens", "author": "Agent", "kind": "proposal",
+        "scope": "implementation", "body": long_body,
+        "createdAt": legacy["updatedAt"], "replyTo": None, "ownerQuestionId": None,
+    })
+    path.write_text(json.dumps(legacy))
+    original = path.read_bytes()
+
+    with pytest.raises(WorkstreamError, match="outside the repository"):
+        compact_workstreams(cfg, project, graph, expected_revision=1,
+                            archive_dir=str(project / "archive"))
+    assert path.read_bytes() == original
+
+    result = compact_workstreams(cfg, project, graph, expected_revision=1,
+                                 archive_dir=str(archive_dir))
+
+    assert result["changed"] and result["truncated"] == ["legacy"]
+    assert (archive_dir / result["archive"]).read_bytes() == original
+    written = json.loads(path.read_text())
+    body = written["state"]["discussions"][0]["body"]
+    assert body.startswith("First line of a pasted report.") and result["archive"] in body
+    assert all(set(entry) == set(HISTORY_FIELDS) for entry in written["history"])
+    again = compact_workstreams(cfg, project, graph, expected_revision=2,
+                                archive_dir=str(archive_dir))
+    assert again["changed"] is False and len(list(archive_dir.iterdir())) == 1

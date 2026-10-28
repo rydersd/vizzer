@@ -70,6 +70,7 @@ from .review_service import (
 from .serve_extensions import SERVE_EXTENSIONS, ServeRequestContext
 from .workstreams import (
     WorkstreamConflict, WorkstreamError, append_discussion, apply_workstreams,
+    compact_workstreams,
     heartbeat_session, load_workstream_overlay, read_runtime, read_workstreams, restore_runtime,
     snapshot_workstreams_source,
     restore_workstreams, start_session, stop_session,
@@ -2268,7 +2269,17 @@ def _workstreams(root: Path, args: argparse.Namespace) -> int:
                 return 2
             cfg, graph, _ = locked
             previous_source = snapshot_workstreams_source(cfg, root, graph)
-            if args.workstream_action == "apply":
+            if args.workstream_action == "compact":
+                result = compact_workstreams(
+                    cfg, root, graph, expected_revision=args.expected_revision,
+                    archive_dir=args.archive_dir,
+                )
+                if not result["changed"]:
+                    print("workstreams: already compact; nothing written")
+                    return 0
+                print(f"workstreams: archived the full file at {result['archive']}")
+                updated = result["overlay"]
+            elif args.workstream_action == "apply":
                 request = _read_request_file(args.file, "workstream state")
                 state = request.get("state", request)
                 updated = apply_workstreams(
@@ -2293,6 +2304,10 @@ def _workstreams(root: Path, args: argparse.Namespace) -> int:
                 restore_workstreams(cfg, root, graph, previous_source)
                 print("workstreams: mutation rolled back because refresh failed")
                 return 2
+        if args.workstream_action == "compact":
+            print(f"workstreams: compacted to revision {updated['revision']}; "
+                  f"{len(result['truncated'])} oversize bodies truncated")
+            return 0
         print(json.dumps(updated, indent=2))
         return 0
     except WorkstreamConflict as exc:
@@ -2584,6 +2599,17 @@ def _parser() -> argparse.ArgumentParser:
     workstream_apply.add_argument("--actor", required=True)
     workstream_apply.add_argument("--rationale", required=True)
     workstream_apply.set_defaults(handler=lambda args: _workstreams(Path(args.root), args))
+    workstream_compact = workstream_subparsers.add_parser(
+        "compact", help="one-time: archive the file outside the repo, drop history "
+        "snapshots, truncate oversize discussion bodies",
+    )
+    workstream_compact.add_argument("--root", default=".")
+    workstream_compact.add_argument("--expected-revision", type=int, required=True)
+    workstream_compact.add_argument(
+        "--archive-dir", help="directory outside the repo for the pre-compaction copy "
+        "(default $VIZZER_WORKSTREAMS_ARCHIVE_DIR or ~/.local/share/vizzer/workstreams-archive)",
+    )
+    workstream_compact.set_defaults(handler=lambda args: _workstreams(Path(args.root), args))
     workstream_discuss = workstream_subparsers.add_parser(
         "discuss", help="append a peer discussion or owner escalation"
     )
