@@ -17,9 +17,10 @@ All paths are relative to the store folder, a setting named `store` in the `[sto
 | Path | Contents |
 |---|---|
 | `graph.json` | The authored graph. Source input, not derived output. |
-| `.lock` | Lock file held (exclusive `flock`) for the whole read-check-write of every change or undo, so two processes cannot both pass the revision check. Holds no data; not part of the contract. |
+| `.lock` | Lock file held (exclusive `flock`) for the whole read-check-write of every change or undo, so two processes cannot both pass the revision check. Holds no data; not part of the contract. A change that is refused for shape, field types or owner-only reasons is rejected before the store folder or `.lock` is created. |
 | `summaries.json` | Node summaries. |
 | `snapshots/<revision>.json` | Previous revisions, newest 100 kept, used for undo. |
+| `nodes/<id>-<slug>/notes/<UTC timestamp>.md` | A note added by an `add_note` change. Undoing the change that added a note leaves the note file in place, so nothing is lost. |
 | `nodes/<id>-<slug>/` | One folder per node (see below). |
 | `removed/` | Folders of deleted nodes, kept so undo can restore them. |
 
@@ -126,3 +127,13 @@ Whatever is in these folders is the node's content. Imported content is a copy; 
 ## Who may write
 
 Agents change structure through a validated change set. Raising `state`, marking an image selected, marking an alternate chosen and pinning a summary are owner-only, made in the browser. A consumer must not assume an agent set any of those four values.
+
+## Undo, file modes and edits
+
+`graph.json` carries one Vizzer-written top-level field, `undo_stack`: an array of revision numbers, oldest first, at most 100. Each successful change pushes the revision it started from; undo pops the top number and restores that snapshot as a new revision (revisions only ever increase) with the shortened stack. There is no redo, and a change made after an undo never brings back nodes from the undone branch. `next_id` never goes back on undo, so ids stay unique. A consumer must preserve `undo_stack` like any other unknown field.
+
+An agent's undo is refused when the restore would change a node's `state` or `selected`, or a group's `chosen`; only the owner may undo those.
+
+Files Vizzer writes (`graph.json`, snapshots, notes) have mode `0644`. A change is refused only for problems it introduces: problems already present in a hand-edited file are reported as warnings and do not block other changes.
+
+`clear_lane` (fields `id`, `order_kind`) removes a lane key from a node, whatever the key, so a hand-written bogus lane key can be removed.

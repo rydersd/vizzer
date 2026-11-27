@@ -26,7 +26,7 @@ from .story_graph_model import (
 log = logging.getLogger(__name__)
 
 SNAPSHOT_LIMIT = 100
-UNDO_CURSOR = "undo_cursor"
+UNDO_STACK = "undo_stack"
 OWNER_ONLY = ("set_state", "select_image", "unselect_image", "choose_alternate")
 
 
@@ -107,6 +107,7 @@ def _atomic_write(path: Path, data: bytes) -> None:
         with os.fdopen(fd, "wb") as stream:
             stream.write(data)
             stream.flush()
+            os.fchmod(stream.fileno(), 0o644)
             os.fsync(stream.fileno())
         os.replace(tmp, path)
     finally:
@@ -205,10 +206,14 @@ def _fx_create(store: Path, folder: str):
 def _removed_candidates(store: Path, name: str):
     removed = store / "removed"
     found = []
+    if removed.is_symlink():
+        raise StoryGraphError(f"{removed} must not be a symlink")
     if removed.is_dir():
         for entry in removed.iterdir():
             m = re.fullmatch(re.escape(name) + r"(?:~(\d+))?", entry.name)
             if m:
+                if entry.is_symlink():
+                    raise StoryGraphError(f"{entry} must not be a symlink")
                 found.append((int(m.group(1) or 0), entry))
     return [e for _, e in sorted(found, key=lambda t: t[0], reverse=True)]
 
@@ -233,7 +238,7 @@ def _fx_remove(store: Path, folder: str):
 def _fx_restore(store: Path, folder: str):
     dst = _node_path(store, folder)
     candidates = _removed_candidates(store, dst.name)
-    if dst.exists() or not candidates or candidates[0].is_symlink():
+    if dst.exists() or not candidates:
         return _fx_create(store, folder)
     src = candidates[0]
     _ensure_dir(store, store / "nodes")
@@ -257,6 +262,7 @@ def _fx_note(store: Path, folder: str, text: str):
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o644)
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            os.fchmod(stream.fileno(), 0o644)
             stream.write(text if text.endswith("\n") else text + "\n")
     except BaseException:
         undo_create()
@@ -352,13 +358,22 @@ def _leave_group(g: StoryGraph, node_id: str) -> None:
                 _dissolve(g, group)
 
 
+def _fresh_id(g: StoryGraph, prefix: str) -> str:
+    """new_id, skipping any id already used by a node, link or alternate group."""
+    used = set(g.nodes) | {l.id for l in g.links} | {a.id for a in g.alternates}
+    value = new_id(g, prefix)
+    while value in used:
+        value = new_id(g, prefix)
+    return value
+
+
 def _op_add_node(g, op, ctx):
     level, title, parent = _need(op, "level", "title", "parent")
     if not isinstance(title, str) or not title.strip():
         raise StoryGraphError("op 'add_node': title must be a non-empty string")
     if parent is not None and parent not in g.nodes:
         raise StoryGraphError(f"op 'add_node': parent {parent!r} does not exist")
-    nid = new_id(g, "n")
+    nid = _fresh_id(g, "n")
     node = Node(id=nid, level=level, title=title, parent=parent, order=0, state="proposed",
                 wiki_state=op.get("wiki_state"), folder=f"nodes/{nid}-{slug(title)}")
     g.nodes[nid] = node
@@ -412,6 +427,14 @@ def _op_set_lane(g, op, ctx):
     node.lanes[kind] = lane
 
 
+def _op_clear_lane(g, op, ctx):
+    node = _node(g, op)
+    (kind,) = _need(op, "order_kind")
+    if kind not in node.lanes:
+        raise StoryGraphError(f"op 'clear_lane': node {node.id} has no lane {kind!r}")
+    del node.lanes[kind]
+
+
 def _op_delete_node(g, op, ctx):
     node = _node(g, op)
     _leave_group(g, node.id)
@@ -433,7 +456,7 @@ def _op_add_link(g, op, ctx):
     label = op.get("label", "")
     if not isinstance(label, str):
         raise StoryGraphError("op 'add_link': label must be a string")
-    g.links.append(Link(id=new_id(g, "l"), source=source, target=target, kind=kind, label=label))
+    g.links.append(Link(id=_fresh_id(g, "l"), source=source, target=target, kind=kind, label=label))
 
 
 def _op_remove_link(g, op, ctx):
@@ -451,7 +474,7 @@ def _op_group_alternates(g, op, ctx):
     for m in members:
         if m not in g.nodes:
             raise StoryGraphError(f"op 'group_alternates': node {m!r} does not exist")
-    gid = new_id(g, "a")
+    gid = _fresh_id(g, "a")
     inside = set(members)
     for link in g.links:
         s_in, t_in = link.source in inside, link.target in inside
@@ -505,12 +528,76 @@ def _op_choose_alternate(g, op, ctx):
 
 _OPS = {
     "add_node": _op_add_node, "rename_node": _op_rename_node, "move_node": _op_move_node,
-    "set_lane": _op_set_lane, "delete_node": _op_delete_node, "add_link": _op_add_link,
+    "set_lane": _op_set_lane, "clear_lane": _op_clear_lane, "delete_node": _op_delete_node, "add_link": _op_add_link,
     "remove_link": _op_remove_link, "group_alternates": _op_group_alternates,
     "ungroup_alternates": _op_ungroup_alternates, "add_note": _op_add_note,
     "set_state": _op_set_state, "select_image": _op_select_image,
     "unselect_image": _op_unselect_image, "choose_alternate": _op_choose_alternate,
 }
+
+
+_KINDS = {
+    "str": "a string", "nstr": "a string or null", "int": "an integer",
+    "strs": "a list of strings",
+}
+_FIELDS = {  # op -> (required fields, optional fields), each field -> kind
+    "add_node": ({"level": "str", "title": "str", "parent": "nstr"}, {"after": "nstr", "wiki_state": "nstr"}),
+    "rename_node": ({"id": "str", "title": "str"}, {}),
+    "move_node": ({"id": "str", "parent": "nstr", "order": "int"}, {}),
+    "set_lane": ({"id": "str", "order_kind": "str", "lane": "int"}, {}),
+    "clear_lane": ({"id": "str", "order_kind": "str"}, {}),
+    "delete_node": ({"id": "str"}, {}),
+    "add_link": ({"source": "str", "target": "str", "kind": "str"}, {"label": "str"}),
+    "remove_link": ({"id": "str"}, {}),
+    "group_alternates": ({"members": "strs"}, {}),
+    "ungroup_alternates": ({"id": "str"}, {}),
+    "add_note": ({"id": "str", "text": "str"}, {}),
+    "set_state": ({"id": "str", "state": "str"}, {}),
+    "select_image": ({"id": "str", "name": "str"}, {}),
+    "unselect_image": ({"id": "str", "name": "str"}, {}),
+    "choose_alternate": ({"id": "str", "chosen": "nstr"}, {}),
+}
+
+
+def _clean_text(value) -> bool:
+    if "\x00" in value:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _field_ok(kind: str, value) -> bool:
+    if kind == "int":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if kind == "strs":
+        return isinstance(value, list) and all(isinstance(v, str) and _clean_text(v) for v in value)
+    if value is None and kind == "nstr":
+        return True
+    return isinstance(value, str) and _clean_text(value)
+
+
+def _precheck(ops, actor) -> None:
+    """Shape, owner-only and field-type checks that need no store; nothing is touched."""
+    if not isinstance(ops, list) or not ops:
+        raise StoryGraphError("ops must be a non-empty list")
+    for op in ops:
+        if not isinstance(op, dict) or not isinstance(op.get("op"), str):
+            raise StoryGraphError("each op must be an object with an 'op' name")
+        name = op["op"]
+        if name not in _OPS:
+            raise StoryGraphError(f"unknown op {name!r}")
+        if name in OWNER_ONLY and actor != "owner":
+            raise StoryGraphForbidden(f"op {name!r} is owner-only; actor {actor!r} may not use it")
+        required, optional = _FIELDS[name]
+        _need(op, *required)
+        for field, kind in {**required, **optional}.items():
+            if field in op and not _field_ok(kind, op[field]):
+                raise StoryGraphError(
+                    f"op {name!r}: field {field!r} must be {_KINDS[kind]} without NUL or lone surrogates"
+                    if kind != "int" else f"op {name!r}: field {field!r} must be an integer")
 
 
 def _run_op(g: StoryGraph, op, actor: str, effects: list) -> None:
@@ -562,8 +649,7 @@ def _prune(store: Path) -> None:
 
 def apply(root, cfg, ops, *, actor, expected_revision=None) -> StoryGraph:
     store = store_dir(root, cfg)
-    if not isinstance(ops, list) or not ops:
-        raise StoryGraphError("ops must be a non-empty list")
+    _precheck(ops, actor)
     if expected_revision is not None and (isinstance(expected_revision, bool)
                                           or not isinstance(expected_revision, int)):
         raise StoryGraphError("expected_revision must be an integer or null")
@@ -577,26 +663,59 @@ def apply(root, cfg, ops, *, actor, expected_revision=None) -> StoryGraph:
         effects: list = []
         for op in ops:
             _run_op(work, op, actor, effects)
-        work.extra.pop(UNDO_CURSOR, None)
-        problems = validate(work)
+        suffixes = [int(i[1:]) for i in list(work.nodes) + [l.id for l in work.links]
+                    + [a.id for a in work.alternates] if re.fullmatch(r"[nla]\d+", i)]
+        work.next_id = max([work.next_id] + [x + 1 for x in suffixes])
+        before = set(validate(current))
+        problems = [p for p in validate(work) if p not in before]
         if problems:
             raise StoryGraphError("story graph change refused: " + "; ".join(problems))
+        stack = _stack(current) + [current.revision]
+        work.extra[UNDO_STACK] = stack[-SNAPSHOT_LIMIT:]
         work.revision = current.revision + 1
         _commit(store, current, raw, work, effects)
         return work
 
 
-def undo(root, cfg) -> StoryGraph:
+def _stack(graph: StoryGraph) -> list:
+    raw = graph.extra.get(UNDO_STACK)
+    if not isinstance(raw, list):
+        return []
+    return [r for r in raw if isinstance(r, int) and not isinstance(r, bool) and r >= 0]
+
+
+def _owner_values_changed(current: StoryGraph, restored: StoryGraph) -> list:
+    """Owner-only values (state, selected, chosen) that a restore would change."""
+    changed = []
+    for nid, node in sorted(restored.nodes.items()):
+        now = current.nodes.get(nid)
+        if now is not None and (now.state != node.state or now.selected != node.selected):
+            changed.append(f"node {nid}")
+    now_groups = {a.id: a for a in current.alternates}
+    for group in restored.alternates:
+        now = now_groups.get(group.id)
+        if now is not None and now.chosen != group.chosen:
+            changed.append(f"alternate group {group.id}")
+    return changed
+
+
+def undo(root, cfg, *, actor="agent", expected_revision=None) -> StoryGraph:
     store = store_dir(root, cfg)
+    if expected_revision is not None and (isinstance(expected_revision, bool)
+                                          or not isinstance(expected_revision, int)):
+        raise StoryGraphError("expected_revision must be an integer or null")
     if not (store / "graph.json").exists():
         raise StoryGraphError("nothing to undo")
     with _locked(store):
         current, raw = _read_current(store)
-        cursor = current.extra.get(UNDO_CURSOR)
-        base = cursor if isinstance(cursor, int) and not isinstance(cursor, bool) else current.revision
-        target = base - 1
-        if target < 0:
+        if expected_revision is not None and expected_revision != current.revision:
+            raise StoryGraphConflict(
+                f"story graph is at revision {current.revision}, not {expected_revision}; "
+                f"reload and try again")
+        stack = _stack(current)
+        if not stack:
             raise StoryGraphError("nothing to undo")
+        target = stack[-1]
         snap = store / "snapshots" / f"{target}.json"
         if snap.is_symlink() or not snap.exists():
             raise StoryGraphError(f"snapshot for revision {target} is no longer available")
@@ -604,7 +723,13 @@ def undo(root, cfg) -> StoryGraph:
             restored = _parse(snap.read_bytes(), str(snap))
         except OSError as exc:
             raise StoryGraphError(f"{snap} is unreadable: {exc}") from exc
-        restored.extra[UNDO_CURSOR] = target
+        if actor != "owner":
+            changed = _owner_values_changed(current, restored)
+            if changed:
+                raise StoryGraphForbidden(
+                    "undo would change owner-only values (" + ", ".join(changed)
+                    + "); only the owner may undo that")
+        restored.extra[UNDO_STACK] = stack[:-1]
         restored.revision = current.revision + 1
         restored.next_id = max(restored.next_id, current.next_id)
         effects = [partial(_fx_remove, folder=n.folder)
@@ -613,6 +738,11 @@ def undo(root, cfg) -> StoryGraph:
                     for nid, n in sorted(restored.nodes.items()) if nid not in current.nodes]
         _commit(store, current, raw, restored, effects)
         return restored
+
+
+def last_warnings(root, cfg) -> list:
+    """Problems already present in the stored graph (it still loads and can be repaired)."""
+    return validate(load(root, cfg))
 
 
 # --------------------------------------------------------------------------- layout report
@@ -635,10 +765,14 @@ def layout_report(root, cfg) -> list:
             try:
                 path = _node_path(store, node.folder)
             except StoryGraphError as exc:
-                report.append({"kind": "bad-node-folder", "path": f"{node.id}: {exc}", "repaired": False})
+                log.warning("node %s: %s", node.id, exc)
+                report.append({"kind": "bad-node-folder", "path": str(node.folder), "repaired": False})
                 continue
             owned.add(path.name)
             nodes_root = store / "nodes"
+            if path.exists() and not path.is_dir():
+                report.append({"kind": "node-folder-is-file", "path": rel(path), "repaired": False})
+                continue
             if not path.exists():
                 renamed = []
                 if nodes_root.is_dir():

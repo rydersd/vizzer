@@ -384,6 +384,16 @@ def validate(graph: StoryGraph) -> list:
         if len(kinds) > 1:
             problems.append(f"id {i} is used by more than one of node, link, group "
                             f"({', '.join(kinds)})")
+    seen_folders = {}
+    for n in nodes.values():
+        parts = n.folder.split("/")
+        if not (len(parts) == 2 and parts[0] == "nodes" and parts[1] not in ("", ".", "..")
+                and "\\" not in parts[1] and "\x00" not in parts[1]):
+            problems.append(f"node {n.id} folder {n.folder!r} must be nodes/<name> with one path component")
+        elif n.folder in seen_folders:
+            problems.append(f"nodes {seen_folders[n.folder]} and {n.id} share folder {n.folder!r}")
+        else:
+            seen_folders[n.folder] = n.id
     ids = [i for i in nodes if _NODE_ID_RE.match(i)] \
         + [l.id for l in graph.links if _LINK_ID_RE.match(l.id)] \
         + [g.id for g in graph.alternates if _GROUP_ID_RE.match(g.id)]

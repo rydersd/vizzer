@@ -12,7 +12,7 @@ from vizzer.story_graph_model import (
 
 def _node(nid, level, parent=None, order=0, **kw):
     d = {"id": nid, "level": level, "title": nid, "parent": parent, "order": order,
-         "state": "proposed", "wiki_state": None, "folder": nid, "lanes": {},
+         "state": "proposed", "wiki_state": None, "folder": f"nodes/{nid}", "lanes": {},
          "selected": [], "origins": []}
     d.update(kw)
     return d
@@ -446,3 +446,18 @@ def test_duplicate_and_colliding_ids_are_reported():
     assert any("duplicate alternate group id" in p and "a0001" in p for p in text)
     assert any("n0002" in p and "more than one" in p for p in text)
     assert any("l0001" in p and "more than one" in p for p in text)
+
+
+def test_folder_must_be_nodes_slash_one_component():
+    for bad in ("n0001", "nodes", "nodes/", "nodes/../x", "nodes/./x", "nodes/a/b", "/etc/x",
+                "../nodes/x", "nodes\\x", ""):
+        g = _graph(_node("n0001", "movement", folder=bad))
+        assert any("n0001" in p and "folder" in p for p in validate(g)), bad
+    assert validate(_graph(_node("n0001", "movement", folder="nodes/n0001-act one"))) == []
+
+
+def test_two_nodes_may_not_share_a_folder():
+    g = _graph(_node("n0001", "movement", folder="nodes/same"),
+               _node("n0002", "movement", folder="nodes/same"))
+    problems = validate(g)
+    assert any("n0001" in p and "n0002" in p and "folder" in p for p in problems)
