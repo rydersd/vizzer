@@ -27,6 +27,7 @@ except ImportError:  # pragma: no cover - Windows fallback
 
 from .story_edits import read_edit, save_edit, StoryEditConflict
 from .adapters import get_adapters
+from . import story_graph_model, story_graph_store
 from . import (
     RenderIdError, __version__, process_render_id, process_render_id_reason,
     read_marker, render_id,
@@ -1793,7 +1794,7 @@ def _structural_graph(data: dict) -> dict:
     return structural
 
 
-def _check(root: Path, structural: bool) -> int:
+def _check_core(root: Path, structural: bool) -> int:
     # Normalize once: render/output helpers may return resolved paths, and a
     # documented relative `--root .` must compare in the same coordinate
     # system instead of crashing in Path.relative_to.
@@ -2338,6 +2339,61 @@ def _journal_owner_decisions(root: Path, args: argparse.Namespace) -> int:
         return 0
 
 
+def _check(root: Path, structural: bool) -> int:
+    code = _check_core(root, structural)
+    try:
+        cfg = Config.load(Path(root))
+    except (ConfigError, OSError, UnicodeError):
+        return code  # _check_core already reported the configuration problem
+    if not story_graph_store.enabled(cfg):
+        return code
+    return code or _story_check(Path(root), cfg)
+
+
+def _story_check(root: Path, cfg: Config) -> int:
+    try:
+        report = story_graph_store.layout_report(root, cfg)
+        problems = story_graph_model.validate(story_graph_store.load(root, cfg))
+    except story_graph_store.StoryGraphError as exc:
+        print(f"check: story graph: {exc}")
+        return 2
+    failed = False
+    for entry in report:
+        state = "repaired" if entry["repaired"] else "NOT repaired"
+        print(f"check: story graph: {entry['kind']}: {entry['path']} ({state})")
+        failed = failed or not entry["repaired"]
+    for problem in problems:
+        print(f"check: story graph: {problem}")
+        failed = True
+    return 1 if failed else 0
+
+
+def _story(root: Path, args: argparse.Namespace) -> int:
+    cfg = _load_config(root, "story")
+    if cfg is None:
+        return 2
+    if not story_graph_store.enabled(cfg):
+        print("story graph is not configured", file=sys.stderr)
+        return 2
+    try:
+        if args.story_action == "apply":
+            request = _read_request_file(args.file, "story apply")
+            graph = story_graph_store.apply(
+                root, cfg, request.get("ops"), actor="agent",
+                expected_revision=request.get("expected_revision"),
+            )
+        else:
+            graph = story_graph_store.undo(root, cfg)
+    except story_graph_store.StoryGraphConflict as exc:
+        print(f"story: {exc}", file=sys.stderr)
+        return 3
+    except (story_graph_store.StoryGraphError, WorkstreamError) as exc:
+        print(f"story: {exc}", file=sys.stderr)
+        return 2
+    print(f"story graph revision {graph.revision}")
+    return 0
+
+
 def _read_request_file(path: str, subject: str) -> dict:
     try:
         value = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -2755,6 +2811,17 @@ def _parser() -> argparse.ArgumentParser:
     review_record.add_argument("--file", required=True)
     review_record.add_argument("--expected-revision", type=int, required=True)
     review_record.set_defaults(handler=lambda args: _reviews(Path(args.root), args))
+
+    story = subparsers.add_parser("story", help="edit the story graph")
+    story_subparsers = story.add_subparsers(dest="story_action", required=True)
+    story_apply = story_subparsers.add_parser(
+        "apply", help="apply a JSON request of story graph operations"
+    )
+    story_apply.add_argument("--file", required=True)
+    story_undo = story_subparsers.add_parser("undo", help="undo the last story graph change")
+    for story_command in (story_apply, story_undo):
+        story_command.add_argument("--root", default=".")
+        story_command.set_defaults(handler=lambda args: _story(Path(args.root), args))
 
     configure = subparsers.add_parser(
         "configure", help="grill project source roles and write vizzer.toml"
