@@ -2410,7 +2410,7 @@ def _story(root: Path, args: argparse.Namespace) -> int:
         print("story graph is not configured", file=sys.stderr)
         return 2
     if args.story_action == "seed":
-        return _story_seed(root, cfg, args.dry_run)
+        return _story_seed(root, cfg, args.dry_run, args.heal)
     if args.story_action == "summaries":
         return _story_summaries(root, cfg, args)
     try:
@@ -2457,9 +2457,9 @@ def _story_summaries(root: Path, cfg: Config, args: argparse.Namespace) -> int:
     return 2 if rejected else 0
 
 
-def _story_seed(root: Path, cfg: Config, dry_run: bool) -> int:
+def _story_seed(root: Path, cfg: Config, dry_run: bool, heal: bool = False) -> int:
     try:
-        report = story_graph_seed.seed(root, cfg, dry_run=dry_run)
+        report = story_graph_seed.seed(root, cfg, dry_run=dry_run, heal=heal)
     except story_graph_store.StoryGraphConflict as exc:
         print(f"story: {exc}", file=sys.stderr)
         return 3
@@ -2477,6 +2477,10 @@ def _story_seed(root: Path, cfg: Config, dry_run: bool) -> int:
         print(f"changed since copied: {path}")
     for line in report.skipped:
         print(f"skipped: {line}")
+    for line in report.missing:
+        print(line)
+    for line in report.restored:
+        print(f"restored: {line}")
     for failure in report.copy_errors:
         print(f"copy failed: {failure}")
     if dry_run:
@@ -2913,6 +2917,8 @@ def _parser() -> argparse.ArgumentParser:
         "seed", help="copy the project's existing story content into the story graph"
     )
     story_seed.add_argument("--dry-run", action="store_true")
+    story_seed.add_argument("--heal", action="store_true",
+                            help="also restore copies the owner moved or renamed")
     story_summaries = story_subparsers.add_parser(
         "summaries", help="list nodes needing a summary, or submit agent-written summaries"
     )

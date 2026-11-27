@@ -469,9 +469,10 @@ def test_duplicate_section_headings_have_distinct_origin_anchors(tmp_path):
               "\n".join(_texts(root, cfg, x, "images"))][0]
     target = root / PROMPTS / "crossing-package.md"
     target.write_text(target.read_text().replace("Storyboard other.", "Storyboard changed."))
-    (flagged,) = seeder.changed_originals(root, cfg)
-    assert flagged["node"] == second.id
-    pulled = seeder.pull_original(root, cfg, second.id, flagged["file"])
+    flagged = seeder.changed_originals(root, cfg)
+    assert {f["node"] for f in flagged} == {second.id}
+    pulled = seeder.pull_original(root, cfg, second.id, next(
+        f["file"] for f in flagged if f["file"].startswith("images/")))
     assert "Storyboard changed." in pulled.read_text()
 
 
@@ -495,27 +496,38 @@ def test_invariants_after_seed_and_two_reseeds(tmp_path):
 
 
 def test_every_source_line_is_copied_into_some_node(tmp_path):
-    root, cfg, report, g = _seeded(tmp_path)
-    copied = set()
-    for p in (root / STORE / "nodes").rglob("*"):
-        if p.is_file():
-            copied.update(l.strip() for l in p.read_text(encoding="utf-8").splitlines())
+    root = _project(tmp_path)
+    pk = root / PROMPTS / "crossing-package.md"
+    pk.write_text(pk.read_text().replace("**Storyboard prompt**",
+                  "Paste this with the lamp reference attached and keep the ferryman out of frame:", 1))
+    outline = root / "wiki/story/outline.md"
+    outline.write_text(outline.read_text().replace(
+        "## Proposed audience assembly", "UNIQUE-PARA-UNDER-TABLE: movement two is told in flashback.\n\n"
+        "## Proposed audience assembly") + "\n### Movement 1 notes\n\nUNIQUE-OUTLINE-NOTE end of file.\n")
+    _scene_page(root, "wiki/story/extra.md",
+                "# Extra\n\nINTRO-TEXT-UNIQUE before.\n\n## Beats\n\n- First beat: one\n- Second beat: two\n\n"
+                "## Aftermath\n\nAFTERMATH-UNIQUE text.\n")
+    for d in ("a", "b"):
+        _scene_page(root, f"wiki/story/prompts/{d}/pkg.md",
+                    f"# Pkg {d}\n\nPREAMBLE-{d}\n\n## 1 — Shot {d}\n\n```\nprompt {d}\n```\n")
+    cfg = _cfg(beats=SEED["beats"] + ["wiki/story/extra.md#Beats"],
+               shots=["wiki/story/prompts/*", "wiki/story/prompts/*/pkg.md"])
+    seeder.seed(root, cfg)
+    blob = "\n".join(p.read_text(encoding="utf-8")
+                     for p in (root / STORE / "nodes").rglob("*") if p.is_file())
     fence = re.compile(r"^\s*(```|~~~)")
     heading = re.compile(r"^## (\d+|[A-Z]) — ")
     lost = []
     for src in sorted((root / "wiki/story").rglob("*")):
-        if not src.is_file() or src.name == "outline.md":
+        if not src.is_file():
             continue
         lines = src.read_text(encoding="utf-8").splitlines()
-        package = src.parent.name == "prompts" and src.suffix == ".md"
-        for i, line in enumerate(lines):
+        package = src.suffix == ".md" and "prompts" in src.parts
+        for line in lines:
             text = line.strip()
-            if not text or fence.match(line) or (package and heading.match(line)):
+            if not text or fence.match(line) or text.startswith("|") or (package and heading.match(line)):
                 continue
-            nxt = next((l for l in lines[i + 1:] if l.strip()), "")
-            if package and fence.match(nxt):
-                continue                      # label line: becomes the prompt file's name
-            if text not in copied:
+            if text not in blob:
                 lost.append((src.name, text))
     assert lost == []
 
@@ -561,6 +573,10 @@ def test_wiki_state_comes_only_from_explicit_markers(tmp_path):
     outline = root / "wiki/story/outline.md"
     outline.write_text(outline.read_text().replace("| Historical backstory, told later |",
                                                    "| Backstory; the gate stays open |"))
+    seeder.seed(root, cfg)
+    assert _node(store.load(root, cfg), "The Return").wiki_state is None
+    outline.write_text(outline.read_text().replace("| Backstory; the gate stays open |",
+                                                   "| Open; the gate stays open |"))
     seeder.seed(root, cfg)
     assert _node(store.load(root, cfg), "The Return").wiki_state == "open"
 
@@ -645,19 +661,23 @@ def test_bom_link_case_and_percent_encoding_and_linear_regexes(tmp_path):
         assert time.time() - start < 0.5, text[:4]
 
 
-def test_beats_page_that_is_not_a_scene_keeps_its_loose_text(tmp_path):
+def test_beats_page_that_is_not_a_scene_is_copied_whole_into_a_placeholder_scene(tmp_path):
     root = _project(tmp_path)
     _scene_page(root, "wiki/story/loose-beats.md",
                 "# Loose\n\n## Beats\n\nIntro before the first beat.\n\n### One\n\nFirst.\n\n"
-                "### Dialogue\n\nMARA: Between beats.\n\n### Two\n\nSecond.\n")
-    cfg = _cfg(movements=None, scenes=[], beats=["wiki/story/loose-beats.md#Beats"], shots=[])
-    seeder.seed(root, cfg)
+                "### Dialogue\n\nMARA: Between beats.\n\n### Two\n\nSecond.\n\n## Aftermath\n\nAFTER-TEXT.\n")
+    cfg = _cfg(movements=None, scenes=[], beats=["wiki/story/loose-beats.md#Beats",
+                                                  "wiki/story/loose-beats.md#Aftermath"], shots=[])
+    report = seeder.seed(root, cfg)
     g = store.load(root, cfg)
-    one = _node(g, "One")
-    assert one.parent is None
-    story = "\n".join(_texts(root, cfg, one, "story"))
-    script = "\n".join(_texts(root, cfg, one, "script"))
-    assert "Intro before the first beat." in story and "MARA: Between beats." in script
+    scene = g.nodes[_node(g, "One").parent]
+    assert (scene.title, scene.level) == ("Loose", "scene") and report.placeholders == ["Loose"]
+    assert g.nodes[_node(g, "Two").parent] is scene or _node(g, "Two").parent == scene.id
+    story = "\n".join(_texts(root, cfg, scene, "story"))
+    script = "\n".join(_texts(root, cfg, scene, "script"))
+    assert "Intro before the first beat." in story and "AFTER-TEXT." in story
+    assert "MARA: Between beats." in script
+    assert len([n for n in g.nodes.values() if n.level == "scene"]) == 1
     assert seeder.seed(root, cfg).created == 0
 
 
@@ -674,3 +694,130 @@ def test_section_prose_is_copied_to_the_shot_story(tmp_path):
     assert "Keep the fog low" in "\n".join(_texts(root, cfg, shot, "story"))
     holder = g.nodes[g.nodes[shot.parent].parent]
     assert "Prompts for the crossing sequence." in "\n".join(_texts(root, cfg, holder, "story"))
+
+
+def test_missing_copies_are_only_reported_unless_the_node_has_none_left(tmp_path):
+    root, cfg, report, g = _seeded(tmp_path)
+    node = _node(g, "Opening scene")
+    d = store.node_dir(root, cfg, node)
+    os.rename(d / "story/opening-scene.md", d / "story/my-edited-scene.md")
+    before = sorted(p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file())
+    report = seeder.seed(root, cfg)
+    assert report.copied == 0 and report.restored == []
+    assert f"missing copy (not restored): {node.id} story/opening-scene.md" in report.missing
+    assert sorted(p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file()) == before
+    code, out, err = _run("story", "seed", "--root", str(root))
+    assert code == 0 and "missing copy (not restored):" in out and "restored:" not in out
+    code, out, err = _run("story", "seed", "--root", str(root), "--heal")
+    assert code == 0 and f"restored: {node.id} story/opening-scene.md" in out
+    assert (d / "story/opening-scene.md").is_file() and (d / "story/my-edited-scene.md").is_file()
+    assert seeder.seed(root, cfg).missing == []
+
+
+def test_a_node_whose_files_were_all_renamed_is_not_healed(tmp_path):
+    root, cfg, report, g = _seeded(tmp_path)
+    node = _node(g, "Opening scene")
+    d = store.node_dir(root, cfg, node)
+    os.rename(d / "story/opening-scene.md", d / "story/mine.md")
+    for p in list((d / "script").iterdir()):
+        os.rename(p, d / "notes" / p.name)
+    before = sorted(p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file())
+    report = seeder.seed(root, cfg)
+    assert report.copied == 0 and report.restored == []
+    assert any(f"{node.id} story/opening-scene.md" in line for line in report.missing)
+    assert sorted(p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file()) == before
+    for p in d.rglob("*"):
+        if p.is_file():
+            p.unlink()
+    assert seeder.seed(root, cfg).copied == 2
+
+
+def test_a_write_that_fails_partway_leaves_no_file_behind(tmp_path):
+    folder = tmp_path / "node"
+    folder.mkdir()
+    (folder / "keep.txt").write_text("x")
+    real = os.fsync
+
+    def boom(fd):
+        raise OSError("interrupted")
+
+    os.fsync = boom
+    try:
+        try:
+            seeder._write(folder, "a.md", b"data")
+            raise AssertionError("write should have failed")
+        except OSError as exc:
+            assert "interrupted" in str(exc)
+    finally:
+        os.fsync = real
+    assert [p.name for p in folder.iterdir()] == ["keep.txt"]
+    assert seeder._write(folder, "a.md", b"data") == "a.md"
+    assert seeder._write(folder, "a.md", b"more") == "a-2.md"
+    assert sorted(p.name for p in folder.iterdir()) == ["a-2.md", "a.md", "keep.txt"]
+    assert (folder / "a.md").stat().st_mode & 0o777 == 0o644
+
+
+def test_prompt_labels_outline_notes_and_same_stem_packages(tmp_path):
+    root = _project(tmp_path)
+    for d in ("a", "b"):
+        _scene_page(root, f"wiki/story/prompts/{d}/pkg.md",
+                    f"# Pkg {d}\n\nPREAMBLE-{d}\n\n## 1 — Shot {d}\n\n```\nprompt {d}\n```\n")
+    cfg = _cfg(shots=["wiki/story/prompts/*", "wiki/story/prompts/*/pkg.md"])
+    seeder.seed(root, cfg)
+    g = store.load(root, cfg)
+    shot = _node(g, "1 — Boarding the ferry")
+    labels = "\n".join(_texts(root, cfg, shot, "notes"))
+    assert "storyboard-prompt.txt: **Storyboard prompt**" in labels
+    assert "graphic-novel-page-prompt.txt: **Graphic-novel page prompt**" in labels
+    first = _node(g, "The Lamplighter Leaves")
+    note = "\n".join(_texts(root, cfg, first, "notes"))
+    assert "# Lantern Road outline" in note and "Fictional test project" in note
+    last = _node(g, "The Return")
+    assert "Proposed audience assembly" in "\n".join(_texts(root, cfg, last, "notes"))
+    scenes = [n for n in g.nodes.values() if n.title == "pkg" and n.level == "scene"]
+    assert len(scenes) == 2
+    for letter in "ab":
+        shot_b = _node(g, f"1 — Shot {letter}")
+        holder = g.nodes[g.nodes[shot_b.parent].parent]
+        assert f"PREAMBLE-{letter}" in "\n".join(_texts(root, cfg, holder, "story"))
+        other = "b" if letter == "a" else "a"
+        assert f"PREAMBLE-{other}" not in "\n".join(_texts(root, cfg, holder, "story"))
+
+
+def test_unmatched_patterns_are_listed_and_globs_use_the_real_case(tmp_path):
+    root = _project(tmp_path)
+    cfg = _cfg(scenes=["Wiki/Story/opening-scene.md", "wiki/story/sectionz/*/README.md",
+                       "wiki/STORY/sections/*/readme.md"])
+    report = seeder.seed(root, cfg)
+    assert "pattern matched no files: wiki/story/sectionz/*/README.md" in report.skipped
+    assert not any("opening-scene" in line or "STORY/sections" in line for line in report.skipped)
+    g = store.load(root, cfg)
+    assert _node(g, "Opening scene").origins[0].path == "wiki/story/opening-scene.md"
+    assert {"Harbour", "Crossing", "Kiln", "Dock"} <= {n.title for n in g.nodes.values()}
+
+
+def test_wiki_state_must_be_the_first_word_after_the_marker(tmp_path):
+    root, cfg = _project(tmp_path), _cfg()
+    page = root / "wiki/story/sections/dock/README.md"
+    for text, want in (("# Dock\n\nStatus: not yet open to change.\n", None),
+                       ("# Dock\n\nState: the quay at dusk, open water.\n", None),
+                       ("# Dock\n\n**Status:** Proposed; maybe open\n", "proposed"),
+                       ("# Dock\n\nSTATUS: Owner established\n", "owner-established"),
+                       ("# Dock\n\nStatus: open\n", "open")):
+        page.write_text(text)
+        seeder.seed(root, cfg)
+        assert _node(store.load(root, cfg), "Dock").wiki_state == want, text
+
+
+def test_decomposed_unicode_links_and_paths_match(tmp_path):
+    import unicodedata
+    root, cfg = _project(tmp_path), _cfg()
+    nfc, nfd = unicodedata.normalize("NFC", "Café"), unicodedata.normalize("NFD", "Café")
+    assert nfc != nfd
+    _scene_page(root, f"wiki/story/sections/{nfd}/README.md", "# Cafe scene\n")
+    outline = root / "wiki/story/outline.md"
+    outline.write_text(outline.read_text().replace(
+        "[Crossing](sections/crossing/)", f"[Crossing](sections/crossing/), [C](sections/{nfc}/README.md)"))
+    seeder.seed(root, cfg)
+    g = store.load(root, cfg)
+    assert _node(g, "Cafe scene").parent == _node(g, "The Crossing").id

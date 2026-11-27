@@ -77,8 +77,9 @@ Heuristics (everything beyond the plan's pinned rules; kept deliberately simple)
   recorded are added, each as a parentless node (a new movement is simply appended).
   Nothing is moved, renamed, relinked or deleted, and ``state`` is never written.
   ``wiki_state`` follows the source's current marker. A recorded copy whose file is
-  missing from its node folder is copied again when its unit still hashes the same;
-  otherwise it shows up in ``changed_originals``.
+  missing from its node folder is copied again only when the node's content folders
+  hold no files at all (an interrupted seed) or ``heal`` is set, and its unit still hashes
+  the same; otherwise it is listed in ``missing``.
 * Placement by links: a scene page, or a named prompt package, that no outline row
   links takes the movement of the first already-placed scene whose text links to it
   (breadth-first from the placed scenes, in outline order). A package placeholder
@@ -91,11 +92,14 @@ the node folders after it succeeds; a copy that fails is reported in
 """
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import logging
 import os
 import posixpath
 import re
+import tempfile
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -122,6 +126,8 @@ class SeedReport:
     placeholders: list = field(default_factory=list)
     copy_errors: list = field(default_factory=list)
     skipped: list = field(default_factory=list)
+    missing: list = field(default_factory=list)
+    restored: list = field(default_factory=list)
 
 
 # --------------------------------------------------------------------------- markdown
@@ -129,7 +135,8 @@ class SeedReport:
 _FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
 _HEAD_RE = re.compile(r"^(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$")
 _SCRIPT_RE = re.compile(r"\b(?:dialogue|script)s?\b", re.I)
-_STATE_RE = re.compile(r"(?<![\w-])(owner[- ]established|proposed|historical|open)(?![\w-])", re.I)
+_STATE_RE = re.compile(
+    r"^[\s*_`\"'(\[]*(owner[- ]established|proposed|historical|open)(?![\w-])", re.I)
 _STATUS_RE = re.compile(
     r"^\s*(?:\*\*|__)?(?:status|state)\s*(?::\s*(?:\*\*|__)|(?:\*\*|__)\s*:|:)\s*(.*)$", re.I)
 _SEP_RE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
@@ -187,6 +194,11 @@ def _plain(text: str) -> str:
 
 def _norm(text: str) -> str:
     return _plain(text).casefold()
+
+
+def _cf(text: str) -> str:
+    """Comparison form of a path or name: NFC, case-folded."""
+    return unicodedata.normalize("NFC", text).casefold()
 
 
 def _h(lines) -> str:
@@ -360,7 +372,8 @@ def _fenced(lines, first_label=""):
 
 
 def _state_of(text: str):
-    m = _STATE_RE.search(text)
+    """The state word that is the first token of ``text``, or None."""
+    m = _STATE_RE.match(text)
     if not m:
         return None
     word = m.group(1).lower().replace(" ", "-")
@@ -387,7 +400,7 @@ def _links(text: str, page: str) -> list:
         target = unquote(target.split("#", 1)[0])
         if not target or target.startswith("/") or re.match(r"^[a-z][a-z0-9+.-]*:", target, re.I):
             continue
-        out[posixpath.normpath(posixpath.join(posixpath.dirname(page), target)).casefold()] = None
+        out[_cf(posixpath.normpath(posixpath.join(posixpath.dirname(page), target)))] = None
     return list(out)
 
 
@@ -419,24 +432,25 @@ class _P:
     ref: str | None = None
     new: bool = True
     id: str | None = None
-    seen: set = field(default_factory=set)
+    seen: dict = field(default_factory=dict)
     names: set = field(default_factory=set)
 
     def add(self, folder, name, text, path, anchor, sha, data=None):
         digest = hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
         if digest in self.seen:
             self.dups += 1
-            return
-        self.seen.add(digest)
+            return self.seen[digest]
         stem, ext = os.path.splitext(name)
         n, cand = 1, name
         while (folder, cand) in self.names:
             n += 1
             cand = f"{stem}-{n}{ext}"
         self.names.add((folder, cand))
+        self.seen[digest] = cand
         if data is None:
             data = (text if text.endswith("\n") else text + "\n").encode("utf-8")
         self.copies.append(_Copy(folder, cand, data, path, anchor, sha))
+        return cand
 
     def ensure_key(self, name, text, sha):
         """Make sure an origin with this unit's own ``(path, anchor)`` exists."""
@@ -460,7 +474,7 @@ class _Source:
     def __init__(self, root, cfg):
         self.root = Path(root).resolve()
         rel = store.store_dir(root, cfg).relative_to(self.root)
-        self.skip = [tuple(p.casefold() for p in rel.parts), ("vizzer",)]
+        self.skip = [tuple(_cf(p) for p in rel.parts), ("vizzer",)]
         self.cache = {}
         self.used = set()
         self.skipped = []
@@ -471,7 +485,7 @@ class _Source:
             self.skipped.append(line)
 
     def excluded(self, rel: str) -> bool:
-        parts = tuple(p.casefold() for p in rel.split("/"))
+        parts = tuple(_cf(p) for p in rel.split("/"))
         return any(parts[:len(s)] == s for s in self.skip)
 
     @staticmethod
@@ -495,7 +509,7 @@ class _Source:
             except OSError:
                 names = []
             match = comp if comp in names else next(
-                (n for n in sorted(names) if n.casefold() == comp.casefold()), None)
+                (n for n in sorted(names) if _cf(n) == _cf(comp)), None)
             if match is None:
                 self.note(spec_path, "not found")
                 return None
@@ -506,14 +520,43 @@ class _Source:
             parts.append(match)
         return "/".join(parts)
 
+    def _walk(self, base: Path, parts: list):
+        """Paths under ``base`` matching ``parts``; names compare NFC and case-insensitively."""
+        if not parts:
+            yield base
+            return
+        head, rest = parts[0], parts[1:]
+        try:
+            names = sorted(os.listdir(base))
+        except OSError:
+            return
+        if head == "**":
+            yield from self._walk(base, rest)
+            for name in names:
+                child = base / name
+                rel = child.relative_to(self.root).as_posix()
+                if child.is_dir() and not child.is_symlink() and not self.excluded(rel) and name != ".git":
+                    yield from self._walk(child, parts)
+            return
+        want = _cf(head)
+        for name in names:
+            if fnmatch.fnmatchcase(_cf(name), want):
+                child = base / name
+                if not rest:
+                    yield child
+                elif child.is_dir():
+                    yield from self._walk(child, rest)
+
     def glob(self, pattern):
         pattern = str(pattern)
         if not pattern.strip() or Path(pattern).is_absolute() or ".." in Path(pattern).parts:
             raise store.StoryGraphError(f"seed pattern {pattern!r} must be relative to the project")
-        try:
-            hits = sorted(self.root.glob(pattern))
-        except (NotImplementedError, ValueError) as exc:
-            raise store.StoryGraphError(f"seed pattern {pattern!r} is not usable: {exc}") from exc
+        parts = [p for p in pattern.replace("\\", "/").split("/") if p not in ("", ".")]
+        hits = sorted(set(self._walk(self.root, parts)))
+        if not hits:
+            line = f"pattern matched no files: {pattern}"
+            if line not in self.skipped:
+                self.skipped.append(line)
         out = []
         for p in hits:
             if p.suffix.lower() not in TEXT_SUFFIXES:
@@ -524,8 +567,8 @@ class _Source:
                 continue
             if self.junk(rel) or self.excluded(rel):
                 continue
-            parts = Path(rel).parts
-            if any(self.root.joinpath(*parts[:k]).is_symlink() for k in range(1, len(parts) + 1)):
+            rparts = Path(rel).parts
+            if any(self.root.joinpath(*rparts[:k]).is_symlink() for k in range(1, len(rparts) + 1)):
                 self.note(rel, "is a symlink or inside a symlinked folder")
                 continue
             if not p.is_file():
@@ -585,7 +628,7 @@ def _split_spec(spec: str):
 
 
 def _section_body(src: _Source, spec: str):
-    """(path, heading, body lines, heading level) or None."""
+    """(path, heading, body lines, heading level, offset of body in the page) or None."""
     raw, head = _split_spec(spec)
     path = src.resolve(raw)
     page = src.read(path) if path else None
@@ -593,34 +636,49 @@ def _section_body(src: _Source, spec: str):
         return None
     lines = page[0].splitlines()
     if not head:
-        return path, head, lines, 0
+        return path, head, lines, 0, 0
     found = _find_section(lines, head)
     if found is None:
         src.note(path, f"heading {head!r} not found")
         return None
     start, end, level = found
-    return path, head, lines[start + 1:end], level
+    return path, head, lines[start + 1:end], level, start + 1
 
 
 def _plan_movements(src: _Source, spec):
     got = _section_body(src, spec)
     if got is None:
         return []
-    path, head, body, _ = got
+    path, head, body, _, offset = got
+    page_lines = src.read(path)[0].splitlines()
     header, rows = _table(body)
     state_col = next((i for i, h in enumerate(header)
                       if re.search(r"status|state|development", _plain(h), re.I)), None)
-    out = []
-    for _, line, cells in rows:
+    out, row_of = [], {}
+    for idx, line, cells in rows:
         title = _plain(cells[1] if len(cells) > 1 else cells[0]) if cells else ""
         if not title:
             continue
         p = _P("movement", title, key=(path, src.anchor(path, f"{head} > {title}")))
+        row_of[offset + idx] = p
         p.links = set(_links(line, path))
         if state_col is not None and state_col < len(cells):
             p.wiki_state = _state_of(cells[state_col])
         p.add("story", "outline.md", line.strip(), path, p.key[1], _h(line))
         out.append(p)
+    if out:
+        first = rows[0][0] + offset
+        table = {first - 2, first - 1} | {offset + idx for idx, _, _ in rows}
+        notes, owner = {id(m): [] for m in out}, out[0]
+        for i, line in enumerate(page_lines):
+            if i in table:
+                owner = row_of.get(i, owner)
+            else:
+                notes[id(owner)].append(line)
+        for m in out:
+            text = "\n".join(notes[id(m)])
+            if text.strip():
+                m.add("notes", "outline-notes.md", text, path, m.key[1], _h(text))
     return out
 
 
@@ -660,9 +718,9 @@ def _plan_scenes(src: _Source, patterns, movements):
             _copy_with_script(src, p, lines, base, rel, p.key[1], sha, whole=data)
             p.ensure_key(base, text, sha)
             p.wiki_state = _marker_state(lines)
-            folder = posixpath.dirname(rel).casefold()
+            folder = _cf(posixpath.dirname(rel))
             for m in movements:
-                if rel.casefold() in m.links or (index and folder in m.links):
+                if _cf(rel) in m.links or (index and folder in m.links):
                     _link(m, p)
                     break
             out.append(p)
@@ -670,34 +728,36 @@ def _plan_scenes(src: _Source, patterns, movements):
 
 
 def _plan_beats(src: _Source, specs, scenes):
-    out = []
+    """(beats, placeholder scenes for beats pages that are not scenes, their titles)."""
+    out, holders, titles, extra = [], [], [], {}
     for spec in specs:
         got = _section_body(src, spec)
         if got is None:
             continue
-        path, head, body, level = got
-        scene = next((s for s in scenes if s.key[0] == path), None)
-        units = _beat_units(body, level)
-        made = []
-        for title, lines, _, _ in units:
+        path, head, body, level, _ = got
+        scene = next((s for s in scenes if s.key[0] == path), None) or extra.get(path)
+        if scene is None:
+            text, sha, data = src.read(path)
+            lines = text.splitlines()
+            base = posixpath.basename(path)
+            h1 = next((t for _, lv, t in _headings(lines) if lv == 1), "")
+            scene = _P("scene", h1 or _humanize(posixpath.splitext(base)[0]),
+                       key=(path, src.anchor(path, "")), placeholder=True, source=path)
+            _copy_with_script(src, scene, lines, base, path, scene.key[1], sha, whole=data)
+            scene.ensure_key(base, text, sha)
+            scene.wiki_state = _marker_state(lines)
+            extra[path] = scene
+            holders.append(scene)
+            titles.append(scene.title)
+        for title, lines, _, _ in _beat_units(body, level):
             p = _P("beat", title, key=(path, src.anchor(path, f"{head} > {title}")))
             name = store.slug(title) + ".md"
             _copy_with_script(src, p, lines, name, path, p.key[1], _h(lines))
             p.ensure_key(name, "\n".join(lines), _h(lines))
             p.wiki_state = _marker_state(lines)
-            if scene is not None:
-                _link(scene, p)
-            made.append(p)
+            _link(scene, p)
             out.append(p)
-        if scene is None and made:
-            covered = set()
-            for _, _, a, b in units:
-                covered.update(range(a, b))
-            loose = [l for j, l in enumerate(body) if j not in covered]
-            first = made[0]
-            if any(l.strip() for l in loose):
-                _copy_with_script(src, first, loose, "context.md", path, first.key[1], _h(loose))
-    return out
+    return out, holders, titles
 
 
 def _plan_shots(src: _Source, patterns, beats):
@@ -705,7 +765,7 @@ def _plan_shots(src: _Source, patterns, beats):
     for pattern in patterns:
         files += [r for r in src.glob(pattern) if r not in files]
     groups = {}          # group key -> [(shot, rest-of-stem)]
-    preambles = {}       # package stem -> (path, lines)
+    preambles = {}       # package path -> (path, lines)
     alternates = []
     for rel in files:
         page = src.read(rel)
@@ -735,9 +795,14 @@ def _plan_shots(src: _Source, patterns, beats):
                 anchor, unit = p.key[1], _h(sec)
                 blocks, prose = _fenced(sec[1:], first_label=sec[0].lstrip("#").strip())
                 p.wiki_state = _marker_state(prose)
+                labels = []
                 for n, (label, body) in enumerate(blocks, 1):
                     name = (store.slug(_plain(label)) if label.strip() else f"prompt-{n}") + ".txt"
-                    p.add("images", name, body, rel, anchor, unit)
+                    made = p.add("images", name, body, rel, anchor, unit)
+                    if label.strip() and label.strip() != sec[0].lstrip("#").strip():
+                        labels.append(f"{made}: {label.strip()}")
+                if labels:
+                    p.add("notes", "prompt-labels.md", "\n".join(labels), rel, anchor, unit)
                 if not blocks:
                     p.add("images", store.slug(t) + ".md", "\n".join(sec), rel, anchor, unit)
                 elif any(l.strip() for l in prose):
@@ -748,8 +813,8 @@ def _plan_shots(src: _Source, patterns, beats):
                     alternates.append(shots)
                 loose = [l for j, l in enumerate(lines) if j not in covered]
                 if any(l.strip() for l in loose):
-                    preambles[stem] = (rel, loose)
-                groups.setdefault(("pkg", stem), []).extend((s, None) for s in shots)
+                    preambles[rel] = (rel, loose)
+                groups.setdefault(("pkg", rel), []).extend((s, None) for s in shots)
                 continue
         p = _P("shot", _humanize(stem), key=(rel, src.anchor(rel, "")))
         if rel.lower().endswith(".md"):
@@ -759,7 +824,7 @@ def _plan_shots(src: _Source, patterns, beats):
         if m:
             groups.setdefault(("num", int(m.group(1))), []).append((p, m.group(3)))
         else:
-            groups.setdefault(("file", stem), []).append((p, stem))
+            groups.setdefault(("file", rel), []).append((p, stem))
     by_slug = {}
     for b in beats:
         by_slug.setdefault(store.slug(b.title), b)
@@ -777,7 +842,7 @@ def _plan_shots(src: _Source, patterns, beats):
                     shared = _placeholder(NUMBERED_PLACEHOLDER, holders, placeholders)
                 beat = shared
             else:
-                beat = _placeholder(_humanize(name), holders, placeholders, members[0][0].key[0])
+                beat = _placeholder(_humanize(posixpath.splitext(posixpath.basename(name))[0]), holders, placeholders, members[0][0].key[0])
                 if kind == "pkg" and name in preambles:
                     rel, loose = preambles[name]
                     scene = beat.parent
@@ -802,12 +867,12 @@ def _placeholder(title, holders, placeholders, source=None):
 def _place_by_links(src: _Source, movements, scenes, holders) -> None:
     """Parent unplaced scenes and package placeholders under the movement of a placed page
     that links to them (breadth-first, outline order)."""
-    by_rel = {s.key[0].casefold(): s for s in scenes}
+    by_rel = {_cf(s.key[0]): s for s in scenes}
     by_dir = {}
     for s in scenes:
         stem = posixpath.splitext(posixpath.basename(s.key[0]))[0].lower()
         if stem in ("readme", "index"):
-            by_dir.setdefault(posixpath.dirname(s.key[0]).casefold(), s)
+            by_dir.setdefault(_cf(posixpath.dirname(s.key[0])), s)
     linkers = {}
     queue = [s for m in movements for s in m.children if s.level == "scene"]
     seen = 0
@@ -823,7 +888,7 @@ def _place_by_links(src: _Source, movements, scenes, holders) -> None:
                 queue.append(cand)
     for h in holders:
         if h.source is not None and h.parent is None:
-            page = linkers.get(h.source.casefold())
+            page = linkers.get(_cf(h.source))
             if page is not None:
                 _link(page.parent, h)
 
@@ -855,11 +920,12 @@ def _plan_units(root, cfg):
     for spec in _as_list(opts.get("movements")):
         movements += _plan_movements(src, spec)
     scenes = _plan_scenes(src, _as_list(opts.get("scenes")), movements)
-    beats = _plan_beats(src, _as_list(opts.get("beats")), scenes)
-    holders, placeholders, alternates = _plan_shots(src, _as_list(opts.get("shots")), beats)
+    beats, beat_holders, beat_titles = _plan_beats(src, _as_list(opts.get("beats")), scenes)
+    shot_holders, shot_titles, alternates = _plan_shots(src, _as_list(opts.get("shots")), beats)
+    holders, placeholders = beat_holders + shot_holders, beat_titles + shot_titles
     _place_by_links(src, movements, scenes, holders)
     roots = (movements + [s for s in scenes if s.parent is None]
-             + [b for b in beats if b.parent is None] + [h for h in holders if h.parent is None])
+             + [h for h in holders if h.parent is None])
     return roots, alternates, placeholders, src.skipped
 
 
@@ -932,54 +998,75 @@ def _tree(plan: _Plan) -> str:
 # --------------------------------------------------------------------------- execution
 
 def _write(folder: Path, name: str, data: bytes) -> str:
+    """Write ``data`` under a free name: temp file, fsync, hard link to the final name."""
     if folder.is_symlink() or not folder.is_dir():
         raise store.StoryGraphError(f"{folder} is not a node folder")
     stem, ext = os.path.splitext(name)
-    n, cand = 1, name
-    while True:
-        try:
-            fd = os.open(folder / cand, os.O_WRONLY | os.O_CREAT | os.O_EXCL
-                         | getattr(os, "O_NOFOLLOW", 0), 0o644)
-        except FileExistsError:
-            n += 1
-            cand = f"{stem}-{n}{ext}"
-            continue
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".tmp-")
+    try:
         with os.fdopen(fd, "wb") as stream:
+            os.fchmod(stream.fileno(), 0o644)
             stream.write(data)
-        return cand
+            stream.flush()
+            os.fsync(stream.fileno())
+        n, cand = 1, name
+        while True:
+            try:
+                os.link(tmp, folder / cand)
+                return cand
+            except FileExistsError:
+                n += 1
+                cand = f"{stem}-{n}{ext}"
+    finally:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
 
 
-def _heal_list(root, cfg, graph, copymap) -> list:
-    """[(node id, node, copy)] for recorded copies whose file is gone and whose unit is unchanged."""
-    out = []
+def _heal_list(root, cfg, graph, copymap, heal_all: bool):
+    """([(node id, node, copy)] to restore, ["missing copy (not restored): ..."] lines).
+
+    A node is restored automatically only when its content folders hold no files at all
+    (an interrupted seed); otherwise a missing file may be the owner's rename or move, so it
+    is only reported. ``heal_all`` restores every missing copy whose unit is unchanged.
+    """
+    out, missing = [], []
     for node in graph.nodes.values():
         try:
             folder = store.node_dir(root, cfg, node)
         except store.StoryGraphError:
             continue
+        present = any(f.is_file() for sub in ("story", "script", "images", "vo+sounds", "notes")
+                      if (folder / sub).is_dir() for f in (folder / sub).rglob("*"))
         for o in node.origins:
             if _UPDATED_RE.search(o.file) or os.path.lexists(folder / o.file):
                 continue
             sub, _, name = o.file.partition("/")
             c = copymap.get((o.path, o.anchor, sub, name))
-            if c is not None and c.sha == o.sha256:
+            if c is not None and c.sha == o.sha256 and (heal_all or not present):
                 out.append((node.id, node, c))
-    return out
+            else:
+                line = f"missing copy (not restored): {node.id} {o.file}"
+                if line not in missing:
+                    missing.append(line)
+    return out, missing
 
 
-def seed(root, cfg, *, dry_run: bool = False) -> SeedReport:
+def seed(root, cfg, *, dry_run: bool = False, heal: bool = False) -> SeedReport:
     root = Path(root)
     plan, graph = _plan(root, cfg)
     new = [p for p in _dfs(plan.roots) if p.new]
-    heal = _heal_list(root, cfg, graph, plan.copymap)
+    healing, missing = _heal_list(root, cfg, graph, plan.copymap, heal)
     report = SeedReport(
         created=len(new),
-        copied=sum(len(p.copies) for p in new) + len(heal),
+        copied=sum(len(p.copies) for p in new) + len(healing),
         duplicates_skipped=sum(p.dups for p in new),
         unplaced=sum(1 for p in new if p.parent is None and p.level != "movement"),
         tree=_tree(plan),
         placeholders=list(plan.placeholders),
         skipped=list(plan.skipped),
+        missing=missing,
     )
     if dry_run:
         report.changed_originals = _changed_paths(_changed(root, graph, plan.copymap))
@@ -1010,7 +1097,8 @@ def seed(root, cfg, *, dry_run: bool = False) -> SeedReport:
             raise store.StoryGraphError("story graph changed while seeding; run again")
         for p, nid in zip(new, ids):
             jobs += [(nid, result.nodes[nid], c) for c in p.copies]
-    jobs += heal
+    jobs += healing
+    healed = {(nid, c.folder, c.name) for nid, _, c in healing}
     renamed = []
     for nid, node, c in jobs:
         try:
@@ -1020,6 +1108,8 @@ def seed(root, cfg, *, dry_run: bool = False) -> SeedReport:
             report.copy_errors.append(f"{nid} {c.folder}/{c.name}: {exc}")
             continue
         report.copied += 1
+        if (nid, c.folder, c.name) in healed:
+            report.restored.append(f"{nid} {c.folder}/{written}")
         if written != c.name:
             renamed.append({"op": "add_origin", "id": nid, "file": f"{c.folder}/{written}",
                             "path": c.path, "anchor": c.anchor, "sha256": c.sha})
