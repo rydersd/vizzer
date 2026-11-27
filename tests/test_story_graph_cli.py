@@ -1,8 +1,11 @@
 import contextlib
 import io
 import json
+import os
 import shutil
 from pathlib import Path
+
+import pytest
 
 from vizzer.cli import main
 
@@ -117,3 +120,21 @@ def test_damaged_graph_fails_check_and_is_not_rewritten(tmp_path):
                           "--file", _ops_file(tmp_path, [_add("Second")], name="two.json"))
     assert code != 0 and err.strip()
     assert graph.read_bytes() == damaged
+
+
+def test_check_reports_unwritable_store_without_traceback(tmp_path):
+    if os.geteuid() == 0:
+        pytest.skip("root ignores file permissions")
+    repo = _project(tmp_path)
+    _synced(repo)
+    assert _run("story", "apply", "--root", str(repo), "--file", _ops_file(tmp_path, [_add()]))[0] == 0
+    store = repo / STORE
+    (store / ".lock").unlink()
+    store.chmod(0o555)
+    try:
+        code, out, err = _run("check", "--root", str(repo))
+    finally:
+        store.chmod(0o755)
+    assert code == 2
+    assert "check: story graph: " in out and "Permission denied" in out
+    assert "Traceback" not in out + err

@@ -27,7 +27,7 @@ except ImportError:  # pragma: no cover - Windows fallback
 
 from .story_edits import read_edit, save_edit, StoryEditConflict
 from .adapters import get_adapters
-from . import story_graph_model, story_graph_seed, story_graph_store
+from . import story_graph_model, story_graph_seed, story_graph_store, story_graph_summaries
 from . import (
     RenderIdError, __version__, process_render_id, process_render_id_reason,
     read_marker, render_id,
@@ -2354,7 +2354,7 @@ def _story_check(root: Path, cfg: Config) -> int:
     try:
         report = story_graph_store.layout_report(root, cfg)
         problems = story_graph_model.validate(story_graph_store.load(root, cfg))
-    except story_graph_store.StoryGraphError as exc:
+    except (story_graph_store.StoryGraphError, OSError) as exc:
         print(f"check: story graph: {exc}")
         return 2
     failed = False
@@ -2377,6 +2377,8 @@ def _story(root: Path, args: argparse.Namespace) -> int:
         return 2
     if args.story_action == "seed":
         return _story_seed(root, cfg, args.dry_run)
+    if args.story_action == "summaries":
+        return _story_summaries(root, cfg, args)
     try:
         if args.story_action == "apply":
             request = _read_request_file(args.file, "story apply")
@@ -2394,6 +2396,31 @@ def _story(root: Path, args: argparse.Namespace) -> int:
         return 2
     print(f"story graph revision {graph.revision}")
     return 0
+
+
+def _story_summaries(root: Path, cfg: Config, args: argparse.Namespace) -> int:
+    try:
+        if args.summaries_action == "pending":
+            print(json.dumps({"nodes": story_graph_summaries.pending(root, cfg)}, indent=2))
+            return 0
+        try:
+            value = json.loads(Path(args.file).read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            print(f"story: summaries file is unreadable or malformed: {exc}", file=sys.stderr)
+            return 2
+        records = value.get("records") if isinstance(value, dict) else value
+        if not isinstance(records, list):
+            print("story: summaries file must be a list of records or an object with 'records'",
+                  file=sys.stderr)
+            return 2
+        rejected = story_graph_summaries.write(root, cfg, records)
+    except (story_graph_store.StoryGraphError, OSError) as exc:
+        print(f"story: {exc}", file=sys.stderr)
+        return 2
+    print(f"stored {len(records) - len(rejected)} of {len(records)} summaries")
+    for entry in rejected:
+        print(f"rejected {entry['node_id']}: {entry['reason']}")
+    return 2 if rejected else 0
 
 
 def _story_seed(root: Path, cfg: Config, dry_run: bool) -> int:
@@ -2848,7 +2875,18 @@ def _parser() -> argparse.ArgumentParser:
         "seed", help="copy the project's existing story content into the story graph"
     )
     story_seed.add_argument("--dry-run", action="store_true")
-    for story_command in (story_apply, story_undo, story_seed):
+    story_summaries = story_subparsers.add_parser(
+        "summaries", help="list nodes needing a summary, or submit agent-written summaries"
+    )
+    summaries_subparsers = story_summaries.add_subparsers(dest="summaries_action", required=True)
+    summaries_pending = summaries_subparsers.add_parser(
+        "pending", help="print JSON of the nodes whose text needs a summary"
+    )
+    summaries_write = summaries_subparsers.add_parser(
+        "write", help="store summaries from a JSON file of records"
+    )
+    summaries_write.add_argument("--file", required=True)
+    for story_command in (story_apply, story_undo, story_seed, summaries_pending, summaries_write):
         story_command.add_argument("--root", default=".")
         story_command.set_defaults(handler=lambda args: _story(Path(args.root), args))
 

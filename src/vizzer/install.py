@@ -86,6 +86,8 @@ _MANAGED_BLOCK = """<!-- vizzer:begin (managed — do not hand-edit; `update` re
 - Views live in `vizzer/views/` — dashboard.md answers "what next";
   decision-journal.md preserves owner rationale; constellation.html is the 3D map.
 <!-- vizzer:end -->"""
+_STORY_GRAPH_NOTE = """- When the story graph is enabled, run `python3 vizzer/engine story summaries pending`; write at most two sentences per node and submit them with `story summaries write --file`.
+"""
 _CLAUDE_SKILL = """---
 name: vizzer
 description: Regenerate the project work-graph and views; read vizzer/views/dashboard.md for what's next
@@ -675,15 +677,29 @@ def _harness_docs(target: Path, harness: str) -> list[Path]:
     return existing or [target / "AGENTS.md"]
 
 
-def _upsert_managed_block(path: Path) -> None:
+def _story_graph_configured(target: Path | None) -> bool:
+    if target is None:
+        return False
+    try:
+        text = (Path(target) / "vizzer" / "vizzer.toml").read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return False
+    return re.search(r"^\s*\[story_graph\]", text, re.MULTILINE) is not None
+
+
+def _upsert_managed_block(path: Path, target: Path | None = None) -> None:
+    block = _MANAGED_BLOCK
+    if _story_graph_configured(target):
+        end = "<!-- vizzer:end -->"
+        block = block[:-len(end)] + _STORY_GRAPH_NOTE + end
     text = path.read_text(encoding="utf-8") if path.is_file() else ""
     pattern = re.compile(r"<!-- vizzer:begin.*?<!-- vizzer:end -->", re.DOTALL)
     if pattern.search(text):
-        updated = pattern.sub(_MANAGED_BLOCK, text, count=1)
+        updated = pattern.sub(lambda _match: block, text, count=1)
     elif text:
-        updated = f"{text.rstrip()}\n\n{_MANAGED_BLOCK}\n"
+        updated = f"{text.rstrip()}\n\n{block}\n"
     else:
-        updated = f"{_MANAGED_BLOCK}\n"
+        updated = f"{block}\n"
     path.write_text(updated, encoding="utf-8")
 
 
@@ -706,7 +722,7 @@ def install(target: Path, *, claude_skill: bool = False,
     (target / "vizzer" / "vizzer.toml").write_text(config_text, encoding="utf-8")
     _ensure_local_state_ignored(target)
     for harness_doc in _harness_docs(target, harness):
-        _upsert_managed_block(harness_doc)
+        _upsert_managed_block(harness_doc, target)
 
     if claude_skill:
         skill_path = target / ".claude" / "skills" / "vizzer" / "SKILL.md"
@@ -735,6 +751,6 @@ def update(target: Path) -> int:
     _write_context_docs(target)
     _write_version(target)
     for harness_doc in _harness_docs(target, "auto"):
-        _upsert_managed_block(harness_doc)
+        _upsert_managed_block(harness_doc, target)
     print(f"update: refreshed vizzer in {target}")
     return 0
