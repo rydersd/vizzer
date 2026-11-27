@@ -55,7 +55,23 @@ installed and seeded; final report to the owner. No push, PR or merge until the 
   Finding kept as designed: stale summary on a node later cut short stays stale until pinned.
 - [x] Task 6 thumbnails — d97295e; 7/7 3.12 and 3.9 (orchestrator rerun; 3.9 runner gained mark.skipif and
   monkeypatch). Review folded into Task 7's (T2) review.
-- [→] Task 7 served routes — Sonnet lane running.
+- Seed+store-ops review r1 (Sonnet high): NOT READY — blocking: non-UTF-8 file crashes planning; re-seed
+  duplicates (script-only page; duplicate `## N —` headings). Fix round sent to seed lane covering 1,2a,2b,3,5–11.
+  A second review round is allowed (correctness findings). Owner questions for the final report: re-seed
+  brings back a node the owner deleted (no tombstone); editing a beat's title creates a second beat.
+- [x] CLI prints copy_errors — 0009575.
+- [~] Task 7 served routes — 5661793; 29 on 3.12, 3.9 import check (runner lacks fixtures). Upload hack replaced
+  by ServeRequestContext.read_body. Review (with Task 6) running, Sonnet high.
+  Note for Task 10: page must encode `vo+sounds` as `vo%2Bsounds`.
+- [x] Task 6+7 review fixes — 7e16130; 48 on 3.12, thumbs 11 on 3.9 (orchestrator rerun).
+- [~] Task 8 steps 4–6 view — 39ad7e9; 9 render+smoke, 27 layout (orchestrator rerun). Smoke timing on 1450 nodes:
+  max 7.2 ms sync / 17.2 ms frame (author, two runs agree). Smoke uses a Node mock of the routes, not the real
+  server: the real server gets exercised in Task 12. Review (T1 Sonnet) running.
+- [~] Task 9 editing/alternates/rename + Task 8 review fixes — fd9ad7c (1731+ lines); orchestrator rerun: 10
+  render+smokes (incl. live edit smoke vs real server), 27 layout, 29 edit, 17 canvas. Interactions ≤47 ms total
+  (author, 2 runs). CSRF token now from GET /api/story-graph (area-chat fallback removed). Review (Sonnet high,
+  T2 >400 lines) running.
+- [→] Task 10 sidebar panels + wiki-says — given to the Task 9 lane (owns the assets); review fixes fold in.
 - [x] Task 8 steps 1–3 layout.js — d49d600 + fix bd756f1; 27/27; reverse-chain 7.7–10.8 ms (orchestrator rerun).
   Mutation review: 11/26 survived → tests added; author reran mutants (only equivalent m5, m8 survive).
 - [ ] Tasks 4–7, 8 (steps 4–6), 9–12
@@ -93,3 +109,45 @@ installed and seeded; final report to the owner. No push, PR or merge until the 
 - Worktree: `/Users/ryders/Developer/GitHub/vizzer-story-graph-20261127`
 - Engine: `python3 vizzer/engine refresh`, `python3 vizzer/engine check`
 - Tests: pytest is NOT installed for system Python; use `/Users/ryders/Developer/GitHub/project_vizzer/.venv/bin/python -m pytest -p no:cacheprovider` (3.12). Python 3.9 check: `/usr/bin/python3 -I <scratchpad>/py39/run39.py "$PWD" <test module>` (tmp_path-only tests). `node tests/<file>.cjs`.
+- Out of diff: src/vizzer/cli.py `_read_json_body` doesn't catch RecursionError (POST `[`×100000 with CSRF → dropped connection), pre-existing at 5661793; not fixed (rule).
+- 2026-11-27 Task 8 review: 1 blocking (thumb queue stalls after transient errors) + 9 non-blocking; fixes folded
+  into the Task 9 lane (it owns canvas.js); /node mtime + text=0 to the http lane. Pull route unchanged fix 37d3aeb.
+  Designer note for report: thumbs cached at 256 px are drawn up to 2x thumb_px (192 CSS px, 384 device px on
+  retina), so picked thumbs are slightly soft on retina; kept per the approved design's single 256 px cache.
+- Open flake: tests/test_story_graph_http.py setup `main(["refresh"])` returned 2 (32 failed) once while another lane was mid-edit on render assets; did not recur in 2 runs. Commit 37d3aeb..HEAD.
+- [x] Task 4 seed — final commit 20a0560 (after 382dd87): reviewer r2 "ready for dry-run"; rounds 3+4 verified by
+  rerunning reviewer probes q1–q5 (cap reached). Heal only empty nodes or with --heal; atomic writes.
+- Open flake: tests/test_story_graph_seed.py+cli 4 failed once on 3.12 while the Task 9 lane edited render
+  assets; second run 51/51. Not diagnosed (rule).
+- Taste pass (Opus, 2026-11-27, screenshots in scratchpad/taste/): to send with the Task 10 review fixes —
+  T1 summaries truncated to ~1.5 lines on cards (the core value): show the full ≤320-char summary at each band's
+  readable zoom, trim the meta line; T2 fit content to view on load and band change (movement band shows 2 tiny
+  cards in a corner); T3 the 2× chosen alternate scales its text too — enlarge the image only; T4 toolbar hint text
+  truncated — move to a "?" popover; T5 "candidate" badge + "loading · filename" on every card is noisy — quiet
+  placeholder, subtle dashed border for candidates; T6 frame labels clipped when the frame starts off-screen — pin
+  to the visible left edge; T7 sidebar may show a node not drawn at this band — say so.
+- Owner decisions to queue: (a) reorder by drag among linked nodes: refuse with a notice (built) vs rewrite links;
+  (b) big-graph edit round trip >60 ms (server apply ~45–50 ms on 1465 nodes) and upload/pin fsync 17–75 ms;
+  (c) re-seed resurrects owner-deleted nodes; (d) renamed beat title → second beat on re-seed.
+- [~] Tasks 9+10 review fixes + taste T1–T7 — cb89cab; orchestrator rerun 10 render+smokes, cjs 27/35/21/20.
+  Taste re-check on taste2 screenshots: summaries now full, quieter candidates, image-only 2×; nit left: meta line
+  wraps unevenly. Final review round (r2) of cb89cab running.
+- [→] Server perf lane: graph read cache in story_graph_http (big graph: apply 45–80 ms, node lookups 120–235 ms
+  under 12-way concurrency → a drag took ~300 ms). Owner trade-off only for what remains after it.
+- [→] Task 11 keyboard — assets lane.
+- Open flakes (author, Task 9/10 batch): edit smoke rename totalMax 169 ms once; one SG_SHOTS render run failed
+  once; both passed on rerun.
+- [~] Task 11 keyboard — built, uncommitted (keys.js, keys.cjs 11/11; arrow step <1 ms client on 1465 nodes).
+  Commit held: edit smoke's group round trip 101.7 ms twice while the perf lane edits http and benchmarks (void
+  timing). Rerun when perf lane lands. Uncommitted seed/summaries edits = perf lane's optional `graph=` params.
+- [~] Task 11 keyboard — afbe41a. Edit smoke fails only on server round-trip timing (67–102 ms, page 0–0.2 ms);
+  perf round 2 (engine-check memo in cli.py, from_dict copy=False) running. Rerun the smoke once after it.
+- [x] Server read cache — 2db30d3 (GET graph 50→20 ms, node 27→17 ms; engine check 16–18 ms/request remains).
+- [x] Perf round 2 — 8801240: engine check re-reads only changed files (16–18 → 2.3 ms), from_dict copy=False for
+  freshly parsed data. 1450 nodes: apply 49→24 ms, GET graph 3.6 ms, node ×12 249→38 ms. Orchestrator rerun 157
+  (3.12) + 101 (3.9); Task 11 edit smoke now passes. Review (locking/shared state → required) running.
+- [→] Task 12 step 1 story-only shell + README — assets lane.
+
+### 2026-11-27 Task 12 step 2 gate (install into SI)
+- [ ] BLOCKED on owner ruling. `install()` always writes SI-root `.gitignore` (`_ensure_local_state_ignored`); serve/refresh write SI-root `.vizzer/` (`runtime_path` is configurable in vizzer.toml, but `developer_store.py:42`, `evolution.py:53,173`, `radar.py:80` are hardcoded). Both are outside the allowed paths (vizzer/, viz folder, AGENTS.md after backup). Option B is not possible without code changes. Nothing written to SI yet; viz folder and vizzer/ still absent.
+- [x] Perf review round 2 (sonnet, non-author) on 705dc31 incl. 7a7ae89: all 4 round-1 findings fixed, no regressions, verdict ship. Reviewer ran test_render_identity + test_story_graph_http: 62 passed (single run). Non-blocking: a server started during constant package churn refuses until restart (conservative); stale _memo entries for deleted paths (negligible).
