@@ -138,3 +138,26 @@ def test_check_reports_unwritable_store_without_traceback(tmp_path):
     assert code == 2
     assert "check: story graph: " in out and "Permission denied" in out
     assert "Traceback" not in out + err
+
+
+def test_story_seed_prints_copy_errors_and_exits_2(tmp_path):
+    from vizzer import story_graph_seed
+    repo = tmp_path / "lantern"
+    shutil.copytree(Path(__file__).parent / "fixtures" / "story_project", repo)
+    real, calls = story_graph_seed._write, []
+
+    def flaky(folder, name, data):
+        calls.append(name)
+        if len(calls) in (2, 5):
+            raise OSError("disk full")
+        return real(folder, name, data)
+
+    story_graph_seed._write = flaky
+    try:
+        code, out, err = _run("story", "seed", "--root", str(repo))
+    finally:
+        story_graph_seed._write = real
+    assert code == 2
+    assert out.count("copy failed:") == 2 and "disk full" in out
+    assert "created 28 nodes" in out
+    assert (repo / "Lantern Road - viz" / "graph.json").exists()

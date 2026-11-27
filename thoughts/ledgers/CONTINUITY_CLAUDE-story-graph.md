@@ -28,7 +28,37 @@ installed and seeded; final report to the owner. No push, PR or merge until the 
 - [x] Story assessment (b) — 6 Stories high surprise (store, seed, view, editing, alternates, node folders), 2 med.
   Guard tests from it added to the plan (marked "(assessment)"). Per the build prompt, high-surprise Stories are
   held for the owner's ruling: AWAITING OWNER since 2026-11-27.
-- [ ] Tasks 1–12
+- [x] Owner ruled 2026-11-27 "start with your recs": 1 yes, 2b, 3b, 4c, 5a, all of 6. Plan 7324122, spec 01b2e00.
+- [x] Task 1 model — 876a8d7, 8e24f0e, c36451f. 34/34 on 3.12 and 3.9 (orchestrator rerun); two Sonnet-high
+  review rounds (cap reached); final edge fixes verified by rerunning reviewer's 2032-doc fuzz.
+- [~] Task 2 store — 6e8138f + fix 16efea4; 86/86 (store+model) 3.12, 50+36 on 3.9 (orchestrator rerun). Review r1
+  found 10 (id overwrite, stuck user, agent undo of owner values, undo resurrection, symlink restore…), fixed.
+  Review r2 running (required: locking/undo).
+- [x] Task 3 CLI — 065403e; 7/7 3.12+3.9 (orchestrator rerun); Sonnet review: no blocking findings.
+  Carry to Task 5 lane (same file): `_story_check` must also catch OSError (read-only store) → message, exit 2.
+- [~] Task 4 seed — checkpoint 23dd17a; 17/17 3.12+3.9; seed+cli 24/24 (orchestrator rerun). Uses store privates
+  for origins. NEXT after store r2: store lane adds agent ops `add_origin`, `set_wiki_state` and batch-local `ref`
+  (`@ref`) so seed is ONE apply (one undo reverts a seed); seed lane then drops privates, adds transitive
+  placement (a page/package not linked by an outline row takes the movement of the first placed page linking
+  it); contract: Origin.file is a path inside the node folder. Then the high-effort seed review.
+  Designer calls to report: wiki_state ignores prompt text (prompts say "open" constantly).
+- [x] Task 2 store round 3 — e89d9c5: hidden cycles, int caps, undo depth 100, undo keeps top-level fields,
+  shared-folder delete refused, .lock 0644, add_origin/set_wiki_state/batch refs. 115/115 3.12 and 3.9
+  (orchestrator rerun, incl. seed). New ops get their review with the seed (store review cap reached).
+- [~] Task 4 seed round 2 — ade82b7: one apply via refs, no store privates (grep clean), transitive placement,
+  copy_errors in SeedReport. 28 on 3.12, 20+8 on 3.9 (orchestrator rerun). No true red-first run (author said
+  so). High-effort review of store ops + seed running. TODO after the Task 5 lane frees cli.py: CLI must print
+  SeedReport.copy_errors (needed before the real seed in Task 12).
+- [x] Task 5 summaries — 1ebfdb1 + review fixes b81899f; 33 (summaries+cli+4 install) on 3.12, 21 on 3.9
+  (orchestrator rerun). Review: no blocking; fixes 1,2,3,5 done (red 5 → green). Dotted-key
+  `story_graph.store` isn't read by the bundled TOML parser at all (consistent: no note, no story mode).
+  Finding kept as designed: stale summary on a node later cut short stays stale until pinned.
+- [x] Task 6 thumbnails — d97295e; 7/7 3.12 and 3.9 (orchestrator rerun; 3.9 runner gained mark.skipif and
+  monkeypatch). Review folded into Task 7's (T2) review.
+- [→] Task 7 served routes — Sonnet lane running.
+- [x] Task 8 steps 1–3 layout.js — d49d600 + fix bd756f1; 27/27; reverse-chain 7.7–10.8 ms (orchestrator rerun).
+  Mutation review: 11/26 survived → tests added; author reran mutants (only equivalent m5, m8 survive).
+- [ ] Tasks 4–7, 8 (steps 4–6), 9–12
 
 ## Spurious Interrupt inventory (Haiku, 3 claims spot-checked true 2026-11-27)
 
@@ -44,11 +74,17 @@ installed and seeded; final report to the owner. No push, PR or merge until the 
 - Duplicates: `opening-midjourney.md` embeds prompts 00–27 verbatim except 10 and 26a (different text).
 - Stated alternatives: la-grav-failure A/B; 24 vs 24a; 12a's six versions.
 
+## Findings list (for final report)
+
+- Task 2 fix lane saw 3 tests in test_story_graph_cli.py fail in `_synced` (render exit 2) during the concurrent
+  Task 4 cli edit; re-run after Task 4 lands.
+
+- Out of diff: tests/test_cli.py::test_sync_render_check_archive line 36 "drift in constellation.html" at 065403e; not diagnosed (rule).
+- Task 3 review: `check` hides story lines when the core check already fails (exit still non-zero); `check` recreates missing empty node folders under the lock (by design).
+
 ## Open Questions
 
-- AWAITING OWNER: proceed past high-surprise holds; seed shot packaging (Q3); audience intercutting (Q4);
-  seeded state (Q2); Vizzer note in Spurious Interrupt AGENTS.md (Q6); splits (Q8–Q11); rename UI (Q12);
-  roll-ups (Q13); product identity (Q1). Defaults taken without asking: Q5 lanes always, Q7 multi-step undo.
+- Resolved 2026-11-27 by owner (all recommendations). Still owed to him: the real-seed dry-run before writing.
 
 - UNCONFIRMED: disk has 13 GB free (98% full) at start.
 
@@ -56,4 +92,4 @@ installed and seeded; final report to the owner. No push, PR or merge until the 
 
 - Worktree: `/Users/ryders/Developer/GitHub/vizzer-story-graph-20261127`
 - Engine: `python3 vizzer/engine refresh`, `python3 vizzer/engine check`
-- Tests: `python3 -m pytest tests/<file>::<test> -v`; `node tests/<file>.cjs`
+- Tests: pytest is NOT installed for system Python; use `/Users/ryders/Developer/GitHub/project_vizzer/.venv/bin/python -m pytest -p no:cacheprovider` (3.12). Python 3.9 check: `/usr/bin/python3 -I <scratchpad>/py39/run39.py "$PWD" <test module>` (tmp_path-only tests). `node tests/<file>.cjs`.

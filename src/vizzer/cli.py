@@ -2441,9 +2441,11 @@ def _story_seed(root: Path, cfg: Config, dry_run: bool) -> int:
         print("placeholders: " + ", ".join(report.placeholders))
     for path in report.changed_originals:
         print(f"changed since copied: {path}")
+    for failure in report.copy_errors:
+        print(f"copy failed: {failure}")
     if dry_run:
         print("dry run: nothing written")
-    return 0
+    return 2 if report.copy_errors else 0
 
 
 def _read_request_file(path: str, subject: str) -> dict:
