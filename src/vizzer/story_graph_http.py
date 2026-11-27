@@ -426,6 +426,9 @@ def _post_pull(ctx: ServeRequestContext, parsed: SplitResult) -> None:
         raise _Refused(400, "id and file must be strings")
     with ctx.mutation_guard():
         written = story_graph_seed.pull_original(ctx.root, ctx.cfg, body["id"], body["file"])
+    if written is None:  # the original has not changed; nothing was copied
+        ctx.send_json(200, {"file": None, "unchanged": True})
+        return
     ctx.send_json(200, {"file": written.parent.name + "/" + written.name})
 
 

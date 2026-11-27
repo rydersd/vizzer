@@ -649,3 +649,17 @@ def test_missing_body_reader_answers_500_json():
         send_bytes=lambda *a: None)
     assert ctx.read_body(10) is None
     assert sent == [(500, {"error": "no body reader"})]
+
+
+def test_pull_original_of_unchanged_unit_reports_unchanged(site_factory):
+    site = site_factory(seed=True)
+    cfg = _seed_cfg()
+    seeder.seed(site.repo, cfg)
+    harbour = [n for n in store.load(site.repo, cfg).nodes.values() if n.title == "Harbour"][0]
+    story = store.node_dir(site.repo, cfg, harbour) / "story"
+    before = sorted(p.name for p in story.iterdir())
+    status, out = site.post("/api/story-graph/pull-original",
+                            {"id": harbour.id, "file": "story/README.md"})
+    assert status == 200, out
+    assert out == {"file": None, "unchanged": True}
+    assert sorted(p.name for p in story.iterdir()) == before
