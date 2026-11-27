@@ -258,6 +258,53 @@ const HOSTILE = '<img src=x onerror="window.__pwned=1">&amp; "q" </script>';
       check((await server()).revision === rev && (await nTimings()) === n, 'inert reorder writes nothing and adds no undo step');
       report.inertReorder = { revision: rev };
 
+      // a drop that changes the lane but not the (link-fixed) order applies the lane and says the order was not changed
+      {
+        const s2 = await rectOf(stairs), h2 = await rectOf(hall); n = await nTimings();
+        await drag(h2.x + h2.w / 2, h2.y + h2.h / 3, s2.x + 6, h2.y + h2.h + 100);
+        await settle(n, 'lane move beside an inert reorder');
+        await waitFor(async () => /order stays as set by its causal links/.test(await noticeText()), 'the half-refused drag says so');
+        check((await server()).nodes[hall].lanes.causal === 2 || (await server()).revision > rev, 'the lane half applied: ' + JSON.stringify((await server()).nodes[hall].lanes));
+      }
+      rev = (await server()).revision;
+      // a refused State change puts the select back to the real state
+      await select(hall); await waitFor(() => evaluate("!!document.querySelector('#sg-side .sg-node select')"), 'state select');
+      await evaluate("window.__fetch6=window.fetch;window.fetch=(u,o)=>/story-graph\\/apply/.test(String(u))?Promise.reject(new TypeError('lost')):window.__fetch6(u,o);0");
+      const stateNow = await evaluate(`window.storyGraphView.getGraph().nodes['${hall}'].state`);
+      await evaluate(`(()=>{const e=document.querySelector('#sg-side .sg-node select');e.value=[...e.options].map(o=>o.value).find(v=>v!=='${stateNow}');e.dispatchEvent(new Event('change',{bubbles:true}));0})()`);
+      await waitFor(async () => /Lost contact|Reloaded/.test(await noticeText()), 'the failed state change');
+      await delay(200);
+      await evaluate('window.fetch=window.__fetch6;0');
+      check(await evaluate(`document.querySelector('#sg-side .sg-node select').value==='${stateNow}'`), 'the state select shows the real state again after a failed change');
+      // Enter in the rename box while another save is in flight keeps the text
+      await evaluate("window.__fetch7=window.fetch;window.fetch=(u,o)=>/story-graph\\/apply/.test(String(u))?new Promise(r=>setTimeout(r,500)).then(()=>window.__fetch7(u,o)):window.__fetch7(u,o);0");
+      await select(hall); await F2(); await waitFor(() => visible('sg-rename'), 'F2 for the busy Enter');
+      await evaluate(`${sel('sg-rename')}.value='Typed while saving'`);
+      n = await nTimings();
+      await evaluate(`(()=>{const e=document.querySelector('#sg-side .sg-node select');e.value=[...e.options].map(o=>o.value).find(v=>v!=='${stateNow}');e.dispatchEvent(new Event('change',{bubbles:true}));0})()`);
+      await evaluate(`${sel('sg-rename')}.focus()`); await ENTER();
+      check(await visible('sg-rename') && (await evaluate(`${sel('sg-rename')}.value`)) === 'Typed while saving', 'Enter while saving keeps the input open with its text');
+      check(/Still saving/.test(await noticeText()), 'and says why: ' + await noticeText());
+      await settle(n, 'the slow state save'); await delay(100);
+      await evaluate('window.fetch=window.__fetch7;0');
+      await evaluate(`${sel('sg-rename')}.focus()`); await ESC();
+      // queued /node requests of nodes no longer shown are skipped
+      await evaluate("window.__nodeReq=0;window.__fetch8=window.fetch;window.fetch=(u,o)=>{if(/story-graph\\/node\\?/.test(String(u)))window.__nodeReq++;return window.__fetch8(u,o)};0");
+      await evaluate("window.storyGraphView.setSelection(Object.keys(window.storyGraphView.getGraph().nodes).slice(0,40))");
+      await evaluate("window.storyGraphView.setSelection([Object.keys(window.storyGraphView.getGraph().nodes)[0]])");
+      await delay(400);
+      check((await evaluate('window.__nodeReq')) <= 12, 'a replaced selection does not fetch every queued node: ' + await evaluate('window.__nodeReq'));
+      await evaluate('window.fetch=window.__fetch8;0');
+      // Escape closes the help popover even from inside a text box
+      await evaluate("document.getElementById('sg-help').click();0");
+      check(await visible('sg-help-pop'), 'help opens');
+      await select(hall); await F2(); await waitFor(() => visible('sg-rename'), 'F2 for the help check');
+      await ESC();
+      check(!(await visible('sg-help-pop')), 'Escape closes the help popover from a text box');
+      await evaluate(`${sel('sg-rename')}.focus()`); await ESC();
+      await select();
+      rev = (await server()).revision;
+
       // rename: blur and band change keep typed text; Escape discards it
       await select(hall); await F2(); await waitFor(() => visible('sg-rename'), 'F2 for the blur check');
       await evaluate(`${sel('sg-rename')}.value='Typed text'`);
@@ -457,7 +504,7 @@ const HOSTILE = '<img src=x onerror="window.__pwned=1">&amp; "q" </script>';
     // a lost save keeps the typed note
     await evaluate("window.__fetch2=window.fetch;window.fetch=(u,o)=>/story-graph\\/apply/.test(String(u))?Promise.reject(new TypeError('network lost')):window.__fetch2(u,o);0");
     await evaluate("[...document.querySelectorAll('#sg-side button')].find(b=>b.textContent==='Add note').click()");
-    await waitFor(async () => /Could not reach/.test(await noticeText()), 'the failed note save');
+    await waitFor(async () => /Lost contact|Reloaded/.test(await noticeText()), 'the failed note save');
     check(await evaluate("window.__ta.isConnected && window.__ta.value==='keep me'"), 'a failed Add note keeps the typed text');
     await evaluate("window.fetch=window.__fetch2;0");
     await evaluate('window.storyGraphBoot.load()'); // a reload settles whether the lost write happened
@@ -469,16 +516,27 @@ const HOSTILE = '<img src=x onerror="window.__pwned=1">&amp; "q" </script>';
     await send('DOM.setFileInputFiles', { nodeId: inp.nodeId, files: [path.join(root, 'one.png'), path.join(root, 'two.png')] });
     await waitFor(() => evaluate("document.querySelectorAll('#sg-side [data-folder=images] figure').length===2"), 'two uploaded images in the grid');
     check(fs.existsSync(path.join(folderOf(wide, 'images'), 'one.png')) && fs.existsSync(path.join(folderOf(wide, 'images'), 'two.png')), 'uploads landed in images/');
+    // every sidebar picture really loads from the server (a rejected thumbnail request would leave it blank)
+    await waitFor(() => evaluate("(()=>{const l=[...document.querySelectorAll('#sg-side [data-folder=images] figure img')];return l.length>=2&&l.every(i=>i.complete&&i.naturalWidth>0)})()"), 'sidebar thumbnails load (naturalWidth > 0)');
+    check(await evaluate("[...document.querySelectorAll('#sg-side [data-folder=images] figure img')].every(i=>i.naturalWidth>0)"), 'every sidebar <img> loaded');
+    // thumbnail requests held while the panel is refreshed: nothing stays "loading" forever once they are released
+    fs.writeFileSync(path.join(root, 'held.png'), PNG);
+    await evaluate("window.__gate=null;window.__held=new Promise(r=>{window.__gate=r});window.__fetch5=window.fetch;window.fetch=(u,o)=>/story-graph\\/thumb/.test(String(u))?window.__held.then(()=>window.__fetch5(u,o)):window.__fetch5(u,o);0");
+    await send('DOM.setFileInputFiles', { nodeId: (await send('DOM.querySelector', { nodeId: (await send('DOM.getDocument', { depth: 0 })).root.nodeId, selector: '#sg-side [data-folder=images] input.sg-pick' })).nodeId, files: [path.join(root, 'held.png')] });
+    await waitFor(() => evaluate("[...document.querySelectorAll('#sg-side [data-folder=images] figure img')].some(i=>i.alt==='held.png')"), 'the held picture is in the grid');
+    for (let i = 0; i < 3; i++) { await evaluate('window.storyGraphBoot.sidebar().update()'); await delay(30); }
+    await evaluate('window.__gate();window.fetch=window.__fetch5;0');
+    await waitFor(() => evaluate("[...document.querySelectorAll('#sg-side [data-folder=images] figure img')].every(i=>i.complete&&i.naturalWidth>0)"), 'every picture loads after the held requests are released');
     // a drop on the panel and a drop on the canvas card both upload
     await evaluate(`(()=>{const b=atob('${PNG.toString('base64')}');const u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);
       const dt=new DataTransfer();dt.items.add(new File([u],'dropped.png',{type:'image/png'}));
       document.querySelector('#sg-side [data-folder=images] .sg-drop').dispatchEvent(new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true}));0})()`);
-    await waitFor(() => evaluate("document.querySelectorAll('#sg-side [data-folder=images] figure').length===3"), 'panel drop uploaded');
+    await waitFor(() => evaluate("document.querySelectorAll('#sg-side [data-folder=images] figure').length===4"), 'panel drop uploaded');
     const wr = await rectOf(wide);
     await evaluate(`(()=>{const b=atob('${PNG.toString('base64')}');const u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);
       const dt=new DataTransfer();dt.items.add(new File([u],'oncard.png',{type:'image/png'}));
       document.getElementById('sg-canvas').dispatchEvent(new DragEvent('drop',{dataTransfer:dt,clientX:${wr.x + wr.w / 2},clientY:${wr.y + wr.h / 2},bubbles:true,cancelable:true}));0})()`);
-    await waitFor(() => evaluate("document.querySelectorAll('#sg-side [data-folder=images] figure').length===4"), 'card drop uploaded');
+    await waitFor(() => evaluate("document.querySelectorAll('#sg-side [data-folder=images] figure').length===5"), 'card drop uploaded');
     check(fs.existsSync(path.join(folderOf(wide, 'images'), 'oncard.png')), 'the card drop landed in images/');
     // non-image upload is refused and writes nothing
     const before = fs.readdirSync(folderOf(wide, 'images')).length;
@@ -530,6 +588,7 @@ const HOSTILE = '<img src=x onerror="window.__pwned=1">&amp; "q" </script>';
     await waitFor(() => evaluate("/pinned/.test(document.querySelector('#sg-side .sg-summary-head').innerText)"), 'pinned mark');
     const sums = await (await fetch(base + 'api/story-graph')).json();
     check(sums.summaries[door5] && sums.summaries[door5].pinned && sums.summaries[door5].text === 'The door opens inward.', 'summary pinned on the server: ' + JSON.stringify(sums.summaries[door5]));
+    check(/Summary pinned/.test(await noticeText()) && !/Saving the summary/.test(await noticeText()), 'the "Saving the summary…" notice is replaced on success: ' + await noticeText());
     // wiki says: Confirm sets the state; the state control sets it too
     check(await evaluate("/Wiki says: owner-established/.test(document.querySelector('#sg-side .sg-wiki').innerText)"), 'Wiki says row shown');
     check(g.nodes[door5].state === 'proposed', 'seeded state is still proposed');
@@ -585,11 +644,9 @@ const HOSTILE = '<img src=x onerror="window.__pwned=1">&amp; "q" </script>';
       await evaluate(`${sel('sg-rename')}.value='Lost response A'`); await ENTER(); await settle(n, 'the lost response');
       await evaluate('window.fetch=window.__fetch1;0');
       check((await server()).nodes[ids[2]].title === 'Lost response A', 'the write did commit');
-      n = await nTimings(); await select(ids[2]); await F2(); await waitFor(() => visible('sg-rename'), 'rename after the lost response');
-      await evaluate(`${sel('sg-rename')}.value='Lost response B'`); await ENTER(); await settle(n, 'the 409');
-      check(/possibly your own last change/.test(await noticeText()), 'the 409 after a lost response says so: ' + await noticeText());
-      check(!/not applied/.test(await noticeText()), 'and does not claim it was not applied');
-      await evaluate(`${sel('sg-rename')}.focus()`); await ESC();
+      await waitFor(async () => /Reloaded from the server/.test(await noticeText()), 'the reload after a lost response');
+      check(!/not applied/.test(await noticeText()), 'a lost response never claims "not applied": ' + await noticeText());
+      check(await evaluate(`window.storyGraphView.getGraph().nodes['${ids[2]}'].title`) === 'Lost response A', 'the page reloaded and shows the committed title');
     }
 
     // ------------------------------------------------------------ 7. every interaction <= 60 ms

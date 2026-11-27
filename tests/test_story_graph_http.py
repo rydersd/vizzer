@@ -801,3 +801,49 @@ def test_changed_originals_is_cached_by_source_stats(site_factory, monkeypatch):
     opening.write_text(opening.read_text(encoding="utf-8") + "\nAn edit.\n", encoding="utf-8")
     changed = site.get_json("/api/story-graph")[1]["changed"]
     assert len(plans) == 2 and changed and changed != first
+
+
+def test_thumb_accepts_a_digits_only_cache_buster_and_nothing_else(site_factory, monkeypatch):
+    site = site_factory()
+    node = site.add("scene", "Arrival")
+    data = make_png()
+    (site.folder(node, "images") / "p.png").write_bytes(data)
+    cache = site.repo / STORE / ".thumbs"
+    cache.mkdir(parents=True, exist_ok=True)
+    (cache / f"{hashlib.sha256(data).hexdigest()}-256.png").write_bytes(b"THUMB")
+    base = f"/api/story-graph/thumb?id={node.id}&name=p.png"
+    status, _, body = site.get(base + "&v=1764201600")
+    assert status == 200 and body == b"THUMB"
+    assert site.get(base)[0] == 200
+    for bad in ("&v=", "&v=abc", "&v=12x", "&v=-1", "&v=" + "9" * 30, "&v=1&v=2", "&w=1"):
+        assert site.get(base + bad)[0] == 400, bad
+
+
+def _flip_keep_mtime(path, old, new):
+    info = os.stat(path)
+    data = path.read_bytes()
+    assert len(old) == len(new) and old in data
+    with open(path, "r+b") as handle:
+        handle.write(data.replace(old, new, 1))
+    os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+
+
+def test_same_size_in_place_graph_edit_with_restored_mtime_is_seen(site_factory):
+    site = site_factory()
+    site.add("movement", "Aaaa")
+    first = site.get_json("/api/story-graph")[1]["graph"]
+    assert "Aaaa" in json.dumps(first)
+    _flip_keep_mtime(store.store_dir(site.repo, site.cfg) / "graph.json", b"Aaaa", b"Bbbb")
+    assert "Bbbb" in json.dumps(site.get_json("/api/story-graph")[1]["graph"])
+
+
+def test_same_size_origin_edit_with_restored_mtime_changes_the_report(site_factory):
+    site = site_factory(seed=True)
+    seeder.seed(site.repo, _seed_cfg())
+    assert site.get_json("/api/story-graph")[1]["changed"] == []
+    target = site.repo / "wiki/story/sections/harbour/README.md"
+    text = target.read_text(encoding="utf-8")
+    word = [w for w in text.split() if w.isalpha() and len(w) > 3][-1]
+    swapped = word[:-1] + ("x" if word[-1] != "x" else "y")
+    _flip_keep_mtime(target, word.encode(), swapped.encode())
+    assert site.get_json("/api/story-graph")[1]["changed"]

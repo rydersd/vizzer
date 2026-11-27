@@ -120,7 +120,10 @@
       hidden = true;
       return false;
     });
-    return { ops: kept, message: hidden && !kept.length ? 'This order is set by its ' + kind + ' links; rewire to change it.' : null };
+    var message = null;
+    if (hidden) message = kept.length ? 'The lane changes; the order stays as set by its ' + kind + ' links.'
+      : 'This order is set by its ' + kind + ' links; rewire to change it.';
+    return { ops: kept, message: message };
   }
 
   function wireOps(graph, w) {

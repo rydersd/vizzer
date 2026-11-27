@@ -209,6 +209,38 @@ back to the validated in-memory implementation and never changes the authoritati
 graph. The cache uses only Python's standard library and is not required for static-file viewing or
 package install.
 
+## Story mode (`[story_graph]`)
+
+For a project that is a story rather than a spec tree, Vizzer can keep a story graph: movements, scenes, beats,
+shots and angles on one timeline, each node with its own folder of text, images, sounds and notes. It is off
+unless `vizzer/vizzer.toml` names a store folder inside the project:
+
+```toml
+[story_graph]
+store = "My Story - viz"      # required; its presence enables story mode
+thumb_px = 96                 # base thumbnail size; a selected image draws at 2x
+
+[story_graph.seed]            # where existing story content is copied from (globs, "#Heading" optional)
+movements = "wiki/story/outline.md#Chronology"
+scenes = ["wiki/story/sections/*/README.md"]
+```
+
+Commands (all take `--root`, default `.`):
+
+- `story seed --dry-run` reports what would be copied and the planned tree, and writes nothing.
+- `story seed` copies the existing content into the store. Sources are never modified. `--heal` also restores
+  copies you moved or renamed.
+- `story summaries pending` prints JSON of the nodes whose text needs a two-sentence summary;
+  `story summaries write --file records.json` stores the summaries an agent wrote.
+- `story apply --file request.json` applies a JSON list of graph operations; `story undo` undoes the last change.
+- `render` writes `story-graph.html`, and `serve` serves it with the editing routes; open it from the Views menu
+  ("Story graph"). A project with no delivery items opens a landing page that links straight to it, and its empty
+  work views are hidden from the menu.
+
+In the view, click the graph first, then: arrow keys move the selection (Left/Right along the timeline, Up/Down
+between lanes), Enter zooms in to the first child, Escape zooms out to the parent, hold Space and drag to pan,
+F2 renames, Ctrl/Cmd+Z undoes. The "?" button lists them. Projects without `[story_graph]` render exactly as before.
+
 ## The graph contract
 
 `vizzer/vizzer-graph.json` is **derived** — regenerate it with `refresh` (or

@@ -145,10 +145,16 @@
       if (selChanged && hooks.select) hooks.select(st.selected.slice());
     }
 
-    function sizeText() {
-      var longest = 0, cpl = Math.max(12, Math.floor(2 * st.thumbPx / 5.4));
-      Object.keys(st.summaries).forEach(function (id) { var s = st.summaries[id]; if (s && s.text) longest = Math.max(longest, Math.min(320, s.text.length)); });
-      sumLines = Math.max(2, Math.min(14, Math.ceil(longest / cpl) + (longest > cpl ? 1 : 0)));
+    function sizeText() { // room for the summary: the 90th percentile of measured line counts, at most 10 lines
+      var counts = [], textW = 2 * st.thumbPx;
+      ctx.font = font(10.5, 400);
+      Object.keys(st.summaries).forEach(function (id) {
+        var s = st.summaries[id];
+        if (s && s.text) counts.push(wrapText(ctx, s.text, textW, 40).length);
+      });
+      counts.sort(function (x, y) { return x - y; });
+      var p90 = counts.length ? counts[Math.floor(0.9 * (counts.length - 1))] : 2;
+      sumLines = Math.max(2, Math.min(10, p90));
       textH = Math.ceil(27 + sumLines * 11.5 + 6 + 3 * 10.5 + 5);
     }
     // Zoom (within the current band) and centre so the whole band's content fills the view; a short content is centred.

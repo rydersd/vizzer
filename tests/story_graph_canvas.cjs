@@ -371,3 +371,29 @@ test('the chosen alternate gets a bigger picture but its text keeps the siblings
   assert.strictEqual(fonts.length, 2, 'both titles drawn: ' + JSON.stringify(log.filter((l) => l[0] === 'fillText').map((l) => l[1])));
   assert.strictEqual(fonts[0], fonts[1], 'same title font: ' + fonts);
 });
+
+test('card text height follows measured summary lines (90th percentile, at most 10), not the longest summary', () => {
+  global.fetch = () => new Promise(noop);
+  const short = 'First sentence. Second sentence.', long = ('word '.repeat(64)).trim(); // 319 chars
+  const heightWith = (sums) => {
+    const p = movements(sums.length);
+    sums.forEach((t, i) => { p.summaries['m' + i] = { text: t, stale: false, pinned: false }; });
+    const { view } = mk(p); return view.cardInfo('m0').h;
+  };
+  const base = heightWith(Array(20).fill(short));
+  assert.strictEqual(heightWith(Array(19).fill(short).concat([long])), base, 'one long summary does not grow every card');
+  const all = heightWith(Array(20).fill(long));
+  assert.ok(all > base, 'when most summaries are long the cards grow');
+  const cap = heightWith(Array(20).fill(long + ' ' + long));
+  assert.strictEqual(cap, all, 'capped at ten lines');
+});
+
+test('a summary longer than the card has room for ends in an ellipsis on the card', () => {
+  global.fetch = () => new Promise(noop);
+  const log = [], canvas = makeCanvas(log), view = C.create(canvas, {});
+  const p = movements(2), huge = ('word '.repeat(200)).trim();
+  p.summaries.m0 = { text: huge, stale: false, pinned: false }; p.summaries.m1 = { text: huge, stale: false, pinned: false };
+  view.setData(p); view.resize(); log.length = 0; view.drawNow();
+  const lines = log.filter((l) => l[0] === 'fillText').map((l) => l[1]);
+  assert.ok(lines.some((t) => /…$/.test(t) && t.startsWith('word')), 'the last summary line ends with an ellipsis: ' + JSON.stringify(lines.slice(0, 20)));
+});

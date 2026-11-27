@@ -190,7 +190,7 @@ class _GraphCache:
             return None
         if not stat_mod.S_ISREG(info.st_mode):
             return None
-        return (info.st_mtime_ns, info.st_size, info.st_ino)
+        return (info.st_mtime_ns, info.st_ctime_ns, info.st_size, info.st_ino)
 
     def get(self, ctx: ServeRequestContext) -> _Entry:
         store_path = store.store_dir(ctx.root, ctx.cfg)
@@ -200,6 +200,7 @@ class _GraphCache:
             return _Entry(None, store.load(ctx.root, ctx.cfg))
         entry = self._entries.get(name)
         if entry is not None and entry.key == key:
+            # Shared by every request: callers must treat entry.graph and entry.payload as read only.
             return entry
         with self._guard:
             lock = self._locks.setdefault(name, threading.Lock())
@@ -225,7 +226,7 @@ def _changed(ctx: ServeRequestContext, entry: _Entry) -> list:
     for path in sorted({o.path for n in entry.graph.nodes.values() for o in n.origins}):
         try:
             info = os.lstat(ctx.root / path)
-            stats.append((path, info.st_mtime_ns, info.st_size, info.st_ino))
+            stats.append((path, info.st_mtime_ns, info.st_ctime_ns, info.st_size, info.st_ino))
         except (OSError, ValueError):
             stats.append((path, None))
     key = (entry.key, json.dumps(ctx.cfg.get("story_graph.seed", {}), sort_keys=True, default=str),
@@ -447,7 +448,10 @@ def _get_file(ctx: ServeRequestContext, parsed: SplitResult) -> None:
 
 
 def _get_thumb(ctx: ServeRequestContext, parsed: SplitResult) -> None:
-    query = _query(parsed, ("id", "name"))
+    query = _query(parsed, ("id", "name", "v"))
+    # ``v`` only busts the browser cache of a replaced image; the server ignores it.
+    if "v" in query and not (query["v"].isascii() and query["v"].isdigit() and len(query["v"]) <= 20):
+        raise _Refused(400, "v must be digits only")
     node = _load_node(ctx, query.get("id", ""))
     path = _confined_file(ctx, node, "images", query.get("name", ""))
     info = path.stat()

@@ -143,27 +143,33 @@
     rootEl.addEventListener('keyup', function (ev) { ev.stopPropagation(); });
 
     // ---- thumbnails: fetch (the route answers 202 while it makes one), at most 4 at a time, poll for up to 2 minutes
+    // thumbQueue holds {start, img}: a job whose picture has left the page is dropped, never one still on it.
     function pumpThumbs() {
-      while (thumbBusy < 4 && thumbQueue.length) { var job = thumbQueue.shift(); thumbBusy += 1; job(); }
+      while (thumbBusy < 4 && thumbQueue.length) {
+        var job = thumbQueue.shift();
+        if (!job.img.isConnected) { job.img._sgChain = false; continue; }
+        thumbBusy += 1; job.start();
+      }
     }
     function loadThumb(img, id, name, label, mtime) {
       var key = id + '\u0000' + name + '\u0000' + (mtime || 0);
       var have = thumbs.get(key);
-      if (have) { img.src = have; return; }
+      if (have) { img.src = have; img._sgDone = true; return; }
+      img._sgChain = true;
       var tries = 0, start = function () {
         var finished = false, fin = function () { if (!finished) { finished = true; thumbBusy -= 1; pumpThumbs(); } };
         fetch(thumbUrl(host.api, id, name) + (mtime ? '&v=' + encodeURIComponent(mtime) : '')).then(function (res) {
           if (res.status === 202) {
             fin(); tries += 1;
-            if (tries < 60) setTimeout(function () { if (img.isConnected) { thumbQueue.push(start); pumpThumbs(); } }, Math.min(8000, 400 * tries)); // a detached picture stops its own polling
-            else label.textContent = 'thumbnail unavailable';
+            if (tries < 60) setTimeout(function () { if (img.isConnected) { thumbQueue.push({ start: start, img: img }); pumpThumbs(); } else img._sgChain = false; }, Math.min(8000, 400 * tries)); // a detached picture stops its own polling
+            else { label.textContent = 'thumbnail unavailable'; img._sgChain = false; img._sgDone = true; }
             return null;
           }
-          if (!res.ok) { label.textContent = 'no preview'; fin(); return null; }
-          return res.blob().then(function (b) { var u = URL.createObjectURL(b); thumbs.set(key, u); img.src = u; fin(); });
-        }).catch(function () { fin(); label.textContent = 'no preview'; });
+          if (!res.ok) { label.textContent = 'no preview'; img._sgChain = false; img._sgDone = true; fin(); return null; }
+          return res.blob().then(function (b) { var u = URL.createObjectURL(b); thumbs.set(key, u); img.src = u; img._sgChain = false; img._sgDone = true; fin(); });
+        }).catch(function () { fin(); label.textContent = 'no preview'; img._sgChain = false; img._sgDone = true; });
       };
-      thumbQueue.push(start); pumpThumbs();
+      thumbQueue.push({ start: start, img: img }); pumpThumbs();
     }
 
     // ---- one panel
@@ -222,6 +228,7 @@
           var note = el('span', 'sg-frame-note', 'loading');
           frame.appendChild(img); frame.appendChild(note); fig.appendChild(frame);
           img.addEventListener('load', function () { note.textContent = ''; });
+          img.dataset.sgId = id; img.dataset.sgName = it.name; img.dataset.sgMtime = it.mtime || 0;
           afterAttach.push(function () { if (img.isConnected) loadThumb(img, id, it.name, note, it.mtime); });
           var cap = el('figcaption', null, it.name + (it.selected ? ' · selected' : ' · candidate')); cap.title = it.name;
           fig.appendChild(cap);
@@ -300,6 +307,7 @@
             host.record('pin-summary', t0);
             if (r.status === 200) {
               host.setSummary(id, { text: text, stale: false, pinned: !r.body || r.body.pinned !== false }); // what the server said, no guessed kind
+              host.say('Summary pinned.');
               delete editing[id]; host.refreshCanvas(); render();
             } else host.say((r.body && r.body.error) || ('The summary was refused (HTTP ' + r.status + ').'), { error: true });
           }).catch(function (err) { host.say('Could not save the summary: ' + (err && err.message ? err.message : err), { error: true }); });
@@ -331,7 +339,14 @@
       sel.setAttribute('aria-label', 'State of ' + (node.title || id));
       STATES.forEach(function (s) { var o = el('option', null, s); o.value = s; if (s === node.state) o.selected = true; sel.appendChild(o); });
       sel.disabled = !host.canEdit();
-      sel.addEventListener('change', function (ev) { sel.disabled = true; host.apply('state', stateOps(currentNode(id) || node, sel.value), ev).then(function () { sel.disabled = !host.canEdit(); render(); }); });
+      sel.addEventListener('change', function (ev) {
+        sel.disabled = true;
+        host.apply('state', stateOps(currentNode(id) || node, sel.value), ev).then(function (ok) {
+          sel.disabled = !host.canEdit();
+          if (!ok) { var now = currentNode(id); if (now) sel.value = now.state; } // a refused change shows the real state again
+          render();
+        });
+      });
       label.appendChild(sel); srow.appendChild(label); sec.appendChild(srow);
       var wiki = wikiSays(node);
       if (wiki) {
@@ -391,13 +406,19 @@
       out.forEach(function (n, i) { if (oldP.children[i] !== n) oldP.insertBefore(n, oldP.children[i] || null); });
     }
     function render() {
-      thumbQueue.length = 0; afterAttach = [];
+      afterAttach = [];
       var fresh = doc.createElement('div');
       ids.forEach(function (id) { var s = nodeSection(id); if (s) fresh.appendChild(s); });
       patchChildren(rootEl, fresh);
       rootEl.hidden = !rootEl.children.length;
+      thumbQueue = thumbQueue.filter(function (j) { return j.img.isConnected; }); // jobs for pictures that left the page
       var todo = afterAttach; afterAttach = [];
       todo.forEach(function (f) { f(); });
+      // a kept figure whose picture neither loaded nor has a request pending (or waiting) is asked for again
+      Array.prototype.forEach.call(rootEl.querySelectorAll('figure img'), function (img) {
+        if (img._sgDone || img._sgChain || !img.dataset.sgName) return;
+        loadThumb(img, img.dataset.sgId, img.dataset.sgName, img.parentNode.querySelector('.sg-frame-note') || { textContent: '' }, +img.dataset.sgMtime || 0);
+      });
     }
     function pumpFetch() {
       while (activeFetches < MAX_FETCHES && jobs.length) { var j = jobs.shift(); activeFetches += 1; j(); }
@@ -410,6 +431,7 @@
       slot.p = new Promise(function (resolve) {
         jobs.push(function () {
           delete queuedFetch[id];
+          if (ids.indexOf(id) < 0) { activeFetches -= 1; resolve(); pumpFetch(); return; } // no longer shown: not worth a request
           fetch(nodeUrl(host.api, id), { headers: { accept: 'application/json' } }).then(function (res) {
             return res.json().then(function (body) { return { res: res, body: body }; });
           }).then(function (r) {

@@ -155,8 +155,11 @@
       return !!ok;
     }).catch(function (err) {
       lostResponse = true; // the write may have been committed even though its answer never arrived
-      say('Could not reach the server: ' + (err && err.message ? err.message : err) + '. Your change was not applied.', { error: true });
-      return false;
+      say('Lost contact with the server; your change may or may not have been saved. Reloading…', { error: true });
+      return load().then(function (shown) {
+        if (shown) say('Reloaded from the server. Your last change may or may not be in it; check before repeating it.', { error: true });
+        return false;
+      });
     }).then(function (ok) {
       var t1 = performance.now();
       timings.push({ kind: kind, ok: !!ok, localMs: +(tSent - (t0 || tSent)).toFixed(2), totalMs: +(t1 - (t0 || tSent)).toFixed(2) });
@@ -274,6 +277,7 @@
       ev.preventDefault();
       if (ev.repeat) return; // a held Enter commits once
       var r = renaming; if (!r) return;
+      if (busy) { say('Still saving the last change'); return; } // the text stays in the box until a save is accepted
       var typed = renameInput.value, ops = E.renameOps(currentGraph(), r.id, typed);
       closeRename(true);
       swallowEnter = true; // the rest of this key press must not reach the canvas
@@ -334,7 +338,7 @@
       var s = view.stats(), plan = E.dropPlan(currentGraph(), view.getLayout(), { id: d.id, x: d.x, y: d.y, order: order },
         { order: order, band: s.band, thumbPx: s.thumbPx });
       if (!plan.ops.length) { say(plan.message || 'That drop changes nothing.'); return; }
-      apply('drag', plan.ops, d);
+      apply('drag', plan.ops, d, plan.message ? function () { say(plan.message); } : null);
     },
     blocked: function () { say('Still saving the last change'); },
     wire: function (w) {
@@ -442,6 +446,9 @@
   helpBtn.addEventListener('click', function (ev) { ev.stopPropagation(); helpOpen(helpPop.hidden); });
   helpBtn.addEventListener('keydown', function (ev) { ev.stopPropagation(); if (ev.key === 'Escape') { helpOpen(false); } });
   document.addEventListener('click', function () { helpOpen(false); });
+  window.addEventListener('keydown', function (ev) { // from anywhere, even inside a text box
+    if (ev.key === 'Escape' && !helpPop.hidden) { helpOpen(false); ev.stopPropagation(); ev.preventDefault(); }
+  }, true);
 
   window.storyGraphBoot = { sidebar: function () { return sidebar; }, sideTimings: sideTimings, load: load, api: api, timings: timings,
     revision: function () { var g = view.getGraph(); return g ? g.revision : null; } };

@@ -14,6 +14,7 @@ from ..config import Config
 from ..model import Graph, owner_question_fingerprint
 from ..story_sidebar import object_detail_provider
 from ..story_aliases import load_story_aliases
+from ..story_graph_store import enabled as story_graph_enabled
 from .common import priority_items, source_link_prefix
 from .velocity import velocity_payload, velocity_summary
 
@@ -82,7 +83,16 @@ def _frontend_text(name: str) -> str:
     return (files(__package__) / FRONTEND_DIR / name).read_text(encoding="utf-8")
 
 
-def _template_text(cfg: Config) -> str:
+_STORY_ONLY_HIDDEN_VIEWS = ("roadmap", "structure", "features", "completion", "workstreams", "reviews", "ledgers")
+
+
+def _story_only(cfg: Config, graph: Graph | None) -> bool:
+    """A story graph is configured and the work graph holds no delivery items."""
+    return (graph is not None and story_graph_enabled(cfg)
+            and not any(item.role == "delivery" for item in graph.items))
+
+
+def _template_text(cfg: Config, graph: Graph | None = None) -> str:
     """Inline frontend sources into the shell without adding runtime dependencies."""
     shell = _frontend_text("shell.html")
     missing = [token for token, _ in FRONTEND_RESOURCES if token not in shell]
@@ -111,6 +121,24 @@ def _template_text(cfg: Config) -> str:
     composed = composed.replace("__VIZZER_RADAR_LINK__",
                                 '<a href="radar.html">Change radar</a>'
                                 if cfg.get("radar.enabled", False) else "")
+    story_on = story_graph_enabled(cfg)
+    composed = composed.replace(
+        "__VIZZER_STORY_GRAPH_LINK__",
+        '    <a href="story-graph.html">Story graph</a>\n' if story_on else "",
+    )
+    story_only = _story_only(cfg, graph)
+    if story_only:
+        # Nothing to show in the work views: leave the Dashboard (project library) and the Story graph.
+        for view in _STORY_ONLY_HIDDEN_VIEWS:
+            composed = re.sub(rf'    <a href="#{view}" data-view="{view}">[^<]*</a>\n', "", composed)
+    composed = composed.replace(
+        "__VIZZER_STORY_LANDING__",
+        '<aside id="story-landing" role="note"><style>#story-landing{position:fixed;left:50%;top:5.5rem;'
+        'transform:translateX(-50%);z-index:5;padding:.7rem 1rem;border:1px solid var(--line);border-radius:8px;'
+        'background:var(--panel);color:var(--ink)}#story-landing a{color:var(--accent)}</style>'
+        'This project has no work items yet. <a href="story-graph.html">Open the Story graph</a></aside>\n'
+        if story_only else "",
+    )
     unresolved = re.findall(r"__(?:VIZZER|ENGINE)_[A-Z_]+__", composed)
     if unresolved:
         raise RuntimeError(f"constellation shell has unresolved resources: {unresolved}")
@@ -984,6 +1012,6 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     rendered = re.sub(
         "|".join(re.escape(token) for token in substitutions),
         lambda match: substitutions[match.group(0)],
-        _template_text(cfg),
+        _template_text(cfg, graph),
     )
     return {"constellation.html": rendered}

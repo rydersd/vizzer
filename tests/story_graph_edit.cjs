@@ -278,7 +278,7 @@ test('dropPlan keeps a lane move but drops the inert reorder beside it', () => {
   const g = chain('causal'), layout = lay(g, BEAT), a = card(layout, 'a'), d = card(layout, 'd');
   const plan = E.dropPlan(g, layout, { id: 'd', x: a.x + 2, y: d.y + d.h + 90, order: 'causal' }, CTX());
   assert.deepStrictEqual(plan.ops, [{ op: 'set_lane', id: 'd', order_kind: 'causal', lane: layout.lanes }]);
-  assert.strictEqual(plan.message, null);
+  assert.strictEqual(plan.message, 'The lane changes; the order stays as set by its causal links.', 'the refused half is named');
 });
 
 test('dropPlan lets a regroup through whatever the links say', () => {

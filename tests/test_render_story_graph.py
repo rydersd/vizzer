@@ -151,3 +151,50 @@ def test_story_graph_edit_browser_smoke(tmp_path, make_repo):
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+# ---- story-only shell (Task 12 step 1) ---------------------------------------------------------
+from vizzer.model import Item  # noqa: E402
+from vizzer.render import constellation  # noqa: E402
+
+WORK_VIEWS = ("roadmap", "structure", "features", "completion", "workstreams", "reviews", "ledgers")
+
+
+def _shell(cfg, graph, tmp_path):
+    return constellation.render(graph, cfg, tmp_path)["constellation.html"]
+
+
+def _menu(page):
+    return re.search(r'<details id="viewmenu">.*?</details>', page, re.S).group(0)
+
+
+def test_story_only_project_links_to_story_graph(tmp_path):
+    page = _shell(_cfg(), Graph(), tmp_path)
+    assert '<a href="story-graph.html">Story graph</a>' in _menu(page), "the view menu links to the Story graph"
+    landing = re.search(r'<aside id="story-landing".*?</aside>', page, re.S)
+    assert landing and 'href="story-graph.html"' in landing.group(0), "no delivery items: the landing page links straight to it"
+
+
+def test_story_only_project_hides_empty_work_views_and_keeps_the_library(tmp_path):
+    menu = _menu(_shell(_cfg(), Graph(), tmp_path))
+    for view in WORK_VIEWS:
+        assert f'data-view="{view}"' not in menu, view
+    assert 'data-view="dashboard"' in menu, "the Dashboard holds the project library"
+    assert 'href="story-graph.html"' in menu
+
+
+def test_project_with_delivery_work_keeps_its_views_and_gets_only_the_menu_link(tmp_path):
+    graph = Graph(items=[Item(id="story:a", title="A", status="ready")])
+    page = _shell(_cfg(), graph, tmp_path)
+    menu = _menu(page)
+    assert 'href="story-graph.html"' in menu
+    assert "story-landing" not in page
+    for view in WORK_VIEWS:
+        assert f'data-view="{view}"' in menu, view
+
+
+def test_project_without_story_graph_renders_no_story_markup(tmp_path):
+    for graph in (Graph(), Graph(items=[Item(id="story:a", title="A", status="ready")])):
+        page = _shell(_cfg(enabled=False), graph, tmp_path)
+        assert "story-graph" not in page and "story-landing" not in page and "__VIZZER_" not in page
+        assert all(f'data-view="{v}"' in _menu(page) for v in WORK_VIEWS)
