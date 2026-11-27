@@ -86,6 +86,10 @@ _LINK_REQUIRED = ("id", "source", "target", "kind")
 _GROUP_KEYS = ("id", "members", "chosen")
 _GROUP_REQUIRED = ("id", "members")
 _TOP_KEYS = ("schema", "revision", "next_id", "nodes", "links", "alternates", "unplaced")
+_NODE_ID_RE = re.compile(r"^n[0-9]{4,12}\Z")
+_LINK_ID_RE = re.compile(r"^l[0-9]{4,12}\Z")
+_GROUP_ID_RE = re.compile(r"^a[0-9]{4,12}\Z")
+_LONG_TOKEN_RE = re.compile(r"\S{81,}")
 _TOP_REQUIRED = ("schema", "revision", "next_id", "nodes")
 
 
@@ -143,6 +147,13 @@ def _str_list(value, subject) -> list:
 
 
 def from_dict(data: dict) -> StoryGraph:
+    try:
+        return _from_dict(data)
+    except RecursionError:
+        _fail("story graph is nested too deeply")
+
+
+def _from_dict(data: dict) -> StoryGraph:
     data = copy.deepcopy(_obj(data, "story graph"))
     _require(data, ("schema",), "story graph")
     schema = data["schema"]
@@ -201,17 +212,30 @@ def from_dict(data: dict) -> StoryGraph:
     )
 
 
+def _norm(value):
+    """Copy of a JSON-like value with dict keys sorted recursively (lists keep order)."""
+    if isinstance(value, dict):
+        return {k: _norm(value[k]) for k in sorted(value, key=str)}
+    if isinstance(value, list):
+        return [_norm(v) for v in value]
+    return copy.deepcopy(value)
+
+
 def to_dict(graph: StoryGraph) -> dict:
-    """Stable key order: known keys in declared order, then unknown keys sorted."""
+    """Stable key order: known keys in declared order, then unknown keys sorted.
+
+    Nodes are written sorted by id, ``lanes`` and every dict inside an extra value
+    are key-sorted, and the result shares nothing with ``graph``.
+    """
     def tail(extra):
-        return {k: extra[k] for k in sorted(extra)}
+        return {k: _norm(extra[k]) for k in sorted(extra, key=str)}
 
     nodes = {}
-    for nid, n in sorted(graph.nodes.items()):
+    for nid, n in sorted(graph.nodes.items(), key=lambda kv: str(kv[0])):
         nodes[nid] = {
             "id": n.id, "level": n.level, "title": n.title, "parent": n.parent,
             "order": n.order, "state": n.state, "wiki_state": n.wiki_state,
-            "folder": n.folder, "lanes": dict(n.lanes), "selected": list(n.selected),
+            "folder": n.folder, "lanes": _norm(n.lanes), "selected": list(n.selected),
             "origins": [{k: getattr(o, k) for k in _ORIGIN_KEYS} for o in n.origins],
             **tail(n.extra),
         }
@@ -270,6 +294,11 @@ def validate(graph: StoryGraph) -> list:
     problems = []
     nodes = graph.nodes
     for n in nodes.values():
+        if not _NODE_ID_RE.match(n.id):
+            problems.append(f"node id {n.id} does not match the id format n + 4 to 12 digits")
+        for lk in n.lanes:
+            if lk not in ORDER_KINDS:
+                problems.append(f"node {n.id} lanes has unknown key {lk!r}")
         if n.level not in LEVELS:
             problems.append(f"node {n.id} has unknown level {n.level!r}")
         if n.state not in STATES:
@@ -338,8 +367,27 @@ def validate(graph: StoryGraph) -> list:
             problems.append(f"alternate group {g.id} members have different levels")
         if g.chosen is not None and g.chosen not in g.members:
             problems.append(f"alternate group {g.id} chosen {g.chosen} is not a member")
-    ids = list(nodes) + [l.id for l in graph.links] + [g.id for g in graph.alternates]
-    suffixes = [int(m.group(1)) for i in ids for m in [re.search(r"(\d+)$", i)] if m]
+    for kind, ids_, rx in (("link", [l.id for l in graph.links], _LINK_ID_RE),
+                           ("alternate group", [g.id for g in graph.alternates], _GROUP_ID_RE)):
+        for i in ids_:
+            if not rx.match(i):
+                problems.append(f"{kind} id {i} does not match the id format "
+                                f"{rx.pattern[1]} + 4 to 12 digits")
+        for i in sorted({i for i in ids_ if ids_.count(i) > 1}):
+            problems.append(f"duplicate {kind} id {i}")
+    users = {}
+    for kind, ids_ in (("node", list(nodes)), ("link", sorted({l.id for l in graph.links})),
+                       ("alternate group", sorted({g.id for g in graph.alternates}))):
+        for i in ids_:
+            users.setdefault(i, []).append(kind)
+    for i, kinds in sorted(users.items()):
+        if len(kinds) > 1:
+            problems.append(f"id {i} is used by more than one of node, link, group "
+                            f"({', '.join(kinds)})")
+    ids = [i for i in nodes if _NODE_ID_RE.match(i)] \
+        + [l.id for l in graph.links if _LINK_ID_RE.match(l.id)] \
+        + [g.id for g in graph.alternates if _GROUP_ID_RE.match(g.id)]
+    suffixes = [int(i[1:]) for i in ids]
     if suffixes and graph.next_id <= max(suffixes):
         problems.append(
             f"next_id {graph.next_id} is not greater than the highest existing id suffix "
@@ -357,4 +405,4 @@ def validate(graph: StoryGraph) -> list:
     for n in nodes.values():
         if n.parent is None and n.level in LEVELS[1:] and n.id not in listed:
             problems.append(f"node {n.id} has no parent but is missing from unplaced")
-    return problems
+    return [_LONG_TOKEN_RE.sub(lambda m: m.group(0)[:80] + "\u2026", p) for p in problems]

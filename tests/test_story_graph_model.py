@@ -6,7 +6,7 @@ import pytest
 
 from vizzer.story_graph_model import (
     SCHEMA, StoryGraphFormatError, empty_graph, from_dict, to_dict,
-    validate, new_id, children,
+    validate, new_id, children, Link,
 )
 
 
@@ -24,7 +24,7 @@ def _graph(*nodes, links=(), alternates=(), **top):
     data["links"] = list(links)
     data["alternates"] = list(alternates)
     suffixes = [int(m.group(1)) for i in list(data["nodes"]) + [x["id"] for x in data["links"]]
-                + [x["id"] for x in data["alternates"]] for m in [re.search(r"(\d+)$", i)] if m]
+                + [x["id"] for x in data["alternates"]] for m in [re.search(r"(\d{1,12})$", i)] if m]
     data["next_id"] = max(suffixes, default=0) + 1
     data.update(top)
     return from_dict(data)
@@ -147,10 +147,10 @@ def test_validate_reports_unknowns_dangling_and_selected_separators():
 
 def test_validate_terminates_on_self_and_long_cycles():
     g = _graph(_node("n0001", "movement"), _node("n0002", "movement"), _node("n0003", "movement"),
-               links=[_link("l1", "n0001", "n0001", "audience"),
-                      _link("l2", "n0001", "n0002", "audience"),
-                      _link("l3", "n0002", "n0003", "audience"),
-                      _link("l4", "n0003", "n0001", "audience")])
+               links=[_link("l0001", "n0001", "n0001", "audience"),
+                      _link("l0002", "n0001", "n0002", "audience"),
+                      _link("l0003", "n0002", "n0003", "audience"),
+                      _link("l0004", "n0003", "n0001", "audience")])
     assert any("cycle" in p for p in validate(g))
 
 
@@ -360,3 +360,89 @@ def test_unplaced_is_checked():
     assert any("unplaced" in p and "n9999" in p for p in text)
     assert any("n0004" in p and "unplaced" in p for p in text)
     assert not any("n0003" in p for p in text)
+
+
+def test_validate_never_raises_on_huge_id():
+    huge = "n" + "9" * 5000
+    g = _graph(_node(huge, "movement"))
+    problems = validate(g)
+    assert problems and all(len(p) < 400 for p in problems)
+    assert not any("next_id" in p for p in problems)
+
+
+def test_bad_id_format_is_reported():
+    g = _graph(_node("n01", "movement"), _node("x0001", "movement"),
+               _node("n0002", "movement"), _node("n0003", "movement"),
+               links=[_link("n0004", "n0002", "n0003", "related")],
+               alternates=[_group("a1", ["n0002", "n0003"])])
+    text = "\n".join(validate(g))
+    for needle in ("n01", "x0001", "n0004", "a1"):
+        assert needle in text
+    assert "id format" in text
+    ok = _graph(_node("n" + "1" * 12, "movement"), next_id=10**12 + 1)
+    assert not any("id format" in p for p in validate(ok))
+    too_long = _graph(_node("n" + "1" * 13, "movement"))
+    assert any("id format" in p for p in validate(too_long))
+
+
+def _deep_list(depth):
+    v = []
+    for _ in range(depth):
+        v = [v]
+    return v
+
+
+def test_deeply_nested_extra_is_a_format_error():
+    data = to_dict(empty_graph()); data["illmater"] = _deep_list(900)
+    with pytest.raises(StoryGraphFormatError) as e:
+        from_dict(data)
+    assert "nested too deeply" in str(e.value)
+
+
+def test_nested_extra_and_lanes_are_byte_stable():
+    a = _node("n0001", "movement", lanes={"causal": 1, "audience": 2},
+              meta={"z": {"b": 1, "a": [{"y": 1, "x": 2}]}, "a": 0})
+    b = _node("n0001", "movement", lanes={"audience": 2, "causal": 1},
+              meta={"a": 0, "z": {"a": [{"x": 2, "y": 1}], "b": 1}})
+    ga, gb = _graph(a), _graph(b)
+    assert json.dumps(to_dict(ga)) == json.dumps(to_dict(gb))
+    assert list(to_dict(ga)["nodes"]["n0001"]["lanes"]) == ["audience", "causal"]
+    ga.nodes["n0001"].extra["meta"]["z"][1] = 1
+    to_dict(ga)  # non-string key must not raise
+    gl = _graph(_node("n0001", "movement", m=[3, 1, 2]))
+    assert to_dict(gl)["nodes"]["n0001"]["m"] == [3, 1, 2]
+
+
+def test_to_dict_output_does_not_alias_graph():
+    g = _graph(_node("n0001", "movement", meta={"k": [1]}), zz={"q": [1]})
+    g.links.append(Link("l0001", "n0001", "n0001", "related", "", {"e": {"f": [1]}}))
+    out = to_dict(g)
+    out["zz"]["q"].append(2)
+    out["nodes"]["n0001"]["meta"]["k"].append(2)
+    out["links"][0]["e"]["f"].append(2)
+    out["nodes"]["n0001"]["selected"].append("x")
+    assert g.extra["zz"]["q"] == [1]
+    assert g.nodes["n0001"].extra["meta"]["k"] == [1]
+    assert g.links[0].extra["e"]["f"] == [1]
+    assert g.nodes["n0001"].selected == []
+
+
+def test_bad_lane_key_is_reported():
+    g = _graph(_node("n0001", "movement", lanes={"cut": 1}))
+    assert any("n0001" in p and "lanes" in p and "cut" in p for p in validate(g))
+    assert validate(_graph(_node("n0001", "movement", lanes={"causal": 1, "audience": 0}))) == []
+
+
+def test_duplicate_and_colliding_ids_are_reported():
+    g = _graph(_node("n0001", "movement"), _node("n0002", "movement"),
+               links=[_link("l0001", "n0001", "n0002", "related"),
+                      _link("l0001", "n0002", "n0001", "related"),
+                      _link("n0002", "n0002", "n0001", "related")],
+               alternates=[_group("a0001", ["n0001", "n0002"]),
+                           _group("a0001", ["n0001", "n0002"]),
+                           _group("l0001", ["n0001", "n0002"])])
+    text = validate(g)
+    assert any("duplicate link id" in p and "l0001" in p for p in text)
+    assert any("duplicate alternate group id" in p and "a0001" in p for p in text)
+    assert any("n0002" in p and "more than one" in p for p in text)
+    assert any("l0001" in p and "more than one" in p for p in text)
