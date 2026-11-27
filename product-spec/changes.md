@@ -35,3 +35,9 @@ is not an upstream integration receipt.
 ## Local implementation pending commit
 
 - [Cross-project change radar](stories/cross-project-change-radar.md): opt-in local watcher, reviewable patches and adoption observations.
+
+## Story graph (specced 2026-11-27)
+
+| Integrated change | Commit or PR | Contract / evidence |
+| --- | --- | --- |
+| Story graph: eight specced Stories and the illmater-facing file contract; not yet implemented | This change | [Store Story](stories/story-graph-store.md), [file contract](../docs/story-graph-contract.md) |

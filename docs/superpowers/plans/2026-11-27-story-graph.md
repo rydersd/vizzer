@@ -264,6 +264,9 @@ Rules the tests pin (heuristics beyond these are the implementer's, per the spec
 - Scenes: one per `scenes` match, parented to the first movement whose row links that folder; the file is copied to `story/`.
 - Beats: one per list item or table row under each `beats` anchor, parented to the scene seeded from that page; the item text is copied out as its own file in `story/`.
 - Shots: one per `shots` file, as siblings in filename order; lettered files (`02a`) are separate shots, not angles. The file is copied to `images/` (it is a prompt). A shot with no beat goes under a placeholder scene and beat named after its filename stem's package, state `proposed`.
+- Script: within any copied scene or beat source, a section whose heading contains `dialogue` or `script`
+  (case-insensitive) is copied to that node's `script/` folder instead of `story/` (design: "dialogue and action lines
+  into `script`").
 - Alternates are created only from a file that states alternatives outright.
 - Text identical to something already copied to the same node is skipped and counted.
 - Every copy records an `Origin` with the original's path, anchor and SHA-256. Originals are never modified. The store folder and Vizzer's own folder are excluded from every glob.
@@ -271,7 +274,7 @@ Rules the tests pin (heuristics beyond these are the implementer's, per the spec
 - A second `seed` adds only originals whose `(path, anchor)` is not already an origin, as unplaced nodes; it never moves, renames, relinks or deletes anything.
 - All seeded nodes go through `apply(..., actor="agent")`, so state stays `proposed` unless the source text contains one of the four state words for that row.
 
-- [ ] **Step 1:** Tests: `test_seed_builds_four_levels_from_fixture`, `test_originals_are_byte_identical_after_seed` (hash the whole fixture before and after), `test_beat_text_is_copied_out_as_its_own_file`, `test_lettered_prompt_is_a_sibling_shot`, `test_stated_alternatives_become_a_group`, `test_duplicate_prompt_is_copied_once`, `test_images_are_not_seeded`, `test_reseed_only_adds_unplaced_and_keeps_owner_edits`, `test_store_is_excluded_from_globs`, `test_changed_original_is_flagged_and_pull_adds_a_file`, `test_orphan_shot_gets_placeholder_parents`.
+- [ ] **Step 1:** Tests: `test_seed_builds_four_levels_from_fixture`, `test_originals_are_byte_identical_after_seed` (hash the whole fixture before and after), `test_beat_text_is_copied_out_as_its_own_file`, `test_dialogue_section_is_copied_to_script`, `test_lettered_prompt_is_a_sibling_shot`, `test_stated_alternatives_become_a_group`, `test_duplicate_prompt_is_copied_once`, `test_images_are_not_seeded`, `test_reseed_only_adds_unplaced_and_keeps_owner_edits`, `test_store_is_excluded_from_globs`, `test_changed_original_is_flagged_and_pull_adds_a_file`, `test_orphan_shot_gets_placeholder_parents`.
 - [ ] **Step 2–4:** Run `python3 -m pytest tests/test_story_graph_seed.py -v` red, implement, green.
 - [ ] **Step 5:** Commit.
 
@@ -311,12 +314,13 @@ def summaries_view(root, cfg) -> dict[str, dict]       # node_id → {"text","st
 - Create: `src/vizzer/story_graph_thumbs.py`
 - Test: `tests/test_story_graph_thumbs.py`
 
-**Produces:** `thumbnail(image: Path, cache: Path, px: int) -> Path | None`
+**Produces:** `thumbnail(image: Path, cache: Path) -> Path | None` and `THUMB_EDGE = 256`
 
-- Cache file is `<cache>/<sha256 of image bytes>-<px>.png`; an existing cache file is returned without work.
+- One cache size: 256 px on the long edge (design: "about 256 px on the long edge"). The page draws it at `thumb_px`
+  CSS pixels, or `2 * thumb_px` when selected, so one cached file serves both.
+- Cache file is `<cache>/<sha256 of image bytes>-256.png`; an existing cache file is returned without work.
 - The source is first checked with the existing `vizzer.images` validators; anything that fails, or is larger than 64 MB, returns `None`.
-- Produced with `sips -Z <px> -s format png` when `shutil.which("sips")` exists (10 s timeout); otherwise `None`. The caller draws a labelled placeholder for `None`; it never serves the original as a thumbnail.
-- Sizes requested by the page are `thumb_px` and `2 * thumb_px`.
+- Produced with `sips -Z 256 -s format png` when `shutil.which("sips")` exists (10 s timeout); otherwise `None`. The caller draws a labelled placeholder for `None`; it never serves the original as a thumbnail.
 
 - [ ] **Step 1:** Tests: `test_non_image_returns_none`, `test_oversize_returns_none`, `test_cache_hit_does_not_invoke_tool` (monkeypatch `subprocess.run` to fail), `test_missing_sips_returns_none` (monkeypatch `shutil.which`), `test_thumbnail_is_made_when_sips_exists` (skipped unless `sips` is present).
 - [ ] **Step 2–4:** Run `python3 -m pytest tests/test_story_graph_thumbs.py -v` red, implement, green.
@@ -336,7 +340,7 @@ def summaries_view(root, cfg) -> dict[str, dict]       # node_id → {"text","st
 | `GET /api/story-graph` | `{"graph": to_dict, "summaries": summaries_view, "changed": changed_originals, "thumb_px": int}`; a load failure returns 500 `{"error": message}`. |
 | `GET /api/story-graph/node?id=` | `{"id", "folders": {name: [{"name","kind": "text"\|"image"\|"audio"\|"other","size","text"?,"too_large"?}]}}`. Text content is included only for UTF-8 files up to 262144 bytes. |
 | `GET /api/story-graph/file?id=&folder=&name=` | The file's bytes with a type from a fixed extension table. |
-| `GET /api/story-graph/thumb?id=&name=&px=` | Thumbnail PNG, or 404. `px` must be `thumb_px` or twice it. |
+| `GET /api/story-graph/thumb?id=&name=` | The 256 px thumbnail PNG, or 404. |
 | `POST /api/story-graph/apply` | Body `{"expected_revision","ops"}` → `apply(..., actor="owner")`. Conflict → 409; other errors → 400 with problems. |
 | `POST /api/story-graph/undo` | |
 | `POST /api/story-graph/upload?id=&name=` | Raw body saved into the node's `images/`; validated with `vizzer.images`; at most 64 MB; an existing name gets a numeric suffix. |

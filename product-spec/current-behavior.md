@@ -106,3 +106,11 @@ sidebar. Authored area purpose/plans and attributed messages live under
 desktop timer, not the Vizzer server. See
 [capability planning chat](stories/capability-planning-chat.md) for scope and evidence.
 IllTool Foundation is explicitly staged locally until canonical coordination clears.
+
+## Story graph
+
+Status: specced, not implemented. Nothing in this section exists in the product yet; it records the contract the work will deliver.
+
+A project that opts in with a `[story_graph]` section gains a branching-timeline view of a fiction project: movements, scenes, beats, shots and angles, each node with five content folders (story, script, images, vo+sounds, notes), alternates, agent-written summaries, thumbnails and keyboard navigation. Story nodes are a separate data set from the work graph. The authored `graph.json` is the file contract illmater will read: see the [file contract](../docs/story-graph-contract.md) and the [design](../docs/superpowers/specs/2026-11-26-story-graph-design.md).
+
+Stories: [store](stories/story-graph-store.md), [wiki seed](stories/story-graph-seed.md), [view](stories/story-graph-view.md), [editing](stories/story-graph-editing.md), [alternates](stories/story-graph-alternates.md), [node folders and panels](stories/story-graph-node-folders.md), [summaries](stories/story-graph-summaries.md), [keyboard](stories/story-graph-keyboard.md).
