@@ -23,6 +23,7 @@
     function fitPrefix(s) { // longest prefix of s that fits maxW (at least one char)
       var lo = 1, hi = s.length;
       while (lo < hi) { var mid = (lo + hi + 1) >> 1; if (w(s.slice(0, mid)) <= maxW) lo = mid; else hi = mid - 1; }
+      if (lo < s.length && isHigh(s.charCodeAt(lo - 1))) lo = lo > 1 ? lo - 1 : 2; // never split a surrogate pair
       return lo;
     }
     for (var i = 0; i < words.length && !truncated; i++) {
@@ -44,8 +45,10 @@
   function ellipsize(ctx, s, maxW) {
     s = s.replace(/\s+$/, '');
     while (s && ctx.measureText(s + '…').width > maxW) s = s.slice(0, -1).replace(/\s+$/, '');
+    if (s && isHigh(s.charCodeAt(s.length - 1))) s = s.slice(0, -1);
     return s + '…';
   }
+  function isHigh(code) { return code >= 0xD800 && code <= 0xDBFF; }
   function fitOneLine(ctx, s, maxW) { return ctx.measureText(s).width <= maxW ? s : ellipsize(ctx, s, maxW); }
 
   function create(canvas, opts) {
@@ -57,12 +60,13 @@
       graph: null, summaries: {}, changed: {}, thumbPx: 96, order: 'causal',
       zoom: 1, band: 0, cx: -MARGIN, cy: 0, selected: [], cameraSet: false,
     };
+    var edit = { on: false, busy: false, drop: null, wire: null, rename: null };
     var tok = null, fontFamily = 'sans-serif';
     var cache = null;      // layout + indexes for (band, order, data version)
     var dataVersion = 0;
-    var rollups = {}, parentOf = {};
+    var rollups = {}, parentOf = {}, hidden = {}, altCount = {};
     var wrapCache = {};
-    var dirty = false, raf = 0, lastDrawMs = 0, visibleIds = [], firstFullId = null, placeholders = 0, thumbsLoaded = 0;
+    var dirty = false, raf = 0, lastDrawMs = 0, visibleIds = [], visibleSet = {}, firstFullId = null, placeholders = 0, thumbsLoaded = 0;
     var hooks = { select: opts.onSelect || null, band: opts.onBand || null };
 
     // ------------------------------------------------------------ tokens, size
@@ -87,11 +91,27 @@
     function levelOf(id) { return BANDS.indexOf(st.graph.nodes[id].level); }
     function buildIndexes() {
       var nodes = st.graph.nodes, ids = Object.keys(nodes);
-      parentOf = {}; rollups = {};
+      parentOf = {}; rollups = {}; hidden = {}; altCount = {};
       ids.forEach(function (id) { var p = nodes[id].parent; if (p != null && nodes[p] && p !== id) parentOf[id] = p; });
+      // unplaced nodes and everything below them are not on the timeline (same rule as layout.js)
+      var unplacedSet = {};
+      ((st.graph && st.graph.unplaced) || []).forEach(function (id) { unplacedSet[id] = true; });
+      ids.forEach(function (id) {
+        var seen = {}, a = id;
+        while (a != null && !seen[a]) { seen[a] = true; if (unplacedSet[a]) { hidden[id] = true; break; } a = parentOf[a]; }
+      });
       // roll-ups: descendants by level and by state, accumulated child -> ancestors (cycle-safe walk)
       ids.forEach(function (id) { rollups[id] = { level: {}, state: {}, total: 0 }; });
+      ((st.graph && st.graph.alternates) || []).forEach(function (g) { // groups at or below each node, counted once per node
+        var mark = {};
+        (g.members || []).forEach(function (m) {
+          var seen = {}, a = m;
+          while (a != null && nodes[a] && !seen[a] && !hidden[m]) { seen[a] = true; mark[a] = true; a = parentOf[a]; }
+        });
+        Object.keys(mark).forEach(function (id) { altCount[id] = (altCount[id] || 0) + 1; });
+      });
       ids.forEach(function (id) {
+        if (hidden[id]) return;
         var seen = {}, a = parentOf[id];
         seen[id] = true;
         while (a != null && !seen[a]) {
@@ -110,11 +130,14 @@
       st.summaries = payload.summaries || {};
       st.changed = payload.changed || {};
       if (payload.thumb_px > 0) st.thumbPx = payload.thumb_px;
-      st.selected = st.selected.filter(function (id) { return g.nodes[id]; });
+      var kept = st.selected.filter(function (id) { return g.nodes[id]; });
+      var selChanged = kept.length !== st.selected.length;
+      st.selected = kept;
       dataVersion += 1; cache = null; wrapCache = {};
       buildIndexes();
       if (!st.cameraSet) { st.cameraSet = true; st.cx = -MARGIN; st.cy = -topPad(st.band); }
       invalidate();
+      if (selChanged && hooks.select) hooks.select(st.selected.slice());
     }
 
     function topPad(band) { return 18 * band + 30; }
@@ -137,7 +160,7 @@
         var top = laneTop[f.laneMin] !== undefined ? laneTop[f.laneMin] : 0;
         var bot = laneBot[f.laneMax] !== undefined ? laneBot[f.laneMax] : top;
         return { id: f.id, d: d, side: side, top: top - topP, bottom: bot + side, segs: f.segments };
-      });
+      }).sort(function (p, q) { return q.d - p.d; }); // outermost first, so an outer fill never dims an inner label
       var mk = function (name) { return name; };
       cache = { band: st.band, layout: layout, byId: byId, frames: frames, wiresByKind: wiresByKind, mk: mk };
       return cache;
@@ -181,7 +204,7 @@
         st.cx = wx - ax / ns; st.cy = wy - ay / ns;
         return;
       }
-      var c = getCache(), wx0 = st.cx + ax / sc, wy0 = st.cy + ay / sc;
+      var c = getCache(), wx0 = st.cx + ax / sc, wy0 = st.cy + ay / sc, oldWidth = Math.max(1, c.layout.width);
       var anchor = L.hitTest(c.layout, wx0, wy0), fx = 0.5, fy = 0.5;
       if (anchor) { var k = c.byId[anchor]; fx = (wx0 - k.x) / k.w; fy = (wy0 - k.y) / k.h; }
       else if (c.layout.cards.length) { // nearest card by x
@@ -191,39 +214,68 @@
       }
       st.band = newBand; st.zoom = newZoom; cache = null;
       var c2 = getCache(), target = anchor ? nodeAtBand(anchor, newBand, c2.byId) : null, ns2 = scale();
+      if (!target && c2.layout.cards.length) { // nothing below this node at the new band: the card nearest by relative x
+        var want = Math.max(0, wx0) / oldWidth * c2.layout.width, bd2 = Infinity;
+        c2.layout.cards.forEach(function (k3) { var d3 = Math.abs(k3.x + k3.w / 2 - want); if (d3 < bd2) { bd2 = d3; target = k3; } });
+        fx = 0.5; fy = 0.5;
+      }
       if (target) { st.cx = target.x + fx * target.w - ax / ns2; st.cy = target.y + fy * target.h - ay / ns2; }
       else { st.cx = -MARGIN; st.cy = -topPad(newBand); }
       if (hooks.band) hooks.band(BANDS[newBand], newBand);
     }
 
     // ------------------------------------------------------------ thumbnails
-    var bitmaps = {}, bitmapOrder = [];  // key -> {state, bmp, tries}
-    var detail = {};                     // node id -> {state, candidate}
-    var queue = [], inflight = 0, MAX_INFLIGHT = 4, retryTimers = 0;
+    // Thumbnail attempts: every attempt gives its queue slot back exactly once. A 202 (the server is still making
+    // it) or a network failure schedules another poll, at most 8 s apart, for at least POLL_WINDOW_MS; after that the
+    // thumbnail is "unavailable" until the owner clicks the card.
+    var POLL_WINDOW_MS = 120000, POLL_MAX_MS = 8000, DETAIL_CAP = 500;
+    var bitmaps = {}, bitmapOrder = [];  // key -> {state, bmp, tries, waited}
+    var detail = {}, detailOrder = [];   // node id -> {state, candidate, images, prompts, tries}
+    var queue = [], dqueue = [], inflight = 0, MAX_INFLIGHT = 4;
     function thumbUrl(id, name) { return api + '/thumb?id=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name); }
     function pump() {
-      while (inflight < MAX_INFLIGHT && queue.length) { var job = queue.shift(); inflight += 1; job(); }
+      while (inflight < MAX_INFLIGHT && (queue.length || dqueue.length)) {
+        var job = queue.length ? queue.shift() : dqueue.shift();
+        inflight += 1; job();
+      }
     }
     function done() { inflight -= 1; pump(); }
     function wantThumb(id, name) {
       var key = id + '\u0000' + name, rec = bitmaps[key];
       if (rec) return rec;
-      rec = bitmaps[key] = { state: 'queued', bmp: null, tries: 0 };
+      rec = bitmaps[key] = { state: 'queued', bmp: null, tries: 0, waited: 0 };
       var attempt = function () {
+        var finished = false;
+        function finish() { if (!finished) { finished = true; done(); } }
+        function later() { // not ready yet (202) or the request failed: poll again, within the window
+          finish();
+          rec.tries += 1;
+          if (rec.waited >= POLL_WINDOW_MS) { rec.state = 'unavailable'; invalidate(); return; }
+          var delay = Math.min(POLL_MAX_MS, 250 * Math.pow(1.6, rec.tries - 1));
+          rec.waited += delay; rec.state = 'pending';
+          setTimeout(function () { queue.push(attempt); pump(); }, delay);
+          invalidate();
+        }
+        rec.state = rec.state === 'pending' ? 'pending' : 'loading';
         fetch(thumbUrl(id, name)).then(function (res) {
-          if (res.status === 202) { rec.state = 'pending'; rec.tries += 1; done();
-            if (rec.tries > 12) { rec.state = 'failed'; invalidate(); return; }
-            retryTimers += 1;
-            setTimeout(function () { retryTimers -= 1; queue.push(attempt); pump(); }, Math.min(4000, 250 * Math.pow(1.6, rec.tries - 1)));
-            invalidate(); return null; }
-          if (!res.ok) { rec.state = 'failed'; done(); invalidate(); return null; }
+          if (res.status === 202) { later(); return null; }
+          if (!res.ok) { rec.state = 'failed'; finish(); invalidate(); return null; }
           return res.blob().then(function (b) { return createImageBitmap(b); }).then(function (bmp) {
-            rec.bmp = bmp; rec.state = 'ready'; thumbsLoaded += 1; bitmapOrder.push(key); evict(); done(); invalidate();
+            rec.bmp = bmp; rec.state = 'ready'; thumbsLoaded += 1; bitmapOrder.push(key); evict(); finish(); invalidate();
           });
-        }).catch(function () { if (rec.state !== 'pending') { rec.state = 'failed'; done(); invalidate(); } });
+        }).catch(function () { if (!finished) later(); else { rec.state = 'failed'; invalidate(); } });
       };
       queue.push(attempt); pump();
       return rec;
+    }
+    function retryThumb(id) { // a click on a card whose thumbnail gave up asks again
+      var n = st.graph && st.graph.nodes[id]; if (!n) return;
+      var sel = n.selected || [], d = detail[id], name = null;
+      for (var i = 0; i < sel.length && !name; i++) if (typeof sel[i] === 'string' && IMAGE_RE.test(sel[i])) name = sel[i];
+      if (!name && d && d.candidate) name = d.candidate;
+      if (!name) return;
+      var key = id + '\u0000' + name, rec = bitmaps[key];
+      if (rec && (rec.state === 'unavailable' || rec.state === 'failed')) { delete bitmaps[key]; invalidate(); }
     }
     function evict() {
       while (bitmapOrder.length > 400) {
@@ -232,19 +284,43 @@
         delete bitmaps[k];
       }
     }
-    function wantDetail(id) { // newest candidate image of a node with no selected image
+    // Node lookups (newest candidate image, image and prompt counts): only for cards in view, newest by mtime
+    // (ties: last name), one retry, at most DETAIL_CAP kept (least recently used out).
+    function touchDetail(id) {
+      var i = detailOrder.indexOf(id); if (i >= 0) detailOrder.splice(i, 1);
+      detailOrder.push(id);
+      while (detailOrder.length > DETAIL_CAP) {
+        var gone = null;
+        for (var j = 0; j < detailOrder.length; j++) { var dd = detail[detailOrder[j]]; if (!dd || dd.state !== 'queued') { gone = j; break; } }
+        if (gone === null) break;
+        delete detail[detailOrder.splice(gone, 1)[0]];
+      }
+    }
+    function runDetail(id, d) {
+      if (!visibleSet[id]) { delete detail[id]; var i = detailOrder.indexOf(id); if (i >= 0) detailOrder.splice(i, 1); done(); return; }
+      d.state = 'loading';
+      fetch(api + '/node?id=' + encodeURIComponent(id) + '&text=0').then(function (res) {
+        if (!res.ok) throw new Error('http ' + res.status);
+        return res.json();
+      }).then(function (body) {
+        var imgs = (body && body.folders && body.folders.images || []).filter(function (e) { return e && e.kind === 'image' && typeof e.name === 'string'; });
+        var texts = (body && body.folders && body.folders.images || []).filter(function (e) { return e && e.kind === 'text'; });
+        imgs.sort(function (a, b) {
+          var ma = typeof a.mtime === 'number' ? a.mtime : 0, mb = typeof b.mtime === 'number' ? b.mtime : 0;
+          return ma !== mb ? ma - mb : (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+        });
+        d.candidate = imgs.length ? imgs[imgs.length - 1].name : null;
+        d.images = imgs.length; d.prompts = texts.length; d.state = 'ready';
+      }).catch(function () {
+        if (d.tries < 1) { d.tries += 1; d.state = 'queued'; dqueue.push(function () { runDetail(id, d); }); } else d.state = 'failed';
+      }).then(function () { done(); invalidate(); });
+    }
+    function wantDetail(id) {
       var d = detail[id];
-      if (d) return d;
-      d = detail[id] = { state: 'queued', candidate: null };
-      queue.push(function () {
-        fetch(api + '/node?id=' + encodeURIComponent(id)).then(function (res) { return res.ok ? res.json() : null; }).then(function (body) {
-          var imgs = body && body.folders && body.folders.images || [];
-          var names = imgs.filter(function (e) { return e && e.kind === 'image' && typeof e.name === 'string'; }).map(function (e) { return e.name; });
-          names.sort();
-          d.candidate = names.length ? names[names.length - 1] : null;
-          d.state = 'ready'; done(); invalidate();
-        }).catch(function () { d.state = 'failed'; done(); });
-      });
+      if (d) { touchDetail(id); return d; }
+      d = detail[id] = { state: 'queued', candidate: null, images: 0, prompts: 0, tries: 0 };
+      touchDetail(id);
+      dqueue.push(function () { runDetail(id, d); });
       pump();
       return d;
     }
@@ -273,7 +349,12 @@
       return lines;
     }
     function countsText(id) {
-      var n = st.graph.nodes[id], r = rollups[id], parts = [n.state];
+      var n = st.graph.nodes[id], r = rollups[id], parts = [n.state], d = detail[id];
+      if (d && d.state === 'ready') {
+        if (d.images) parts.push(d.images + (d.images === 1 ? ' image' : ' images'));
+        if (d.prompts) parts.push(d.prompts + (d.prompts === 1 ? ' prompt' : ' prompts'));
+      }
+      if (altCount[id]) parts.push(altCount[id] + (altCount[id] === 1 ? ' alternate group' : ' alternate groups'));
       if (r && r.total) {
         for (var i = levelOf(id) + 1; i < BANDS.length; i++) {
           var c = r.level[BANDS[i]];
@@ -289,12 +370,13 @@
       ctx.lineWidth = (selected ? 2.5 : 1) / px; ctx.strokeStyle = selected ? tok.select : tok['card-line']; ctx.stroke();
       ctx.save(); roundRect(x, y, w, h, 6 * k); ctx.clip();
       ctx.fillStyle = stateColor(n.state); ctx.fillRect(x, y, 4 * k, h);
-      var small = px * sc * k < 0.34; // too small to read: blocks only
+      var small = px * k < 0.34; // too small to read: blocks only (px is already device pixels per world unit)
       // thumbnail box
       var tx = textX, ty = y + 4 * k, tw = textW, th = thumbH - 4 * k;
       ctx.fillStyle = tok.placeholder; ctx.globalAlpha = 0.55; ctx.fillRect(tx, ty, tw, th); ctx.globalAlpha = 1;
       var label = null, candidate = false;
       if (!small) {
+        wantDetail(c.id); // counts of images and prompts
         var t = thumbFor(c.id);
         if (t) {
           candidate = t.candidate;
@@ -303,7 +385,11 @@
             var ar = rec.bmp.width / rec.bmp.height, bw = tw, bh = tw / ar;
             if (bh > th) { bh = th; bw = th * ar; }
             ctx.drawImage(rec.bmp, tx + (tw - bw) / 2, ty + (th - bh) / 2, bw, bh);
-          } else { label = (rec.state === 'failed' ? 'no preview · ' : 'loading · ') + t.name; placeholders += 1; }
+          } else {
+            label = rec.state === 'unavailable' ? 'thumbnail unavailable · click to retry'
+              : (rec.state === 'failed' ? 'no preview · ' : 'loading · ') + t.name;
+            placeholders += 1;
+          }
         } else { label = 'no image'; }
         if (label) {
           ctx.fillStyle = tok.muted; ctx.font = font(11 * k, 400); ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
@@ -366,6 +452,18 @@
         }
       }
     }
+    function emptyBand(layout) { // why a band shows no cards, or null
+      if (!st.graph || layout.cards.length) return null;
+      var ids = Object.keys(st.graph.nodes), n = ids.length;
+      if (!n) return null;
+      var perLevel = {}, unplaced = 0;
+      ids.forEach(function (id) { var lv = st.graph.nodes[id].level; perLevel[lv] = (perLevel[lv] || 0) + 1; if (hidden[id]) unplaced += 1; });
+      var msg = n + (n === 1 ? ' node' : ' nodes') + ', none at the ' + BANDS[st.band] + ' level', hint = '';
+      for (var i = st.band + 1; i < BANDS.length && !hint; i++) if (perLevel[BANDS[i]]) hint = 'Zoom in to the ' + BANDS[i] + ' level: ' + perLevel[BANDS[i]] + ' ' + BANDS[i] + (perLevel[BANDS[i]] === 1 ? '' : 's') + '.';
+      for (var j = st.band - 1; j >= 0 && !hint; j--) if (perLevel[BANDS[j]]) hint = 'Zoom out to the ' + BANDS[j] + ' level: ' + perLevel[BANDS[j]] + ' ' + BANDS[j] + (perLevel[BANDS[j]] === 1 ? '' : 's') + '.';
+      if (unplaced) hint += (hint ? ' ' : '') + unplaced + ' unplaced (no parent): drag them into place from the Unplaced tray.';
+      return { message: msg, hint: hint };
+    }
     function wirePath(a, b) {
       var x1 = a.x + a.w, y1 = a.y + a.h / 2, x2 = b.x, y2 = b.y + b.h / 2;
       ctx.beginPath(); ctx.moveTo(x1, y1);
@@ -380,14 +478,14 @@
       var sc = scale(), px = dpr * sc;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = tok.bg; ctx.fillRect(0, 0, vw, vh);
-      visibleIds = []; firstFullId = null; placeholders = 0;
+      visibleIds = []; visibleSet = {}; firstFullId = null; placeholders = 0;
       if (st.graph) {
         var c = getCache();
         ctx.setTransform(px, 0, 0, px, -st.cx * px, -st.cy * px);
         var vx0 = st.cx, vy0 = st.cy, vx1 = st.cx + vw / sc, vy1 = st.cy + vh / sc;
         var textOk = sc * 11 >= 4.5;
-        // frames, outermost first
-        for (var f = c.frames.length - 1; f >= 0; f--) {
+        // frames, outermost first (getCache sorts them)
+        for (var f = 0; f < c.frames.length; f++) {
           var fr = c.frames[f];
           if (fr.top > vy1 || fr.bottom < vy0) continue;
           for (var s = 0; s < fr.segs.length; s++) {
@@ -426,9 +524,19 @@
           if (k.x > vx1 + 20 || k.x + k.w < vx0 - 20 || k.y > vy1 + 20 || k.y + k.h < vy0 - 20) return;
           visibleIds.push(k.id);
           if (!firstFullId && k.x >= vx0 && k.x + k.w <= vx1 && k.y >= vy0 && k.y + k.h <= vy1) firstFullId = k.id;
-          drawCard(k, sc, dpr, !!sel[k.id]);
+          visibleSet[k.id] = true;
+          drawCard(k, sc, px, !!sel[k.id]);
         });
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        var eb = emptyBand(c.layout);
+        if (eb) {
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillStyle = tok.ink; ctx.font = font(15, 600); ctx.fillText(fitOneLine(ctx, eb.message, vw - 32), vw / 2, vh / 2 - 10);
+          ctx.fillStyle = tok.muted; ctx.font = font(12, 400);
+          if (eb.hint) ctx.fillText(fitOneLine(ctx, eb.hint, vw - 32), vw / 2, vh / 2 + 14);
+          ctx.textAlign = 'left';
+        }
+        overlay();
       }
       lastDrawMs = performance.now() - t0;
       dirty = false;
@@ -456,7 +564,7 @@
       if (hooks.select) hooks.select(st.selected.slice());
       drawNow();
     }
-    function selectAt(x, y) { var id = hitAt(x, y); setSelection(id ? [id] : []); return id; }
+    function selectAt(x, y) { var id = hitAt(x, y); if (id) retryThumb(id); setSelection(id ? [id] : []); return id; }
     function cardRect(id) {
       var k = getCache().byId[id], sc = scale();
       return k ? { x: (k.x - st.cx) * sc, y: (k.y - st.cy) * sc, w: k.w * sc, h: k.h * sc } : null;
@@ -470,7 +578,40 @@
     }
     function setOrder(order) { st.order = order === 'audience' ? 'audience' : 'causal'; cache = null; drawNow(); }
 
-    var drag = null;
+    // Gestures. A press on a card's right edge starts a wire, a press on the card a move, Shift on empty space a
+    // rectangle selection; anything else pans. The canvas only reports the gesture; edit hooks post the change.
+    var drag = null, EDGE_PX = 14;
+    function edgeHit(id, sx) { var r = cardRect(id); return !!r && sx >= r.x + r.w - Math.min(EDGE_PX, r.w * 0.25); }
+    function overlay() { // screen-space drawing over the cards: wire handles and the gesture in progress
+      if (!edit.on || !tok) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      st.selected.forEach(function (id) {
+        var r = cardRect(id); if (!r || r.x > vw || r.x + r.w < 0) return;
+        ctx.beginPath(); ctx.arc(r.x + r.w, r.y + r.h / 2, 4.5, 0, 6.2832);
+        ctx.fillStyle = tok.select; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = tok.bg; ctx.stroke();
+      });
+      if (!drag || !drag.moved) return;
+      if (drag.mode === 'card') {
+        var r0 = cardRect(drag.cardId); if (!r0) return;
+        ctx.globalAlpha = 0.55; roundRect(drag.x - r0.w / 2, drag.y - r0.h / 2, r0.w, r0.h, 6);
+        ctx.fillStyle = tok.card; ctx.fill(); ctx.globalAlpha = 1; ctx.lineWidth = 2; ctx.strokeStyle = tok.select; ctx.stroke();
+      } else if (drag.mode === 'wire') {
+        var rf = cardRect(drag.cardId); if (!rf) return;
+        var hov = hitAt(drag.x, drag.y);
+        if (hov && hov !== drag.cardId) { var rh = cardRect(hov); roundRect(rh.x, rh.y, rh.w, rh.h, 6); ctx.lineWidth = 3; ctx.strokeStyle = tok.select; ctx.stroke(); }
+        ctx.beginPath(); ctx.moveTo(rf.x + rf.w, rf.y + rf.h / 2); ctx.lineTo(drag.x, drag.y);
+        ctx.lineWidth = 2; ctx.strokeStyle = tok.select; ctx.setLineDash([6, 4]); ctx.stroke(); ctx.setLineDash([]);
+      } else if (drag.mode === 'marquee') {
+        var x0 = Math.min(drag.sx, drag.x), y0 = Math.min(drag.sy, drag.y);
+        ctx.globalAlpha = 0.15; ctx.fillStyle = tok.select; ctx.fillRect(x0, y0, Math.abs(drag.x - drag.sx), Math.abs(drag.y - drag.sy)); ctx.globalAlpha = 1;
+        ctx.lineWidth = 1; ctx.strokeStyle = tok.select; ctx.strokeRect(x0, y0, Math.abs(drag.x - drag.sx), Math.abs(drag.y - drag.sy));
+      }
+    }
+    function titleRect(id) { // screen rectangle of a card's title row (the inline rename input sits here)
+      var k = getCache().byId[id], sc = scale(); if (!k) return null;
+      var top = k.y + k.h - TEXT_H * k.scale;
+      return { x: (k.x + 6 * k.scale - st.cx) * sc, y: (top - st.cy) * sc, w: (k.w - 12 * k.scale) * sc, h: 20 * k.scale * sc };
+    }
     canvas.addEventListener('wheel', function (ev) {
       ev.preventDefault();
       var r = canvas.getBoundingClientRect(), dy = ev.deltaMode === 1 ? ev.deltaY * 33 : ev.deltaMode === 2 ? ev.deltaY * 400 : ev.deltaY;
@@ -478,31 +619,78 @@
     }, { passive: false });
     canvas.addEventListener('pointerdown', function (ev) {
       if (ev.button !== 0) return;
-      var r = canvas.getBoundingClientRect();
-      drag = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, sx: ev.clientX - r.left, sy: ev.clientY - r.top, moved: false };
+      var r = canvas.getBoundingClientRect(), sx = ev.clientX - r.left, sy = ev.clientY - r.top;
+      drag = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, x: sx, y: sy, px: ev.clientX, py: ev.clientY, sx: sx, sy: sy,
+        moved: false, mode: 'pan', cardId: null, shift: !!ev.shiftKey };
+      if (edit.on && !edit.busy) {
+        var hid = hitAt(sx, sy);
+        if (hid) { drag.cardId = hid; drag.mode = edgeHit(hid, sx) ? 'wire' : 'card'; }
+        else if (ev.shiftKey) drag.mode = 'marquee';
+      }
       try { canvas.setPointerCapture(ev.pointerId); } catch (_) { /* synthetic pointer */ }
       canvas.focus({ preventScroll: true });
     });
     canvas.addEventListener('pointermove', function (ev) {
-      if (!drag || ev.pointerId !== drag.id) return;
+      var r = canvas.getBoundingClientRect(), sx = ev.clientX - r.left, sy = ev.clientY - r.top;
+      if (!drag) {
+        if (edit.on && !edit.busy) { var h = hitAt(sx, sy); canvas.style.cursor = h ? (edgeHit(h, sx) ? 'crosshair' : 'move') : ''; }
+        return;
+      }
+      if (ev.pointerId !== drag.id) return;
       if (!drag.moved) {
         if (Math.abs(ev.clientX - drag.x0) + Math.abs(ev.clientY - drag.y0) < 4) return; // a click, not a drag
         drag.moved = true;
       }
-      var dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
-      drag.x = ev.clientX; drag.y = ev.clientY;
-      panBy(dx, dy);
+      if (drag.mode === 'pan') {
+        var dx = ev.clientX - drag.px, dy = ev.clientY - drag.py;
+        drag.px = ev.clientX; drag.py = ev.clientY;
+        panBy(dx, dy);
+      } else { drag.x = sx; drag.y = sy; drawNow(); }
     });
     function end(ev) {
       if (!drag || ev.pointerId !== drag.id) return;
       var d = drag; drag = null;
       try { canvas.releasePointerCapture(ev.pointerId); } catch (_) { /* not captured */ }
-      if (!d.moved && ev.type === 'pointerup') selectAt(d.sx, d.sy);
+      if (ev.type !== 'pointerup') { if (d.moved && d.mode !== 'pan') drawNow(); return; }
+      var rr = canvas.getBoundingClientRect(), sx = ev.clientX - rr.left, sy = ev.clientY - rr.top;
+      if (!d.moved) {
+        if (d.shift && d.cardId) {
+          var next = st.selected.indexOf(d.cardId) >= 0 ? st.selected.filter(function (x) { return x !== d.cardId; }) : st.selected.concat([d.cardId]);
+          setSelection(next);
+        } else if (!d.shift) selectAt(d.sx, d.sy);
+        return;
+      }
+      if (d.mode === 'pan') return;
+      var w = toWorld(sx, sy);
+      if (d.mode === 'card') { drawNow(); if (edit.drop) edit.drop({ id: d.cardId, x: w.x, y: w.y, clientX: ev.clientX, clientY: ev.clientY, timeStamp: ev.timeStamp }); }
+      else if (d.mode === 'wire') {
+        var to = hitAt(sx, sy); drawNow();
+        if (to && to !== d.cardId && edit.wire) edit.wire({ from: d.cardId, to: to, clientX: ev.clientX, clientY: ev.clientY, timeStamp: ev.timeStamp });
+      } else if (d.mode === 'marquee') {
+        var a = toWorld(d.sx, d.sy), x0 = Math.min(a.x, w.x), x1 = Math.max(a.x, w.x), y0 = Math.min(a.y, w.y), y1 = Math.max(a.y, w.y);
+        var ids = getCache().layout.cards.filter(function (c) { return c.x < x1 && c.x + c.w > x0 && c.y < y1 && c.y + c.h > y0; })
+          .map(function (c) { return c.id; });
+        setSelection(st.selected.concat(ids.filter(function (id) { return st.selected.indexOf(id) < 0; })));
+      }
     }
     canvas.addEventListener('pointerup', end);
     canvas.addEventListener('pointercancel', end);
+    canvas.addEventListener('dblclick', function (ev) { // a double-click on a card's title row renames it
+      if (!edit.on || edit.busy || !edit.rename) return;
+      var r = canvas.getBoundingClientRect(), sx = ev.clientX - r.left, sy = ev.clientY - r.top, id = hitAt(sx, sy);
+      if (!id) return;
+      var t = titleRect(id);
+      if (t && sy >= t.y && sy <= t.y + t.h) edit.rename(id, ev);
+    });
 
     root.addEventListener('resize', function () { resize(); });
+    function watchDpr() { // moving the window to another display changes devicePixelRatio without any resize event
+      if (!root.matchMedia) return;
+      var mq = root.matchMedia('(resolution: ' + (root.devicePixelRatio || 1) + 'dppx)');
+      var on = function () { if (mq.removeEventListener) mq.removeEventListener('change', on); resize(); watchDpr(); };
+      if (mq.addEventListener) mq.addEventListener('change', on);
+    }
+    watchDpr();
     if (typeof ResizeObserver === 'function') new ResizeObserver(function () { resize(); }).observe(canvas);
     if (root.matchMedia) {
       var mq = root.matchMedia('(prefers-color-scheme: dark)');
@@ -515,7 +703,11 @@
     return {
       setData: setData, drawNow: drawNow, resize: resize, panBy: panBy, zoomBy: zoomBy, setBand: setBand,
       selectAt: selectAt, setSelection: setSelection, setOrder: setOrder, reveal: reveal,
-      cardRect: cardRect, cardInfo: cardInfo, hitAt: hitAt, toWorld: toWorld,
+      cardRect: cardRect, cardInfo: cardInfo, hitAt: hitAt, toWorld: toWorld, titleRect: titleRect,
+      counts: countsText, retryThumb: retryThumb,
+      setEditHooks: function (h) { edit.on = true; edit.drop = h.drop || null; edit.wire = h.wire || null; edit.rename = h.rename || null; invalidate(); },
+      setBusy: function (b) { edit.busy = !!b; if (b) drag = null; },
+      _testDetail: function (id) { detail[id] = { state: 'ready', candidate: null, images: 0, prompts: 0, tries: 0 }; touchDetail(id); },
       getLayout: function () { return getCache().layout; }, getGraph: function () { return st.graph; },
       onSelect: function (fn) { hooks.select = fn; }, onBand: function (fn) { hooks.band = fn; },
       stats: function () {
@@ -523,7 +715,8 @@
         return { band: st.band, bandName: BANDS[st.band], zoom: st.zoom, scale: scale(), cam: { x: st.cx, y: st.cy },
           cards: c.layout.cards.length, frames: c.layout.frames.length, wires: c.layout.wires.length, wiresByKind: c.wiresByKind,
           lanes: c.layout.lanes, selected: st.selected.slice(), drawMs: lastDrawMs, thumbsLoaded: thumbsLoaded,
-          placeholders: placeholders, thumbPx: st.thumbPx, order: st.order, visible: visibleIds.length, firstCardId: firstFullId || visibleIds[0] || null };
+          placeholders: placeholders, thumbPx: st.thumbPx, emptyBand: emptyBand(c.layout), detailCached: detailOrder.length,
+          thumbsUnavailable: Object.keys(bitmaps).filter(function (k) { return bitmaps[k].state === 'unavailable'; }).length, order: st.order, visible: visibleIds.length, firstCardId: firstFullId || visibleIds[0] || null };
       },
     };
   }

@@ -264,6 +264,7 @@ def _get_graph(ctx: ServeRequestContext, parsed: SplitResult) -> None:
             "summaries": story_graph_summaries.summaries_view(ctx.root, ctx.cfg),
             "changed": story_graph_seed.changed_originals(ctx.root, ctx.cfg),
             "thumb_px": _thumb_px(ctx),
+            "csrfToken": ctx.csrf_token,
         }
     except (store.StoryGraphError, OSError, UnicodeError) as exc:
         logger.warning("story graph could not be loaded: %s", exc)

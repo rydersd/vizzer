@@ -32,7 +32,7 @@ def test_render_inlines_assets_and_escapes_json(tmp_path):
     out = story_graph.render(_cfg(name=hostile), tmp_path)
     assert list(out) == ["story-graph.html"]
     page = out["story-graph.html"]
-    for name in ("layout.js", "canvas.js", "boot.js", "app.css"):
+    for name in ("layout.js", "edit.js", "canvas.js", "boot.js", "app.css"):
         assert (ASSETS / name).read_text(encoding="utf-8").strip() in page, name
     assert (ROOT / "src/vizzer/render/constellation/tokens.css").read_text(
         encoding="utf-8").strip() in page
@@ -43,7 +43,7 @@ def test_render_inlines_assets_and_escapes_json(tmp_path):
     boot = re.search(r'<script type="application/json" id="story-graph-boot">(.*?)</script>', page, re.S)
     assert boot, "bootstrap JSON block missing"
     assert json.loads(boot.group(1))["title"] == hostile
-    assert page.count("</script>") == 4  # bootstrap JSON, layout, canvas, boot: nothing in the data closes one early
+    assert page.count("</script>") == 5  # bootstrap JSON, layout, edit, canvas, boot: nothing in the data closes one early
 
 
 def test_page_has_no_external_resources(tmp_path):
@@ -104,3 +104,49 @@ def test_story_graph_browser_smoke():
     done = subprocess.run([shutil.which("node") or "node", str(ROOT / "tests/browser_story_graph_smoke.js"), CHROME],
                           input=page, capture_output=True, text=True, timeout=180, cwd=str(ROOT))
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+@pytest.mark.skipif(not Path(CHROME).is_file(), reason="Chrome is required for the browser smoke")
+def test_story_graph_edit_browser_smoke(tmp_path, make_repo):
+    """Real server, real store, real Chrome: every edit round-trips and the 409 path uses the real CLI."""
+    import os
+    import sys
+    import threading
+
+    from vizzer import story_graph_store as store
+    from vizzer.cli import _make_serve_server, _read_graph, main
+
+    repo = make_repo(tmp_path, "mixed_proj")
+    toml = repo / "vizzer/vizzer.toml"
+    toml.write_text(toml.read_text() + '\n[story_graph]\nstore = "Edit Story - viz"\nthumb_px = 64\n', encoding="utf-8")
+    assert main(["refresh", "--root", str(repo)]) == 0
+    cfg = Config(data=deep_merge(DEFAULTS, {"story_graph": {"store": "Edit Story - viz"}}))
+
+    def add(ref, level, title, parent):
+        return {"op": "add_node", "ref": ref, "level": level, "title": title, "parent": parent}
+
+    store.apply(repo, cfg, [
+        add("m", "movement", "Act One", None),
+        add("s1", "scene", "Arrival", "@m"), add("s2", "scene", "Departure", "@m"),
+        add("b1", "beat", "Door", "@s1"), add("b2", "beat", "Hall", "@s1"), add("b3", "beat", "Stairs", "@s1"),
+        add("b4", "beat", "Window", "@s2"),
+        add("h1", "shot", "Wide", "@b1"),
+    ], actor="agent")
+    assert main(["render", "--root", str(repo)]) == 0
+    assert (repo / "vizzer/views/story-graph.html").is_file()
+    server = _make_serve_server(repo, _read_graph(repo), repo / "vizzer/views", 0, csrf_token="edit-smoke-token")
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address[:2]
+        env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
+        done = subprocess.run(
+            [shutil.which("node") or "node", str(ROOT / "tests/browser_story_graph_edit_smoke.js"), CHROME,
+             f"http://{host}:{port}/", sys.executable, str(repo)],
+            capture_output=True, text=True, timeout=240, cwd=str(ROOT), env=env)
+        assert done.returncode == 0, done.stdout + done.stderr
+        print(done.stdout)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

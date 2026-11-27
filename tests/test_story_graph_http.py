@@ -140,6 +140,13 @@ def test_get_graph_disabled_is_404(site_factory):
     assert status == 404 and "error" in body
 
 
+def test_get_graph_includes_csrf_token(site_factory):
+    site = site_factory()
+    site.add("movement", "Act One")
+    status, body = site.get_json("/api/story-graph")
+    assert status == 200 and body["csrfToken"] == TOKEN
+
+
 def test_get_graph_returns_graph_summaries_changed_and_thumb_px(site_factory):
     site = site_factory()
     node = site.add("movement", "Act One")

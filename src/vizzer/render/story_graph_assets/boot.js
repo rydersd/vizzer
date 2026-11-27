@@ -1,13 +1,19 @@
 'use strict';
-// Story graph boot: reads the page bootstrap JSON, fetches /api/story-graph and hands it to the canvas.
-// An error response (or an unreadable body) replaces the canvas with its message.
+// Story graph boot: reads the page bootstrap JSON, fetches /api/story-graph and hands it to the canvas, and
+// wires every edit. An edit is never applied locally: the ops go to POST /api/story-graph/apply with the
+// revision the view is showing, and the canvas shows only what the server answers. 409 reloads, 400 lists
+// the problems. An error response (or an unreadable body) replaces the canvas with its message.
 (function () {
   var boot = JSON.parse(document.getElementById('story-graph-boot').textContent);
   var api = boot.api || '/api/story-graph';
-  var canvas = document.getElementById('sg-canvas');
-  var message = document.getElementById('sg-message');
-  var bandLabel = document.getElementById('sg-band');
-  document.getElementById('sg-title').textContent = boot.title || 'Story graph';
+  var E = window.StoryGraphEdit;
+  var $ = function (id) { return document.getElementById(id); };
+  var canvas = $('sg-canvas'), message = $('sg-message'), bandLabel = $('sg-band'), notice = $('sg-notice');
+  var tray = $('sg-tray'), trayList = $('sg-tray-list'), chooser = $('sg-chooser'), confirmBox = $('sg-confirm'), renameInput = $('sg-rename');
+  var btn = { order: $('sg-order'), add: $('sg-add'), del: $('sg-delete'), group: $('sg-group'), choose: $('sg-choose'), undo: $('sg-undo') };
+  $('sg-title').textContent = boot.title || 'Story graph';
+
+  var lastPayload = null, busy = false, token = null, noToken = false, selection = [], order = 'causal', timings = [];
 
   function show(text, isError) {
     message.textContent = text;
@@ -16,14 +22,56 @@
     canvas.hidden = true;
   }
   function showCanvas() { message.hidden = true; canvas.hidden = false; }
+  function cap(name) { return name.charAt(0).toUpperCase() + name.slice(1) + ' level'; }
 
   var view = window.StoryGraphCanvas.create(canvas, {
     api: api,
-    onBand: function (name) { bandLabel.textContent = name.charAt(0).toUpperCase() + name.slice(1) + ' level'; },
+    onBand: function (name) { bandLabel.textContent = cap(name); closeRename(); },
+    onSelect: function (ids) { selection = ids; updateTools(); },
   });
   window.storyGraphView = view;
 
-  // Resolves to true when the graph is showing. Safe to call again to reload (Task 9 uses it after a 409).
+  // ---------------------------------------------------------------- notices
+  var noticeTimer = 0;
+  function say(text, opts) {
+    opts = opts || {};
+    notice.textContent = '';
+    notice.className = opts.error ? 'error' : '';
+    var p = document.createElement('p');
+    p.textContent = text;
+    notice.appendChild(p);
+    if (opts.problems && opts.problems.length) {
+      var ul = document.createElement('ul');
+      opts.problems.forEach(function (t) { var li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+      notice.appendChild(ul);
+    }
+    notice.hidden = false;
+    clearTimeout(noticeTimer);
+    if (!opts.error) noticeTimer = setTimeout(function () { notice.hidden = true; }, 6000);
+  }
+  notice.addEventListener('click', function () { notice.hidden = true; });
+
+  // ---------------------------------------------------------------- showing a graph
+  function currentGraph() { return view.getGraph(); }
+  function showPayload(body) {
+    lastPayload = body;
+    if (!Object.keys(body.graph.nodes).length) {
+      view.setData(body);
+      show('The story graph has no nodes yet. Seed it with the story seed command, or use "Add child" to add a first movement.', false);
+      updateTools();
+      return false;
+    }
+    showCanvas();
+    view.resize();
+    view.setData(body);
+    var s = view.stats();
+    bandLabel.textContent = cap(s.bandName);
+    view.drawNow();
+    updateTools();
+    return true;
+  }
+
+  // Resolves to true when the graph is showing. Safe to call again to reload (an edit does it after a 409).
   function load() {
     return fetch(api, { headers: { accept: 'application/json' } }).then(function (res) {
       return res.text().then(function (text) {
@@ -35,16 +83,14 @@
         if (!body || !body.graph || typeof body.graph.nodes !== 'object' || body.graph.nodes === null) {
           show('The story graph response is unreadable: it has no graph.', true); return false;
         }
-        if (!Object.keys(body.graph.nodes).length) {
-          show('The story graph has no nodes yet. Seed it with the story seed command, or add nodes once editing is available.', false); return false;
-        }
-        showCanvas();
-        view.resize();
-        view.setData(body);
-        var s = view.stats();
-        bandLabel.textContent = s.bandName.charAt(0).toUpperCase() + s.bandName.slice(1) + ' level';
-        view.drawNow();
-        return true;
+        // The edit token comes only from this response and is refreshed on every reload. Without it the page stays read-only.
+        token = typeof body.csrfToken === 'string' && body.csrfToken ? body.csrfToken : null;
+        noToken = !token;
+        var shown = showPayload(body);
+        view.setBusy(noToken || busy);
+        updateTools();
+        if (noToken) say('The server did not provide an edit token; the graph is read-only.', { error: true });
+        return shown;
       });
     }).catch(function (err) {
       show('Could not reach the story graph server: ' + (err && err.message ? err.message : err) +
@@ -52,6 +98,214 @@
       return false;
     });
   }
-  window.storyGraphBoot = { load: load, api: api, revision: function () { var g = view.getGraph(); return g ? g.revision : null; } };
+
+  // ---------------------------------------------------------------- posting
+  function post(path, body) {
+    if (!token) return Promise.reject(new Error('the server did not provide an edit token'));
+    return fetch(api + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Vizzer-CSRF': token }, body: JSON.stringify(body) }).then(function (res) {
+      return res.text().then(function (text) {
+        var parsed = null;
+        try { parsed = JSON.parse(text); } catch (_) { /* not JSON */ }
+        return { status: res.status, body: parsed };
+      });
+    });
+  }
+  function setBusy(b) { busy = b; view.setBusy(b || noToken); updateTools(); }
+
+  // kind: timing label; t0: the input event's own timeStamp; after(graph): runs once the server's answer is showing.
+  function send(kind, path, body, t0, after) {
+    var tSent = performance.now(), later = null;
+    setBusy(true);
+    return post(path, body).then(function (r) {
+      var ok = r.status === 200 && r.body && r.body.graph;
+      if (ok) {
+        showPayload(Object.assign({}, lastPayload, { graph: r.body.graph }));
+        if (after) later = function () { after(r.body.graph); };
+        notice.hidden = true;
+      } else if (r.status === 409) {
+        return load().then(function () { say('The graph changed elsewhere; reloaded. Your change was not applied.', { error: true }); return false; });
+      } else if (r.status === 400) {
+        var probs = (r.body && r.body.problems) || [r.body && r.body.error].filter(Boolean);
+        say('The change was refused and nothing was applied.', { error: true, problems: probs });
+      } else {
+        say((r.body && r.body.error) || ('The change could not be saved (HTTP ' + r.status + ').'), { error: true });
+      }
+      return !!ok;
+    }).catch(function (err) {
+      say('Could not reach the server: ' + (err && err.message ? err.message : err) + '. Your change was not applied.', { error: true });
+      return false;
+    }).then(function (ok) {
+      var t1 = performance.now();
+      timings.push({ kind: kind, ok: !!ok, localMs: +(tSent - (t0 || tSent)).toFixed(2), totalMs: +(t1 - (t0 || tSent)).toFixed(2) });
+      setBusy(false);
+      if (ok && later) later(); // follow-ups (zoom, rename) run once edits are accepted again
+      return ok;
+    });
+  }
+  function apply(kind, ops, ev, after) {
+    if (!ops.length || busy || noToken) return Promise.resolve(false);
+    var rev = (currentGraph() || {}).revision;
+    return send(kind, '/apply', { expected_revision: rev, ops: ops }, ev && ev.timeStamp, after);
+  }
+
+  // ---------------------------------------------------------------- toolbar
+  function isText(el) { return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable); }
+  function updateTools() {
+    var g = currentGraph(), has = !!g, locked = busy || noToken;
+    var grp = has && selection.length ? E.groupOps(g, selection) : null;
+    btn.group.disabled = locked || !grp || !Array.isArray(grp);
+    btn.group.title = grp && grp.error ? grp.error : 'Group the selected nodes as alternates';
+    btn.choose.disabled = locked || !has || selection.length !== 1 || !E.chooseOps(g, selection[0]).length;
+    btn.del.disabled = locked || !has || selection.length !== 1;
+    btn.add.disabled = locked || (has && selection.length > 1) || (has && selection.length === 1 && !!E.addChildOps(g, selection[0], '').error);
+    btn.undo.disabled = locked || !has || (Array.isArray(g.undo_stack) && !g.undo_stack.length);
+    btn.order.textContent = 'Order: ' + order;
+    var un = has && Array.isArray(g.unplaced) ? g.unplaced.filter(function (id) { return g.nodes[id]; }) : [];
+    trayList.textContent = '';
+    un.forEach(function (id) {
+      var li = document.createElement('li');
+      li.dataset.id = id;
+      li.textContent = g.nodes[id].title || id;
+      var tag = document.createElement('small'); tag.textContent = ' ' + g.nodes[id].level; li.appendChild(tag);
+      trayList.appendChild(li);
+    });
+    tray.hidden = !un.length;
+  }
+  btn.order.addEventListener('click', function () { order = order === 'causal' ? 'audience' : 'causal'; view.setOrder(order); updateTools(); });
+  btn.add.addEventListener('click', function (ev) {
+    var g = currentGraph(), parent = selection.length === 1 ? selection[0] : null;
+    var ops = E.addChildOps(g || { nodes: {} }, parent, '');
+    if (ops.error) { say(ops.error, { error: true }); return; }
+    var before = g ? Object.keys(g.nodes) : [];
+    apply('add', ops, ev, function (ng) {
+      var fresh = Object.keys(ng.nodes).filter(function (id) { return before.indexOf(id) < 0; })[0];
+      if (!fresh) return;
+      view.setBand(E.LEVELS.indexOf(ng.nodes[fresh].level));
+      view.setSelection([fresh]);
+      view.reveal(fresh);
+      startRename(fresh, true);
+    });
+  });
+  btn.del.addEventListener('click', function (ev) {
+    var g = currentGraph(), id = selection[0], r = E.deleteOps(g, id);
+    if (!r.ops.length) return;
+    if (!r.needsConfirm) { apply('delete', r.ops, ev); return; }
+    $('sg-confirm-text').textContent = 'Delete "' + g.nodes[id].title + '"? Its ' + r.childCount + (r.childCount === 1 ? ' child moves' : ' children move') + ' to the Unplaced tray.';
+    confirmBox.hidden = false;
+    $('sg-confirm-yes').onclick = function (e2) { confirmBox.hidden = true; apply('delete', r.ops, e2); };
+    $('sg-confirm-yes').focus();
+  });
+  $('sg-confirm-no').addEventListener('click', function () { confirmBox.hidden = true; });
+  confirmBox.addEventListener('keydown', function (ev) { ev.stopPropagation(); if (ev.key === 'Escape') confirmBox.hidden = true; });
+  btn.group.addEventListener('click', function (ev) {
+    var ops = E.groupOps(currentGraph(), selection);
+    if (ops.error) { say(ops.error, { error: true }); return; }
+    apply('group', ops, ev);
+  });
+  btn.choose.addEventListener('click', function (ev) { apply('choose', E.chooseOps(currentGraph(), selection[0]), ev); });
+  function undo(ev) {
+    if (busy || noToken) return;
+    send('undo', '/undo', { expected_revision: (currentGraph() || {}).revision }, ev && ev.timeStamp, null);
+  }
+  btn.undo.addEventListener('click', undo);
+
+  // ---------------------------------------------------------------- inline rename
+  var renaming = null;
+  function closeRename() { if (renaming) { renaming = null; renameInput.hidden = true; } }
+  function startRename(id) {
+    var g = currentGraph(), rect = view.titleRect(id);
+    if (!g || !g.nodes[id] || !rect || busy || noToken) return;
+    closeRename();
+    renaming = { id: id };
+    renameInput.style.left = Math.max(0, rect.x) + 'px';
+    renameInput.style.top = Math.max(0, rect.y) + 'px';
+    renameInput.style.width = Math.max(120, rect.w) + 'px';
+    renameInput.value = g.nodes[id].title == null ? '' : String(g.nodes[id].title); // text only, never HTML
+    renameInput.hidden = false;
+    renameInput.setAttribute('aria-label', 'Title of ' + (g.nodes[id].title || id));
+    renameInput.focus();
+    renameInput.select();
+  }
+  renameInput.addEventListener('keydown', function (ev) {
+    ev.stopPropagation(); // typing never reaches the canvas shortcuts
+    if (ev.isComposing) return;
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      var r = renaming; if (!r) return;
+      var ops = E.renameOps(currentGraph(), r.id, renameInput.value);
+      closeRename();
+      canvas.focus({ preventScroll: true });
+      if (ops.length) apply('rename', ops, ev);
+    } else if (ev.key === 'Escape') {
+      ev.preventDefault(); closeRename(); canvas.focus({ preventScroll: true });
+    }
+  });
+  renameInput.addEventListener('keyup', function (ev) { ev.stopPropagation(); });
+  renameInput.addEventListener('blur', function () { closeRename(); });
+  // Only F2 and Cmd/Ctrl+Z are taken here, and only when no text field has focus: arrows, Enter, Escape and
+  // space stay free for the keyboard navigation of the canvas.
+  document.addEventListener('keydown', function (ev) {
+    if (isText(ev.target) || ev.defaultPrevented) return;
+    if (ev.key === 'F2' && selection.length && !ev.metaKey && !ev.ctrlKey && !ev.altKey) { ev.preventDefault(); startRename(selection[selection.length - 1]); return; }
+    if ((ev.key === 'z' || ev.key === 'Z') && (ev.metaKey || ev.ctrlKey) && !ev.shiftKey) { ev.preventDefault(); undo(ev); }
+  });
+  canvas.addEventListener('wheel', closeRename, { passive: true });
+
+  // ---------------------------------------------------------------- gestures from the canvas
+  view.setEditHooks({
+    drop: function (d) {
+      var ops = E.dropOps(currentGraph(), view.getLayout(), { id: d.id, x: d.x, y: d.y, order: order });
+      if (!ops.length) { say('That drop changes nothing.'); return; }
+      apply('drag', ops, d);
+    },
+    wire: function (w) {
+      var g = currentGraph(), any = false;
+      chooser.querySelectorAll('button[data-kind]').forEach(function (b) {
+        var ok = E.wireOps(g, { from: w.from, to: w.to, kind: b.dataset.kind }).length > 0;
+        b.disabled = !ok; any = any || ok;
+        b.onclick = function (ev) { chooser.hidden = true; apply('wire', E.wireOps(g, { from: w.from, to: w.to, kind: b.dataset.kind }), ev); };
+      });
+      if (!any) { say('Those two nodes are already wired, or cannot be wired.'); return; }
+      var stage = canvas.parentElement.getBoundingClientRect();
+      chooser.style.left = Math.max(0, Math.min(w.clientX - stage.left, stage.width - 260)) + 'px';
+      chooser.style.top = Math.max(0, Math.min(w.clientY - stage.top, stage.height - 60)) + 'px';
+      chooser.hidden = false;
+      var ms = +(performance.now() - w.timeStamp).toFixed(2);
+      timings.push({ kind: 'wire-open', ok: true, localMs: ms, totalMs: ms });
+      var first = chooser.querySelector('button[data-kind]:not([disabled])'); if (first) first.focus();
+    },
+    rename: function (id) { startRename(id); },
+  });
+  $('sg-chooser-cancel').addEventListener('click', function () { chooser.hidden = true; });
+  chooser.addEventListener('keydown', function (ev) { ev.stopPropagation(); if (ev.key === 'Escape') { chooser.hidden = true; canvas.focus({ preventScroll: true }); } });
+
+  // ---------------------------------------------------------------- unplaced tray: drag a node out onto the canvas
+  var ghost = null;
+  trayList.addEventListener('pointerdown', function (ev) {
+    var li = ev.target.closest('li'); if (!li || ev.button !== 0 || busy) return;
+    ev.preventDefault();
+    var id = li.dataset.id, x0 = ev.clientX, y0 = ev.clientY, moved = false;
+    function move(e) {
+      if (!moved && Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) < 4) return;
+      moved = true;
+      if (!ghost) { ghost = document.createElement('div'); ghost.id = 'sg-ghost'; ghost.textContent = li.firstChild.textContent; document.body.appendChild(ghost); }
+      ghost.style.left = e.clientX + 8 + 'px'; ghost.style.top = e.clientY + 8 + 'px';
+    }
+    function up(e) {
+      document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+      if (ghost) { ghost.remove(); ghost = null; }
+      if (!moved || e.type !== 'pointerup') return;
+      var r = canvas.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+      var g = currentGraph(), w = view.toWorld(e.clientX - r.left, e.clientY - r.top);
+      var ops = E.dropOps(g, view.getLayout(), { id: id, x: w.x, y: w.y, order: order });
+      if (!ops.length) { say('Drop it onto a frame of the parent level, at a zoom where that frame shows.'); return; }
+      apply('place', ops, e);
+    }
+    document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+  });
+
+  window.storyGraphBoot = { load: load, api: api, timings: timings,
+    revision: function () { var g = view.getGraph(); return g ? g.revision : null; } };
   load();
 })();

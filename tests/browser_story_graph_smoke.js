@@ -44,7 +44,7 @@ function makeGraph(o) {
 }
 function payload(g) {
   const { _summaries, ...graph } = g;
-  return { graph, summaries: _summaries, changed: {}, thumb_px: 64 };
+  return { graph, summaries: _summaries, changed: {}, thumb_px: 64, csrfToken: 'mock-token' };
 }
 function png(seed) {
   const w = 32, h = 32, raw = Buffer.alloc((w * 3 + 1) * h);
@@ -64,6 +64,7 @@ function serve(mode, graph) {
     if (u.pathname === '/api/story-graph') {
       if (mode === 'bad') return json(500, { error: 'story graph could not be loaded: graph.json is corrupt' });
       if (mode === 'garbled') return json(200, '{"graph": {not json');
+      if (mode === 'notoken') { const { csrfToken, ...rest } = payload(graph); return json(200, rest); }
       return json(200, payload(graph));
     }
     if (u.pathname === '/api/story-graph/node') {
@@ -92,8 +93,8 @@ function serve(mode, graph) {
   try {
     const small = makeGraph({ m: 2, s: 2, b: 3, sh: 2, angles: 2, alt: true });
     const big = makeGraph({ m: 10, s: 4, b: 5, sh: 6 });
-    const good = await serve('good', small), bad = await serve('bad'), garbled = await serve('garbled'), huge = await serve('big', big);
-    servers.push(good, bad, garbled, huge);
+    const notoken = await serve('notoken', small), good = await serve('good', small), bad = await serve('bad'), garbled = await serve('garbled'), huge = await serve('big', big);
+    servers.push(good, bad, garbled, huge, notoken);
     browser = spawn(chrome, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
       '--disable-dev-shm-usage', '--remote-debugging-port=0', '--window-size=1400,900', '--user-data-dir=' + profile, 'about:blank'],
     { stdio: 'ignore', detached: useGroup });
@@ -206,6 +207,16 @@ function serve(mode, graph) {
     const retried = good.log.filter((p) => p.startsWith('/api/story-graph/thumb?'));
     check(new Set(retried).size < retried.length, 'a 202 thumbnail was retried');
     report.requests = { total: good.log.length, thumbs: retried.length };
+
+    // ---- 1b. the edit token comes only from /api/story-graph: present -> editable, missing -> read-only with a notice
+    check(await evaluate("document.getElementById('sg-notice').hidden"), 'no notice when the server provides a token');
+    check(await evaluate("!document.getElementById('sg-add').disabled"), 'edits enabled with a token');
+    await open(notoken, READY);
+    await waitFor(() => evaluate("!document.getElementById('sg-notice').hidden"), 'no-token notice');
+    check(/did not provide an edit token/.test(await evaluate("document.getElementById('sg-notice').innerText")), 'no-token notice text');
+    check(await evaluate("document.getElementById('sg-add').disabled && document.getElementById('sg-undo').disabled"), 'read-only: edit buttons disabled');
+    check(notoken.log.every((p) => !p.includes('area-chat')), 'no area-chat fallback request');
+    await open(good, READY);
 
     // ---- 2. corrupt graph: error text in place of the canvas
     for (const [srv, name] of [[bad, 'bad'], [garbled, 'garbled']]) {

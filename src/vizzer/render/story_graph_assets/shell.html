@@ -12,14 +12,42 @@ __APP_CSS__</style>
 <header id="sg-bar">
   <h1 id="sg-title"></h1>
   <span id="sg-band" aria-live="polite"></span>
-  <span id="sg-hint">Scroll to zoom · drag to pan · click a card to select</span>
+  <div id="sg-tools" role="toolbar" aria-label="Edit the story graph">
+    <button type="button" id="sg-order" title="Switch the drawn sequence between causal and audience links">Order: causal</button>
+    <button type="button" id="sg-add" title="Add a sub-node under the selected node (a movement when nothing is selected)">Add child</button>
+    <button type="button" id="sg-delete" title="Delete the selected node" disabled>Delete</button>
+    <button type="button" id="sg-group" title="Group the selected nodes as alternates" disabled>Group as alternates</button>
+    <button type="button" id="sg-choose" title="Make the selected alternate the chosen one" disabled>Choose</button>
+    <button type="button" id="sg-undo" title="Undo the last change" disabled>Undo</button>
+  </div>
+  <span id="sg-hint">Scroll to zoom · drag to pan · drag a card to move it · drag from a card's right edge to wire · Shift-click or Shift-drag to select more · double-click a title or press F2 to rename</span>
 </header>
 <main id="sg-stage">
   <canvas id="sg-canvas" tabindex="0" role="application" aria-label="Story graph timeline"></canvas>
   <div id="sg-message" role="alert" hidden></div>
+  <input id="sg-rename" type="text" autocomplete="off" spellcheck="false" hidden>
+  <div id="sg-chooser" role="dialog" aria-label="Link kind" hidden>
+    <span>Link kind</span>
+    <button type="button" data-kind="causal" title="This happens before that, in the world">causal</button>
+    <button type="button" data-kind="audience" title="The viewer sees this before that">audience</button>
+    <button type="button" data-kind="cut" title="A cut between angles or shots">cut</button>
+    <button type="button" data-kind="related" title="A free connection">related</button>
+    <button type="button" id="sg-chooser-cancel">Cancel</button>
+  </div>
+  <div id="sg-confirm" role="alertdialog" aria-label="Confirm delete" hidden>
+    <span id="sg-confirm-text"></span>
+    <button type="button" id="sg-confirm-yes">Delete</button>
+    <button type="button" id="sg-confirm-no">Cancel</button>
+  </div>
+  <aside id="sg-tray" aria-label="Unplaced nodes" hidden>
+    <h2>Unplaced</h2>
+    <ul id="sg-tray-list"></ul>
+  </aside>
+  <div id="sg-notice" role="status" aria-live="polite" hidden></div>
 </main>
 <script type="application/json" id="story-graph-boot">__DATA__</script>
 <script>__LAYOUT_JS__</script>
+<script>__EDIT_JS__</script>
 <script>__CANVAS_JS__</script>
 <script>__BOOT_JS__</script>
 </body>

@@ -1,0 +1,246 @@
+'use strict';
+// Pure edit logic of the story graph view: the ops each gesture would POST. No DOM, no network.
+const assert = require('node:assert');
+const path = require('node:path');
+const { test } = require('./story_graph_test_helper.cjs');
+const ASSETS = path.join(__dirname, '..', 'src', 'vizzer', 'render', 'story_graph_assets');
+const L = require(path.join(ASSETS, 'layout.js'));
+const E = require(path.join(ASSETS, 'edit.js'));
+
+function graph(nodeList, extra) {
+  const nodes = {};
+  for (const [id, level, parent, order, more] of nodeList) {
+    nodes[id] = Object.assign({ id, level, parent, order, title: id, state: 'proposed', lanes: {}, selected: [] }, more || {});
+  }
+  return Object.assign({ schema: 1, revision: 1, nodes, links: [], alternates: [], unplaced: [] }, extra || {});
+}
+const link = (id, source, target, kind) => ({ id, source, target, kind: kind || 'causal', label: '' });
+const lay = (g, band, order) => L.layoutTimeline(g, { order: order || 'causal', band, thumbPx: 64 });
+const card = (layout, id) => layout.cards.find((c) => c.id === id);
+const cx = (c) => c.x + c.w / 2;
+const cy = (c) => c.y + c.h / 2;
+const BEAT = 2, SCENE = 1, MOVEMENT = 0;
+
+// m > s1 (b1 b2 b3), s2 (b4)
+function beats(extra) {
+  return graph([['m', 'movement', null, 0], ['s1', 'scene', 'm', 0], ['s2', 'scene', 'm', 1],
+    ['b1', 'beat', 's1', 0], ['b2', 'beat', 's1', 1], ['b3', 'beat', 's1', 2], ['b4', 'beat', 's2', 0]], extra);
+}
+
+// ---------------------------------------------------------------- drag
+test('drop to the left of a sibling reorders', () => {
+  const g = beats(), layout = lay(g, BEAT), b1 = card(layout, 'b1'), b3 = card(layout, 'b3');
+  const ops = E.dropOps(g, layout, { id: 'b3', x: b1.x + 2, y: cy(b3), order: 'causal' });
+  assert.deepStrictEqual(ops, [{ op: 'move_node', id: 'b3', parent: 's1', order: 0 }]);
+});
+
+test('drop to the right of the last sibling moves to the end; drop on its own place changes nothing', () => {
+  const g = beats(), layout = lay(g, BEAT), b1 = card(layout, 'b1'), b2 = card(layout, 'b2'), b3 = card(layout, 'b3');
+  assert.deepStrictEqual(E.dropOps(g, layout, { id: 'b1', x: b3.x + b3.w - 2, y: cy(b1), order: 'causal' }),
+    [{ op: 'move_node', id: 'b1', parent: 's1', order: 2 }]);
+  assert.deepStrictEqual(E.dropOps(g, layout, { id: 'b2', x: cx(b2), y: cy(b2), order: 'causal' }), []);
+});
+
+test('drop on another lane sets the lane for the active order only', () => {
+  const g = graph([['m', 'movement', null, 0], ['s', 'scene', 'm', 0], ['a', 'beat', 's', 0], ['b', 'beat', 's', 1], ['c', 'beat', 's', 2]],
+    { links: [link('l1', 'a', 'b', 'audience'), link('l2', 'a', 'c', 'audience')] });
+  const layout = lay(g, BEAT, 'audience'), b = card(layout, 'b'), c = card(layout, 'c');
+  assert.strictEqual(c.lane, 1, 'fixture: c forks onto lane 1');
+  const ops = E.dropOps(g, layout, { id: 'b', x: cx(b), y: cy(c), order: 'audience' });
+  assert.deepStrictEqual(ops, [{ op: 'set_lane', id: 'b', order_kind: 'audience', lane: 1 }]);
+  assert.ok(!ops.some((o) => o.order_kind === 'causal'), 'the other order is untouched');
+});
+
+test('drop below the last lane opens a new lane', () => {
+  const g = beats(), layout = lay(g, BEAT), b2 = card(layout, 'b2');
+  const ops = E.dropOps(g, layout, { id: 'b2', x: cx(b2), y: b2.y + b2.h + 60, order: 'causal' });
+  assert.deepStrictEqual(ops, [{ op: 'set_lane', id: 'b2', order_kind: 'causal', lane: layout.lanes }]);
+});
+
+test('an alternate member dropped on another lane returns no ops (the group fixes its lanes)', () => {
+  const g = beats({ alternates: [{ id: 'a0001', members: ['b1', 'b2'], chosen: 'b1' }] });
+  const layout = lay(g, BEAT), b1 = card(layout, 'b1'), b2 = card(layout, 'b2');
+  assert.deepStrictEqual(E.dropOps(g, layout, { id: 'b2', x: cx(b2), y: cy(b1), order: 'causal' }), []);
+});
+
+test('drop onto a frame of the right level regroups', () => {
+  const g = beats(), layout = lay(g, BEAT), b4 = card(layout, 'b4'), b2 = card(layout, 'b2');
+  const ops = E.dropOps(g, layout, { id: 'b2', x: b4.x + 2, y: cy(b4), order: 'causal' });
+  assert.deepStrictEqual(ops, [{ op: 'move_node', id: 'b2', parent: 's2', order: 0 }]);
+  const after = E.dropOps(g, layout, { id: 'b2', x: b4.x + b4.w - 2, y: cy(b4), order: 'causal' });
+  assert.deepStrictEqual(after, [{ op: 'move_node', id: 'b2', parent: 's2', order: 1 }]);
+  assert.ok(b2);
+});
+
+test('drop on a frame of the wrong level returns no ops', () => {
+  const g = beats(), layout = lay(g, BEAT), b3 = card(layout, 'b3'), b4 = card(layout, 'b4');
+  const gapX = (b3.x + b3.w + b4.x) / 2; // between the two scene frames, still inside the movement frame
+  const inScene = layout.frames.filter((f) => f.id !== 'm').some((f) => f.segments.some((s) => gapX >= s.x && gapX < s.x + s.w));
+  assert.ok(!inScene, 'fixture: the gap point is outside both scene frames');
+  assert.ok(layout.frames.some((f) => f.id === 'm' && f.segments.some((s) => gapX >= s.x && gapX < s.x + s.w)), 'fixture: but inside the movement frame');
+  assert.deepStrictEqual(E.dropOps(g, layout, { id: 'b3', x: gapX, y: cy(b3), order: 'causal' }), []);
+  assert.deepStrictEqual(E.dropOps(g, layout, { id: 'b3', x: b4.x + b4.w + 500, y: cy(b3), order: 'causal' }), []);
+});
+
+test('drop on empty space or on nothing known returns no ops', () => {
+  const g = beats(), layout = lay(g, BEAT);
+  assert.deepStrictEqual(E.dropOps(g, layout, { id: 'b3', x: -900, y: -900, order: 'causal' }), []);
+  assert.deepStrictEqual(E.dropOps(g, layout, { id: 'nope', x: 0, y: 0, order: 'causal' }), []);
+});
+
+test('movements reorder among movements', () => {
+  const g = graph([['m1', 'movement', null, 0], ['m2', 'movement', null, 1], ['m3', 'movement', null, 2]]);
+  const layout = lay(g, MOVEMENT), m1 = card(layout, 'm1'), m3 = card(layout, 'm3');
+  assert.deepStrictEqual(E.dropOps(g, layout, { id: 'm3', x: m1.x + 2, y: cy(m3), order: 'causal' }),
+    [{ op: 'move_node', id: 'm3', parent: null, order: 0 }]);
+});
+
+test('an unplaced node dropped on a frame of its parent level is placed there', () => {
+  const g = graph([['m', 'movement', null, 0], ['s1', 'scene', 'm', 0], ['s2', 'scene', 'm', 1],
+    ['b1', 'beat', 's1', 0], ['b2', 'beat', 's2', 0], ['u', 'beat', null, 0]], { unplaced: ['u'] });
+  const layout = lay(g, BEAT), b2 = card(layout, 'b2');
+  assert.strictEqual(card(layout, 'u'), undefined, 'fixture: an unplaced node is not a card');
+  assert.deepStrictEqual(E.dropOps(g, layout, { id: 'u', x: b2.x + b2.w - 2, y: cy(b2), order: 'causal' }),
+    [{ op: 'move_node', id: 'u', parent: 's2', order: 1 }]);
+  assert.deepStrictEqual(E.dropOps(g, layout, { id: 'u', x: -500, y: 0, order: 'causal' }), []);
+});
+
+test('an unplaced node dropped where its parent level has no frame (band too far out) returns no ops', () => {
+  const g = graph([['m', 'movement', null, 0], ['s1', 'scene', 'm', 0], ['u', 'shot', null, 0]], { unplaced: ['u'] });
+  const layout = lay(g, SCENE), s1 = card(layout, 's1');
+  assert.deepStrictEqual(E.dropOps(g, layout, { id: 'u', x: cx(s1), y: cy(s1), order: 'causal' }), []);
+});
+
+// ---------------------------------------------------------------- wire
+test('wire to self returns no ops', () => {
+  assert.deepStrictEqual(E.wireOps(beats(), { from: 'b1', to: 'b1', kind: 'causal' }), []);
+});
+
+test('wire adds a link with the chosen kind and label; a pair that already has that kind is not wired twice', () => {
+  const g = beats();
+  assert.deepStrictEqual(E.wireOps(g, { from: 'b1', to: 'b3', kind: 'audience', label: 'later' }),
+    [{ op: 'add_link', source: 'b1', target: 'b3', kind: 'audience', label: 'later' }]);
+  assert.deepStrictEqual(E.wireOps(g, { from: 'b1', to: 'b3', kind: 'causal' }),
+    [{ op: 'add_link', source: 'b1', target: 'b3', kind: 'causal' }]);
+  const wired = beats({ links: [link('l1', 'b1', 'b3', 'causal'), link('l2', 'b1', 'b2', 'related')] });
+  assert.deepStrictEqual(E.wireOps(wired, { from: 'b1', to: 'b3', kind: 'causal' }), []);
+  assert.strictEqual(E.wireOps(wired, { from: 'b1', to: 'b3', kind: 'audience' }).length, 1, 'another kind on the same pair is allowed');
+  assert.strictEqual(E.wireOps(wired, { from: 'b3', to: 'b1', kind: 'causal' }).length, 1, 'the reverse direction is a different causal link');
+  assert.deepStrictEqual(E.wireOps(wired, { from: 'b2', to: 'b1', kind: 'related' }), [], 'related has no direction');
+});
+
+test('wire refuses an unknown kind or unknown node', () => {
+  const g = beats();
+  assert.deepStrictEqual(E.wireOps(g, { from: 'b1', to: 'b2', kind: 'friends' }), []);
+  assert.deepStrictEqual(E.wireOps(g, { from: 'b1', to: 'zzz', kind: 'causal' }), []);
+});
+
+test('angles can be wired together with cut links', () => {
+  const g = graph([['m', 'movement', null, 0], ['s', 'scene', 'm', 0], ['b', 'beat', 's', 0], ['h', 'shot', 'b', 0],
+    ['a1', 'angle', 'h', 0], ['a2', 'angle', 'h', 1]]);
+  assert.deepStrictEqual(E.wireOps(g, { from: 'a1', to: 'a2', kind: 'cut' }),
+    [{ op: 'add_link', source: 'a1', target: 'a2', kind: 'cut' }]);
+});
+
+test('a wire to an alternate member attaches to the group; a wire between two members is refused', () => {
+  const g = beats({ alternates: [{ id: 'a0001', members: ['b1', 'b2'], chosen: null }] });
+  assert.deepStrictEqual(E.wireOps(g, { from: 'b2', to: 'b3', kind: 'causal' }),
+    [{ op: 'add_link', source: 'a0001', target: 'b3', kind: 'causal' }]);
+  assert.deepStrictEqual(E.wireOps(g, { from: 'b3', to: 'b1', kind: 'causal' }),
+    [{ op: 'add_link', source: 'b3', target: 'a0001', kind: 'causal' }]);
+  assert.deepStrictEqual(E.wireOps(g, { from: 'b1', to: 'b2', kind: 'causal' }), []);
+  const wired = beats({ alternates: [{ id: 'a0001', members: ['b1', 'b2'], chosen: null }], links: [link('l1', 'a0001', 'b3', 'causal')] });
+  assert.deepStrictEqual(E.wireOps(wired, { from: 'b1', to: 'b3', kind: 'causal' }), [], 'already wired through the group');
+});
+
+// ---------------------------------------------------------------- group, choose
+test('group of mixed parents returns an error', () => {
+  const r = E.groupOps(beats(), ['b1', 'b4']);
+  assert.ok(r && !Array.isArray(r) && typeof r.error === 'string' && /parent/i.test(r.error), JSON.stringify(r));
+});
+
+test('group of mixed levels, a single node, or an already grouped node returns an error', () => {
+  const g = beats({ alternates: [{ id: 'a0001', members: ['b1', 'b2'], chosen: null }] });
+  assert.ok(/level/i.test(E.groupOps(beats(), ['s1', 'b1']).error), 'levels');
+  assert.ok(/two|at least/i.test(E.groupOps(beats(), ['b1']).error), 'one node');
+  assert.ok(/already|group/i.test(E.groupOps(g, ['b2', 'b3']).error), 'already grouped');
+  assert.ok(E.groupOps(beats(), ['b1', 'nope']).error, 'unknown id');
+});
+
+test('group of siblings returns one group_alternates in sibling order', () => {
+  assert.deepStrictEqual(E.groupOps(beats(), ['b3', 'b1']), [{ op: 'group_alternates', members: ['b1', 'b3'] }]);
+});
+
+test('choose names the group and the member, and only for an unchosen member', () => {
+  const g = beats({ alternates: [{ id: 'a0001', members: ['b1', 'b2'], chosen: 'b1' }] });
+  assert.deepStrictEqual(E.chooseOps(g, 'b2'), [{ op: 'choose_alternate', id: 'a0001', chosen: 'b2' }]);
+  assert.deepStrictEqual(E.chooseOps(g, 'b1'), []);
+  assert.deepStrictEqual(E.chooseOps(g, 'b3'), []);
+});
+
+// ---------------------------------------------------------------- add, delete, rename
+test('add child adds one level below, at the end', () => {
+  const g = beats(), got = E.addChildOps(g, 's1', '  Door opens ');
+  assert.deepStrictEqual(got, [{ op: 'add_node', level: 'beat', title: 'Door opens', parent: 's1' }]);
+  assert.deepStrictEqual(E.addChildOps(graph([['m', 'movement', null, 0], ['s', 'scene', 'm', 0], ['b', 'beat', 's', 0], ['h', 'shot', 'b', 0]]), 'h', 'Wide'),
+    [{ op: 'add_node', level: 'angle', title: 'Wide', parent: 'h' }]);
+});
+
+test('add child with no title uses a level name; no parent adds a movement', () => {
+  assert.deepStrictEqual(E.addChildOps(beats(), 's1', '   '), [{ op: 'add_node', level: 'beat', title: 'New beat', parent: 's1' }]);
+  assert.deepStrictEqual(E.addChildOps(beats(), null, ''), [{ op: 'add_node', level: 'movement', title: 'New movement', parent: null }]);
+});
+
+test('add child under an angle returns an error', () => {
+  const g = graph([['m', 'movement', null, 0], ['s', 'scene', 'm', 0], ['b', 'beat', 's', 0], ['h', 'shot', 'b', 0], ['a', 'angle', 'h', 0]]);
+  const r = E.addChildOps(g, 'a', 'x');
+  assert.ok(r && !Array.isArray(r) && /angle/i.test(r.error), JSON.stringify(r));
+  assert.ok(E.addChildOps(g, 'ghost', 'x').error);
+});
+
+test('delete with children needs confirmation', () => {
+  const g = beats();
+  assert.deepStrictEqual(E.deleteOps(g, 's1'), { ops: [{ op: 'delete_node', id: 's1' }], needsConfirm: true, childCount: 3 });
+  assert.deepStrictEqual(E.deleteOps(g, 'b1'), { ops: [{ op: 'delete_node', id: 'b1' }], needsConfirm: false, childCount: 0 });
+  assert.deepStrictEqual(E.deleteOps(g, 'ghost'), { ops: [], needsConfirm: false, childCount: 0 });
+});
+
+test('rename to the same or a blank title returns no ops', () => {
+  const g = graph([['m', 'movement', null, 0, { title: 'Act One' }]]);
+  assert.deepStrictEqual(E.renameOps(g, 'm', 'Act One'), []);
+  assert.deepStrictEqual(E.renameOps(g, 'm', '  Act One  '), []);
+  assert.deepStrictEqual(E.renameOps(g, 'm', ''), []);
+  assert.deepStrictEqual(E.renameOps(g, 'm', '   \n\t '), []);
+  assert.deepStrictEqual(E.renameOps(g, 'ghost', 'x'), []);
+  assert.deepStrictEqual(E.renameOps(g, 'm', '  Act Two '), [{ op: 'rename_node', id: 'm', title: 'Act Two' }]);
+});
+
+test('rename passes hostile text through as plain data', () => {
+  const g = graph([['m', 'movement', null, 0, { title: 'x' }]]);
+  const t = '<img src=x onerror=alert(1)> "quote" \u{1F600} </script>';
+  assert.deepStrictEqual(E.renameOps(g, 'm', t), [{ op: 'rename_node', id: 'm', title: t }]);
+});
+
+// ---------------------------------------------------------------- selection
+test('rectangle selection returns the cards the rectangle touches', () => {
+  const g = beats(), layout = lay(g, BEAT), b1 = card(layout, 'b1'), b2 = card(layout, 'b2');
+  const ids = E.cardsInRect(layout, { x0: b1.x + 4, y0: b1.y + 4, x1: b2.x + 4, y1: b2.y + 4 });
+  assert.deepStrictEqual(ids.slice().sort(), ['b1', 'b2']);
+  assert.deepStrictEqual(E.cardsInRect(layout, { x0: b2.x + 4, y0: b2.y + 4, x1: b1.x + 4, y1: b1.y + 4 }).slice().sort(), ['b1', 'b2'], 'corners in any order');
+  assert.deepStrictEqual(E.cardsInRect(layout, { x0: -900, y0: -900, x1: -800, y1: -800 }), []);
+});
+
+test('toggling a card in a selection extends or shrinks it', () => {
+  assert.deepStrictEqual(E.toggleSelection(['a'], 'b'), ['a', 'b']);
+  assert.deepStrictEqual(E.toggleSelection(['a', 'b'], 'a'), ['b']);
+  assert.deepStrictEqual(E.unionSelection(['a'], ['a', 'c']), ['a', 'c']);
+});
+
+test('edit ops are pure: the graph is not mutated', () => {
+  const g = beats({ links: [link('l1', 'b1', 'b3', 'causal')], alternates: [{ id: 'a0001', members: ['b1', 'b2'], chosen: null }] });
+  const snap = JSON.parse(JSON.stringify(g)), layout = lay(g, BEAT);
+  E.dropOps(g, layout, { id: 'b3', x: 0, y: 0, order: 'causal' });
+  E.wireOps(g, { from: 'b2', to: 'b3', kind: 'causal' });
+  E.groupOps(g, ['b3', 'b4']); E.chooseOps(g, 'b2'); E.addChildOps(g, 's1', 'x'); E.deleteOps(g, 's1'); E.renameOps(g, 'b1', 'z');
+  assert.deepStrictEqual(g, snap);
+});

@@ -52,6 +52,7 @@ def render(cfg: Config, root: Path) -> dict[str, str]:
         "VIZZER_TOKENS": _shared_tokens(),
         "APP_CSS": _asset("app.css"),
         "LAYOUT_JS": _asset("layout.js"),
+        "EDIT_JS": _asset("edit.js"),
         "CANVAS_JS": _asset("canvas.js"),
         "BOOT_JS": _asset("boot.js"),
     }
