@@ -118,7 +118,8 @@ def render_id(root: Path | None = None) -> str:
 
 
 def _stat_key(info: os.stat_result) -> tuple:
-    return (info.st_mtime_ns, info.st_size, info.st_ino)
+    # ctime moves on any write and cannot be set back, so a restored mtime does not hide an edit
+    return (info.st_mtime_ns, info.st_ctime_ns, info.st_size, info.st_ino)
 
 
 def _file_digest(path: Path) -> str:
@@ -144,11 +145,11 @@ class _PackageWatch:
         self.baseline = self._digests()
 
     def _list(self) -> None:
-        files = _source_files(self.package)  # raises RenderIdError exactly as the full hash does
-        dirs = {}
+        dirs = {}  # stat every directory first: a file added mid-listing leaves these stale
         for root, names, _ in os.walk(self.package):
             names[:] = [n for n in names if n not in DERIVED_DIRECTORY_NAMES]
             dirs[root] = _stat_key(os.lstat(root))
+        files = _source_files(self.package)  # raises RenderIdError exactly as the full hash does
         self._files, self._dirs = files, dirs
 
     def _dirs_unchanged(self) -> bool:
@@ -190,9 +191,16 @@ def process_render_id() -> str | None:
     if cached is None:
         try:
             base = package_root()
-            cached = render_id()
-            _WATCH = None if running_from_archive() else _PackageWatch(
-                _package_dir(base), cached)
+            watch = None
+            for _ in range(3):  # the id and the baseline must describe the same bytes
+                cached = render_id()
+                if running_from_archive():
+                    break
+                watch = _PackageWatch(_package_dir(base), cached)
+                if render_id() == cached:
+                    break
+                watch = None
+            _WATCH = watch
         except RenderIdError as exc:
             setattr(sys, _PROCESS_ID_REASON_ATTR, str(exc))
             return None

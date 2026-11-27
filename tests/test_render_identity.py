@@ -153,3 +153,59 @@ def test_concurrent_checks_agree(process_package):
     for t in threads:
         t.join()
     assert out == [first] * 16
+
+
+def _flip_in_place_keep_times(path):
+    import os
+    info = os.stat(path)
+    data = bytearray(path.read_bytes())
+    data[data.index(b"1")] = ord("2")
+    with open(path, "r+b") as handle:
+        handle.write(bytes(data))
+    os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+
+
+def test_same_size_in_place_edit_with_restored_mtime_is_caught(process_package):
+    from vizzer import cli
+    assert vizzer.process_render_id() is not None
+    _flip_in_place_keep_times(process_package / "view.js")
+    assert vizzer.process_render_id() is None
+    assert "changed after process start" in (cli._serve_version_error(process_package.parents[1]) or "")
+
+
+def test_file_added_while_listing_is_found_by_a_later_check(process_package, monkeypatch):
+    watch = vizzer._PackageWatch(process_package, "x")
+    real = vizzer._source_files
+    armed = [True]
+
+    def hooked(package):
+        result = real(package)
+        if armed[0]:
+            armed[0] = False
+            (process_package / "late.py").write_text("X = 1\n", encoding="utf-8")
+        return result
+
+    monkeypatch.setattr(vizzer, "_source_files", hooked)
+    (process_package / ".DS_Store").write_text("noise")  # moves the directory stat, forces a relist
+    first = watch.unchanged()
+    second = watch.unchanged()
+    assert first is False or second is False
+
+
+def test_bytes_changed_between_id_and_watch_are_not_baked_in(process_package, monkeypatch):
+    real = vizzer.render_id
+    state = {"n": 0}
+
+    def racing(root=None):
+        result = real(root)
+        state["n"] += 1
+        if state["n"] == 1:
+            (process_package / "view.js").write_text("const value = 9;\n", encoding="utf-8")
+        return result
+
+    monkeypatch.setattr(vizzer, "render_id", racing)
+    captured = vizzer.process_render_id()
+    monkeypatch.setattr(vizzer, "render_id", real)
+    assert captured is None or captured == real()
+    (process_package / "view.js").write_text("const value = 10;\n", encoding="utf-8")
+    assert vizzer.process_render_id() is None
