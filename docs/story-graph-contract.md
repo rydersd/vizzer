@@ -61,7 +61,7 @@ Origin (one per file copied in from an existing project):
 | `file` | string | The copy's path inside the node folder, relative, one or more components (for example `story/outline.md`); no `..`, no leading `/`. | yes |
 | `path` | string | The original's path relative to the project root. | yes |
 | `anchor` | string | Heading anchor within the original, or empty. | yes |
-| `sha256` | string | Hash of the original at copy time. | yes |
+| `sha256` | string | Hash of the original unit at copy time: the file's bytes for a whole-file copy (a scene page, a prompt file); the unit's own text lines joined with newlines for a copy of a section (a movement row, a beat, a package section, a script section). Changes are detected per unit, so editing one section flags only that section. | yes |
 
 Link:
 

@@ -6,6 +6,8 @@ The ferry crosses in fog.
 
 ## Beats
 
+The ferry runs only at dusk.
+
 ### Ferry bell
 
 The bell sounds twice and the ferryman does not look up.
@@ -13,6 +15,10 @@ The bell sounds twice and the ferryman does not look up.
 #### Dialogue
 
 FERRYMAN: Twice means someone is waiting.
+
+### Dialogue
+
+MARA: Pass it across.
 
 ### Lantern handover
 

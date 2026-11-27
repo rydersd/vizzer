@@ -2475,6 +2475,8 @@ def _story_seed(root: Path, cfg: Config, dry_run: bool) -> int:
         print("placeholders: " + ", ".join(report.placeholders))
     for path in report.changed_originals:
         print(f"changed since copied: {path}")
+    for line in report.skipped:
+        print(f"skipped: {line}")
     for failure in report.copy_errors:
         print(f"copy failed: {failure}")
     if dry_run:

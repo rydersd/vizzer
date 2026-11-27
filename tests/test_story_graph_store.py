@@ -1017,3 +1017,22 @@ def test_unknown_or_duplicate_refs_are_refused_and_nothing_is_written(tmp_path):
     with pytest.raises(StoryGraphError, match="@nope"):
         apply(root, cfg, [dict(_add("movement", "B"), ref="b"), _link("@b", "@nope", "related")], actor="agent")
     assert _graph_bytes(root, cfg) == before
+
+
+def test_ref_on_a_non_add_node_op_or_a_bad_ref_is_a_store_error(tmp_path):
+    root, cfg = _project(tmp_path)
+    apply(root, cfg, [_add("movement", "A")], actor="agent")
+    before = _graph_bytes(root, cfg)
+    node = next(iter(load(root, cfg).nodes))
+    bad = ([{"op": "rename_node", "id": node, "title": "t", "ref": "x"},
+            {"op": "rename_node", "id": "@x", "title": "u"}],
+           [{"op": "rename_node", "id": node, "title": "t", "ref": 5}],
+           [{"op": "rename_node", "id": node, "title": "t", "ref": [1]}],
+           [{"op": "add_origin", "id": node, "file": "story/a.md", "path": "p", "anchor": "",
+             "sha256": "x", "ref": "@"}],
+           [dict(_add("movement", "B"), ref=["m"])], [dict(_add("movement", "B"), ref=None)],
+           [dict(_add("movement", "B"), ref={})], [dict(_add("movement", "B"), ref=True)])
+    for ops in bad:
+        with pytest.raises(StoryGraphError, match="ref"):
+            apply(root, cfg, ops, actor="agent")
+    assert _graph_bytes(root, cfg) == before

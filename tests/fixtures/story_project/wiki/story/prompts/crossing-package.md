@@ -4,6 +4,8 @@ Prompts for the crossing sequence.
 
 ## 1 — Boarding the ferry
 
+Keep the fog low and the lantern small.
+
 **Storyboard prompt**
 
 ```

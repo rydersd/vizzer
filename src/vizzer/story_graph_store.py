@@ -649,7 +649,9 @@ def _check_refs(ops) -> None:
                 raise StoryGraphError(f"op {op['op']!r}: unknown ref {value!r} in field 'members'")
         if "ref" in op:
             name = op["ref"]
-            if not name or name.startswith("@"):
+            if op["op"] != "add_node":
+                raise StoryGraphError(f"op {op['op']!r}: ref is only allowed on add_node")
+            if not isinstance(name, str) or not name or name.startswith("@"):
                 raise StoryGraphError(f"op {op['op']!r}: ref {name!r} must be a non-empty name")
             if name in defined:
                 raise StoryGraphError(f"op {op['op']!r}: duplicate ref {name!r}")
