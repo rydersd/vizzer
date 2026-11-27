@@ -26,7 +26,7 @@
   var COL_GAP = 40;
   var LANE_GAP = 24;
   var PAD = 8;
-  var TEXT_H = 64;
+  var TEXT_H0 = 64;
   var IMAGE_RE = /\.(png|jpe?g|gif|webp|avif|bmp|tiff?|svg|heic)$/i;
 
   function bandIndex(band) {
@@ -81,6 +81,7 @@
     var orderKind = opts.order === 'audience' ? 'audience' : 'causal';
     var bi = bandIndex(opts.band);
     var thumbPx = opts.thumbPx > 0 ? opts.thumbPx : 64;
+    var TEXT_H = opts.textH > 0 ? opts.textH : TEXT_H0; // room under the picture for the title, summary and counts
     var nodes = (graph && graph.nodes) || {};
     var links = (graph && graph.links) || [];
     var alternates = (graph && graph.alternates) || [];
@@ -313,7 +314,7 @@
     cardList.forEach(function (id) {
       var thumb = hasImage(id) ? 2 * thumbPx : thumbPx;
       var s = scaleOf[id];
-      dims[id] = { w: (Math.max(thumb, 2 * thumbPx) + 2 * PAD) * s, h: (thumb + TEXT_H) * s };
+      dims[id] = { w: (Math.max(thumb, 2 * thumbPx) + 2 * PAD) * s, h: thumb * s + TEXT_H };
       var l = laneOf[id];
       if (l > maxLane) maxLane = l;
       laneH[l] = Math.max(laneH[l] || 0, dims[id].h);

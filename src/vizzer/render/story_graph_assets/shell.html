@@ -20,7 +20,8 @@ __APP_CSS__</style>
     <button type="button" id="sg-choose" title="Make the selected alternate the chosen one" disabled>Choose</button>
     <button type="button" id="sg-undo" title="Undo the last change" disabled>Undo</button>
   </div>
-  <span id="sg-hint">Scroll to zoom · drag to pan · drag a card to move it · drag from a card's right edge to wire · Shift-click or Shift-drag to select more · double-click a title or press F2 to rename</span>
+  <span id="sg-help-wrap"><button type="button" id="sg-help" aria-haspopup="true" aria-expanded="false" aria-controls="sg-help-pop" title="How to use the graph">?</button>
+    <div id="sg-help-pop" role="note" hidden>Scroll to zoom · drag to pan · drag a card to move it · drag from a card's right edge to wire · Shift-click or Shift-drag to select more · double-click a title or press F2 to rename</div></span>
 </header>
 <div id="sg-body">
 <main id="sg-stage">

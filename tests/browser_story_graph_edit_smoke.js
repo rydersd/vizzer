@@ -152,7 +152,7 @@ const HOSTILE = '<img src=x onerror="window.__pwned=1">&amp; "q" </script>';
     // a drop that changes nothing says so and writes nothing
     rev = (await server()).revision;
     const rwin = await rectOf(window_);
-    await drag(rwin.x + 10, rwin.y + 10, b.x + 5, b.y + b.h - 5);
+    await drag(rwin.x + 10, rwin.y + 10, b.x + b.w - 5, b.y + 5);
     await delay(150);
     check((await server()).revision === rev, 'a drop on empty space writes nothing');
 
@@ -187,6 +187,64 @@ const HOSTILE = '<img src=x onerror="window.__pwned=1">&amp; "q" </script>';
     check(/refused/i.test(await noticeText()) && /cycle/i.test(await noticeText()), 'refusal shown with its problem: ' + await noticeText());
     check((await server()).revision === rev, 'the refused wire changed nothing');
     check(await evaluate(`window.storyGraphBoot.revision()===${rev}`), 'the canvas still shows the server revision');
+
+    // ------------------------------------------------------------ 3b. review fixes: inert reorder among linked nodes, rename text kept, busy, repeat
+    const settle = async (n0, label) => waitFor(async () => (await nTimings()) > n0, label); // wait without recording a timing row
+    {
+      // Stairs -> Hall is wired: the links fix their order, so dragging Hall in front of Stairs shows nothing and must write nothing
+      await setBand(2);
+      const sRect = await rectOf(stairs), hRect = await rectOf(hall);
+      rev = (await server()).revision; n = await nTimings();
+      await drag(hRect.x + hRect.w / 2, hRect.y + hRect.h / 3, sRect.x + 6, hRect.y + hRect.h / 3);
+      await waitFor(async () => /links; rewire/.test(await noticeText()), 'the "set by its links" notice');
+      check(/This order is set by its causal links; rewire to change it\./.test(await noticeText()), 'inert reorder says why: ' + await noticeText());
+      check((await server()).revision === rev && (await nTimings()) === n, 'inert reorder writes nothing and adds no undo step');
+      report.inertReorder = { revision: rev };
+
+      // rename: blur and band change keep typed text; Escape discards it
+      await select(hall); await F2(); await waitFor(() => visible('sg-rename'), 'F2 for the blur check');
+      await evaluate(`${sel('sg-rename')}.value='Typed text'`);
+      await evaluate(`${sel('sg-rename')}.blur()`);
+      await delay(80);
+      check(await visible('sg-rename') && (await evaluate(`${sel('sg-rename')}.value`)) === 'Typed text', 'blur keeps the typed text open');
+      check(/Enter to save, Esc to cancel/.test(await noticeText()), 'blur says how to finish: ' + await noticeText());
+      await evaluate('window.storyGraphView.setBand(1)'); await delay(80);
+      check(await visible('sg-rename') && (await evaluate(`${sel('sg-rename')}.value`)) === 'Typed text', 'a band change keeps the typed text open');
+      check((await server()).revision === rev, 'nothing saved on blur');
+      await evaluate(`${sel('sg-rename')}.focus()`); await ESC();
+      check(!(await visible('sg-rename')), 'Escape discards the typed text');
+      await setBand(2);
+
+      // an edit while a save is in flight says so; Cmd/Ctrl+Z held does not repeat
+      await evaluate("window.__fetch0=window.fetch;window.fetch=(u,o)=>/story-graph\\/(apply|undo)/.test(String(u))?new Promise(r=>setTimeout(r,400)).then(()=>window.__fetch0(u,o)):window.__fetch0(u,o);0");
+      n = await nTimings();
+      await select(hall); await F2(); await waitFor(() => visible('sg-rename'), 'F2 for the busy check');
+      await evaluate(`${sel('sg-rename')}.value='Hall (saving)'`); await ENTER();
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90, modifiers: 4 });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90, modifiers: 4 });
+      check(/Still saving the last change/.test(await noticeText()), 'an undo while saving says so: ' + await noticeText());
+      await settle(n, 'the slow save'); await delay(50);
+      check((await server()).nodes[hall].title === 'Hall (saving)', 'the save itself went through');
+      await evaluate('window.fetch=window.__fetch0;0');
+      // held Cmd+Z: only the first keydown undoes
+      rev = (await server()).revision; n = await nTimings();
+      await select(hall); await evaluate('document.getElementById("sg-canvas").focus();0');
+      for (const repeat of [false, true, true, true]) await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90, modifiers: 4, autoRepeat: repeat });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90, modifiers: 4 });
+      await settle(n, 'the held undo'); await delay(250);
+      check((await server()).revision === rev + 1, 'held Cmd+Z undoes once: revision ' + rev + ' -> ' + (await server()).revision);
+      check((await server()).nodes[hall].title === 'Hall', 'the one undo restored the title');
+
+      // a held Enter commits once and does not leak into the canvas
+      await evaluate("window.__k4=[];document.addEventListener('keydown',e=>window.__k4.push(e.key+(e.repeat?'*':'')));0");
+      await select(hall); await F2(); await waitFor(() => visible('sg-rename'), 'F2 for the held Enter');
+      await evaluate(`${sel('sg-rename')}.value='Hall'`);
+      for (const repeat of [false, true, true]) await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r', autoRepeat: repeat });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      await delay(120);
+      const leaked = await evaluate('window.__k4.filter(k=>k==="Enter*").length');
+      check(leaked === 0, 'held Enter leaks no repeat to the page after the commit: ' + await evaluate('window.__k4.join()'));
+    }
 
     // ------------------------------------------------------------ 4. add child, delete with children, tray, undo
     await setBand(1);
@@ -330,6 +388,23 @@ const HOSTILE = '<img src=x onerror="window.__pwned=1">&amp; "q" </script>';
     check(/folder=vo%2Bsounds/.test(audioSrc), 'audio element reads vo+sounds as vo%2Bsounds: ' + audioSrc);
     check((await evaluate("fetch('" + audioSrc + "').then(r=>r.status)")) === 200, 'the audio file is reachable');
     check(await evaluate("document.querySelectorAll('#sg-side [data-folder=\"vo+sounds\"] audio').length===1 && /mix\\.bin/.test(document.querySelector('#sg-side [data-folder=\"vo+sounds\"]').innerText)"), 'the unplayable file has no audio control');
+    // review fixes: a redraw keeps focus, caret and the very same <audio> element; a stray file drop does not navigate away
+    await evaluate("window.__aud=document.querySelector('#sg-side [data-folder=\"vo+sounds\"] audio');window.__href=location.href;0");
+    await evaluate("(()=>{const t=document.querySelector('#sg-side textarea.sg-note');t.focus();t.value='keep me';t.dispatchEvent(new Event('input'));t.setSelectionRange(2,4);window.__ta=t;0})()");
+    await evaluate('window.storyGraphBoot.sidebar().update()');
+    check(await evaluate("document.activeElement===window.__ta && window.__ta.selectionStart===2 && window.__ta.selectionEnd===4 && window.__ta.value==='keep me'"), 'a sidebar redraw keeps the note box, its focus, caret and text');
+    check(await evaluate("document.querySelector('#sg-side [data-folder=\"vo+sounds\"] audio')===window.__aud && window.__aud.isConnected"), 'the <audio> element survives a redraw');
+    await evaluate("window.storyGraphBoot.sidebar().refresh('" + wide + "')"); await delay(250);
+    check(await evaluate("document.querySelector('#sg-side [data-folder=\"vo+sounds\"] audio')===window.__aud && document.activeElement===window.__ta"), 'and a refresh of the node\'s files');
+    check(await evaluate("(()=>{const dt=new DataTransfer();dt.items.add(new File([new Uint8Array(4)],'stray.png',{type:'image/png'}));const e=new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true});document.body.dispatchEvent(e);const o=new DragEvent('dragover',{dataTransfer:dt,bubbles:true,cancelable:true});document.body.dispatchEvent(o);return e.defaultPrevented&&o.defaultPrevented&&location.href===window.__href})()"), 'a file dropped outside the drop targets is not opened by the browser');
+    // a lost save keeps the typed note
+    await evaluate("window.__fetch2=window.fetch;window.fetch=(u,o)=>/story-graph\\/apply/.test(String(u))?Promise.reject(new TypeError('network lost')):window.__fetch2(u,o);0");
+    await evaluate("[...document.querySelectorAll('#sg-side button')].find(b=>b.textContent==='Add note').click()");
+    await waitFor(async () => /Could not reach/.test(await noticeText()), 'the failed note save');
+    check(await evaluate("window.__ta.isConnected && window.__ta.value==='keep me'"), 'a failed Add note keeps the typed text');
+    await evaluate("window.fetch=window.__fetch2;0");
+    await evaluate('window.storyGraphBoot.load()'); // a reload settles whether the lost write happened
+    await evaluate("(()=>{window.__ta.value='';window.__ta.dispatchEvent(new Event('input'));window.__ta.blur();0})()");
     // upload through the file input
     fs.writeFileSync(path.join(root, 'one.png'), PNG); fs.writeFileSync(path.join(root, 'two.png'), PNG);
     const doc = await send('DOM.getDocument', { depth: 0 });
@@ -416,10 +491,10 @@ const HOSTILE = '<img src=x onerror="window.__pwned=1">&amp; "q" </script>';
     await waitFor(() => evaluate("document.querySelectorAll('#sg-side .sg-node').length===2 && document.querySelectorAll('#sg-side .sg-panel').length===10"), 'two nodes, ten panels');
     check(await evaluate("[...document.querySelectorAll('#sg-side .sg-node')].map(n=>n.dataset.id).join()") === wide + ',' + door5, 'panels follow selection order');
     // the sidebar never blocks the canvas: a wheel step still zooms
-    const zb = await evaluate('window.storyGraphView.stats().band');
+    const zb = await evaluate('window.storyGraphView.stats().zoom');
     await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: b.x + 300, y: b.y + 200, deltaX: 0, deltaY: 100 });
     await delay(120);
-    check((await evaluate('window.storyGraphView.stats().band')) !== zb, 'the canvas still zooms with the sidebar open');
+    check((await evaluate('window.storyGraphView.stats().zoom')) !== zb, 'the canvas still zooms with the sidebar open');
     await setBand(2);
     report.sidebarTimings = JSON.parse(await evaluate('JSON.stringify(window.storyGraphBoot.sideTimings)'));
     // what the owner sees at once (the panel, the "Uploading…"/"Saving…" notice) must be within 60 ms; the upload and pin round trips write to disk and are reported, not asserted
@@ -443,6 +518,22 @@ const HOSTILE = '<img src=x onerror="window.__pwned=1">&amp; "q" </script>';
     check(g.nodes[ids[2]].title === 'Renamed by the CLI', 'the stale edit was not applied');
     check(await evaluate('window.storyGraphBoot.revision()') === g.revision, 'the view reloaded to the server revision');
     check(await evaluate(`window.storyGraphView.getGraph().nodes['${ids[2]}'].title`) === 'Renamed by the CLI', 'the canvas shows the other writer\'s title');
+    check(await visible('sg-rename') && (await evaluate(`${sel('sg-rename')}.value`)) === 'My stale edit', 'a 409 reopens the input with the typed text');
+    await evaluate(`${sel('sg-rename')}.focus()`); await ESC();
+
+    // 6b. a lost response (the write committed, the answer never came): the next 409 says it may be the owner's own change
+    {
+      await evaluate("window.__fetch1=window.fetch;window.fetch=(u,o)=>/story-graph\\/apply/.test(String(u))?window.__fetch1(u,o).then(()=>{throw new TypeError('network lost')}):window.__fetch1(u,o);0");
+      n = await nTimings(); await select(ids[2]); await F2(); await waitFor(() => visible('sg-rename'), 'rename for the lost response');
+      await evaluate(`${sel('sg-rename')}.value='Lost response A'`); await ENTER(); await settle(n, 'the lost response');
+      await evaluate('window.fetch=window.__fetch1;0');
+      check((await server()).nodes[ids[2]].title === 'Lost response A', 'the write did commit');
+      n = await nTimings(); await select(ids[2]); await F2(); await waitFor(() => visible('sg-rename'), 'rename after the lost response');
+      await evaluate(`${sel('sg-rename')}.value='Lost response B'`); await ENTER(); await settle(n, 'the 409');
+      check(/possibly your own last change/.test(await noticeText()), 'the 409 after a lost response says so: ' + await noticeText());
+      check(!/not applied/.test(await noticeText()), 'and does not claim it was not applied');
+      await evaluate(`${sel('sg-rename')}.focus()`); await ESC();
+    }
 
     // ------------------------------------------------------------ 7. every interaction <= 60 ms
     const worst = {};

@@ -244,3 +244,53 @@ test('edit ops are pure: the graph is not mutated', () => {
   E.groupOps(g, ['b3', 'b4']); E.chooseOps(g, 'b2'); E.addChildOps(g, 's1', 'x'); E.deleteOps(g, 's1'); E.renameOps(g, 'b1', 'z');
   assert.deepStrictEqual(g, snap);
 });
+
+// ---------------------------------------------------------------- reorder among linked nodes (review of Task 9)
+const CTX = (order, band) => ({ order: order || 'causal', band: band == null ? BEAT : band, thumbPx: 64 });
+function chain(kind) { // s > a b c d, linked a -> b -> c -> d
+  return graph([['m', 'movement', null, 0], ['s', 'scene', 'm', 0], ['a', 'beat', 's', 0], ['b', 'beat', 's', 1], ['c', 'beat', 's', 2], ['d', 'beat', 's', 3]],
+    { links: [link('l1', 'a', 'b', kind), link('l2', 'b', 'c', kind), link('l3', 'c', 'd', kind)] });
+}
+
+test('dropPlan keeps a reorder that changes the drawn sequence', () => {
+  const g = beats(), layout = lay(g, BEAT), b1 = card(layout, 'b1'), b3 = card(layout, 'b3');
+  const plan = E.dropPlan(g, layout, { id: 'b3', x: b1.x + 2, y: cy(b3), order: 'causal' }, CTX());
+  assert.deepStrictEqual(plan.ops, [{ op: 'move_node', id: 'b3', parent: 's1', order: 0 }]);
+  assert.strictEqual(plan.message, null);
+});
+
+test('dropPlan writes nothing when links fix the order, and says which links', () => {
+  for (const kind of ['causal', 'audience']) {
+    const g = chain(kind), layout = lay(g, BEAT, kind), a = card(layout, 'a'), d = card(layout, 'd');
+    const plan = E.dropPlan(g, layout, { id: 'd', x: a.x + 2, y: cy(d), order: kind }, CTX(kind));
+    assert.deepStrictEqual(plan.ops, [], kind);
+    assert.strictEqual(plan.message, 'This order is set by its ' + kind + ' links; rewire to change it.');
+  }
+});
+
+test('dropPlan: links of the other kind do not fix the active order', () => {
+  const g = chain('audience'), layout = lay(g, BEAT, 'causal'), a = card(layout, 'a'), d = card(layout, 'd');
+  const plan = E.dropPlan(g, layout, { id: 'd', x: a.x + 2, y: cy(d), order: 'causal' }, CTX('causal'));
+  assert.deepStrictEqual(plan.ops, [{ op: 'move_node', id: 'd', parent: 's', order: 0 }]);
+});
+
+test('dropPlan keeps a lane move but drops the inert reorder beside it', () => {
+  const g = chain('causal'), layout = lay(g, BEAT), a = card(layout, 'a'), d = card(layout, 'd');
+  const plan = E.dropPlan(g, layout, { id: 'd', x: a.x + 2, y: d.y + d.h + 90, order: 'causal' }, CTX());
+  assert.deepStrictEqual(plan.ops, [{ op: 'set_lane', id: 'd', order_kind: 'causal', lane: layout.lanes }]);
+  assert.strictEqual(plan.message, null);
+});
+
+test('dropPlan lets a regroup through whatever the links say', () => {
+  const g = chain('causal'); g.nodes.s2 = { id: 's2', level: 'scene', parent: 'm', order: 1, title: 's2', state: 'proposed', lanes: {}, selected: [] };
+  g.nodes.e = { id: 'e', level: 'beat', parent: 's2', order: 0, title: 'e', state: 'proposed', lanes: {}, selected: [] };
+  const layout = lay(g, BEAT), e = card(layout, 'e'), a = card(layout, 'a');
+  const plan = E.dropPlan(g, layout, { id: 'a', x: e.x + 2, y: cy(a), order: 'causal' }, CTX());
+  assert.strictEqual(plan.ops.length, 1); assert.strictEqual(plan.ops[0].parent, 's2'); assert.strictEqual(plan.message, null);
+});
+
+test('dropPlan does not mutate the graph while simulating', () => {
+  const g = chain('causal'), snap = JSON.parse(JSON.stringify(g)), layout = lay(g, BEAT), a = card(layout, 'a'), d = card(layout, 'd');
+  E.dropPlan(g, layout, { id: 'd', x: a.x + 2, y: cy(d), order: 'causal' }, CTX());
+  assert.deepStrictEqual(g, snap);
+});

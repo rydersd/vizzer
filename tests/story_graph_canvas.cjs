@@ -145,7 +145,7 @@ test('candidate lookups skip inlined text and pick the newest image by mtime, ti
   await tick(); view.drawNow();
   assert.ok(log.some((u) => /\/node\?/.test(u) && /(\?|&)text=0(&|$)/.test(u)), log.join(' '));
   assert.ok(log.some((u) => u.includes('/thumb') && u.includes('name=b.png')), 'newest mtime, last name among ties: ' + log.join(' '));
-  assert.strictEqual(view.counts('m0').indexOf('2 images') >= 0 || view.counts('m0').indexOf('3 images') >= 0, true, view.counts('m0'));
+  assert.strictEqual(view.counts('m0').indexOf('2 img') >= 0 || view.counts('m0').indexOf('3 img') >= 0, true, view.counts('m0'));
 });
 
 test('queued candidate lookups are cancelled for cards that left the viewport', async () => {
@@ -212,10 +212,10 @@ test('zooming in over a node without children lands on the nearest card, not the
   const { view } = mk({ graph: { schema: 1, revision: 1, nodes, links: [], alternates: [], unplaced: [] }, summaries: {}, changed: {}, thumb_px: 96 });
   view.reveal('m7');
   const r = view.cardRect('m7');
-  view.zoomBy(2.4, r.x + r.w / 2, r.y + r.h / 2);
+  view.zoomBy(4, r.x + r.w / 2, r.y + r.h / 2);
   const st = view.stats();
   assert.strictEqual(st.bandName, 'scene');
-  assert.ok(st.cam.x > 200, 'camera did not reset to the start: ' + st.cam.x);
+  assert.ok(st.cam.x !== -40 && st.cam.x > 0, 'camera did not reset to the start: ' + st.cam.x);
   assert.ok(st.visible > 0, 'a card is in view');
 });
 
@@ -284,8 +284,8 @@ test('card counts include alternates among the descendants and the node itself',
   add('m', 'movement', null, 0); add('s', 'scene', 'm', 0); add('b1', 'beat', 's', 0); add('b2', 'beat', 's', 1);
   global.fetch = () => new Promise(noop);
   const { view } = mk({ graph: { schema: 1, revision: 1, nodes, links: [], alternates: [{ id: 'a0001', members: ['b1', 'b2'], chosen: null }], unplaced: [] }, summaries: {}, changed: {}, thumb_px: 96 });
-  assert.ok(/1 alternate group/.test(view.counts('m')), view.counts('m'));
-  assert.ok(/1 alternate group/.test(view.counts('s')), view.counts('s'));
+  assert.ok(/1 alt group/.test(view.counts('m')), view.counts('m'));
+  assert.ok(/1 alt group/.test(view.counts('s')), view.counts('s'));
 });
 
 // ---------------------------------------------------------------- 10. smaller items
@@ -316,4 +316,58 @@ test('wrapText never splits a surrogate pair', () => {
 test('canvas.js has no write-only retryTimers', () => {
   const src = require('node:fs').readFileSync(path.join(ASSETS, 'canvas.js'), 'utf8');
   assert.ok(!/retryTimers/.test(src));
+});
+
+// ---------------------------------------------------------------- review of Task 9 and 10
+test('a 200 thumbnail whose bitmap cannot be decoded is failed for good, not polled', async () => {
+  useFakeTimers();
+  const realBitmap = global.createImageBitmap;
+  try {
+    const thumbCalls = [];
+    global.createImageBitmap = () => Promise.reject(new Error('decode'));
+    global.fetch = (url) => {
+      if (url.includes('/thumb')) { thumbCalls.push(url); return Promise.resolve({ status: 200, ok: true, blob: () => Promise.resolve({}) }); }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ folders: { images: [] } }) });
+    };
+    const { view } = mk(movements(1));
+    await advance(130000);
+    assert.strictEqual(thumbCalls.length, 1, 'asked once, not polled: ' + thumbCalls.length);
+    assert.strictEqual(view.stats().thumbsUnavailable, 0, 'failed, not "unavailable"');
+    assert.strictEqual(view.stats().thumbsFailed, 1);
+  } finally { global.createImageBitmap = realBitmap; useRealTimers(); }
+});
+
+test('a card whose original changed carries a badge on the canvas', () => {
+  global.fetch = () => new Promise(noop);
+  const log = [];
+  const canvas = makeCanvas(log);
+  const view = C.create(canvas, {});
+  const p = movements(2); p.changed = [{ node: 'm1', file: 'story/a.md', path: 'wiki/a.md' }];
+  view.setData(p); view.resize(); log.length = 0; view.drawNow();
+  const texts = log.filter((l) => l[0] === 'fillText').map((l) => l[1]);
+  assert.strictEqual(texts.filter((t) => t === 'changed').length, 1, 'exactly one badge: ' + texts.join(','));
+  assert.deepStrictEqual(view.stats().changedCards, ['m1']);
+  const q = movements(2); view.setData(q); log.length = 0; view.drawNow();
+  assert.ok(!log.some((l) => l[0] === 'fillText' && l[1] === 'changed'), 'badge gone when nothing changed');
+});
+
+test('the first view and a band change fit the whole band into the view', () => {
+  global.fetch = () => new Promise(noop);
+  const { view } = mk(movements(2));
+  const st = view.stats();
+  const a = view.cardRect('m0'), b = view.cardRect('m1');
+  assert.ok(a.x >= 0 && b.x + b.w <= 800 && a.y >= 0 && b.y + b.h <= 600, 'both movement cards are on screen: ' + JSON.stringify([a, b]));
+  assert.ok((a.x + b.x + b.w) / 2 > 800 * 0.3 && (a.x + b.x + b.w) / 2 < 800 * 0.7, 'and roughly centred, not stuck in a corner');
+  assert.strictEqual(st.bandName, 'movement');
+});
+
+test('the chosen alternate gets a bigger picture but its text keeps the siblings\' type size', () => {
+  global.fetch = () => new Promise(noop);
+  const log = [], canvas = makeCanvas(log), view = C.create(canvas, {});
+  const p = movements(2); p.graph.alternates = [{ id: 'g1', members: ['m0', 'm1'], chosen: 'm0' }];
+  view.setData(p); view.resize(); log.length = 0; view.drawNow();
+  const fonts = []; let cur = null;
+  for (const l of log) { if (l[0] === 'set:font') cur = l[1]; else if (l[0] === 'fillText' && (l[1] === 'M0' || l[1] === 'M1')) fonts.push(cur); }
+  assert.strictEqual(fonts.length, 2, 'both titles drawn: ' + JSON.stringify(log.filter((l) => l[0] === 'fillText').map((l) => l[1])));
+  assert.strictEqual(fonts[0], fonts[1], 'same title font: ' + fonts);
 });

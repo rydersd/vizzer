@@ -8,7 +8,7 @@
 (function (root) {
   var L = root.StoryGraphLayout || (typeof require === 'function' ? require('./layout.js') : null);
   var BANDS = L.BANDS, ZOOM_AT = L.ZOOM_AT;
-  var MIN_ZOOM = 0.35, MAX_ZOOM = ZOOM_AT[4] * 2 - 0.01, MARGIN = 40, TEXT_H = 64, HALO = 7, MAX_DOTS = 16;
+  var MIN_ZOOM = 0.35, MAX_ZOOM = ZOOM_AT[4] * 2 - 0.01, MARGIN = 40, HALO = 7, MAX_DOTS = 16;
   var IMAGE_RE = /\.(png|jpe?g|gif|webp|avif|bmp|tiff?|svg|heic)$/i;
   var STATES = ['owner-established', 'proposed', 'historical', 'open'];
   var TOKENS = ['bg', 'card', 'card-line', 'ink', 'muted', 'frame', 'frame-line', 'wire', 'wire-audience', 'wire-cut',
@@ -60,7 +60,7 @@
       graph: null, summaries: {}, changed: {}, thumbPx: 96, order: 'causal',
       zoom: 1, band: 0, cx: -MARGIN, cy: 0, selected: [], cameraSet: false,
     };
-    var edit = { on: false, busy: false, drop: null, wire: null, rename: null };
+    var edit = { on: false, busy: false, drop: null, wire: null, rename: null, blocked: null };
     var tok = null, fontFamily = 'sans-serif';
     var cache = null;      // layout + indexes for (band, order, data version)
     var dataVersion = 0;
@@ -84,6 +84,7 @@
       var pw = Math.round(r.width * dpr), ph = Math.round(r.height * dpr);
       if (canvas.width !== pw) canvas.width = pw;
       if (canvas.height !== ph) canvas.height = ph;
+      if (st.fitPending) { st.fitPending = false; fitView(); }
       invalidate();
     }
 
@@ -129,23 +130,46 @@
       st.graph = g;
       st.summaries = payload.summaries || {};
       st.changed = payload.changed || {};
+      changedNodes = {};
+      (Array.isArray(payload.changed) ? payload.changed : []).forEach(function (e) { if (e && e.node) changedNodes[e.node] = true; });
       if (payload.thumb_px > 0) st.thumbPx = payload.thumb_px;
       var kept = st.selected.filter(function (id) { return g.nodes[id]; });
       var selChanged = kept.length !== st.selected.length;
       st.selected = kept;
+      sizeText();
       dataVersion += 1; cache = null; wrapCache = {};
       buildIndexes();
-      if (!st.cameraSet) { st.cameraSet = true; st.cx = -MARGIN; st.cy = -topPad(st.band); }
+      if (!st.cameraSet) { st.cameraSet = true; st.cx = -MARGIN; st.cy = -topPad(st.band); if (vw) fitView(); else st.fitPending = true; }
       invalidate();
       if (selChanged && hooks.select) hooks.select(st.selected.slice());
     }
 
+    function sizeText() {
+      var longest = 0, cpl = Math.max(12, Math.floor(2 * st.thumbPx / 5.4));
+      Object.keys(st.summaries).forEach(function (id) { var s = st.summaries[id]; if (s && s.text) longest = Math.max(longest, Math.min(320, s.text.length)); });
+      sumLines = Math.max(2, Math.min(14, Math.ceil(longest / cpl) + (longest > cpl ? 1 : 0)));
+      textH = Math.ceil(27 + sumLines * 11.5 + 6 + 3 * 10.5 + 5);
+    }
+    // Zoom (within the current band) and centre so the whole band's content fills the view; a short content is centred.
+    function fitView() {
+      if (!st.graph || !vw || !vh) return;
+      var cards = getCache().layout.cards; if (!cards.length) return;
+      var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      cards.forEach(function (k) { x0 = Math.min(x0, k.x); y0 = Math.min(y0, k.y); x1 = Math.max(x1, k.x + k.w); y1 = Math.max(y1, k.y + k.h); });
+      var bw = x1 - x0, bh = y1 - y0, pad = topPad(st.band), b = st.band;
+      var lo = b === 0 ? MIN_ZOOM : 1, hi = (b === BANDS.length - 1 ? (MAX_ZOOM / ZOOM_AT[b]) : (ZOOM_AT[b + 1] / ZOOM_AT[b])) * 0.999;
+      if (b === 0) hi = ZOOM_AT[1] * 0.999;
+      var sc = Math.max(lo, Math.min(hi, Math.min((vw - 2 * MARGIN) / bw, (vh - pad - MARGIN) / bh)));
+      st.zoom = b === 0 ? sc : sc * ZOOM_AT[b];
+      st.cx = bw * sc + 2 * MARGIN <= vw ? x0 + bw / 2 - vw / (2 * sc) : x0 - MARGIN / sc;
+      st.cy = bh * sc + pad + MARGIN <= vh ? y0 + bh / 2 - vh / (2 * sc) + pad / (2 * sc) : y0 - pad / sc;
+    }
     function topPad(band) { return 18 * band + 30; }
 
     // ------------------------------------------------------------ layout cache
     function getCache() {
       if (cache && cache.band === st.band) return cache;
-      var layout = st.graph ? L.layoutTimeline(st.graph, { order: st.order, band: st.band, thumbPx: st.thumbPx })
+      var layout = st.graph ? L.layoutTimeline(st.graph, { order: st.order, band: st.band, thumbPx: st.thumbPx, textH: textH })
         : { cards: [], frames: [], wires: [], width: 0, lanes: 0 };
       var byId = {}, laneTop = [], laneBot = [];
       layout.cards.forEach(function (c) {
@@ -229,6 +253,8 @@
     // it) or a network failure schedules another poll, at most 8 s apart, for at least POLL_WINDOW_MS; after that the
     // thumbnail is "unavailable" until the owner clicks the card.
     var POLL_WINDOW_MS = 120000, POLL_MAX_MS = 8000, DETAIL_CAP = 500;
+    var changedNodes = {};
+    var sumLines = 2, textH = 64; // the summary's room under the picture: sized so the longest summary shows whole
     var bitmaps = {}, bitmapOrder = [];  // key -> {state, bmp, tries, waited}
     var detail = {}, detailOrder = [];   // node id -> {state, candidate, images, prompts, tries}
     var queue = [], dqueue = [], inflight = 0, MAX_INFLIGHT = 4;
@@ -262,7 +288,7 @@
           if (!res.ok) { rec.state = 'failed'; finish(); invalidate(); return null; }
           return res.blob().then(function (b) { return createImageBitmap(b); }).then(function (bmp) {
             rec.bmp = bmp; rec.state = 'ready'; thumbsLoaded += 1; bitmapOrder.push(key); evict(); finish(); invalidate();
-          });
+          }, function () { rec.state = 'failed'; finish(); invalidate(); }); // a 200 that cannot be decoded will not improve
         }).catch(function () { if (!finished) later(); else { rec.state = 'failed'; invalidate(); } });
       };
       queue.push(attempt); pump();
@@ -351,10 +377,10 @@
     function countsText(id) {
       var n = st.graph.nodes[id], r = rollups[id], parts = [n.state], d = detail[id];
       if (d && d.state === 'ready') {
-        if (d.images) parts.push(d.images + (d.images === 1 ? ' image' : ' images'));
+        if (d.images) parts.push(d.images + ' img');
         if (d.prompts) parts.push(d.prompts + (d.prompts === 1 ? ' prompt' : ' prompts'));
       }
-      if (altCount[id]) parts.push(altCount[id] + (altCount[id] === 1 ? ' alternate group' : ' alternate groups'));
+      if (altCount[id]) parts.push(altCount[id] + (altCount[id] === 1 ? ' alt group' : ' alt groups'));
       if (r && r.total) {
         for (var i = levelOf(id) + 1; i < BANDS.length; i++) {
           var c = r.level[BANDS[i]];
@@ -364,8 +390,8 @@
       return parts.join(' · ');
     }
     function drawCard(c, sc, px, selected) {
-      var n = st.graph.nodes[c.id], k = c.scale, x = c.x, y = c.y, w = c.w, h = c.h;
-      var inset = 8 * k, thumbH = h - TEXT_H * k, textX = x + inset, textW = w - 2 * inset;
+      var n = st.graph.nodes[c.id], k = 1, x = c.x, y = c.y, w = c.w, h = c.h;
+      var inset = 8 * k, thumbH = h - textH, textX = x + inset, textW = w - 2 * inset;
       roundRect(x, y, w, h, 6 * k); ctx.fillStyle = tok.card; ctx.fill();
       ctx.lineWidth = (selected ? 2.5 : 1) / px; ctx.strokeStyle = selected ? tok.select : tok['card-line']; ctx.stroke();
       ctx.save(); roundRect(x, y, w, h, 6 * k); ctx.clip();
@@ -387,7 +413,7 @@
             ctx.drawImage(rec.bmp, tx + (tw - bw) / 2, ty + (th - bh) / 2, bw, bh);
           } else {
             label = rec.state === 'unavailable' ? 'thumbnail unavailable · click to retry'
-              : (rec.state === 'failed' ? 'no preview · ' : 'loading · ') + t.name;
+              : (rec.state === 'failed' ? 'no preview' : null);
             placeholders += 1;
           }
         } else { label = 'no image'; }
@@ -400,8 +426,11 @@
         }
         // marks: "candidate" (unselected newest image) and "stale" summary
         var s = st.summaries[c.id], marks = [];
-        if (candidate) marks.push('candidate');
+        if (candidate) { // an unselected newest image: a subtle dashed border (the sidebar says "candidate")
+          ctx.save(); ctx.setLineDash([4 / px * 2, 3 / px * 2]); ctx.lineWidth = 1.2 / px; ctx.strokeStyle = tok.muted; ctx.strokeRect(tx, ty, tw, th); ctx.restore();
+        }
         if (s && s.stale) marks.push('stale');
+        if (changedNodes[c.id]) marks.push('changed'); // the wiki original moved on: pull it from the panel
         if (marks.length) {
           ctx.font = font(9 * k, 600); ctx.textBaseline = 'middle';
           var mx = tx + 4 * k;
@@ -414,20 +443,20 @@
         }
         // text block
         var ly = y + thumbH;
-        ctx.save(); ctx.beginPath(); ctx.rect(x, ly, w, TEXT_H * k); ctx.clip();
+        ctx.save(); ctx.beginPath(); ctx.rect(x, ly, w, textH); ctx.clip();
         ctx.textBaseline = 'alphabetic'; ctx.fillStyle = tok.ink;
         var tl = wrapped(c.id + ':t', 12 * k, 600, n.title || c.id, textW, 1);
         ctx.font = font(12 * k, 600); if (tl[0]) ctx.fillText(tl[0], textX, ly + 14 * k);
         var sum = s && s.text ? s.text : '';
         if (sum) {
           ctx.fillStyle = tok.muted;
-          var sl = wrapped(c.id + ':s', 10.5 * k, 400, sum, textW, 2);
+          var sl = wrapped(c.id + ':s', 10.5 * k, 400, sum, textW, sumLines);
           ctx.font = font(10.5 * k, 400);
           for (var j = 0; j < sl.length; j++) ctx.fillText(sl[j], textX, ly + (27 + 11.5 * j) * k);
         }
         ctx.fillStyle = tok.muted;
-        var ct = wrapped(c.id + ':c', 9.5 * k, 400, countsText(c.id), textW, 1);
-        ctx.font = font(9.5 * k, 400); if (ct[0]) ctx.fillText(ct[0], textX, ly + 56 * k);
+        var ct = wrapped(c.id + ':c', 9.5 * k, 400, countsText(c.id), textW, 3), my = ly + textH - 5 - 10.5 * (ct.length - 1);
+        ctx.font = font(9.5 * k, 400); for (var q = 0; q < ct.length; q++) ctx.fillText(ct[q], textX, my + 10.5 * q);
         ctx.restore();
       }
       // roll-up bar: descendant states, by share
@@ -497,7 +526,11 @@
               var title = st.graph.nodes[fr.id].title || fr.id, lab = wrapped(fr.id + ':f' + s, 11, 600, title, Math.max(8, fw - 12), 1);
               ctx.save(); ctx.beginPath(); ctx.rect(fx, fr.top, fw, 18 * fr.d + 4); ctx.clip();
               ctx.fillStyle = tok.muted; ctx.font = font(11, 600); ctx.textBaseline = 'alphabetic';
-              if (lab[0]) ctx.fillText(lab[0], fx + 6, fr.top + 14); ctx.restore();
+              if (lab[0]) { // pinned to the visible left edge of the frame while that edge is off-screen
+                var lx = Math.max(fx + 6, Math.min(vx0 + 6, fx + fw - 6 - ctx.measureText(lab[0]).width));
+                ctx.fillText(lab[0], lx, fr.top + 14);
+              }
+              ctx.restore();
             }
           }
         }
@@ -555,7 +588,10 @@
     }
     function setBand(b) {
       b = Math.max(0, Math.min(BANDS.length - 1, b | 0));
-      applyZoom(b === 0 ? 1 : ZOOM_AT[b], vw / 2, vh / 2); drawNow();
+      var was = st.band;
+      applyZoom(b === 0 ? 1 : ZOOM_AT[b], vw / 2, vh / 2);
+      if (st.band !== was) fitView();
+      drawNow();
     }
     function toWorld(x, y) { var sc = scale(); return { x: st.cx + x / sc, y: st.cy + y / sc }; }
     function hitAt(x, y) { var w = toWorld(x, y); return L.hitTest(getCache().layout, w.x, w.y); }
@@ -609,8 +645,8 @@
     }
     function titleRect(id) { // screen rectangle of a card's title row (the inline rename input sits here)
       var k = getCache().byId[id], sc = scale(); if (!k) return null;
-      var top = k.y + k.h - TEXT_H * k.scale;
-      return { x: (k.x + 6 * k.scale - st.cx) * sc, y: (top - st.cy) * sc, w: (k.w - 12 * k.scale) * sc, h: 20 * k.scale * sc };
+      var top = k.y + k.h - textH;
+      return { x: (k.x + 6 - st.cx) * sc, y: (top - st.cy) * sc, w: (k.w - 12) * sc, h: 20 * sc };
     }
     canvas.addEventListener('wheel', function (ev) {
       ev.preventDefault();
@@ -626,7 +662,7 @@
         var hid = hitAt(sx, sy);
         if (hid) { drag.cardId = hid; drag.mode = edgeHit(hid, sx) ? 'wire' : 'card'; }
         else if (ev.shiftKey) drag.mode = 'marquee';
-      }
+      } else if (edit.on && edit.busy && edit.blocked && hitAt(sx, sy)) edit.blocked();
       try { canvas.setPointerCapture(ev.pointerId); } catch (_) { /* synthetic pointer */ }
       canvas.focus({ preventScroll: true });
     });
@@ -676,6 +712,7 @@
     canvas.addEventListener('pointerup', end);
     canvas.addEventListener('pointercancel', end);
     canvas.addEventListener('dblclick', function (ev) { // a double-click on a card's title row renames it
+      if (edit.on && edit.busy && edit.blocked) { edit.blocked(); return; }
       if (!edit.on || edit.busy || !edit.rename) return;
       var r = canvas.getBoundingClientRect(), sx = ev.clientX - r.left, sy = ev.clientY - r.top, id = hitAt(sx, sy);
       if (!id) return;
@@ -705,7 +742,7 @@
       selectAt: selectAt, setSelection: setSelection, setOrder: setOrder, reveal: reveal,
       cardRect: cardRect, cardInfo: cardInfo, hitAt: hitAt, toWorld: toWorld, titleRect: titleRect,
       counts: countsText, retryThumb: retryThumb,
-      setEditHooks: function (h) { edit.on = true; edit.drop = h.drop || null; edit.wire = h.wire || null; edit.rename = h.rename || null; invalidate(); },
+      setEditHooks: function (h) { edit.on = true; edit.drop = h.drop || null; edit.wire = h.wire || null; edit.rename = h.rename || null; edit.blocked = h.blocked || null; invalidate(); },
       setBusy: function (b) { edit.busy = !!b; if (b) drag = null; },
       _testDetail: function (id) { detail[id] = { state: 'ready', candidate: null, images: 0, prompts: 0, tries: 0 }; touchDetail(id); },
       getLayout: function () { return getCache().layout; }, getGraph: function () { return st.graph; },
@@ -716,6 +753,7 @@
           cards: c.layout.cards.length, frames: c.layout.frames.length, wires: c.layout.wires.length, wiresByKind: c.wiresByKind,
           lanes: c.layout.lanes, selected: st.selected.slice(), drawMs: lastDrawMs, thumbsLoaded: thumbsLoaded,
           placeholders: placeholders, thumbPx: st.thumbPx, emptyBand: emptyBand(c.layout), detailCached: detailOrder.length,
+          thumbsFailed: Object.keys(bitmaps).filter(function (k) { return bitmaps[k].state === 'failed'; }).length, changedCards: Object.keys(changedNodes),
           thumbsUnavailable: Object.keys(bitmaps).filter(function (k) { return bitmaps[k].state === 'unavailable'; }).length, order: st.order, visible: visibleIds.length, firstCardId: firstFullId || visibleIds[0] || null };
       },
     };

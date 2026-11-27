@@ -128,3 +128,37 @@ test('panelsFor does not mutate its inputs', () => {
   S.panelsFor(detail, n, { text: 'x', stale: false, pinned: false }, 64);
   assert.strictEqual(JSON.stringify(detail), snapD); assert.strictEqual(JSON.stringify(n), snapN);
 });
+
+test('the thumbnail cache is bounded and tells the owner of each evicted entry', () => {
+  const evicted = [], c = S.boundedCache(3, (k, v) => evicted.push([k, v]));
+  c.set('a', 1); c.set('b', 2); c.set('c', 3);
+  assert.strictEqual(c.get('a'), 1);          // a is now the newest
+  c.set('d', 4);                              // b is the oldest
+  assert.deepStrictEqual(evicted, [['b', 2]]);
+  assert.strictEqual(c.get('b'), undefined); assert.strictEqual(c.size(), 3);
+  c.set('a', 10);                             // replacing evicts nothing but hands back the old value
+  assert.deepStrictEqual(evicted, [['b', 2], ['a', 1]]);
+  c.clear();
+  assert.strictEqual(c.size(), 0); assert.strictEqual(evicted.length, 5);
+});
+
+test('no "Wiki says" row without a wiki state, or when it agrees with the state', () => {
+  assert.strictEqual(S.wikiSays({ id: 'n', state: 'proposed', wiki_state: null }), null);
+  assert.strictEqual(S.wikiSays({ id: 'n', state: 'proposed' }), null);
+  assert.strictEqual(S.wikiSays({ id: 'n', state: 'historical', wiki_state: 'historical' }), null);
+  assert.strictEqual(S.wikiSays({ id: 'n', state: 'proposed', wiki_state: 'not-a-state' }), null);
+  assert.strictEqual(S.wikiSays({ id: 'n', state: 'proposed', wiki_state: 'historical' }).state, 'historical');
+});
+
+test('the note draft survives a refused, conflicting or lost save, and typing during the save', () => {
+  assert.strictEqual(S.draftAfterSend('hello', 'hello', true), '', 'a saved, unchanged draft is cleared');
+  assert.strictEqual(S.draftAfterSend('hello', 'hello', false), 'hello', '400, 409 or a network error keep the text');
+  assert.strictEqual(S.draftAfterSend('hello world', 'hello', true), 'hello world', 'text typed during the save is kept');
+});
+
+test('a batch of uploads reports how many went in, where, and why the rest were refused', () => {
+  assert.strictEqual(S.uploadSummary('Door', [{ name: 'a.png', ok: true }]), 'Added a.png to the images of "Door".');
+  assert.strictEqual(S.uploadSummary('Door', [{ name: 'a.png', ok: true }, { name: 'b.png', ok: true }]), 'Added 2 images to "Door".');
+  assert.strictEqual(S.uploadSummary('Door', [{ name: 'a.png', ok: true }, { name: 'x.mov', ok: false, error: 'name must end in .png' }]),
+    '1 of 2 added to "Door"; refused: x.mov — name must end in .png');
+});

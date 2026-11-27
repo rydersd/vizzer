@@ -78,14 +78,53 @@
     return typeof text === 'string' && text.trim() ? [{ op: 'add_note', id: node.id, text: text }] : [];
   }
 
+  // What the note box holds after a send: the owner's later typing is kept; only an unchanged draft is cleared, and only on success.
+  function draftAfterSend(current, sent, ok) { return ok && current === sent ? '' : current; }
+  // One line for a finished batch of uploads: how many went in, to which node, and which were refused and why.
+  function uploadSummary(title, results) {
+    var good = results.filter(function (r) { return r.ok; }), bad = results.filter(function (r) { return !r.ok; });
+    if (!bad.length) return good.length === 1 ? 'Added ' + good[0].name + ' to the images of "' + title + '".' : 'Added ' + good.length + ' images to "' + title + '".';
+    return good.length + ' of ' + results.length + ' added to "' + title + '"; refused: ' + bad.map(function (r) { return r.name + ' — ' + r.error; }).join('; ');
+  }
+
+  // Least-recently-used map that hands every dropped value (evicted, replaced, cleared) to onDrop, so the
+  // owner can revoke object URLs it created.
+  function boundedCache(max, onDrop) {
+    var map = {}, keys = [];
+    function touch(k) { var i = keys.indexOf(k); if (i >= 0) keys.splice(i, 1); keys.push(k); }
+    return {
+      get: function (k) { if (!Object.prototype.hasOwnProperty.call(map, k)) return undefined; touch(k); return map[k]; },
+      set: function (k, v) {
+        if (Object.prototype.hasOwnProperty.call(map, k)) onDrop(k, map[k]);
+        map[k] = v; touch(k);
+        while (keys.length > max) { var old = keys.shift(); onDrop(old, map[old]); delete map[old]; }
+      },
+      clear: function () { keys.forEach(function (k) { onDrop(k, map[k]); }); map = {}; keys = []; },
+      size: function () { return keys.length; },
+    };
+  }
+
   // ---------------------------------------------------------------- DOM half
   function fmtSize(n) { return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
 
   // host: {api, el, getGraph, getSummaries, getChanged, thumbPx, canEdit, apply(kind, ops, ev), post(path, body), upload(url, file),
   //        say(text, opts), reload(), record(kind, t0)}
   function create(host) {
-    var rootEl = host.el, ids = [], details = {}, drafts = {}, seq = 0, thumbs = {}, thumbQueue = [], thumbBusy = 0, editing = {};
+    var rootEl = host.el, ids = [], details = {}, drafts = {}, seq = 0, thumbs = boundedCache(200, function (k, url) { try { URL.revokeObjectURL(url); } catch (_) { /* gone already */ } }), thumbQueue = [], thumbBusy = 0, editing = {}, scheduled = false, afterAttach = [], jobs = [], activeFetches = 0, queuedFetch = {};
     var doc = rootEl.ownerDocument;
+
+    var MAX_FETCHES = 4;
+    function schedule() { // many answers arriving together redraw once per frame
+      if (scheduled) return; scheduled = true;
+      var run = function () { scheduled = false; render(); }, win = doc.defaultView;
+      if (win && win.requestAnimationFrame) win.requestAnimationFrame(run); else setTimeout(run, 0);
+    }
+    function pending(b, p) { // the clicked button shows it is waiting for the answer
+      b.disabled = true; b.setAttribute('aria-busy', 'true'); b.classList.add('sg-pending');
+      var done = function () { if (!b.isConnected) return; b.disabled = !host.canEdit(); b.removeAttribute('aria-busy'); b.classList.remove('sg-pending'); };
+      p.then(done, done); return p;
+    }
+    function currentNode(id) { var g = host.getGraph(); return g && g.nodes[id]; }
 
     function el(tag, cls, text) {
       var e = doc.createElement(tag);
@@ -107,20 +146,21 @@
     function pumpThumbs() {
       while (thumbBusy < 4 && thumbQueue.length) { var job = thumbQueue.shift(); thumbBusy += 1; job(); }
     }
-    function loadThumb(img, id, name, label) {
-      var key = id + '\u0000' + name;
-      if (thumbs[key]) { img.src = thumbs[key]; return; }
+    function loadThumb(img, id, name, label, mtime) {
+      var key = id + '\u0000' + name + '\u0000' + (mtime || 0);
+      var have = thumbs.get(key);
+      if (have) { img.src = have; return; }
       var tries = 0, start = function () {
         var finished = false, fin = function () { if (!finished) { finished = true; thumbBusy -= 1; pumpThumbs(); } };
-        fetch(thumbUrl(host.api, id, name)).then(function (res) {
+        fetch(thumbUrl(host.api, id, name) + (mtime ? '&v=' + encodeURIComponent(mtime) : '')).then(function (res) {
           if (res.status === 202) {
             fin(); tries += 1;
-            if (tries < 60) setTimeout(function () { thumbQueue.push(start); pumpThumbs(); }, Math.min(8000, 400 * tries));
+            if (tries < 60) setTimeout(function () { if (img.isConnected) { thumbQueue.push(start); pumpThumbs(); } }, Math.min(8000, 400 * tries)); // a detached picture stops its own polling
             else label.textContent = 'thumbnail unavailable';
             return null;
           }
           if (!res.ok) { label.textContent = 'no preview'; fin(); return null; }
-          return res.blob().then(function (b) { thumbs[key] = URL.createObjectURL(b); img.src = thumbs[key]; fin(); });
+          return res.blob().then(function (b) { var u = URL.createObjectURL(b); thumbs.set(key, u); img.src = u; fin(); });
         }).catch(function () { fin(); label.textContent = 'no preview'; });
       };
       thumbQueue.push(start); pumpThumbs();
@@ -139,46 +179,54 @@
       return box;
     }
     function uploadFiles(id, files) {
-      var list = Array.prototype.slice.call(files || []);
+      var list = Array.prototype.slice.call(files || []), results = [], node = currentNode(id), title = (node && node.title) || id;
       if (!list.length) return Promise.resolve();
+      if (!host.canEdit()) { host.say('Read-only: the server did not provide an edit token, so nothing can be added.', { error: true }); return Promise.resolve(); }
       return list.reduce(function (chain, file) {
         return chain.then(function () {
           var t0 = performance.now();
-          host.say('Uploading ' + file.name + '…');
+          host.say('Uploading ' + file.name + ' to "' + title + '" (' + (results.length + 1) + ' of ' + list.length + ')…');
           host.record('upload-feedback', t0);
           return host.upload(uploadUrl(host.api, id, file.name), file).then(function (r) {
             host.record('upload', t0);
-            if (r.status === 200) host.say('Added ' + file.name + ' to the images.');
-            else host.say((r.body && r.body.error) || ('The upload was refused (HTTP ' + r.status + ').'), { error: true });
-          }).catch(function (err) { host.say('The upload failed: ' + (err && err.message ? err.message : err), { error: true }); });
+            if (r.status === 200) results.push({ name: file.name, ok: true });
+            else results.push({ name: file.name, ok: false, error: (r.body && r.body.error) || ('refused (HTTP ' + r.status + ')') });
+          }).catch(function (err) { results.push({ name: file.name, ok: false, error: 'failed: ' + (err && err.message ? err.message : err) }); });
         });
-      }, Promise.resolve()).then(function () { return fetchDetail(id); });
+      }, Promise.resolve()).then(function () {
+        host.say(uploadSummary(title, results), { error: results.some(function (r) { return !r.ok; }) });
+        return fetchDetail(id);
+      });
     }
     function imagesPanel(id, node, panel, section) {
-      var drop = el('div', 'sg-drop', 'Drop images here, or ');
-      var pick = el('input'); pick.type = 'file'; pick.accept = 'image/png,image/jpeg,image/webp'; pick.multiple = true; pick.className = 'sg-pick';
+      var can = host.canEdit();
+      var drop = el('div', 'sg-drop', can ? 'Drop images here, or ' : 'Read-only: the server did not provide an edit token, so images cannot be added. ');
+      drop.dataset.k = 'drop'; drop.dataset.sig = id + '|' + can + '|' + (node.title || '');
+      var pick = el('input'); pick.disabled = !can; pick.type = 'file'; pick.accept = 'image/png,image/jpeg,image/webp'; pick.multiple = true; pick.className = 'sg-pick';
       pick.setAttribute('aria-label', 'Add images to ' + (node.title || id));
       pick.addEventListener('change', function () { uploadFiles(id, pick.files); pick.value = ''; });
       drop.appendChild(pick);
-      ['dragenter', 'dragover'].forEach(function (n) { drop.addEventListener(n, function (ev) { ev.preventDefault(); drop.classList.add('over'); }); });
-      drop.addEventListener('dragleave', function () { drop.classList.remove('over'); });
-      drop.addEventListener('drop', function (ev) { ev.preventDefault(); drop.classList.remove('over'); uploadFiles(id, ev.dataTransfer && ev.dataTransfer.files); });
+      // the whole Images panel takes the drop, not only the box
+      ['dragenter', 'dragover'].forEach(function (n) { section.addEventListener(n, function (ev) { ev.preventDefault(); if (host.canEdit()) section.classList.add('over'); }); });
+      section.addEventListener('dragleave', function (ev) { if (!ev.relatedTarget || !section.contains(ev.relatedTarget)) section.classList.remove('over'); });
+      section.addEventListener('drop', function (ev) { ev.preventDefault(); ev.stopPropagation(); section.classList.remove('over'); uploadFiles(id, ev.dataTransfer && ev.dataTransfer.files); });
       section.appendChild(drop);
-      var grid = el('div', 'sg-grid');
+      var grid = el('div', 'sg-grid'); grid.dataset.k = 'grid'; grid.dataset.container = '1';
       var prompts = el('div', 'sg-prompts'), others = el('div', 'sg-others');
       panel.items.forEach(function (it) {
         if (it.kind === 'image') {
           var fig = el('figure', 'sg-thumb' + (it.selected ? ' selected' : ''));
+          fig.dataset.k = 'i:' + it.name; fig.dataset.sig = [it.name, it.selected, it.mtime || 0, host.canEdit(), it.px].join('|');
           var frame = el('div', 'sg-frame'); frame.style.width = it.px + 'px'; frame.style.height = it.px + 'px';
           var img = el('img'); img.alt = it.name; img.width = it.px; img.height = it.px;
           var note = el('span', 'sg-frame-note', 'loading');
           frame.appendChild(img); frame.appendChild(note); fig.appendChild(frame);
           img.addEventListener('load', function () { note.textContent = ''; });
-          loadThumb(img, id, it.name, note);
+          afterAttach.push(function () { if (img.isConnected) loadThumb(img, id, it.name, note, it.mtime); });
           var cap = el('figcaption', null, it.name + (it.selected ? ' · selected' : ' · candidate')); cap.title = it.name;
           fig.appendChild(cap);
           var b = button(it.selected ? 'Unselect' : 'Select', function (ev) {
-            host.apply(it.selected ? 'unselect-image' : 'select-image', pickOps(node, it.name), ev);
+            pending(b, host.apply(it.selected ? 'unselect-image' : 'select-image', pickOps(currentNode(id) || node, it.name), ev));
           }, it.selected ? 'Stop using this image as the node\'s picture' : 'Use this image as the node\'s picture');
           b.disabled = !host.canEdit();
           fig.appendChild(b);
@@ -202,7 +250,7 @@
     function soundsPanel(id, panel, section) {
       panel.items.forEach(function (it) {
         if (it.kind !== 'audio') { section.appendChild(textItem(id, 'vo+sounds', it)); return; }
-        var box = el('div', 'sg-file');
+        var box = el('div', 'sg-file'); box.dataset.k = 'a:' + it.name; box.dataset.sig = [it.name, it.size, it.mtime || 0].join('|');
         box.appendChild(el('div', 'sg-file-name', it.name + ' · ' + fmtSize(it.size)));
         var a = el('audio'); a.controls = true; a.preload = 'none'; a.src = fileUrl(host.api, id, 'vo+sounds', it.name);
         box.appendChild(a); section.appendChild(box);
@@ -215,12 +263,17 @@
       area.value = drafts[id] || '';
       area.addEventListener('input', function () { drafts[id] = area.value; });
       var add = button('Add note', function (ev) {
-        var ops = noteOps(node, area.value);
+        var sent = area.value, ops = noteOps(currentNode(id) || node, sent);
         if (!ops.length) return;
-        host.apply('note', ops, ev).then(function (ok) { if (ok) { drafts[id] = ''; fetchDetail(id); } });
+        pending(add, host.apply('note', ops, ev)).then(function (ok) {
+          drafts[id] = draftAfterSend(drafts[id] == null ? '' : drafts[id], sent, ok); // typing during the save survives
+          if (area.value === sent && ok) area.value = '';
+          if (ok) fetchDetail(id);
+        });
       });
       add.disabled = !host.canEdit();
       var row = el('div', 'sg-note-row'); row.appendChild(area); row.appendChild(add);
+      row.dataset.k = 'note'; row.dataset.sig = id + '|' + host.canEdit() + '|' + (node.title || '');
       section.appendChild(row);
     }
 
@@ -232,24 +285,26 @@
       view.marks.forEach(function (m) { head.appendChild(el('span', 'sg-mark sg-mark-' + m.replace(/[^a-z]/g, ''), m)); });
       box.appendChild(head);
       if (editing[id]) {
+        box.dataset.k = 'summary'; box.dataset.sig = 'edit|' + id; // the open editor is kept as is across redraws
         var area = el('textarea', 'sg-summary-edit'); area.rows = 4; area.value = editing[id].text; area.maxLength = 320;
         area.setAttribute('aria-label', 'Summary of ' + (node.title || id));
         area.addEventListener('input', function () { editing[id].text = area.value; });
         box.appendChild(area);
         var row = el('div', 'sg-row');
-        row.appendChild(button('Pin summary', function () {
+        var pin = button('Pin summary', function () {
           var text = area.value.trim(); if (!text) return;
           var t0 = performance.now();
           host.say('Saving the summary…');
           host.record('pin-summary-feedback', t0);
-          host.post('/pin-summary', { id: id, summary: text }).then(function (r) {
+          pending(pin, host.post('/pin-summary', { id: id, summary: text })).then(function (r) {
             host.record('pin-summary', t0);
             if (r.status === 200) {
-              var s = host.getSummaries(); s[id] = { text: text, stale: false, pinned: true, kind: (s[id] && s[id].kind) || 'text' };
+              host.setSummary(id, { text: text, stale: false, pinned: !r.body || r.body.pinned !== false }); // what the server said, no guessed kind
               delete editing[id]; host.refreshCanvas(); render();
             } else host.say((r.body && r.body.error) || ('The summary was refused (HTTP ' + r.status + ').'), { error: true });
           }).catch(function (err) { host.say('Could not save the summary: ' + (err && err.message ? err.message : err), { error: true }); });
-        }, 'Keep this text as the summary; it is never regenerated or marked stale'));
+        }, 'Keep this text as the summary; it is never regenerated or marked stale');
+        row.appendChild(pin);
         row.appendChild(button('Cancel', function () { delete editing[id]; render(); }));
         box.appendChild(row);
       } else {
@@ -263,20 +318,25 @@
     function nodeSection(id) {
       var graph = host.getGraph(), node = graph && graph.nodes[id];
       if (!node) return null;
-      var sec = el('section', 'sg-node'); sec.dataset.id = id;
+      var sec = el('section', 'sg-node'); sec.dataset.id = id; sec.dataset.k = id; sec.dataset.container = '1';
       var h = el('h2', null, node.title || id); h.appendChild(el('small', null, ' ' + node.level));
       sec.appendChild(h);
-      var srow = el('div', 'sg-row');
+      if (host.isShown && !host.isShown(id)) {
+        var nrow = el('div', 'sg-row sg-hidden-here', 'Not shown at the ' + host.bandName() + ' level ');
+        nrow.appendChild(button('Show', function () { host.showNode(id); }, 'Change the level so this node is drawn, and scroll to it'));
+        sec.appendChild(nrow);
+      }
+      var srow = el('div', 'sg-row'); srow.dataset.k = 'state'; srow.dataset.sig = [id, node.state, host.canEdit(), node.title || ''].join('|');
       var label = el('label', null, 'State '); var sel = el('select');
       sel.setAttribute('aria-label', 'State of ' + (node.title || id));
       STATES.forEach(function (s) { var o = el('option', null, s); o.value = s; if (s === node.state) o.selected = true; sel.appendChild(o); });
       sel.disabled = !host.canEdit();
-      sel.addEventListener('change', function (ev) { host.apply('state', stateOps(node, sel.value), ev).then(function () { render(); }); });
+      sel.addEventListener('change', function (ev) { sel.disabled = true; host.apply('state', stateOps(currentNode(id) || node, sel.value), ev).then(function () { sel.disabled = !host.canEdit(); render(); }); });
       label.appendChild(sel); srow.appendChild(label); sec.appendChild(srow);
       var wiki = wikiSays(node);
       if (wiki) {
         var wrow = el('div', 'sg-row sg-wiki'); wrow.appendChild(el('span', null, wiki.text));
-        var confirm = button('Confirm', function (ev) { host.apply('confirm-state', stateOps(node, wiki.state), ev); }, 'Set this node\'s state to what the wiki says');
+        var confirm = button('Confirm', function (ev) { pending(confirm, host.apply('confirm-state', stateOps(currentNode(id) || node, wiki.state), ev)); }, 'Set this node\'s state to what the wiki says');
         confirm.disabled = !host.canEdit();
         wrow.appendChild(confirm); sec.appendChild(wrow);
       }
@@ -286,7 +346,7 @@
           var t0 = performance.now();
           host.say('Pulling in the original…');
           host.record('pull-original-feedback', t0);
-          host.post('/pull-original', { id: id, file: c.file }).then(function (r) {
+          pending(pull, host.post('/pull-original', { id: id, file: c.file })).then(function (r) {
             host.record('pull-original', t0);
             if (r.status !== 200) { host.say((r.body && r.body.error) || ('Could not pull in the original (HTTP ' + r.status + ').'), { error: true }); return; }
             if (r.body && r.body.unchanged) host.say('The original has not changed since it was copied; nothing was pulled in.');
@@ -302,7 +362,7 @@
       if (!d || d.state === 'loading') { sec.appendChild(el('p', 'sg-meta', 'Loading the node\'s files…')); return sec; }
       if (d.state === 'error') { sec.appendChild(el('p', 'sg-meta sg-error', d.error)); return sec; }
       panelsFor(d.data, node, null, host.thumbPx()).forEach(function (panel) {
-        var s = el('section', 'sg-panel'); s.dataset.folder = panel.folder;
+        var s = el('section', 'sg-panel'); s.dataset.folder = panel.folder; s.dataset.k = panel.folder; s.dataset.container = '1';
         s.appendChild(el('h3', null, panel.title + (panel.items.length ? ' (' + panel.items.length + ')' : '')));
         if (panel.folder === 'images') imagesPanel(id, node, panel, s);
         else if (panel.folder === 'vo+sounds') soundsPanel(id, panel, s);
@@ -314,24 +374,53 @@
       return sec;
     }
 
+    // Redraw by patching: containers (a node, a panel) stay; a keyed child whose signature is unchanged stays untouched (so a
+    // focused note box, an open editor, a playing <audio> or a loaded picture survive); everything else is replaced.
+    function patchChildren(oldP, newP) {
+      var olds = {}, out = [];
+      Array.prototype.forEach.call(oldP.children, function (o) { if (o.dataset && o.dataset.k) olds[o.dataset.k] = o; });
+      Array.prototype.slice.call(newP.children).forEach(function (n) {
+        var k = n.dataset.k, o = k && olds[k];
+        if (o && o.tagName === n.tagName) {
+          if (n.dataset.container) { o.className = n.className; patchChildren(o, n); out.push(o); return; }
+          if (n.dataset.sig && o.dataset.sig === n.dataset.sig) { out.push(o); return; }
+        }
+        out.push(n);
+      });
+      Array.prototype.slice.call(oldP.children).forEach(function (o) { if (out.indexOf(o) < 0) oldP.removeChild(o); });
+      out.forEach(function (n, i) { if (oldP.children[i] !== n) oldP.insertBefore(n, oldP.children[i] || null); });
+    }
     function render() {
-      thumbQueue.length = 0;
-      var keep = doc.activeElement && rootEl.contains(doc.activeElement) ? doc.activeElement : null;
-      void keep;
-      rootEl.textContent = '';
-      ids.forEach(function (id) { var s = nodeSection(id); if (s) rootEl.appendChild(s); });
-      rootEl.hidden = !rootEl.childNodes.length;
+      thumbQueue.length = 0; afterAttach = [];
+      var fresh = doc.createElement('div');
+      ids.forEach(function (id) { var s = nodeSection(id); if (s) fresh.appendChild(s); });
+      patchChildren(rootEl, fresh);
+      rootEl.hidden = !rootEl.children.length;
+      var todo = afterAttach; afterAttach = [];
+      todo.forEach(function (f) { f(); });
+    }
+    function pumpFetch() {
+      while (activeFetches < MAX_FETCHES && jobs.length) { var j = jobs.shift(); activeFetches += 1; j(); }
     }
     function fetchDetail(id) {
+      if (queuedFetch[id]) return queuedFetch[id].p; // already waiting for a slot: share it
       var mine = seq;
       details[id] = details[id] && details[id].data ? Object.assign({}, details[id], { state: 'ready' }) : { state: 'loading' };
-      return fetch(nodeUrl(host.api, id), { headers: { accept: 'application/json' } }).then(function (res) {
-        return res.json().then(function (body) { return { res: res, body: body }; });
-      }).then(function (r) {
-        details[id] = r.res.ok ? { state: 'ready', data: r.body } : { state: 'error', error: (r.body && r.body.error) || ('The node could not be read (HTTP ' + r.res.status + ').') };
-      }).catch(function (err) {
-        details[id] = { state: 'error', error: 'Could not read the node: ' + (err && err.message ? err.message : err) };
-      }).then(function () { if (mine === seq || ids.indexOf(id) >= 0) render(); });
+      var slot = {}; queuedFetch[id] = slot;
+      slot.p = new Promise(function (resolve) {
+        jobs.push(function () {
+          delete queuedFetch[id];
+          fetch(nodeUrl(host.api, id), { headers: { accept: 'application/json' } }).then(function (res) {
+            return res.json().then(function (body) { return { res: res, body: body }; });
+          }).then(function (r) {
+            details[id] = r.res.ok ? { state: 'ready', data: r.body } : { state: 'error', error: (r.body && r.body.error) || ('The node could not be read (HTTP ' + r.res.status + ').') };
+          }).catch(function (err) {
+            details[id] = { state: 'error', error: 'Could not read the node: ' + (err && err.message ? err.message : err) };
+          }).then(function () { activeFetches -= 1; pumpFetch(); if (mine === seq || ids.indexOf(id) >= 0) schedule(); resolve(); });
+        });
+        pumpFetch();
+      });
+      return slot.p;
     }
 
     return {
@@ -352,8 +441,8 @@
   }
 
   var api = { FOLDERS: FOLDERS, STATES: STATES, panelsFor: panelsFor, wikiSays: wikiSays, summaryView: summaryView,
-    changedFor: changedFor, stateOps: stateOps, pickOps: pickOps, noteOps: noteOps, nodeUrl: nodeUrl, fileUrl: fileUrl,
-    thumbUrl: thumbUrl, uploadUrl: uploadUrl, create: create };
+    changedFor: changedFor, stateOps: stateOps, pickOps: pickOps, noteOps: noteOps, draftAfterSend: draftAfterSend, uploadSummary: uploadSummary, nodeUrl: nodeUrl, fileUrl: fileUrl,
+    thumbUrl: thumbUrl, uploadUrl: uploadUrl, boundedCache: boundedCache, create: create };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StoryGraphSidebar = api;
 })(typeof self !== 'undefined' ? self : this);

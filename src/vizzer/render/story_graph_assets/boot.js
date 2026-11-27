@@ -13,7 +13,7 @@
   var btn = { order: $('sg-order'), add: $('sg-add'), del: $('sg-delete'), group: $('sg-group'), choose: $('sg-choose'), undo: $('sg-undo') };
   $('sg-title').textContent = boot.title || 'Story graph';
 
-  var sidebar = null, lastPayload = null, busy = false, token = null, noToken = false, selection = [], order = 'causal', timings = [], sideTimings = [];
+  var sidebar = null, lastPayload = null, busy = false, token = null, noToken = false, selection = [], order = 'causal', timings = [], sideTimings = [], lostResponse = false, swallowEnter = false;
 
   function show(text, isError) {
     message.textContent = text;
@@ -26,7 +26,7 @@
 
   var view = window.StoryGraphCanvas.create(canvas, {
     api: api,
-    onBand: function (name) { bandLabel.textContent = cap(name); closeRename(); },
+    onBand: function (name) { bandLabel.textContent = cap(name); closeRename(false); },
     onSelect: function (ids) { selection = ids; updateTools(); if (sidebar) sidebar.show(ids); },
   });
   window.storyGraphView = view;
@@ -87,6 +87,7 @@
         // The edit token comes only from this response and is refreshed on every reload. Without it the page stays read-only.
         token = typeof body.csrfToken === 'string' && body.csrfToken ? body.csrfToken : null;
         noToken = !token;
+        lostResponse = false;
         var shown = showPayload(body);
         view.setBusy(noToken || busy);
         updateTools();
@@ -124,7 +125,12 @@
         if (after) later = function () { after(r.body.graph); };
         notice.hidden = true;
       } else if (r.status === 409) {
-        return load().then(function () { say('The graph changed elsewhere; reloaded. Your change was not applied.', { error: true }); return false; });
+        var possiblyOwn = lostResponse;
+        return load().then(function () {
+          say(possiblyOwn ? 'The graph changed since your last view (possibly your own last change); reloaded.'
+            : 'The graph changed elsewhere; reloaded. Your change was not applied.', { error: true });
+          return false;
+        });
       } else if (r.status === 400) {
         var probs = (r.body && r.body.problems) || [r.body && r.body.error].filter(Boolean);
         say('The change was refused and nothing was applied.', { error: true, problems: probs });
@@ -133,6 +139,7 @@
       }
       return !!ok;
     }).catch(function (err) {
+      lostResponse = true; // the write may have been committed even though its answer never arrived
       say('Could not reach the server: ' + (err && err.message ? err.message : err) + '. Your change was not applied.', { error: true });
       return false;
     }).then(function (ok) {
@@ -144,13 +151,17 @@
     });
   }
   function apply(kind, ops, ev, after) {
-    if (!ops.length || busy || noToken) return Promise.resolve(false);
+    if (!ops.length || noToken) return Promise.resolve(false);
+    if (busy) { say('Still saving the last change'); return Promise.resolve(false); }
     var rev = (currentGraph() || {}).revision;
     return send(kind, '/apply', { expected_revision: rev, ops: ops }, ev && ev.timeStamp, after);
   }
 
   // ---------------------------------------------------------------- toolbar
   function isText(el) { return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable); }
+  var addReason = document.createElement('span');
+  addReason.id = 'sg-add-why'; addReason.className = 'sg-sr';
+  btn.add.parentNode.insertBefore(addReason, btn.add.nextSibling);
   function updateTools() {
     var g = currentGraph(), has = !!g, locked = busy || noToken;
     var grp = has && selection.length ? E.groupOps(g, selection) : null;
@@ -158,7 +169,14 @@
     btn.group.title = grp && grp.error ? grp.error : 'Group the selected nodes as alternates';
     btn.choose.disabled = locked || !has || selection.length !== 1 || !E.chooseOps(g, selection[0]).length;
     btn.del.disabled = locked || !has || selection.length !== 1;
-    btn.add.disabled = locked || (has && selection.length > 1) || (has && selection.length === 1 && !!E.addChildOps(g, selection[0], '').error);
+    var addWhy = '';
+    if (has && selection.length > 1) addWhy = 'Select one node to add a child under it.';
+    else if (has && selection.length === 1) addWhy = E.addChildOps(g, selection[0], '').error || '';
+    btn.add.disabled = locked || !!addWhy;
+    var addTip = addWhy && !locked ? addWhy : 'Add a sub-node under the selected node (a movement when nothing is selected)';
+    btn.add.title = addTip;
+    addReason.textContent = addWhy && !locked ? addWhy : '';
+    if (addWhy && !locked) btn.add.setAttribute('aria-describedby', 'sg-add-why'); else btn.add.removeAttribute('aria-describedby');
     btn.undo.disabled = locked || !has || (Array.isArray(g.undo_stack) && !g.undo_stack.length);
     btn.order.textContent = 'Order: ' + order;
     var un = has && Array.isArray(g.unplaced) ? g.unplaced.filter(function (id) { return g.nodes[id]; }) : [];
@@ -205,23 +223,30 @@
   });
   btn.choose.addEventListener('click', function (ev) { apply('choose', E.chooseOps(currentGraph(), selection[0]), ev); });
   function undo(ev) {
-    if (busy || noToken) return;
+    if (noToken) return;
+    if (busy) { say('Still saving the last change'); return; }
     send('undo', '/undo', { expected_revision: (currentGraph() || {}).revision }, ev && ev.timeStamp, null);
   }
   btn.undo.addEventListener('click', undo);
 
   // ---------------------------------------------------------------- inline rename
   var renaming = null;
-  function closeRename() { if (renaming) { renaming = null; renameInput.hidden = true; } }
-  function startRename(id) {
+  function renameDirty() { return !!renaming && renameInput.value !== renaming.original; }
+  // force=false (blur, band change, wheel) keeps an edited input open: typed text is never lost silently.
+  function closeRename(force) {
+    if (!renaming) return;
+    if (force === false && renameDirty()) { say('Enter to save, Esc to cancel'); return; }
+    renaming = null; renameInput.hidden = true;
+  }
+  function startRename(id, typed) {
     var g = currentGraph(), rect = view.titleRect(id);
     if (!g || !g.nodes[id] || !rect || busy || noToken) return;
-    closeRename();
-    renaming = { id: id };
+    closeRename(true);
+    renaming = { id: id, original: g.nodes[id].title == null ? '' : String(g.nodes[id].title) };
     renameInput.style.left = Math.max(0, rect.x) + 'px';
     renameInput.style.top = Math.max(0, rect.y) + 'px';
     renameInput.style.width = Math.max(120, rect.w) + 'px';
-    renameInput.value = g.nodes[id].title == null ? '' : String(g.nodes[id].title); // text only, never HTML
+    renameInput.value = typeof typed === 'string' ? typed : renaming.original; // text only, never HTML
     renameInput.hidden = false;
     renameInput.setAttribute('aria-label', 'Title of ' + (g.nodes[id].title || id));
     renameInput.focus();
@@ -232,33 +257,43 @@
     if (ev.isComposing) return;
     if (ev.key === 'Enter') {
       ev.preventDefault();
+      if (ev.repeat) return; // a held Enter commits once
       var r = renaming; if (!r) return;
-      var ops = E.renameOps(currentGraph(), r.id, renameInput.value);
-      closeRename();
+      var typed = renameInput.value, ops = E.renameOps(currentGraph(), r.id, typed);
+      closeRename(true);
+      swallowEnter = true; // the rest of this key press must not reach the canvas
       canvas.focus({ preventScroll: true });
-      if (ops.length) apply('rename', ops, ev);
+      if (ops.length) apply('rename', ops, ev).then(function (ok) { if (!ok && !busy && !renaming) startRename(r.id, typed); });
     } else if (ev.key === 'Escape') {
-      ev.preventDefault(); closeRename(); canvas.focus({ preventScroll: true });
+      ev.preventDefault(); closeRename(true); canvas.focus({ preventScroll: true });
     }
   });
   renameInput.addEventListener('keyup', function (ev) { ev.stopPropagation(); });
-  renameInput.addEventListener('blur', function () { closeRename(); });
+  renameInput.addEventListener('blur', function () { closeRename(false); });
+  window.addEventListener('keydown', function (ev) {
+    if (swallowEnter && ev.key === 'Enter' && ev.target !== renameInput) { if (ev.repeat) { ev.stopPropagation(); ev.preventDefault(); } else swallowEnter = false; }
+  }, true);
+  window.addEventListener('keyup', function (ev) {
+    if (swallowEnter && ev.key === 'Enter') { swallowEnter = false; if (ev.target !== renameInput) { ev.stopPropagation(); } }
+  }, true);
   // Only F2 and Cmd/Ctrl+Z are taken here, and only when no text field has focus: arrows, Enter, Escape and
   // space stay free for the keyboard navigation of the canvas.
   document.addEventListener('keydown', function (ev) {
     if (isText(ev.target) || ev.defaultPrevented) return;
     if (ev.key === 'F2' && selection.length && !ev.metaKey && !ev.ctrlKey && !ev.altKey) { ev.preventDefault(); startRename(selection[selection.length - 1]); return; }
-    if ((ev.key === 'z' || ev.key === 'Z') && (ev.metaKey || ev.ctrlKey) && !ev.shiftKey) { ev.preventDefault(); undo(ev); }
+    if ((ev.key === 'z' || ev.key === 'Z') && (ev.metaKey || ev.ctrlKey) && !ev.shiftKey) { ev.preventDefault(); if (!ev.repeat) undo(ev); }
   });
-  canvas.addEventListener('wheel', closeRename, { passive: true });
+  canvas.addEventListener('wheel', function () { closeRename(false); }, { passive: true });
 
   // ---------------------------------------------------------------- gestures from the canvas
   view.setEditHooks({
     drop: function (d) {
-      var ops = E.dropOps(currentGraph(), view.getLayout(), { id: d.id, x: d.x, y: d.y, order: order });
-      if (!ops.length) { say('That drop changes nothing.'); return; }
-      apply('drag', ops, d);
+      var s = view.stats(), plan = E.dropPlan(currentGraph(), view.getLayout(), { id: d.id, x: d.x, y: d.y, order: order },
+        { order: order, band: s.band, thumbPx: s.thumbPx });
+      if (!plan.ops.length) { say(plan.message || 'That drop changes nothing.'); return; }
+      apply('drag', plan.ops, d);
     },
+    blocked: function () { say('Still saving the last change'); },
     wire: function (w) {
       var g = currentGraph(), any = false;
       chooser.querySelectorAll('button[data-kind]').forEach(function (b) {
@@ -321,6 +356,18 @@
     api: api, el: $('sg-side'),
     getGraph: currentGraph,
     getSummaries: function () { return (lastPayload && lastPayload.summaries) || {}; },
+    setSummary: function (id, entry) { // the canvas and the panel read the same table
+      if (!lastPayload) return;
+      lastPayload.summaries = Object.assign({}, lastPayload.summaries || {});
+      lastPayload.summaries[id] = entry;
+      view.setData(lastPayload);
+    },
+    isShown: function (id) { return !!view.cardInfo(id); },
+    bandName: function () { return view.stats().bandName; },
+    showNode: function (id) {
+      var g = currentGraph(), n = g && g.nodes[id]; if (!n) return;
+      view.setBand(E.LEVELS.indexOf(n.level)); view.reveal(id); if (sidebar) sidebar.update();
+    },
     getChanged: function () { return lastPayload && lastPayload.changed; },
     thumbPx: function () { return (lastPayload && lastPayload.thumb_px) || 64; },
     canEdit: function () { return !noToken; },
@@ -337,8 +384,21 @@
     var r = canvas.getBoundingClientRect(), id = view.hitAt(ev.clientX - r.left, ev.clientY - r.top);
     if (!id) { say('Drop the image onto a card to add it to that node.'); return; }
     if (noToken) { say('The server did not provide an edit token; the graph is read-only.', { error: true }); return; }
+    if (selection.length !== 1 || selection[0] !== id) view.setSelection([id]); // the panel then shows where the files went
     sidebar.uploadFiles(id, ev.dataTransfer.files);
   });
+
+  // A file dropped anywhere else must not make the browser navigate away (the page holds unsaved drafts).
+  function hasFiles(ev) { return !!(ev.dataTransfer && Array.prototype.indexOf.call(ev.dataTransfer.types || [], 'Files') >= 0); }
+  window.addEventListener('dragover', function (ev) { if (hasFiles(ev)) ev.preventDefault(); });
+  window.addEventListener('drop', function (ev) { if (hasFiles(ev)) ev.preventDefault(); });
+
+  // The "?" help: keyboard reachable, closes on Escape or a click elsewhere.
+  var helpBtn = $('sg-help'), helpPop = $('sg-help-pop');
+  function helpOpen(open) { helpPop.hidden = !open; helpBtn.setAttribute('aria-expanded', open ? 'true' : 'false'); }
+  helpBtn.addEventListener('click', function (ev) { ev.stopPropagation(); helpOpen(helpPop.hidden); });
+  helpBtn.addEventListener('keydown', function (ev) { ev.stopPropagation(); if (ev.key === 'Escape') { helpOpen(false); } });
+  document.addEventListener('click', function () { helpOpen(false); });
 
   window.storyGraphBoot = { sidebar: function () { return sidebar; }, sideTimings: sideTimings, load: load, api: api, timings: timings,
     revision: function () { var g = view.getGraph(); return g ? g.revision : null; } };

@@ -88,6 +88,41 @@
     return [{ op: 'move_node', id: node.id, parent: frame.id, order: slotAmong(kids, cards, x) }];
   }
 
+  function layoutLib() {
+    if (typeof module !== 'undefined' && module.exports) return require('./layout.js');
+    return root.StoryGraphLayout;
+  }
+  function drawnSequence(layout) {
+    return layout.cards.slice().sort(function (a, b) { return a.x - b.x || a.y - b.y || (a.id < b.id ? -1 : 1); })
+      .map(function (c) { return c.id; }).join('\u0001');
+  }
+  // The graph as it would be after one move_node, renumbering siblings the way the store does.
+  function afterMove(graph, op) {
+    var g = { nodes: {} };
+    Object.keys(graph).forEach(function (k) { if (k !== 'nodes') g[k] = graph[k]; });
+    Object.keys(graph.nodes).forEach(function (id) { g.nodes[id] = Object.assign({}, graph.nodes[id]); });
+    var sibs = childrenOf(graph, op.parent).filter(function (n) { return n.id !== op.id; }).map(function (n) { return n.id; });
+    sibs.splice(Math.min(op.order, sibs.length), 0, op.id);
+    sibs.forEach(function (id, i) { g.nodes[id].order = i; });
+    return g;
+  }
+  // dropOps plus the check that a reorder is visible: the layout orders linked nodes by their links, so a
+  // structural reorder among them would change nothing on screen. ctx = {order, band, thumbPx}.
+  function dropPlan(graph, layout, d, ctx) {
+    var ops = dropOps(graph, layout, d), node = graph && graph.nodes && graph.nodes[d.id];
+    if (!node) return { ops: ops, message: null };
+    var kind = d.order === 'audience' ? 'audience' : 'causal', hidden = false;
+    var kept = ops.filter(function (op) {
+      if (op.op !== 'move_node' || op.parent !== node.parent) return true;
+      var lib = layoutLib(), o = { order: (ctx && ctx.order) || kind, band: ctx && ctx.band, thumbPx: ctx && ctx.thumbPx };
+      var before = drawnSequence(lib.layoutTimeline(graph, o)), after = drawnSequence(lib.layoutTimeline(afterMove(graph, op), o));
+      if (before !== after) return true;
+      hidden = true;
+      return false;
+    });
+    return { ops: kept, message: hidden && !kept.length ? 'This order is set by its ' + kind + ' links; rewire to change it.' : null };
+  }
+
   function wireOps(graph, w) {
     var nodes = graph.nodes || {}, groups = graph.alternates || [];
     if (KINDS.indexOf(w.kind) < 0 || !nodes[w.from] || !nodes[w.to] || w.from === w.to) return [];
@@ -162,7 +197,7 @@
   }
   function unionSelection(a, b) { return a.concat(b.filter(function (id) { return a.indexOf(id) < 0; })); }
 
-  var api = { LEVELS: LEVELS, KINDS: KINDS, dropOps: dropOps, wireOps: wireOps, groupOps: groupOps, chooseOps: chooseOps,
+  var api = { LEVELS: LEVELS, KINDS: KINDS, dropOps: dropOps, dropPlan: dropPlan, wireOps: wireOps, groupOps: groupOps, chooseOps: chooseOps,
     addChildOps: addChildOps, deleteOps: deleteOps, renameOps: renameOps, cardsInRect: cardsInRect,
     toggleSelection: toggleSelection, unionSelection: unionSelection, groupOf: groupOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
