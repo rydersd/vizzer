@@ -147,15 +147,23 @@ def _str_list(value, subject) -> list:
     return [_str(v, f"{subject} entry") for v in _list(value, subject)]
 
 
-def from_dict(data: dict) -> StoryGraph:
+def from_dict(data: dict, *, copy: bool = True) -> StoryGraph:
+    """Build a graph from JSON-like data.
+
+    By default ``data`` is deep-copied first, so the graph shares nothing with the caller's
+    dict. ``copy=False`` skips that copy: the graph then holds ``data``'s nested lists and
+    dicts, so pass it only data you own and will never read or change again.
+    """
     try:
-        return _from_dict(data)
+        return _from_dict(data, copy)
     except RecursionError:
         _fail("story graph is nested too deeply")
 
 
-def _from_dict(data: dict) -> StoryGraph:
-    data = copy.deepcopy(_obj(data, "story graph"))
+def _from_dict(data: dict, copy_input: bool = True) -> StoryGraph:
+    data = _obj(data, "story graph")
+    if copy_input:
+        data = copy.deepcopy(data)
     _require(data, ("schema",), "story graph")
     schema = data["schema"]
     if isinstance(schema, bool) or not isinstance(schema, int) or schema != SCHEMA:

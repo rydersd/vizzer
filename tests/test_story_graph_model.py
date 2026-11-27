@@ -461,3 +461,24 @@ def test_two_nodes_may_not_share_a_folder():
                _node("n0002", "movement", folder="nodes/same"))
     problems = validate(g)
     assert any("n0001" in p and "n0002" in p and "folder" in p for p in problems)
+
+
+def test_from_dict_copy_true_does_not_alias_the_input():
+    data = to_dict(_graph(_node("n1", "movement", lanes={"a": 1}, selected=["x"]),
+                          extra_top={"k": [1, 2]}))
+    g = from_dict(data)
+    data["nodes"]["n1"]["lanes"]["a"] = 99
+    data["nodes"]["n1"]["selected"].append("y")
+    data["extra_top"]["k"].append(3)
+    assert g.nodes["n1"].lanes == {"a": 1} and g.nodes["n1"].selected == ["x"]
+    assert g.extra["extra_top"] == {"k": [1, 2]}
+
+
+def test_from_dict_copy_false_gives_equal_output():
+    data = to_dict(_graph(_node("n1", "movement", lanes={"a": 1}, selected=["x"]),
+                          extra_top={"k": [1, 2]}))
+    assert to_dict(from_dict(copy.deepcopy(data), copy=False)) == to_dict(from_dict(data))
+    with pytest.raises(StoryGraphFormatError):
+        from_dict({"schema": 99}, copy=False)
+    with pytest.raises(TypeError):
+        from_dict(data, False)  # copy is keyword-only

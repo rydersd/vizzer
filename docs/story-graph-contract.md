@@ -88,6 +88,10 @@ Links into and out of an alternate stretch attach to the group id, so changing `
 
 Hierarchy is strict: movement, scene, beat, shot, angle. A node sits in exactly one place. The story's two orders (world chronology and audience assembly) are the `causal` and `audience` link kinds over that one hierarchy.
 
+### Loading from Python (`from_dict`)
+
+`story_graph_model.from_dict(data, *, copy=True)` builds a graph from the parsed JSON. By default it deep-copies `data` first, so the graph shares no lists or dicts with the caller and later changes to `data` cannot reach it. `copy=False` skips that copy (about 8 ms for a 1450-node graph): the graph then holds `data`'s nested values, so use it only for data you own and will not read or change afterwards, such as the result of `json.loads` on a file you just read. Output is identical either way. Consumers that vendor the model keep the safe default.
+
 ## `summaries.json`
 
 | Field | Type | Meaning |

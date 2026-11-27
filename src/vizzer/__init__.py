@@ -6,6 +6,7 @@ import os
 import re
 import sys
 import tempfile
+import threading
 from importlib.resources import files
 from pathlib import Path
 from typing import NamedTuple
@@ -116,24 +117,98 @@ def render_id(root: Path | None = None) -> str:
     return _hash_package(_package_dir(base))
 
 
+def _stat_key(info: os.stat_result) -> tuple:
+    return (info.st_mtime_ns, info.st_size, info.st_ino)
+
+
+def _file_digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
+class _PackageWatch:
+    """Cheap "have this package's bytes changed since start" check for a long-running process.
+
+    The baseline is each file's digest at capture. A check re-lists the package only when a
+    directory's stat changed, and re-reads only files whose (mtime_ns, size, inode) changed;
+    any difference from the baseline (content, file set, symlink, unclassified file) means
+    changed. Thread-safe.
+    """
+
+    def __init__(self, package: Path, render: str) -> None:
+        self.package = package
+        self.render = render
+        self._lock = threading.Lock()
+        self._dirs = {}  # type: dict
+        self._files = []  # type: list
+        self._memo = {}  # type: dict
+        self.baseline = self._digests()
+
+    def _list(self) -> None:
+        files = _source_files(self.package)  # raises RenderIdError exactly as the full hash does
+        dirs = {}
+        for root, names, _ in os.walk(self.package):
+            names[:] = [n for n in names if n not in DERIVED_DIRECTORY_NAMES]
+            dirs[root] = _stat_key(os.lstat(root))
+        self._files, self._dirs = files, dirs
+
+    def _dirs_unchanged(self) -> bool:
+        if not self._dirs:
+            return False
+        try:
+            return all(_stat_key(os.lstat(d)) == key for d, key in self._dirs.items())
+        except OSError:
+            return False
+
+    def _digests(self) -> dict:
+        if not self._dirs_unchanged():
+            self._list()
+        out = {}
+        for path in self._files:
+            try:
+                key = _stat_key(os.lstat(path))
+                held = self._memo.get(path)
+                if held is None or held[0] != key:
+                    held = (key, _file_digest(path))
+                    self._memo[path] = held
+            except OSError as exc:
+                raise RenderIdError(f"{path} could not be read: {exc}") from exc
+            out[path.relative_to(self.package).as_posix()] = held[1]
+        return out
+
+    def unchanged(self) -> bool:
+        with self._lock:
+            return self._digests() == self.baseline
+
+
+_WATCH = None  # type: _PackageWatch | None
+
+
 def process_render_id() -> str | None:
     """Fixed identity of this process; later source replacement is a refusal."""
+    global _WATCH
     cached = getattr(sys, _PROCESS_ID_ATTR, None)
     if cached is None:
         try:
+            base = package_root()
             cached = render_id()
+            _WATCH = None if running_from_archive() else _PackageWatch(
+                _package_dir(base), cached)
         except RenderIdError as exc:
             setattr(sys, _PROCESS_ID_REASON_ATTR, str(exc))
             return None
         setattr(sys, _PROCESS_ID_ATTR, cached)
     if running_from_archive():
         return cached
+    watch = _WATCH
     try:
-        current = render_id()
+        if watch is not None and watch.render == cached:
+            same = watch.unchanged()
+        else:  # identity adopted elsewhere: full re-hash, as before
+            same = render_id() == cached
     except RenderIdError as exc:
         setattr(sys, _PROCESS_ID_REASON_ATTR, str(exc))
         return None
-    if current != cached:
+    if not same:
         setattr(sys, _PROCESS_ID_REASON_ATTR, "package bytes changed after process start")
         return None
     return cached

@@ -156,7 +156,7 @@ def _parse(raw: bytes, label: str) -> StoryGraph:
         raise StoryGraphError(
             f"{label} is damaged and was left unchanged: not valid JSON ({exc})") from exc
     try:
-        return from_dict(data)
+        return from_dict(data, copy=False)  # freshly parsed here, never reused
     except StoryGraphFormatError as exc:
         raise StoryGraphError(f"{label} is damaged and was left unchanged: {exc}") from exc
 
@@ -733,7 +733,7 @@ def apply(root, cfg, ops, *, actor, expected_revision=None) -> StoryGraph:
             raise StoryGraphConflict(
                 f"story graph is at revision {current.revision}, not {expected_revision}; "
                 f"reload and try again")
-        work = from_dict(to_dict(current))
+        work = from_dict(to_dict(current), copy=False)  # to_dict shares nothing with current
         effects: list = []
         refs: dict = {}
         for op in ops:
