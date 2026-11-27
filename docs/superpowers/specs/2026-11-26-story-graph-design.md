@@ -1,6 +1,6 @@
 # Story graph: a fiction tracker inside Vizzer
 
-Date: 2026-11-26. Status: design awaiting owner approval. Nothing is built.
+Date: 2026-11-26. Status: approved by the owner 2026-11-27.
 
 First project to use it: Spurious Interrupt (a story wiki in a folder outside this repository, at
 `Documents/Spurious Interrupt`). That folder is not a Git repository and has no Vizzer install yet.

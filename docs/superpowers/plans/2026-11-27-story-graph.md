@@ -24,6 +24,11 @@
 - Tests use the fictional fixture in `tests/fixtures/story_project/`, never Spurious Interrupt's files.
 - Log lines use the module logger pattern already in the file being edited; no `print()` outside CLI output.
 - Product spec is append-only: Task 0 adds Stories and one `current-behavior.md` section; no existing Story is edited.
+- Node `.cjs` tests use `tests/story_graph_test_helper.cjs` (Task 8 step 1): `test(name, fn)` prints `PASS <name>` or
+  `FAIL <name>: <message>`, runs only names matching `process.argv[2]` when given, and exits 1 on any failure.
+  Node and browser tests are a declared local gate, not CI; PR bodies list them separately.
+- Added 2026-11-27 after the story assessment: guard tests marked "(assessment)" below route its high-surprise
+  entries; they are part of their task's Step 1.
 
 ## Review Focus
 
@@ -102,9 +107,9 @@ class Node:
     state: str; folder: str; lanes: dict[str, int]; selected: list[str]
     origins: list[Origin]; extra: dict            # unknown fields, preserved
 @dataclass
-class Link: id: str; source: str; target: str; kind: str; label: str
+class Link: id: str; source: str; target: str; kind: str; label: str; extra: dict
 @dataclass
-class AlternateGroup: id: str; members: list[str]; chosen: str | None
+class AlternateGroup: id: str; members: list[str]; chosen: str | None; extra: dict
 @dataclass
 class StoryGraph:
     schema: int; revision: int; next_id: int
@@ -142,6 +147,7 @@ def test_alternates_must_share_parent_and_level(): ...
 def test_node_in_two_alternate_groups_is_reported(): ...
 def test_new_id_never_reuses(): ...                      # new_id twice → "n0001", "n0002"; next_id == 3
 def test_from_dict_rejects_wrong_schema(): ...           # schema 2 → StoryGraphFormatError naming 2 and 1
+def test_unknown_fields_on_links_and_groups_survive(): ... # (assessment) extra keys on a link and a group round-trip
 ```
 
 - [ ] **Step 2:** Run `python3 -m pytest tests/test_story_graph_model.py -v`. Expected: FAIL, module not found.
@@ -179,7 +185,10 @@ Store layout: `<store>/graph.json`, `<store>/summaries.json`, `<store>/snapshots
 
 `slug`: lowercase; runs of anything outside `a-z0-9` become one `-`; trimmed; at most 40 characters; `"node"` when empty. `Node.folder` is `nodes/<id>-<slug>`, set at creation and never changed by a rename.
 
-`apply` runs all ops against a copy, calls `validate`, and writes only if there are no problems (otherwise raises `StoryGraphError` with the problems). On success it saves the previous file as a snapshot, bumps `revision` by one and writes atomically. A stale `expected_revision` raises `StoryGraphConflict` before anything changes. `undo` restores the newest snapshot as a new revision and moves any folder it brings back from `removed/` to `nodes/`.
+`apply` and `undo` hold an exclusive `fcntl.flock` on `<store>/.lock` for the whole read-check-write, so two
+processes cannot both pass the revision check (assessment). `apply` runs all ops against a copy, calls `validate`, and writes only if there are no problems (otherwise raises `StoryGraphError` with the problems). On success it saves the previous file as a snapshot, bumps `revision` by one and writes atomically. A stale `expected_revision` raises `StoryGraphConflict` before anything changes. `undo` is multi-step: each call steps back one more revision through the snapshots (an undo pointer is kept in the
+graph's `extra`; a new `apply` clears it). It moves folders the undone change created to `removed/`, and folders it
+brings back from `removed/` to `nodes/`.
 
 Operations (`op` plus fields):
 
@@ -191,7 +200,7 @@ Operations (`op` plus fields):
 | `set_lane` | `id`, `order_kind`, `lane` | Branch lane for one order. |
 | `delete_node` | `id` | Children become unplaced (`parent=None`, added to `unplaced`); links touching it are removed; its folder moves to `removed/`. |
 | `add_link` / `remove_link` | `source`, `target`, `kind`, `label` / `id` | |
-| `group_alternates` / `ungroup_alternates` | `members` / `id` | |
+| `group_alternates` / `ungroup_alternates` | `members` / `id` | Grouping moves every link between a member and a non-member onto the group id. Ungrouping, or a group dissolving to one member, moves the group's links to the chosen member, else the first. |
 | `add_note` | `id`, `text` | Writes `notes/<UTC timestamp>.md`. |
 | `set_state`, `select_image`, `unselect_image`, `choose_alternate` | owner-only | `StoryGraphForbidden` unless `actor == "owner"`. |
 
@@ -218,6 +227,11 @@ def test_corrupt_graph_json_raises_and_is_not_overwritten(tmp_project): ...  # w
 def test_store_outside_root_or_symlinked_is_refused(tmp_project): ...
 def test_layout_report_recreates_missing_and_flags_foreign(tmp_project): ...
 def test_snapshots_are_capped_at_100(tmp_project): ...
+def test_two_processes_cannot_lose_a_write(tmp_project): ...      # (assessment) two processes apply at the same expected_revision → one succeeds, one StoryGraphConflict; final graph holds exactly the winner's op
+def test_undo_twice_steps_back_two_revisions(tmp_project): ...    # (assessment)
+def test_undo_of_add_moves_folder_to_removed(tmp_project): ...    # (assessment) layout_report is clean afterwards
+def test_grouping_moves_member_links_to_group(tmp_project): ...   # (assessment)
+def test_dissolving_group_repoints_links_to_survivor(tmp_project): ...  # (assessment) validate() == [] afterwards
 ```
 
 - [ ] **Step 2:** Run `python3 -m pytest tests/test_story_graph_store.py -v`. Expected: FAIL.
@@ -253,7 +267,7 @@ def test_snapshots_are_capped_at_100(tmp_project): ...
 ```python
 @dataclass
 class SeedReport: created: int; copied: int; duplicates_skipped: int; unplaced: int; changed_originals: list[str]
-def seed(root: Path, cfg: Config) -> SeedReport
+def seed(root: Path, cfg: Config, *, dry_run: bool = False) -> SeedReport   # dry_run writes nothing; the report lists the planned tree
 def changed_originals(root: Path, cfg: Config) -> list[dict]   # [{"node", "file", "path"}] where the original's hash differs
 def pull_original(root: Path, cfg: Config, node_id: str, file: str) -> Path   # copies the current original in as "<stem>.updated-<date><ext>"
 ```
@@ -262,7 +276,7 @@ Rules the tests pin (heuristics beyond these are the implementer's, per the spec
 
 - Movements: one per row of the Markdown table under the `movements` heading; title from the row's second cell; the row text is copied to `story/outline.md`.
 - Scenes: one per `scenes` match, parented to the first movement whose row links that folder; the file is copied to `story/`.
-- Beats: one per list item or table row under each `beats` anchor, parented to the scene seeded from that page; the item text is copied out as its own file in `story/`.
+- Beats: one per list item, table row or `###` subheading under each `beats` anchor, parented to the scene seeded from that page; the item text is copied out as its own file in `story/`.
 - Shots: one per `shots` file, as siblings in filename order; lettered files (`02a`) are separate shots, not angles. The file is copied to `images/` (it is a prompt). A shot with no beat goes under a placeholder scene and beat named after its filename stem's package, state `proposed`.
 - Script: within any copied scene or beat source, a section whose heading contains `dialogue` or `script`
   (case-insensitive) is copied to that node's `script/` folder instead of `story/` (design: "dialogue and action lines
@@ -274,7 +288,8 @@ Rules the tests pin (heuristics beyond these are the implementer's, per the spec
 - A second `seed` adds only originals whose `(path, anchor)` is not already an origin, as unplaced nodes; it never moves, renames, relinks or deletes anything.
 - All seeded nodes go through `apply(..., actor="agent")`, so state stays `proposed` unless the source text contains one of the four state words for that row.
 
-- [ ] **Step 1:** Tests: `test_seed_builds_four_levels_from_fixture`, `test_originals_are_byte_identical_after_seed` (hash the whole fixture before and after), `test_beat_text_is_copied_out_as_its_own_file`, `test_dialogue_section_is_copied_to_script`, `test_lettered_prompt_is_a_sibling_shot`, `test_stated_alternatives_become_a_group`, `test_duplicate_prompt_is_copied_once`, `test_images_are_not_seeded`, `test_reseed_only_adds_unplaced_and_keeps_owner_edits`, `test_store_is_excluded_from_globs`, `test_changed_original_is_flagged_and_pull_adds_a_file`, `test_orphan_shot_gets_placeholder_parents`.
+- [ ] **Step 1:** Tests: `test_seed_builds_four_levels_from_fixture`, `test_originals_are_byte_identical_after_seed` (hash the whole fixture before and after), `test_beat_text_is_copied_out_as_its_own_file`, `test_dialogue_section_is_copied_to_script`, `test_lettered_prompt_is_a_sibling_shot`, `test_stated_alternatives_become_a_group`, `test_duplicate_prompt_is_copied_once`, `test_images_are_not_seeded`, `test_reseed_only_adds_unplaced_and_keeps_owner_edits`, `test_store_is_excluded_from_globs`, `test_changed_original_is_flagged_and_pull_adds_a_file`, `test_orphan_shot_gets_placeholder_parents`, `test_dry_run_writes_nothing` (assessment), `test_beats_from_subheadings` (assessment).
+  The CLI gets `story seed --dry-run`.
 - [ ] **Step 2–4:** Run `python3 -m pytest tests/test_story_graph_seed.py -v` red, implement, green.
 - [ ] **Step 5:** Commit.
 
@@ -298,13 +313,15 @@ def summaries_view(root, cfg) -> dict[str, dict]       # node_id → {"text","st
 ```
 
 - A node with own text longer than `LONG_TEXT` is `kind: "text"`. A node with no own text and at least one child that has a summary is `kind: "rollup"`; its `text` is the children's summaries in order and its hash is over that text.
-- `write` rejects the whole batch (`StoryGraphError`, nothing stored) if any record names a missing node, a hash that no longer matches, a pinned node, more than two sentences, more than 320 characters, or an empty summary. A sentence ends at `.`, `!` or `?` followed by whitespace or the end.
+- `write` stores every valid record and returns the rejected ones with reasons (CLI exits 2 if any were rejected).
+  A record is rejected if it names a missing node, a hash that no longer matches, a pinned node, more than two sentences, more than 320 characters, or an empty summary. A sentence ends at `.`, `!` or `?` followed by whitespace or the end, except after a short abbreviation (`Mr`, `Mrs`,
+  `Ms`, `Dr`, `St`, `vs`, `etc`, `U.S`, single capital letters).
 - A stored summary whose hash no longer matches is returned with `stale: True` and stays until replaced. Pinned summaries are never pending and never stale.
 - Files over `MAX_FILE_BYTES` or not decodable as UTF-8 are skipped by `node_text`.
 - `summaries.json` is `{"schema": 1, "summaries": {node_id: {"text","text_sha256","at","model","pinned","kind"}}}`. `model` is metadata only.
 - Install note text: "When the story graph is enabled, run `python3 vizzer/engine story summaries pending`; write at most two sentences per node and submit them with `story summaries write --file`."
 
-- [ ] **Step 1:** Tests: `test_long_text_is_pending_short_is_not`, `test_write_then_not_pending`, `test_text_change_marks_stale_and_pending_again`, `test_three_sentences_rejects_whole_batch`, `test_stale_hash_rejected`, `test_pinned_is_never_pending_or_overwritten`, `test_rollup_from_child_summaries`, `test_binary_and_oversize_files_are_skipped`.
+- [ ] **Step 1:** Tests: `test_long_text_is_pending_short_is_not`, `test_write_then_not_pending`, `test_text_change_marks_stale_and_pending_again`, `test_three_sentences_rejects_that_record_only`, `test_abbreviations_are_not_sentence_ends` (assessment), `test_stale_hash_rejected`, `test_pinned_is_never_pending_or_overwritten`, `test_rollup_from_child_summaries`, `test_binary_and_oversize_files_are_skipped`.
 - [ ] **Step 2–4:** Run `python3 -m pytest tests/test_story_graph_summaries.py -v` red, implement, green.
 - [ ] **Step 5:** Commit.
 
@@ -340,7 +357,7 @@ def summaries_view(root, cfg) -> dict[str, dict]       # node_id → {"text","st
 | `GET /api/story-graph` | `{"graph": to_dict, "summaries": summaries_view, "changed": changed_originals, "thumb_px": int}`; a load failure returns 500 `{"error": message}`. |
 | `GET /api/story-graph/node?id=` | `{"id", "folders": {name: [{"name","kind": "text"\|"image"\|"audio"\|"other","size","text"?,"too_large"?}]}}`. Text content is included only for UTF-8 files up to 262144 bytes. |
 | `GET /api/story-graph/file?id=&folder=&name=` | The file's bytes with a type from a fixed extension table. |
-| `GET /api/story-graph/thumb?id=&name=` | The 256 px thumbnail PNG, or 404. |
+| `GET /api/story-graph/thumb?id=&name=` | The cached 256 px PNG. When not cached yet: 202 with no body, and the image is queued for a single background worker thread; the page shows a placeholder and retries. Never runs `sips` inside the request (assessment). |
 | `POST /api/story-graph/apply` | Body `{"expected_revision","ops"}` → `apply(..., actor="owner")`. Conflict → 409; other errors → 400 with problems. |
 | `POST /api/story-graph/undo` | |
 | `POST /api/story-graph/upload?id=&name=` | Raw body saved into the node's `images/`; validated with `vizzer.images`; at most 64 MB; an existing name gets a numeric suffix. |
@@ -349,7 +366,9 @@ def summaries_view(root, cfg) -> dict[str, dict]       # node_id → {"text","st
 
 Every POST requires `ctx.same_origin()`, the CSRF token and `ctx.mutation_guard()`, exactly as `DeveloperFlowHttpExtension.post` does. `folder` must be one of `CONTENT_FOLDERS`; `name` must be a single path component and the resolved path must stay inside the node folder.
 
-- [ ] **Step 1:** Tests: `test_get_graph_disabled_is_404`, `test_owner_apply_sets_state`, `test_apply_conflict_is_409`, `test_post_without_csrf_is_refused`, `test_file_name_traversal_is_refused` (`name=../../graph.json`, `name=a/b`, `folder=..`), `test_vo_sounds_folder_is_reachable` (`folder=vo%2Bsounds`), `test_upload_of_non_image_is_refused_and_writes_nothing`, `test_upload_name_collision_gets_suffix`, `test_large_text_file_is_listed_not_inlined`, `test_corrupt_graph_returns_500_with_message`.
+- [ ] **Step 1:** Tests: `test_get_graph_disabled_is_404`, `test_owner_apply_sets_state`, `test_apply_conflict_is_409`, `test_post_without_csrf_is_refused`, `test_file_name_traversal_is_refused` (`name=../../graph.json`, `name=a/b`, `folder=..`), `test_vo_sounds_folder_is_reachable` (`folder=vo%2Bsounds`), `test_upload_of_non_image_is_refused_and_writes_nothing`, `test_upload_name_collision_gets_suffix`, `test_large_text_file_is_listed_not_inlined`, `test_corrupt_graph_returns_500_with_message`,
+  `test_uncached_thumb_returns_202_and_queues` (assessment), `test_owner_select_image_persists` (assessment),
+  `test_pin_summary_route` (assessment), `test_pull_original_adds_file` (assessment).
 - [ ] **Step 2–4:** Run `python3 -m pytest tests/test_story_graph_http.py -v` red, implement, green.
 - [ ] **Step 5:** Commit.
 
@@ -386,7 +405,7 @@ Layout rules:
 
 `canvas.js` draws the layout on one 2D canvas, redrawing only on change (follow the idle-repaint approach in `constellation/canvas.js`); wheel zoom moves between bands with `bandForZoom`. `shell.html` takes its colours from `constellation/tokens.css`, as `developer_flow.py` does. `boot.js` fetches `/api/story-graph`; on an error response it shows the message in place of the canvas. A card shows title, state, summary (with a "stale" mark), one thumbnail (selected, else newest candidate marked "candidate"), and counts.
 
-- [ ] **Step 1: Write the failing layout tests** (`node tests/story_graph_layout.cjs`)
+- [ ] **Step 1: Write `tests/story_graph_test_helper.cjs` (see Global Constraints) and the failing layout tests** (`node tests/story_graph_layout.cjs`)
 
 ```js
 test('siblings follow causal links before order', ...);          // a(order 0), b(order 1), link b→a causal → x(b) < x(a)
@@ -402,7 +421,9 @@ test('synthetic graph lays out and hit-tests within 60 ms', ...);  // 10 movemen
 - [ ] **Step 2:** Run it. Expected: FAIL, `layout.js` missing.
 - [ ] **Step 3:** Implement `layout.js`; run. Expected: pass.
 - [ ] **Step 4:** Python tests: `test_render_disabled_returns_nothing`, `test_render_inlines_assets_and_escapes_json` (a title containing `</script>` does not close the script block). Implement `render`; run `python3 -m pytest tests/test_render_story_graph.py -v`. Expected: pass.
-- [ ] **Step 5:** Implement `canvas.js` and `boot.js`. Browser smoke (`node tests/browser_story_graph_smoke.js <chrome>`): serve the fixture, load the page, assert the canvas is non-blank, four wheel steps reach the shot band, and a corrupt `graph.json` shows the error text. Expected: pass.
+- [ ] **Step 5:** Implement `canvas.js` and `boot.js`. Browser smoke (`node tests/browser_story_graph_smoke.js <chrome>`): serve the fixture, load the page, assert the canvas is non-blank, four wheel steps reach the shot band, a corrupt `graph.json` shows the error text,
+  only `/api/story-graph/thumb` image requests are made (never an original), and on the synthetic graph a pan, a zoom
+  step and a click-select each finish their frame in ≤ 60 ms measured with `performance.now()` (assessment). Expected: pass.
 - [ ] **Step 6:** Commit.
 
 ### Task 9: Editing and alternates
@@ -466,7 +487,9 @@ function deleteOps(graph, id) → {ops, needsConfirm}          // needsConfirm w
 - Holding Space and dragging pans; Space alone does nothing and never scrolls the page. Keys are ignored while focus is in a text input.
 - After a keyboard move the selected card is scrolled into view.
 
-- [ ] **Step 1:** Tests: `right moves along the lane`, `right at the end of a branch rejoins the main line`, `down moves to the alternate lane at the nearest x`, `no selection selects first main-line card`, `enter on a childless node returns the same id`, `single card: every arrow returns it`.
+- [ ] **Step 1:** The canvas gets `tabindex="0"`. Tests: `right moves along the lane`, `right at the end of a branch rejoins the main line`, `down moves to the alternate lane at the nearest x`, `no selection selects first main-line card`, `enter on a childless node returns the same id`, `single card: every arrow returns it`. Browser smoke (assessment): after a click on the canvas, ArrowRight changes
+  the selection; Enter zooms in and selects the first child; Escape zooms out; typing a space and arrows into the
+  note input inserts text and does not move the graph.
 - [ ] **Step 2–4:** `node tests/story_graph_keys.cjs` red, implement, green.
 - [ ] **Step 5:** Commit.
 

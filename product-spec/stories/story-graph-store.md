@@ -13,7 +13,7 @@
 - A project opts in with a `[story_graph]` section in `vizzer/vizzer.toml` naming a store folder (designer call). Story nodes are a separate data set from the work graph and never appear in the roadmap, dashboard, completion sheet or constellation.
 - The store folder holds `graph.json`, `summaries.json`, a bounded change history and every node folder. Outside the store Vizzer never writes; inside it Vizzer owns the layout (designer call).
 - `graph.json` is one authored JSON file carrying `"schema": 1`. It is the contract illmater will later read (designer call).
-- Nodes carry `id`, `level`, `parent`, `order`, `title`, `state`, `folder`, `origins`, `selected` and `lane`. Levels are strict: movement, scene, beat, shot, angle. A node sits in exactly one place in the hierarchy.
+- Nodes carry `id`, `level`, `parent`, `order`, `title`, `state`, `folder`, `origins`, `selected` and `lanes` (one lane per order kind). Levels are strict: movement, scene, beat, shot, angle. A node sits in exactly one place in the hierarchy.
 - `state` is one of `owner-established`, `proposed`, `historical`, `open`, and is never raised by the graph itself.
 - Links join two nodes and have a kind: `causal`, `audience`, `cut` or `related`. The two story orders are two link kinds over one hierarchy.
 - Agents may change structure through a CLI command that applies a validated change set (add, move, relink, group, attach, note) (designer call).
