@@ -6,7 +6,7 @@ Status: specced, not implemented. This page is what illmater's integration will 
 
 `graph.json` and `summaries.json` each carry `"schema": 1`. A reader that sees any other number must refuse the file and name both numbers. Vizzer never overwrites a file it cannot parse.
 
-Unknown top-level fields and unknown per-node fields are preserved on every load and save round trip. A consumer such as illmater may add its own fields (for example an external id) to the top level or to a node, and Vizzer will keep them unchanged. Fields inside a link, an alternate group or an origin are not covered by this rule.
+Unknown top-level fields and unknown per-node fields are preserved on every load and save round trip. A consumer such as illmater may add its own fields (for example an external id) to the top level or to a node, and Vizzer will keep them unchanged. Unknown fields on a link and on an alternate group are preserved the same way, in each object's `extra` (owner ruling 2026-11-27, "start with your recs"; assessment). Fields inside an origin are not covered by this rule.
 
 ## Store layout
 
@@ -15,6 +15,7 @@ All paths are relative to the store folder, a setting named `store` in the `[sto
 | Path | Contents |
 |---|---|
 | `graph.json` | The authored graph. Source input, not derived output. |
+| `.lock` | Lock file held (exclusive `flock`) for the whole read-check-write of every change or undo, so two processes cannot both pass the revision check. Holds no data; not part of the contract. |
 | `summaries.json` | Node summaries. |
 | `snapshots/<revision>.json` | Previous revisions, newest 100 kept, used for undo. |
 | `nodes/<id>-<slug>/` | One folder per node (see below). |
@@ -43,7 +44,8 @@ Node:
 | `parent` | string or null | Id of the single parent, exactly one level above. Null for a movement, and for nodes in `unplaced`. |
 | `order` | integer | Position among siblings. |
 | `title` | string | Short label. |
-| `state` | string | `owner-established`, `proposed`, `historical` or `open`. Only the owner raises it. Imported nodes take the state the source states, else `proposed`. |
+| `state` | string | `owner-established`, `proposed`, `historical` or `open`. Only the owner raises it. Seeded nodes are `proposed`. |
+| `wiki_state` | string or null | The state word the copied source text states (one of the four states), or null. Information only: nothing reads it to change `state`; the owner may confirm it, which sets `state` (owner ruling 2026-11-27, "start with your recs"). |
 | `folder` | string | Node folder relative to the store, `nodes/<id>-<slug>`. Set at creation and never changed by a rename. |
 | `lanes` | object | Branch lane per order kind (`causal`, `audience`), when the owner has moved the node off the main line. Position along the timeline comes from `order` and links, not coordinates. |
 | `selected` | array of strings | File names in the node's `images` folder the owner picked. Every other image there is a candidate. Entries are file names with no path separator. |
@@ -66,6 +68,7 @@ Link:
 | `source`, `target` | string | A node id or an alternate-group id. |
 | `kind` | string | `causal` (this happens before that in the world), `audience` (the viewer sees this before that), `cut` (between angles or shots) or `related` (free connection). |
 | `label` | string | Optional text. |
+| `extra` | object | Unknown fields, preserved on round trip (not a literal key in the file; unknown keys sit beside the known ones). |
 
 `causal` and `audience` links may not form a cycle. `related` links may.
 
@@ -76,6 +79,7 @@ Alternate group:
 | `id` | string | `a` plus four digits. |
 | `members` | array of node ids | Two or more nodes sharing one parent and one level. A node belongs to at most one group. |
 | `chosen` | string or null | The chosen member, or null when none is chosen. |
+| `extra` | object | Unknown fields, preserved on round trip (not a literal key in the file; unknown keys sit beside the known ones). |
 
 Links into and out of an alternate stretch attach to the group id, so changing `chosen` never rewires the timeline. Unchosen members and their subtrees remain in the file and are part of the contract; a reader must treat them as unchosen alternatives, not as deleted.
 

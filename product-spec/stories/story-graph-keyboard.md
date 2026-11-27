@@ -24,6 +24,7 @@
 - (planned) `tests/story_graph_keys.cjs` `no selection selects first main-line card`
 - (planned) `tests/story_graph_keys.cjs` `enter on a childless node returns the same id`
 - (planned) `tests/story_graph_keys.cjs` `single card: every arrow returns it`
+- (planned) `tests/browser_story_graph_smoke.js` `after a click on the canvas, ArrowRight changes the selection; Enter zooms in and selects the first child; Escape zooms out; typing a space and arrows into the note input inserts text and does not move the graph` (assessment)
 
 ## Open contract questions
 

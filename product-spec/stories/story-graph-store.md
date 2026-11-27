@@ -22,7 +22,10 @@
 - A damaged `graph.json` fails with a clear message and is never overwritten; two writers on the same revision get a conflict and no write is lost.
 - Served writes follow the existing rules: loopback only, paths confined to the project, no symlink targets, atomic replace.
 - `check` reports any hand-made change to the layout (a renamed, moved or missing node folder, or a folder Vizzer did not create), recreates missing empty folders, and flags everything else without deleting it (designer call).
-- Unknown top-level and per-node fields survive every load and save (contract rule from the plan).
+- Unknown top-level, per-node, per-link and per-group fields survive every load and save (owner ruling 2026-11-27 ("start with your recs"); contract rule from the plan).
+- A cross-process lock (`<store>/.lock`) is held for the whole read-check-write, so two processes cannot both pass the revision check (owner ruling 2026-11-27 ("start with your recs"); assessment).
+- Undo is multi-step: each call steps back one more revision through the bounded history, and a new change clears the undo pointer (designer call 2026-11-27; the owner did not object).
+- Grouping alternates moves links between a member and a non-member onto the group; ungrouping or a group dissolving to one member moves its links to the chosen member, else the first, and the graph stays valid (owner ruling 2026-11-27 ("start with your recs")).
 
 ## Named tests
 
@@ -56,6 +59,12 @@
 - (planned) `tests/test_story_graph_http.py::test_post_without_csrf_is_refused`
 - (planned) `tests/test_story_graph_http.py::test_file_name_traversal_is_refused`
 - (planned) `tests/test_story_graph_http.py::test_corrupt_graph_returns_500_with_message`
+- (planned) `tests/test_story_graph_model.py::test_unknown_fields_on_links_and_groups_survive` (assessment)
+- (planned) `tests/test_story_graph_store.py::test_two_processes_cannot_lose_a_write` (assessment)
+- (planned) `tests/test_story_graph_store.py::test_undo_twice_steps_back_two_revisions` (assessment)
+- (planned) `tests/test_story_graph_store.py::test_undo_of_add_moves_folder_to_removed` (assessment)
+- (planned) `tests/test_story_graph_store.py::test_grouping_moves_member_links_to_group` (assessment)
+- (planned) `tests/test_story_graph_store.py::test_dissolving_group_repoints_links_to_survivor` (assessment)
 
 ## Open contract questions
 

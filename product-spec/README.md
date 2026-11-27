@@ -35,3 +35,9 @@ Use stable Story filenames and headers (`Status`, `Deps`, `Release`, `Tags`).
 Run `python3 vizzer/engine refresh` and `python3 vizzer/engine check` after source
 changes. Commit authored sources and durable evidence; generated views, graph
 caches and server state are regenerated locally.
+
+## Product identity
+
+Vizzer is a single-owner tracker of work and, in story mode, of a fiction project's structure and development state. It is never a prose editor or an image generator, and automation never decides canon.
+
+Adopted by the owner 2026-11-27.
