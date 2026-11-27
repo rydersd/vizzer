@@ -9,12 +9,20 @@
 // spanning lanes laneMin..laneMax (the canvas derives its y extent from the
 // cards' lane rows).
 //
+// Ordering: band-level nodes start in hierarchy order (depth-first by `order`, then id). Links
+// of the active kind (and `cut` between angles of one shot at the angle band) become
+// constraints, applied by Kahn's algorithm with the lowest hierarchy index first. When a cycle
+// leaves nothing ready, the lowest-index node left goes next and its remaining incoming links
+// are ignored for ordering; they are still returned as wires. Alternate members' stored lanes
+// are ignored (the chosen member, else the first, takes the main line); a group's column sits
+// at its earliest member. Descendants of unplaced nodes are hidden along with the nodes.
+//
 // Loaded as a browser <script> it defines the global `StoryGraphLayout`; in
 // Node it is `module.exports`.
 (function (root) {
   var BANDS = ['movement', 'scene', 'beat', 'shot', 'angle'];
-  // zoom at which each band starts (doubling per band); see bandForZoom.
-  var ZOOM_AT = [1, 2, 4, 8, 16];
+  // lowest zoom that maps to each band: bandForZoom(ZOOM_AT[i]) === i (band 0 starts at 0).
+  var ZOOM_AT = [0, 1, 2, 3, 4].map(function (i) { return i === 0 ? 0 : Math.pow(2, i - 0.5); });
   var COL_GAP = 40;
   var LANE_GAP = 24;
   var PAD = 8;
@@ -28,9 +36,10 @@
   }
 
   function bandForZoom(zoom) {
-    if (!(zoom > 0) || !isFinite(zoom)) return zoom === Infinity ? BANDS.length - 1 : 0;
-    var b = Math.floor(Math.log(zoom) / Math.LN2 + 0.5);
-    return Math.max(0, Math.min(BANDS.length - 1, b));
+    var b = 0;
+    if (!(zoom > 0)) return 0;
+    for (var i = 1; i < ZOOM_AT.length; i++) if (zoom >= ZOOM_AT[i]) b = i;
+    return b;
   }
 
   // ---- small binary min-heap of [key, id] ----
@@ -194,42 +203,48 @@
       return descendantsOf[id] ? descendantsOf[id].slice() : [];
     }
 
-    // ordering graph over units plus virtual join nodes; cycle-making links are dropped
+    // Links that order the timeline: the active kind, plus `cut` between angles of one
+    // shot at the angle band. Everything else is still returned as a wire.
+    function orders(k) { return k === orderKind || (bi === BANDS.length - 1 && k === 'cut'); }
+    var orderLinks = links.filter(function (lk) {
+      if (lk.kind === orderKind) return true;
+      if (!orders(lk.kind)) return false;
+      var f = allCards(lk.source), t = allCards(lk.target);
+      return f.length === 1 && t.length === 1 && nodes[f[0]].parent === nodes[t[0]].parent;
+    });
+
+    // ordering graph over units plus one virtual join node per link
     var adj = [], indeg = [], key = [];
     unitList.forEach(function (u, i) { adj[i] = []; indeg[i] = 0; key[i] = u.key; });
-    function reaches(fromNodes, targetSet) {
-      var seen = {}, stack = fromNodes.slice();
-      while (stack.length) {
-        var n = stack.pop();
-        if (targetSet[n]) return true;
-        if (seen[n]) continue;
-        seen[n] = true;
-        var a = adj[n];
-        for (var i = 0; i < a.length; i++) stack.push(a[i]);
-      }
-      return false;
-    }
-    links.forEach(function (lk) {
-      if (lk.kind !== orderKind) return;
+    orderLinks.forEach(function (lk) {
       var S = {}, T = {}, sU = [], tU = [];
       allCards(lk.source).forEach(function (c) { var u = unitOf[c]; if (!S[u]) { S[u] = true; sU.push(u); } });
       allCards(lk.target).forEach(function (c) { var u = unitOf[c]; if (!T[u]) { T[u] = true; tU.push(u); } });
       if (!sU.length || !tU.length) return;
       for (var i = 0; i < sU.length; i++) if (T[sU[i]]) return;
-      if (reaches(tU, S)) return;
       var v = adj.length;
       adj.push([]); indeg.push(0); key.push(-1);
       sU.forEach(function (u) { adj[u].push(v); indeg[v] += 1; });
       tU.forEach(function (u) { adj[v].push(u); indeg[u] += 1; });
     });
-    var heap = [], sequence = [];
+    // Kahn's algorithm, lowest hierarchy index first. On a cycle (nothing ready) the
+    // lowest-index unit left goes next and its remaining incoming edges are ignored.
+    var heap = [], sequence = [], done = [], ptr = 0;
     for (var n = 0; n < adj.length; n++) if (indeg[n] === 0) heapPush(heap, key[n], n);
-    while (heap.length) {
-      var cur = heapPop(heap)[1];
+    while (sequence.length < unitList.length) {
+      var cur;
+      if (heap.length) {
+        cur = heapPop(heap)[1];
+        if (done[cur]) continue;
+      } else {
+        while (done[ptr]) ptr++;
+        cur = ptr;
+      }
+      done[cur] = true;
       if (cur < unitList.length) sequence.push(cur);
       for (var e = 0; e < adj[cur].length; e++) {
         var nx = adj[cur][e];
-        if (--indeg[nx] === 0) heapPush(heap, key[nx], nx);
+        if (!done[nx] && --indeg[nx] === 0) heapPush(heap, key[nx], nx);
       }
     }
 
@@ -262,8 +277,7 @@
     });
     // a node with several outgoing links forks one lane per extra target
     var outTargets = {}; // unit -> distinct target units in link order
-    links.forEach(function (lk) {
-      if (lk.kind !== orderKind) return;
+    orderLinks.forEach(function (lk) {
       var from = allCards(lk.source);
       var to = allCards(lk.target);
       if (!from.length || !to.length) return;
@@ -368,7 +382,7 @@
         to.forEach(function (t) {
           if (f === t) return;
           linkWires.push({ from: f, to: t, kind: lk.kind, grp: grp });
-          if (lk.kind === orderKind) {
+          if (orders(lk.kind)) {
             hasOut[f] = true; hasIn[t] = true;
             (outCount[f] = outCount[f] || {})[t] = true;
           }
@@ -378,7 +392,7 @@
     linkWires.forEach(function (w) {
       var fan = outCount[w.from] && Object.keys(outCount[w.from]).length > 1;
       wires.push({ from: w.from, to: w.to, kind: w.kind,
-        branch: w.grp || laneOf[w.from] !== laneOf[w.to] || (w.kind === orderKind && !!fan) });
+        branch: w.grp || laneOf[w.from] !== laneOf[w.to] || (orders(w.kind) && !!fan) });
     });
     groups.forEach(function (g) {
       var c = colOfUnit[g.unit];

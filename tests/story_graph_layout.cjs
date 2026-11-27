@@ -162,6 +162,8 @@ test('bandForZoom maps zoom to 0..4 monotonically', () => {
   assert.strictEqual(L.bandForZoom(0.1), 0);
   assert.strictEqual(L.bandForZoom(1000), 4);
   assert.strictEqual(L.bandForZoom(NaN), 0);
+  for (let i = 0; i < 5; i++) assert.strictEqual(L.bandForZoom(L.ZOOM_AT[i]), i, 'ZOOM_AT[' + i + ']');
+  for (let i = 1; i < 5; i++) assert.strictEqual(L.bandForZoom(L.ZOOM_AT[i] * 0.999), i - 1, 'just below ZOOM_AT[' + i + ']');
   assert.deepStrictEqual(L.BANDS, ['movement', 'scene', 'beat', 'shot', 'angle']);
 });
 
@@ -198,5 +200,137 @@ test('synthetic graph lays out and hit-tests within 60 ms', () => {
   console.log('  60 ms test: layout + 100 hitTests = ' + ms.toFixed(1) + ' ms');
   assert.strictEqual(lay.cards.length, 1200);
   assert.strictEqual(hits, 100);
+  assert.ok(ms < 60, 'took ' + ms.toFixed(1) + ' ms');
+});
+
+test('hitTest is half-open at the right and bottom edges', () => {
+  const lay = L.layoutTimeline(twoScenes(), { order: 'causal', band: BEAT, thumbPx: 64 });
+  const c = byId(lay).b1;
+  assert.strictEqual(L.hitTest(lay, c.x + c.w, c.y + 1), null);
+  assert.strictEqual(L.hitTest(lay, c.x + 1, c.y + c.h), null);
+  assert.strictEqual(L.hitTest(lay, c.x + c.w - 1, c.y + c.h - 1), 'b1');
+});
+
+test('siblings follow stored order, not id order', () => {
+  const g = graph([['m', 'movement', null, 0], ['a', 'scene', 'm', 1], ['b', 'scene', 'm', 0]]);
+  const c = byId(L.layoutTimeline(g, { order: 'causal', band: 1, thumbPx: 64 }));
+  assert.ok(c.b.x < c.a.x);
+});
+
+test('a selected image doubles the thumbnail size', () => {
+  const g = graph([['m', 'movement', null, 0], ['a', 'scene', 'm', 0, { selected: ['pick.png'] }], ['b', 'scene', 'm', 1, { selected: ['notes.txt'] }], ['c', 'scene', 'm', 2]]);
+  const c = byId(L.layoutTimeline(g, { order: 'causal', band: 1, thumbPx: 100 }));
+  assert.strictEqual(c.c.h, 100 + 64);
+  assert.strictEqual(c.a.h, 200 + 64);
+  assert.strictEqual(c.a.w, 200 + 16);
+  assert.strictEqual(c.b.h, c.c.h, 'a non-image selection is not a thumbnail');
+});
+
+test('a causal link between scenes orders their beats at the beat band', () => {
+  const g = graph([['m', 'movement', null, 0], ['s1', 'scene', 'm', 0], ['s2', 'scene', 'm', 1],
+    ['b1', 'beat', 's1', 0], ['b2', 'beat', 's2', 0]], { links: [link('l1', 's2', 's1')] });
+  const c = byId(L.layoutTimeline(g, { order: 'causal', band: BEAT, thumbPx: 64 }));
+  assert.ok(c.b2.x < c.b1.x);
+});
+
+test('frame lane range covers its cards', () => {
+  const g = graph([['m', 'movement', null, 0], ['s', 'scene', 'm', 0], ['b1', 'beat', 's', 0], ['b2', 'beat', 's', 1, { lanes: { causal: 2 } }]]);
+  const f = L.layoutTimeline(g, { order: 'causal', band: BEAT, thumbPx: 64 }).frames.find((x) => x.id === 's');
+  assert.strictEqual(f.laneMin, 0); assert.strictEqual(f.laneMax, 2);
+});
+
+test('width is the right edge of the last column', () => {
+  const g = graph([['m', 'movement', null, 0], ['a', 'scene', 'm', 0], ['b', 'scene', 'm', 1], ['c', 'scene', 'm', 2]]);
+  const lay = L.layoutTimeline(g, { order: 'causal', band: 1, thumbPx: 64 });
+  const c = byId(lay);
+  assert.strictEqual(lay.width, c.c.x + c.c.w);
+  assert.strictEqual(lay.width, 3 * 144 + 2 * 40);
+});
+
+test('childIds lists the direct children sorted by order then id', () => {
+  const g = graph([['m', 'movement', null, 0], ['s', 'scene', 'm', 0], ['b3', 'beat', 's', 1], ['b2', 'beat', 's', 0], ['b1', 'beat', 's', 0],
+    ['h', 'shot', 'b1', 0]]);
+  const c = byId(L.layoutTimeline(g, { order: 'causal', band: 1, thumbPx: 64 }));
+  assert.deepStrictEqual(c.s.childIds, ['b1', 'b2', 'b3']);
+  assert.deepStrictEqual(byId(L.layoutTimeline(g, { order: 'causal', band: 2, thumbPx: 64 })).b1.childIds, ['h']);
+});
+
+test('a node in two alternate groups appears once; the first group wins', () => {
+  const g = graph([['m', 'movement', null, 0], ['b1', 'beat', 'm', 0], ['b2', 'beat', 'm', 1], ['b3', 'beat', 'm', 2]],
+    { alternates: [{ id: 'a1', members: ['b1', 'b2'], chosen: null }, { id: 'a2', members: ['b2', 'b3'], chosen: 'b3' }] });
+  const lay = L.layoutTimeline(g, { order: 'causal', band: BEAT, thumbPx: 64 });
+  assert.deepStrictEqual(lay.cards.map((x) => x.id).sort(), ['b1', 'b2', 'b3']);
+  const c = byId(lay);
+  assert.strictEqual(c.b1.x, c.b2.x); assert.strictEqual(c.b2.lane, 1);
+  assert.ok(c.b3.x > c.b2.x); assert.strictEqual(c.b3.scale, 1);
+});
+
+test('a parent loop above a beat terminates and the beat appears once', () => {
+  const g = graph([['x', 'scene', 'y', 0], ['y', 'scene', 'x', 0], ['b', 'beat', 'x', 0]]);
+  const lay = L.layoutTimeline(g, { order: 'causal', band: BEAT, thumbPx: 64 });
+  assert.deepStrictEqual(lay.cards.map((c) => c.id), ['b']);
+  assert.deepStrictEqual(lay.frames.map((f) => f.id).sort(), ['x', 'y']);
+});
+
+test('angle band: cut links order angles of one shot and fork lanes', () => {
+  const g = graph([['m', 'movement', null, 0], ['s', 'scene', 'm', 0], ['b', 'beat', 's', 0], ['h', 'shot', 'b', 0],
+    ['a', 'angle', 'h', 0], ['b1', 'angle', 'h', 1], ['c', 'angle', 'h', 2], ['d', 'angle', 'h', 3]],
+  { links: [link('l1', 'c', 'a', 'cut'), link('l2', 'a', 'b1', 'cut')] });
+  const c = byId(L.layoutTimeline(g, { order: 'causal', band: 4, thumbPx: 64 }));
+  assert.ok(c.c.x < c.a.x && c.a.x < c.b1.x);
+  const g2 = graph([['m', 'movement', null, 0], ['s', 'scene', 'm', 0], ['b', 'beat', 's', 0], ['h', 'shot', 'b', 0],
+    ['a', 'angle', 'h', 0], ['b', 'angle', 'h', 1], ['c', 'angle', 'h', 2]],
+  { links: [link('l1', 'a', 'b', 'cut'), link('l2', 'a', 'c', 'cut')] });
+  const f = byId(L.layoutTimeline(g2, { order: 'causal', band: 4, thumbPx: 64 }));
+  assert.strictEqual(f.b.lane, 0); assert.strictEqual(f.c.lane, 1);
+  // at the shot band a cut link does not order
+  const g3 = graph([['m', 'movement', null, 0], ['s', 'scene', 'm', 0], ['b', 'beat', 's', 0], ['h1', 'shot', 'b', 0], ['h2', 'shot', 'b', 1]],
+    { links: [link('l1', 'h2', 'h1', 'cut')] });
+  const k = byId(L.layoutTimeline(g3, { order: 'causal', band: 3, thumbPx: 64 }));
+  assert.ok(k.h1.x < k.h2.x);
+});
+
+function bigGraph(reverse, fan) {
+  const list = [], shots = [];
+  for (let m = 0; m < 10; m++) {
+    list.push(['m' + m, 'movement', null, m]);
+    for (let s = 0; s < 4; s++) {
+      list.push(['m' + m + 's' + s, 'scene', 'm' + m, s]);
+      for (let b = 0; b < 5; b++) {
+        list.push(['m' + m + 's' + s + 'b' + b, 'beat', 'm' + m + 's' + s, b]);
+        for (let h = 0; h < 6; h++) {
+          const id = 'm' + m + 's' + s + 'b' + b + 'h' + h;
+          list.push([id, 'shot', 'm' + m + 's' + s + 'b' + b, h, shots.length % 6 === 0 ? { selected: ['p.png'] } : {}]);
+          shots.push(id);
+        }
+      }
+    }
+  }
+  const g = graph(list);
+  for (let i = 0; i + 1 < shots.length; i++) g.links.push(link('l' + i, shots[i], shots[i + 1]));
+  if (fan) for (let i = 0; i + 20 < shots.length; i += 5) {
+    g.links.push(link('f' + i, shots[i], shots[i + 7]));
+    g.links.push(link('g' + i, shots[i], shots[i + 20]));
+  }
+  if (reverse) g.links.reverse();
+  return g;
+}
+function timeBig(g) {
+  const opts = { order: 'causal', band: 3, thumbPx: 64 };
+  L.layoutTimeline(g, opts);
+  const t0 = performance.now();
+  const lay = L.layoutTimeline(g, opts);
+  for (let i = 0; i < 100; i++) { const c = lay.cards[(i * 12) % lay.cards.length]; L.hitTest(lay, c.x + 1, c.y + 1); }
+  const ms = performance.now() - t0;
+  console.log('  layout + 100 hitTests = ' + ms.toFixed(1) + ' ms');
+  assert.strictEqual(lay.cards.length, 1200);
+  return ms;
+}
+test('reverse-ordered chain lays out within 60 ms', () => {
+  const ms = timeBig(bigGraph(true, false));
+  assert.ok(ms < 60, 'took ' + ms.toFixed(1) + ' ms');
+});
+test('reverse-ordered chain with fan-out lays out within 60 ms', () => {
+  const ms = timeBig(bigGraph(true, true));
   assert.ok(ms < 60, 'took ' + ms.toFixed(1) + ' ms');
 });
