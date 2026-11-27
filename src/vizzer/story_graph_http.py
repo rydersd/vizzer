@@ -10,8 +10,10 @@ import hashlib
 import logging
 import os
 import queue
+import shutil
 import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Dict, Optional, Tuple
 from urllib.parse import SplitResult, parse_qs
@@ -37,6 +39,9 @@ MAX_NAME_BYTES = 200
 DEFAULT_THUMB_PX = 96
 THUMB_WORKER_NAME = "story-graph-thumbs"
 THUMB_CACHE_NAME = ".thumbs"
+THUMB_ATTEMPTS = 3
+THUMB_COOLDOWN_SECONDS = 30.0
+MAX_NODE_TEXT = 2 * 1024 * 1024
 UPLOAD_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
 
 _TEXT_TYPES = {".txt": "text/plain", ".md": "text/plain", ".markdown": "text/plain",
@@ -77,13 +82,19 @@ def _media_type(name: str) -> str:
 # --------------------------------------------------------------------------- thumbnails
 
 class _ThumbWorker:
-    """One daemon thread; a file identity is queued at most once while pending."""
+    """One daemon thread; a file identity is queued at most once while pending.
+
+    A deterministic failure (no ``sips``) is permanent. Anything else (timeout,
+    I/O error) is retried up to ``THUMB_ATTEMPTS`` times, ``THUMB_COOLDOWN_SECONDS``
+    apart; during the cooldown the route keeps answering 202.
+    """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._queue = queue.Queue()  # type: queue.Queue
         self._pending = set()  # type: set
         self._failed = set()  # type: set
+        self._retry = {}  # type: Dict[tuple, Tuple[int, float]]
         self._thread = None  # type: Optional[threading.Thread]
 
     def request(self, key: tuple, image: Path, cache: Path) -> str:
@@ -92,6 +103,11 @@ class _ThumbWorker:
             if key in self._failed:
                 return "failed"
             if key in self._pending:
+                return "pending"
+            attempts, not_before = self._retry.get(key, (0, 0.0))
+            if attempts >= THUMB_ATTEMPTS:
+                return "failed"
+            if attempts and time.monotonic() < not_before:
                 return "pending"
             self._pending.add(key)
             if self._thread is None or not self._thread.is_alive():
@@ -112,9 +128,16 @@ class _ThumbWorker:
             with self._lock:
                 self._pending.discard(key)
                 if made is None:
-                    if len(self._failed) > 4096:
-                        self._failed.clear()
-                    self._failed.add(key)
+                    if shutil.which("sips") is None:
+                        if len(self._failed) > 4096:
+                            self._failed.clear()
+                        self._failed.add(key)
+                    else:
+                        attempts = self._retry.get(key, (0, 0.0))[0] + 1
+                        if len(self._retry) > 4096:
+                            self._retry.clear()
+                        self._retry[key] = (
+                            attempts, time.monotonic() + THUMB_COOLDOWN_SECONDS)
 
 
 _WORKER = _ThumbWorker()
@@ -161,20 +184,33 @@ def _confined_file(ctx: ServeRequestContext, node, folder: str, name: str) -> Pa
     if folder not in CONTENT_FOLDERS:
         raise _Refused(400, "folder must be one of " + ", ".join(CONTENT_FOLDERS))
     _clean_name(name)
+    if name.startswith(".tmp-"):
+        raise _Refused(404, "no such file")
     node_path = store.node_dir(ctx.root, ctx.cfg, node)
     base = node_path / folder
     if base.is_symlink():
         raise _Refused(403, "content folder must not be a symlink")
-    resolved = (base / name).resolve()
-    if not resolved.is_relative_to(node_path.resolve()):
+    try:
+        resolved = (base / name).resolve()
+        inside = resolved.is_relative_to(node_path.resolve())
+    except (RuntimeError, OSError):  # a symlink loop
+        raise _Refused(403, "file cannot be resolved")
+    if not inside:
         raise _Refused(403, "file is outside the node folder")
     if not resolved.is_file():
         raise _Refused(404, "no such file")
     return resolved
 
 
+def _scrub(ctx: ServeRequestContext, text: str) -> str:
+    """Show paths relative to the project root, never absolute ones."""
+    for root in {str(ctx.root.resolve()), str(ctx.root), os.path.realpath(str(ctx.root))}:
+        text = text.replace(root + os.sep, "").replace(root, ".")
+    return text
+
+
 def _store_error(ctx: ServeRequestContext, exc: store.StoryGraphError) -> None:
-    message = str(exc)
+    message = _scrub(ctx, str(exc))
     if isinstance(exc, store.StoryGraphConflict):
         ctx.send_json(409, {"error": message})
         return
@@ -231,26 +267,28 @@ def _get_graph(ctx: ServeRequestContext, parsed: SplitResult) -> None:
         }
     except (store.StoryGraphError, OSError, UnicodeError) as exc:
         logger.warning("story graph could not be loaded: %s", exc)
-        ctx.send_json(500, {"error": str(exc)})
+        ctx.send_json(500, {"error": _scrub(ctx, str(exc))})
         return
     ctx.send_json(200, body)
 
 
-def _describe(path: Path, name: str, node_root: Path) -> Optional[dict]:
+def _describe(path: Path, name: str, node_root: Path, budget: list) -> Optional[dict]:
     try:
         link = os.path.islink(path)
         target = path.resolve() if link else path
         if link and not target.is_relative_to(node_root):
             return {"name": name, "kind": "other", "size": 0}
         info = os.stat(target)
-    except OSError:
-        return None
-    if not target.is_file():
+        if not target.is_file():
+            return None
+    except (RuntimeError, OSError):  # a symlink loop, or the file vanished
+        if os.path.islink(path):
+            return {"name": name, "kind": "other", "size": 0}
         return None
     entry = {"name": name, "kind": _kind(name), "size": info.st_size}
     if entry["kind"] != "text":
         return entry
-    if info.st_size > MAX_INLINE_TEXT:
+    if info.st_size > MAX_INLINE_TEXT or info.st_size > budget[0]:
         entry["too_large"] = True
         return entry
     try:
@@ -258,13 +296,15 @@ def _describe(path: Path, name: str, node_root: Path) -> Optional[dict]:
             raw = stream.read(MAX_INLINE_TEXT + 1)
     except OSError:
         return entry
-    if len(raw) > MAX_INLINE_TEXT:
+    if len(raw) > MAX_INLINE_TEXT or len(raw) > budget[0]:
         entry["too_large"] = True
         return entry
     try:
         entry["text"] = raw.decode("utf-8")
     except UnicodeDecodeError:
         entry["kind"] = "other"
+    else:
+        budget[0] -= len(raw)
     return entry
 
 
@@ -274,6 +314,7 @@ def _get_node(ctx: ServeRequestContext, parsed: SplitResult) -> None:
     node_path = store.node_dir(ctx.root, ctx.cfg, node)
     node_root = node_path.resolve()
     folders = {}
+    budget = [MAX_NODE_TEXT]
     for folder in CONTENT_FOLDERS:
         entries = []
         base = node_path / folder
@@ -281,7 +322,7 @@ def _get_node(ctx: ServeRequestContext, parsed: SplitResult) -> None:
             for name in sorted(os.listdir(base)):
                 if name.startswith(".tmp-"):
                     continue
-                entry = _describe(base / name, name, node_root)
+                entry = _describe(base / name, name, node_root, budget)
                 if entry is not None:
                     entries.append(entry)
         folders[folder] = entries
@@ -319,6 +360,8 @@ def _get_thumb(ctx: ServeRequestContext, parsed: SplitResult) -> None:
             _SHA_MEMO.clear()
         _SHA_MEMO[key] = digest
     cache = store.store_dir(ctx.root, ctx.cfg) / THUMB_CACHE_NAME
+    if cache.is_symlink():
+        raise _Refused(403, "thumbnail cache must not be a symlink")
     target = cache / "{}-{}.png".format(digest, story_graph_thumbs.THUMB_EDGE)
     if target.is_file() and not target.is_symlink():
         ctx.send_bytes(200, target.read_bytes(), "image/png")
@@ -341,9 +384,16 @@ def _body(ctx: ServeRequestContext, subject: str, fields: Tuple[str, ...],
     return body
 
 
+def _need_revision(body: dict) -> None:
+    value = body["expected_revision"]
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise _Refused(400, "expected_revision must be an integer")
+
+
 def _post_apply(ctx: ServeRequestContext, parsed: SplitResult) -> None:
     body = _body(ctx, "story graph change", ("expected_revision", "ops"),
                  ("expected_revision", "ops"))
+    _need_revision(body)
     if not isinstance(body["ops"], list):
         raise _Refused(400, "ops must be a list")
     with ctx.mutation_guard():
@@ -353,10 +403,11 @@ def _post_apply(ctx: ServeRequestContext, parsed: SplitResult) -> None:
 
 
 def _post_undo(ctx: ServeRequestContext, parsed: SplitResult) -> None:
-    body = _body(ctx, "story graph undo", ("expected_revision",), ())
+    body = _body(ctx, "story graph undo", ("expected_revision",), ("expected_revision",))
+    _need_revision(body)
     with ctx.mutation_guard():
         graph = store.undo(ctx.root, ctx.cfg, actor="owner",
-                           expected_revision=body.get("expected_revision"))
+                           expected_revision=body["expected_revision"])
     ctx.send_json(200, {"graph": to_dict(graph)})
 
 
@@ -390,17 +441,23 @@ def _post_upload(ctx: ServeRequestContext, parsed: SplitResult) -> None:
     data = ctx.read_body(MAX_UPLOAD_BYTES)
     if data is None:
         return  # read_body already answered 400/413
-    if vizzer_images.image_media_type(data) is None:
+    detected = vizzer_images.image_media_type(data)
+    if detected is None:
         raise _Refused(400, "upload is not a valid PNG, JPEG or WebP image")
+    if _IMAGE_TYPES.get(Path(name).suffix.lower()) != detected:
+        raise _Refused(400, "upload is " + detected + " but the name says " + Path(name).suffix)
     directory = node_path / "images"
     if directory.is_symlink():
         raise _Refused(403, "content folder must not be a symlink")
     with ctx.mutation_guard():
-        if not directory.exists():
-            directory.mkdir()
-        if not directory.is_dir():
-            raise _Refused(409, "images is not a folder")
-        written = _save_unique(directory, name, data)
+        try:
+            if not directory.exists():
+                directory.mkdir()
+            if not directory.is_dir():
+                raise _Refused(409, "images is not a folder")
+            written = _save_unique(directory, name, data)
+        except FileNotFoundError:
+            raise _Refused(409, "node folder changed during the upload; nothing was saved")
     ctx.send_json(200, {"folder": "images", "name": written})
 
 
@@ -453,12 +510,13 @@ class StoryGraphHttpExtension:
         try:
             handler(ctx, parsed)
         except _Refused as refused:
-            ctx.send_json(refused.status, {"error": refused.message})
+            ctx.send_json(refused.status, {"error": _scrub(ctx, refused.message)})
         except store.StoryGraphError as exc:
             _store_error(ctx, exc)
         except QuestionAnswerError as exc:
-            ctx.send_json(400, {"error": str(exc)})
-        except (OSError, UnicodeError) as exc:
+            ctx.send_json(400, {"error": _scrub(ctx, str(exc))})
+        except (OSError, UnicodeError, RuntimeError) as exc:
             logger.warning("story graph request %s failed: %s", parsed.path, exc)
-            ctx.send_json(500, {"error": "story graph request failed: " + str(exc)})
+            ctx.send_json(500, {"error": _scrub(
+                ctx, "story graph request failed: " + str(exc))})
         return True

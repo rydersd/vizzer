@@ -32,10 +32,6 @@ from . import runner_status
 from .session_history import instance as session_history
 
 
-def _no_body(limit: int) -> Optional[bytes]:
-    return None
-
-
 @dataclass(frozen=True)
 class ServeRequestContext:
     root: Path
@@ -51,7 +47,15 @@ class ServeRequestContext:
     # Reads exactly Content-Length raw bytes (at most ``limit``). On a missing,
     # invalid or oversize length it answers 400/413 itself, closes the
     # connection and returns None.
-    read_body: Callable[[int], Optional[bytes]] = _no_body
+    read_body: Optional[Callable[[int], Optional[bytes]]] = None
+
+    def __post_init__(self) -> None:
+        if self.read_body is None:
+            object.__setattr__(self, "read_body", self._no_body)
+
+    def _no_body(self, limit: int) -> Optional[bytes]:
+        self.send_json(500, {"error": "no body reader"})
+        return None
 
 
 class ReviewHttpExtension:

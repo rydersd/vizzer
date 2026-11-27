@@ -172,19 +172,30 @@ def test_apply_refusal_is_400_with_problems(site_factory):
     site = site_factory()
     node = site.add("movement", "Act One")
     status, body = site.post("/api/story-graph/apply", {
-        "expected_revision": None,
+        "expected_revision": store.load(site.repo, site.cfg).revision,
         "ops": [{"op": "move_node", "id": node.id, "parent": node.id, "order": 1}]})
     assert status == 400 and body["error"] and isinstance(body["problems"], list)
     assert body["problems"]
+
+
+def test_apply_and_undo_require_an_integer_revision(site_factory):
+    site = site_factory()
+    node = site.add("movement", "Act One")
+    ops = [{"op": "rename_node", "id": node.id, "title": "Renamed"}]
+    for bad in (None, "1", True, 1.5):
+        assert site.post("/api/story-graph/apply", {"expected_revision": bad, "ops": ops})[0] == 400
+        assert site.post("/api/story-graph/undo", {"expected_revision": bad})[0] == 400
+    assert site.post("/api/story-graph/undo", {})[0] == 400
+    assert store.load(site.repo, site.cfg).nodes[node.id].title == "Act One"
 
 
 def test_undo_route_restores_previous_revision(site_factory):
     site = site_factory()
     node = site.add("movement", "Act One")
     site.post("/api/story-graph/apply", {
-        "expected_revision": None,
+        "expected_revision": store.load(site.repo, site.cfg).revision,
         "ops": [{"op": "rename_node", "id": node.id, "title": "Renamed"}]})
-    status, body = site.post("/api/story-graph/undo", {})
+    status, body = site.post("/api/story-graph/undo", {"expected_revision": store.load(site.repo, site.cfg).revision})
     assert status == 200, body
     assert store.load(site.repo, site.cfg).nodes[node.id].title == "Act One"
 
@@ -380,6 +391,7 @@ def test_thumb_that_cannot_be_made_is_404_not_endless_202(site_factory, monkeypa
     node = site.add("scene", "Arrival")
     (site.folder(node, "images") / "p.png").write_bytes(make_png())
     done = threading.Event()
+    monkeypatch.setattr(http_routes.shutil, "which", lambda name: None)  # no sips: permanent
 
     def fake(image, cache):
         done.set()
@@ -414,7 +426,7 @@ def test_owner_select_image_persists(site_factory):
     node = site.add("scene", "Arrival")
     (site.folder(node, "images") / "p.png").write_bytes(make_png())
     status, body = site.post("/api/story-graph/apply", {
-        "expected_revision": None,
+        "expected_revision": store.load(site.repo, site.cfg).revision,
         "ops": [{"op": "select_image", "id": node.id, "name": "p.png"}]})
     assert status == 200, body
     assert store.load(site.repo, site.cfg).nodes[node.id].selected == ["p.png"]
@@ -504,3 +516,136 @@ def test_upload_with_missing_or_bad_content_length_is_refused(site_factory):
                 reply += chunk
         assert reply.split(b" ", 2)[1] == b"400", (length, reply[:60])
     assert list(images.iterdir()) == []
+
+
+def test_symlink_loop_is_listed_as_other_and_refused(site_factory):
+    site = site_factory()
+    node = site.add("scene", "Arrival")
+    images = site.folder(node, "images")
+    (images / "l1").symlink_to("l2")
+    (images / "l2").symlink_to("l1")
+    status, body = site.get_json(f"/api/story-graph/node?id={node.id}")
+    assert status == 200
+    assert {"name": "l1", "kind": "other", "size": 0} in body["folders"]["images"]
+    for route in ("file", "thumb"):
+        url = f"/api/story-graph/{route}?id={node.id}&name=l1"
+        if route == "file":
+            url += "&folder=images"
+        assert site.get(url)[0] in (403, 404)
+
+
+def test_runtime_error_in_a_handler_is_a_500_json(site_factory, monkeypatch):
+    site = site_factory()
+    monkeypatch.setattr(http_routes, "_get_graph", lambda c, p: (_ for _ in ()).throw(RuntimeError("loop")))
+    monkeypatch.setitem(http_routes._GET_ROUTES, "/api/story-graph", http_routes._get_graph)
+    status, body = site.get_json("/api/story-graph")
+    assert status == 500 and "loop" in body["error"]
+
+
+def test_thumb_refuses_a_symlinked_cache(site_factory, monkeypatch):
+    site = site_factory()
+    node = site.add("scene", "Arrival")
+    (site.folder(node, "images") / "p.png").write_bytes(make_png())
+    elsewhere = site.repo / "elsewhere"
+    elsewhere.mkdir()
+    (site.repo / STORE / ".thumbs").symlink_to(elsewhere)
+    monkeypatch.setattr(http_routes.story_graph_thumbs, "thumbnail",
+                        lambda i, c: (_ for _ in ()).throw(AssertionError("queued")))
+    assert site.get(f"/api/story-graph/thumb?id={node.id}&name=p.png")[0] == 403
+
+
+def test_transient_thumb_failure_retries_three_times_with_cooldown(site_factory, monkeypatch):
+    site = site_factory()
+    node = site.add("scene", "Arrival")
+    (site.folder(node, "images") / "p.png").write_bytes(make_png())
+    monkeypatch.setattr(http_routes.shutil, "which", lambda name: "/usr/bin/sips")
+    monkeypatch.setattr(http_routes, "THUMB_COOLDOWN_SECONDS", 30.0)
+    calls = []
+    monkeypatch.setattr(http_routes.story_graph_thumbs, "thumbnail",
+                        lambda i, c: calls.append(1))  # None: timeout-like
+    url = f"/api/story-graph/thumb?id={node.id}&name=p.png"
+    assert site.get(url)[0] == 202
+    for _ in range(100):
+        if calls:
+            break
+        threading.Event().wait(0.05)
+    threading.Event().wait(0.2)
+    assert site.get(url)[0] == 202 and len(calls) == 1  # cooling down: not retried
+    monkeypatch.setattr(http_routes, "THUMB_COOLDOWN_SECONDS", 0.0)
+    worker = http_routes._WORKER
+    for key in list(worker._retry):
+        worker._retry[key] = (worker._retry[key][0], 0.0)
+    for _ in range(40):
+        status = site.get(url)[0]
+        for key in list(worker._retry):
+            worker._retry[key] = (worker._retry[key][0], 0.0)
+        if status == 404:
+            break
+        threading.Event().wait(0.05)
+    assert status == 404 and len(calls) == 3
+
+
+def test_node_text_budget_is_two_megabytes_per_response(site_factory):
+    site = site_factory()
+    node = site.add("scene", "Arrival")
+    folder = site.folder(node, "story")
+    for index in range(10):
+        (folder / f"f{index}.txt").write_bytes(b"x" * 250000)
+    status, body = site.get_json(f"/api/story-graph/node?id={node.id}")
+    entries = body["folders"]["story"]
+    inlined = [e for e in entries if "text" in e]
+    assert sum(len(e["text"]) for e in inlined) <= 2 * 1024 * 1024
+    assert len(inlined) == 8
+    assert all(e["too_large"] is True for e in entries if "text" not in e)
+
+
+def test_error_bodies_show_relative_paths(site_factory):
+    site = site_factory()
+    site.add("movement", "Act One")
+    (site.repo / STORE / "graph.json").write_text("{ not json", encoding="utf-8")
+    status, body = site.get_json("/api/story-graph")
+    assert status == 500 and str(site.repo.resolve()) not in body["error"]
+    assert str(site.repo) not in body["error"] and STORE in body["error"]
+    status, body = site.post("/api/story-graph/apply", {"expected_revision": 0, "ops": []})
+    assert str(site.repo.resolve()) not in body["error"] and str(site.repo) not in body["error"]
+
+
+def test_upload_type_must_match_extension(site_factory):
+    site = site_factory()
+    node = site.add("scene", "Arrival")
+    images = site.folder(node, "images")
+    status, body = site.upload(f"/api/story-graph/upload?id={node.id}&name=a.jpg", make_png())
+    assert status == 400 and list(images.iterdir()) == []
+
+
+def test_upload_survives_node_folder_moved_mid_upload(site_factory, monkeypatch):
+    site = site_factory()
+    node = site.add("scene", "Arrival")
+    images = site.folder(node, "images")
+
+    def gone(src, dst):
+        raise FileNotFoundError(dst)
+
+    monkeypatch.setattr(http_routes.os, "link", gone)
+    status, body = site.upload(f"/api/story-graph/upload?id={node.id}&name=a.png", make_png())
+    assert status == 409 and list(images.iterdir()) == []
+
+
+def test_file_route_never_serves_temp_names(site_factory):
+    site = site_factory()
+    node = site.add("scene", "Arrival")
+    (site.folder(node, "images") / ".tmp-abc").write_bytes(b"partial")
+    status, _, data = site.get(f"/api/story-graph/file?id={node.id}&folder=images&name=.tmp-abc")
+    assert status == 404 and b"partial" not in data
+
+
+def test_missing_body_reader_answers_500_json():
+    from vizzer.serve_extensions import ServeRequestContext
+    sent = []
+    ctx = ServeRequestContext(
+        root=Path("."), cfg=None, graph=None, csrf_token="t", current_engine=lambda: True,
+        same_origin=lambda: True, read_json=lambda *a: {}, mutation_guard=lambda: None,
+        send_json=lambda status, body: sent.append((status, body)),
+        send_bytes=lambda *a: None)
+    assert ctx.read_body(10) is None
+    assert sent == [(500, {"error": "no body reader"})]

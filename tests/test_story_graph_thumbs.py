@@ -100,3 +100,64 @@ def test_symlinked_source_returns_none(tmp_path):
     link = tmp_path / "link.png"
     os.symlink(real, link)
     assert thumbs.thumbnail(link, tmp_path / "cache") is None
+
+
+def _fake_sips(monkeypatch, record):
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/sips")
+
+    def run(cmd, **k):
+        record.append(cmd)
+        Path(cmd[cmd.index("--out") + 1]).write_bytes(b"thumb")
+    monkeypatch.setattr(subprocess, "run", run)
+
+
+def test_tool_reads_a_private_copy_not_the_original(tmp_path, monkeypatch):
+    src = tmp_path / "a.png"
+    data = make_png(600, 300)
+    src.write_bytes(data)
+    cache = tmp_path / "cache"
+    seen = []
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/sips")
+
+    def run(cmd, **k):
+        source = Path(cmd[cmd.index("--out") - 1])
+        seen.append((source, source.read_bytes()))
+        src.write_bytes(b"swapped after validation")
+        Path(cmd[cmd.index("--out") + 1]).write_bytes(b"thumb")
+    monkeypatch.setattr(subprocess, "run", run)
+    out = thumbs.thumbnail(src, cache)
+    assert out is not None
+    assert seen[0][0] != src and seen[0][0].parent == cache and seen[0][1] == data
+    assert [p.name for p in cache.iterdir()] == [out.name]
+
+
+def test_small_image_is_not_upscaled(tmp_path, monkeypatch):
+    src = tmp_path / "a.png"
+    src.write_bytes(make_png(40, 20))
+    cmds = []
+    _fake_sips(monkeypatch, cmds)
+    assert thumbs.thumbnail(src, tmp_path / "c1") is not None
+    assert "-Z" not in cmds[0] and "png" in cmds[0]
+    big = tmp_path / "b.png"
+    big.write_bytes(make_png(600, 300))
+    assert thumbs.thumbnail(big, tmp_path / "c2") is not None
+    assert "-Z" in cmds[1]
+
+
+@pytest.mark.skipif(shutil.which("sips") is None, reason="sips not available")
+def test_small_image_keeps_its_size_with_real_sips(tmp_path):
+    src = tmp_path / "a.png"
+    src.write_bytes(make_png(40, 20))
+    assert _png_size(thumbs.thumbnail(src, tmp_path / "cache")) == (40, 20)
+
+
+def test_symlinked_cache_is_refused(tmp_path, monkeypatch):
+    src = tmp_path / "a.png"
+    src.write_bytes(make_png(4, 4))
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    cache = tmp_path / "cache"
+    os.symlink(elsewhere, cache)
+    _fake_sips(monkeypatch, [])
+    assert thumbs.thumbnail(src, cache) is None
+    assert list(elsewhere.iterdir()) == []
