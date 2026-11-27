@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import sqlite3
 import threading
-from typing import Callable, ContextManager
+from typing import Callable, ContextManager, Optional
 from urllib.parse import SplitResult, parse_qs, unquote
 
 from . import __version__, process_render_id
@@ -26,9 +26,14 @@ from .review_contract import ReviewContractError
 from .review_service import (
     ReviewServiceError, append_review_event, resolve_evidence, review_state,
 )
+from .story_graph_http import StoryGraphHttpExtension
 from .story_sidebar import object_detail_providers
 from . import runner_status
 from .session_history import instance as session_history
+
+
+def _no_body(limit: int) -> Optional[bytes]:
+    return None
 
 
 @dataclass(frozen=True)
@@ -43,6 +48,10 @@ class ServeRequestContext:
     mutation_guard: Callable[[], ContextManager]
     send_json: Callable[[int, dict], None]
     send_bytes: Callable[[int, bytes, str], None]
+    # Reads exactly Content-Length raw bytes (at most ``limit``). On a missing,
+    # invalid or oversize length it answers 400/413 itself, closes the
+    # connection and returns None.
+    read_body: Callable[[int], Optional[bytes]] = _no_body
 
 
 class ReviewHttpExtension:
@@ -361,4 +370,5 @@ class DeveloperFlowHttpExtension:
 SERVE_EXTENSIONS = (
     SessionHistoryHttpExtension(), DeveloperFlowHttpExtension(),
     ReviewHttpExtension(), RunnerStatusHttpExtension(),
+    StoryGraphHttpExtension(),
 )

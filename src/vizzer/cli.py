@@ -532,7 +532,34 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                 mutation_guard=lambda: _mutation_guard(root),
                 send_json=self._send_json,
                 send_bytes=self._send_bytes,
+                read_body=self._read_raw_body,
             )
+
+        def _read_raw_body(self, limit: int):
+            """Raw request body of exactly Content-Length bytes, at most ``limit``.
+
+            Otherwise answers 400/413, closes the connection (the unread body
+            must not be parsed as the next request) and returns None.
+            """
+            try:
+                length = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                length = 0
+                status, message = 400, "request needs a valid Content-Length"
+            else:
+                status, message = 400, "request body is empty"
+            if length > limit:
+                status, message = 413, f"request body is larger than {limit} bytes"
+            if length <= 0 or length > limit:
+                self.close_connection = True
+                self._send_json(status, {"error": message})
+                return None
+            data = self.rfile.read(length)
+            if len(data) != length:
+                self.close_connection = True
+                self._send_json(400, {"error": "request body ended early"})
+                return None
+            return data
 
         def _loopback_host(self) -> bool:
             host = self.headers.get("Host", "")
