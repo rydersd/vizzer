@@ -8,6 +8,7 @@ drops data another tool wrote.
 from __future__ import annotations
 
 import copy
+from collections import Counter
 import re
 from dataclasses import dataclass, field
 
@@ -373,7 +374,7 @@ def validate(graph: StoryGraph) -> list:
             if not rx.match(i):
                 problems.append(f"{kind} id {i} does not match the id format "
                                 f"{rx.pattern[1]} + 4 to 12 digits")
-        for i in sorted({i for i in ids_ if ids_.count(i) > 1}):
+        for i in sorted(k for k, c in Counter(ids_).items() if c > 1):
             problems.append(f"duplicate {kind} id {i}")
     users = {}
     for kind, ids_ in (("node", list(nodes)), ("link", sorted({l.id for l in graph.links})),

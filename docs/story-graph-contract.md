@@ -58,7 +58,7 @@ Origin (one per file copied in from an existing project):
 
 | Field | Type | Meaning | Required |
 |---|---|---|---|
-| `file` | string | The copy's file name in the node folder. | yes |
+| `file` | string | The copy's path inside the node folder, relative, one or more components (for example `story/outline.md`); no `..`, no leading `/`. | yes |
 | `path` | string | The original's path relative to the project root. | yes |
 | `anchor` | string | Heading anchor within the original, or empty. | yes |
 | `sha256` | string | Hash of the original at copy time. | yes |
@@ -137,3 +137,14 @@ An agent's undo is refused when the restore would change a node's `state` or `se
 Files Vizzer writes (`graph.json`, snapshots, notes) have mode `0644`. A change is refused only for problems it introduces: problems already present in a hand-edited file are reported as warnings and do not block other changes.
 
 `clear_lane` (fields `id`, `order_kind`) removes a lane key from a node, whatever the key, so a hand-written bogus lane key can be removed.
+
+## Changes the store accepts
+
+- **Cycles.** A `causal` or `audience` link added or retargeted by a change is refused if it lies on a cycle of its kind in the result, even when the graph already contains another cycle.
+- **Number limits.** Every integer field of a change and every `expected_revision` must be an integer from 0 to 1000000000; anything else is refused with a clear message and nothing is written.
+- **Undo depth.** Undo can go back up to 100 changes. A snapshot that `undo_stack` still lists is never pruned; only unlisted snapshots beyond the newest 100 are. If a listed snapshot has been deleted by hand, undo skips that entry and uses the next one.
+- **Undo and unknown fields.** Undo restores nodes, links, alternates, `unplaced` and `next_id` (never lowered) from the snapshot and keeps the current top-level unknown fields; only `undo_stack` is replaced.
+- **Shared folders.** Deleting a node whose `folder` another node also lists is refused.
+- **`add_origin`** (`id`, `file`, `path`, `anchor`, `sha256`) appends an origin to a node. **`set_wiki_state`** (`id`, `wiki_state`: one of the four states or null) sets `wiki_state` only and never touches `state`. Both are open to agents.
+- **Batch references.** `add_node` may carry `ref` (a name unique within the batch). Later changes in the same batch may write `@<name>` in any node-id field (`id`, `parent`, `after`, `source`, `target`, `chosen`, and entries of `members`) to mean the node that change created. An unknown or repeated name refuses the whole batch. Refs are never stored. A whole tree with origins and links can therefore be created in one change, which one undo reverts.
+- The `.lock` file also has mode `0644`.

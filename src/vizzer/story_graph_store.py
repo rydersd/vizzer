@@ -13,13 +13,14 @@ import logging
 import os
 import re
 import tempfile
+from collections import deque
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
 
 from .story_graph_model import (
-    CONTENT_FOLDERS, LEVELS, ORDER_KINDS, AlternateGroup, Link, Node, StoryGraph,
+    CONTENT_FOLDERS, LEVELS, ORDER_KINDS, STATES, AlternateGroup, Link, Node, Origin, StoryGraph,
     StoryGraphFormatError, empty_graph, from_dict, new_id, to_dict, validate,
 )
 
@@ -27,6 +28,8 @@ log = logging.getLogger(__name__)
 
 SNAPSHOT_LIMIT = 100
 UNDO_STACK = "undo_stack"
+INT_MAX = 10 ** 9
+ID_SUFFIX_RE = re.compile(r"[nla](\d{1,12})")
 OWNER_ONLY = ("set_state", "select_image", "unselect_image", "choose_alternate")
 
 
@@ -136,6 +139,7 @@ def _locked(store: Path):
         raise StoryGraphError(f"{lock} must not be a symlink")
     fd = os.open(lock, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o644)
     try:
+        os.fchmod(fd, 0o644)
         fcntl.flock(fd, fcntl.LOCK_EX)
         yield
     finally:
@@ -387,6 +391,7 @@ def _op_add_node(g, op, ctx):
         index = ids.index(after) + 1
     _place(g, node, index)
     ctx.append(partial(_fx_create, folder=node.folder))
+    return nid
 
 
 def _op_rename_node(g, op, ctx):
@@ -437,6 +442,11 @@ def _op_clear_lane(g, op, ctx):
 
 def _op_delete_node(g, op, ctx):
     node = _node(g, op)
+    for other in g.nodes.values():
+        if other.id != node.id and other.folder == node.folder:
+            raise StoryGraphError(
+                f"op 'delete_node': nodes {node.id} and {other.id} share folder {node.folder!r}; "
+                f"refusing to move it")
     _leave_group(g, node.id)
     for child in sorted((n for n in g.nodes.values() if n.parent == node.id),
                         key=lambda n: (n.order, n.id)):
@@ -497,6 +507,25 @@ def _op_add_note(g, op, ctx):
     ctx.append(partial(_fx_note, folder=node.folder, text=text))
 
 
+def _op_add_origin(g, op, ctx):
+    node = _node(g, op)
+    file, path, anchor, sha = _need(op, "file", "path", "anchor", "sha256")
+    parts = file.split("/")
+    if (file.startswith("/") or "\\" in file
+            or any(part in ("", ".", "..") for part in parts)):
+        raise StoryGraphError(
+            f"op 'add_origin': file {file!r} must be a relative path inside the node folder")
+    node.origins.append(Origin(file=file, path=path, anchor=anchor, sha256=sha))
+
+
+def _op_set_wiki_state(g, op, ctx):
+    node = _node(g, op)
+    (wiki,) = _need(op, "wiki_state")
+    if wiki is not None and wiki not in STATES:
+        raise StoryGraphError(f"op 'set_wiki_state': wiki_state must be null or one of {', '.join(STATES)}")
+    node.wiki_state = wiki
+
+
 def _op_set_state(g, op, ctx):
     node = _node(g, op)
     (state,) = _need(op, "state")
@@ -528,7 +557,8 @@ def _op_choose_alternate(g, op, ctx):
 
 _OPS = {
     "add_node": _op_add_node, "rename_node": _op_rename_node, "move_node": _op_move_node,
-    "set_lane": _op_set_lane, "clear_lane": _op_clear_lane, "delete_node": _op_delete_node, "add_link": _op_add_link,
+    "set_lane": _op_set_lane, "clear_lane": _op_clear_lane, "add_origin": _op_add_origin,
+    "set_wiki_state": _op_set_wiki_state, "delete_node": _op_delete_node, "add_link": _op_add_link,
     "remove_link": _op_remove_link, "group_alternates": _op_group_alternates,
     "ungroup_alternates": _op_ungroup_alternates, "add_note": _op_add_note,
     "set_state": _op_set_state, "select_image": _op_select_image,
@@ -541,7 +571,9 @@ _KINDS = {
     "strs": "a list of strings",
 }
 _FIELDS = {  # op -> (required fields, optional fields), each field -> kind
-    "add_node": ({"level": "str", "title": "str", "parent": "nstr"}, {"after": "nstr", "wiki_state": "nstr"}),
+    "add_node": ({"level": "str", "title": "str", "parent": "nstr"}, {"after": "nstr", "wiki_state": "nstr", "ref": "str"}),
+    "add_origin": ({"id": "str", "file": "str", "path": "str", "anchor": "str", "sha256": "str"}, {}),
+    "set_wiki_state": ({"id": "str", "wiki_state": "nstr"}, {}),
     "rename_node": ({"id": "str", "title": "str"}, {}),
     "move_node": ({"id": "str", "parent": "nstr", "order": "int"}, {}),
     "set_lane": ({"id": "str", "order_kind": "str", "lane": "int"}, {}),
@@ -571,7 +603,7 @@ def _clean_text(value) -> bool:
 
 def _field_ok(kind: str, value) -> bool:
     if kind == "int":
-        return isinstance(value, int) and not isinstance(value, bool)
+        return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= INT_MAX
     if kind == "strs":
         return isinstance(value, list) and all(isinstance(v, str) and _clean_text(v) for v in value)
     if value is None and kind == "nstr":
@@ -597,7 +629,43 @@ def _precheck(ops, actor) -> None:
             if field in op and not _field_ok(kind, op[field]):
                 raise StoryGraphError(
                     f"op {name!r}: field {field!r} must be {_KINDS[kind]} without NUL or lone surrogates"
-                    if kind != "int" else f"op {name!r}: field {field!r} must be an integer")
+                    if kind != "int" else
+                    f"op {name!r}: field {field!r} must be an integer from 0 to {INT_MAX}")
+    _check_refs(ops)
+
+
+_REF_FIELDS = ("id", "parent", "after", "source", "target", "chosen")
+
+
+def _check_refs(ops) -> None:
+    defined = set()
+    for op in ops:
+        for field in _REF_FIELDS:
+            value = op.get(field)
+            if isinstance(value, str) and value.startswith("@") and value[1:] not in defined:
+                raise StoryGraphError(f"op {op['op']!r}: unknown ref {value!r} in field {field!r}")
+        for value in op.get("members", []) if op["op"] == "group_alternates" else []:
+            if value.startswith("@") and value[1:] not in defined:
+                raise StoryGraphError(f"op {op['op']!r}: unknown ref {value!r} in field 'members'")
+        if "ref" in op:
+            name = op["ref"]
+            if not name or name.startswith("@"):
+                raise StoryGraphError(f"op {op['op']!r}: ref {name!r} must be a non-empty name")
+            if name in defined:
+                raise StoryGraphError(f"op {op['op']!r}: duplicate ref {name!r}")
+            defined.add(name)
+
+
+def _resolve(op: dict, refs: dict) -> dict:
+    def one(value):
+        return refs[value[1:]] if isinstance(value, str) and value.startswith("@") else value
+    out = dict(op)
+    for field in _REF_FIELDS:
+        if field in out:
+            out[field] = one(out[field])
+    if isinstance(out.get("members"), list):
+        out["members"] = [one(v) for v in out["members"]]
+    return out
 
 
 def _run_op(g: StoryGraph, op, actor: str, effects: list) -> None:
@@ -609,13 +677,14 @@ def _run_op(g: StoryGraph, op, actor: str, effects: list) -> None:
         raise StoryGraphError(f"unknown op {name!r}")
     if name in OWNER_ONLY and actor != "owner":
         raise StoryGraphForbidden(f"op {name!r} is owner-only; actor {actor!r} may not use it")
-    fn(g, op, effects)
+    return fn(g, op, effects)
 
 
 # --------------------------------------------------------------------------- commit
 
 def _commit(store: Path, current: StoryGraph, raw, new: StoryGraph, effects: list) -> None:
     """Folder effects, then snapshot, then graph write; folder effects roll back on failure."""
+    data = _dump(new)
     undos = []
     try:
         for fx in effects:
@@ -623,7 +692,7 @@ def _commit(store: Path, current: StoryGraph, raw, new: StoryGraph, effects: lis
         _ensure_dir(store, store / "snapshots")
         _atomic_write(store / "snapshots" / f"{current.revision}.json",
                       raw if raw is not None else _dump(current))
-        _atomic_write(store / "graph.json", _dump(new))
+        _atomic_write(store / "graph.json", data)
     except BaseException:
         for undo_fx in reversed(undos):
             try:
@@ -631,16 +700,18 @@ def _commit(store: Path, current: StoryGraph, raw, new: StoryGraph, effects: lis
             except OSError:
                 log.exception("rollback of a folder change failed")
         raise
-    _prune(store)
+    _prune(store, set(_stack(new)))
 
 
-def _prune(store: Path) -> None:
+def _prune(store: Path, keep=frozenset()) -> None:
     snaps = []
     for p in (store / "snapshots").glob("*.json"):
         if p.stem.isdigit():
             snaps.append((int(p.stem), p))
     snaps.sort(reverse=True)
-    for _, p in snaps[SNAPSHOT_LIMIT:]:
+    for rev, p in snaps[SNAPSHOT_LIMIT:]:
+        if rev in keep:
+            continue
         try:
             p.unlink()
         except OSError:
@@ -651,8 +722,9 @@ def apply(root, cfg, ops, *, actor, expected_revision=None) -> StoryGraph:
     store = store_dir(root, cfg)
     _precheck(ops, actor)
     if expected_revision is not None and (isinstance(expected_revision, bool)
-                                          or not isinstance(expected_revision, int)):
-        raise StoryGraphError("expected_revision must be an integer or null")
+                                          or not isinstance(expected_revision, int)
+                                          or not 0 <= expected_revision <= INT_MAX):
+        raise StoryGraphError(f"expected_revision must be an integer from 0 to {INT_MAX} or null")
     with _locked(store):
         current, raw = _read_current(store)
         if expected_revision is not None and expected_revision != current.revision:
@@ -661,11 +733,15 @@ def apply(root, cfg, ops, *, actor, expected_revision=None) -> StoryGraph:
                 f"reload and try again")
         work = from_dict(to_dict(current))
         effects: list = []
+        refs: dict = {}
         for op in ops:
-            _run_op(work, op, actor, effects)
-        suffixes = [int(i[1:]) for i in list(work.nodes) + [l.id for l in work.links]
-                    + [a.id for a in work.alternates] if re.fullmatch(r"[nla]\d+", i)]
+            created = _run_op(work, _resolve(op, refs), actor, effects)
+            if op["op"] == "add_node" and "ref" in op:
+                refs[op["ref"]] = created
+        suffixes = [int(m.group(1)) for i in list(work.nodes) + [l.id for l in work.links]
+                    + [a.id for a in work.alternates] for m in [ID_SUFFIX_RE.fullmatch(i)] if m]
         work.next_id = max([work.next_id] + [x + 1 for x in suffixes])
+        _refuse_new_cycles(current, work)
         before = set(validate(current))
         problems = [p for p in validate(work) if p not in before]
         if problems:
@@ -675,6 +751,29 @@ def apply(root, cfg, ops, *, actor, expected_revision=None) -> StoryGraph:
         work.revision = current.revision + 1
         _commit(store, current, raw, work, effects)
         return work
+
+
+def _refuse_new_cycles(current: StoryGraph, work: StoryGraph) -> None:
+    """A causal or audience link added or retargeted by this change may not lie on a cycle."""
+    old = {l.id: (l.source, l.target, l.kind) for l in current.links}
+    for link in work.links:
+        if link.kind not in ORDER_KINDS or old.get(link.id) == (link.source, link.target, link.kind):
+            continue
+        adj = {}
+        for other in work.links:
+            if other.kind == link.kind:
+                adj.setdefault(other.source, []).append(other.target)
+        seen, queue = {link.target}, deque([link.target])
+        while queue:
+            at = queue.popleft()
+            if at == link.source:
+                raise StoryGraphError(
+                    f"story graph change refused: link {link.id} ({link.source} -> {link.target}) "
+                    f"creates a {link.kind} cycle")
+            for nxt in adj.get(at, ()):
+                if nxt not in seen:
+                    seen.add(nxt)
+                    queue.append(nxt)
 
 
 def _stack(graph: StoryGraph) -> list:
@@ -702,8 +801,9 @@ def _owner_values_changed(current: StoryGraph, restored: StoryGraph) -> list:
 def undo(root, cfg, *, actor="agent", expected_revision=None) -> StoryGraph:
     store = store_dir(root, cfg)
     if expected_revision is not None and (isinstance(expected_revision, bool)
-                                          or not isinstance(expected_revision, int)):
-        raise StoryGraphError("expected_revision must be an integer or null")
+                                          or not isinstance(expected_revision, int)
+                                          or not 0 <= expected_revision <= INT_MAX):
+        raise StoryGraphError(f"expected_revision must be an integer from 0 to {INT_MAX} or null")
     if not (store / "graph.json").exists():
         raise StoryGraphError("nothing to undo")
     with _locked(store):
@@ -713,12 +813,15 @@ def undo(root, cfg, *, actor="agent", expected_revision=None) -> StoryGraph:
                 f"story graph is at revision {current.revision}, not {expected_revision}; "
                 f"reload and try again")
         stack = _stack(current)
+        while stack:
+            snap = store / "snapshots" / f"{stack[-1]}.json"
+            if snap.is_symlink() or not snap.exists():
+                log.warning("undo: snapshot for revision %s is gone; skipping it", stack[-1])
+                stack.pop()
+                continue
+            break
         if not stack:
             raise StoryGraphError("nothing to undo")
-        target = stack[-1]
-        snap = store / "snapshots" / f"{target}.json"
-        if snap.is_symlink() or not snap.exists():
-            raise StoryGraphError(f"snapshot for revision {target} is no longer available")
         try:
             restored = _parse(snap.read_bytes(), str(snap))
         except OSError as exc:
@@ -729,6 +832,7 @@ def undo(root, cfg, *, actor="agent", expected_revision=None) -> StoryGraph:
                 raise StoryGraphForbidden(
                     "undo would change owner-only values (" + ", ".join(changed)
                     + "); only the owner may undo that")
+        restored.extra = {k: v for k, v in current.extra.items() if k != UNDO_STACK}
         restored.extra[UNDO_STACK] = stack[:-1]
         restored.revision = current.revision + 1
         restored.next_id = max(restored.next_id, current.next_id)

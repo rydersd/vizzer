@@ -810,3 +810,210 @@ def test_layout_report_reports_a_file_where_a_node_folder_belongs(tmp_path):
     assert kinds["bad-node-folder"]["path"] == "nodes/../escape"
     assert (base / "nodes" / "n0001-a").read_text() == "not a folder"
     assert all(set(r) == {"kind", "path", "repaired"} for r in report)
+
+
+# ----------------------------------------------------------------------- round 3
+
+def _link(source, target, kind="causal"):
+    return {"op": "add_link", "source": source, "target": target, "kind": kind}
+
+
+def test_a_new_cycle_cannot_hide_behind_an_existing_one(tmp_path):
+    root, cfg = _project(tmp_path)
+    apply(root, cfg, [_add("movement", "A"), _add("movement", "B"), _add("movement", "C"),
+                      _add("movement", "D")], actor="agent")
+
+    def cyc(d):
+        d["links"] = [{"id": "l0010", "source": "n0001", "target": "n0002", "kind": "causal", "label": ""},
+                      {"id": "l0011", "source": "n0002", "target": "n0001", "kind": "causal", "label": ""}]
+        d["next_id"] = 12
+    _edit_graph(root, cfg, cyc)
+    assert len(store.last_warnings(root, cfg)) == 1
+    before = _graph_bytes(root, cfg)
+    with pytest.raises(StoryGraphError, match="cycle"):
+        apply(root, cfg, [_link("n0001", "n0003"), _link("n0003", "n0002")], actor="agent")
+    assert _graph_bytes(root, cfg) == before
+    with pytest.raises(StoryGraphError, match="cycle"):
+        apply(root, cfg, [_link("n0004", "n0004")], actor="agent")
+    with pytest.raises(StoryGraphError, match="cycle"):
+        apply(root, cfg, [_link("n0003", "n0004", "audience"), _link("n0004", "n0003", "audience")],
+              actor="agent")
+    g = apply(root, cfg, [_link("n0003", "n0004"), _link("n0001", "n0004", "related"),
+                          _link("n0004", "n0003", "related")], actor="agent")
+    assert len(g.links) == 5
+
+
+def test_huge_integers_are_refused_with_store_errors_and_leave_nothing(tmp_path):
+    root, cfg = _project(tmp_path)
+    apply(root, cfg, [_add("movement", "A")], actor="agent")
+    before = _graph_bytes(root, cfg)
+    snaps = sorted(p.name for p in (store_dir(root, cfg) / "snapshots").iterdir())
+    for op in ({"op": "set_lane", "id": "n0001", "order_kind": "audience", "lane": 10 ** 5000},
+               {"op": "move_node", "id": "n0001", "parent": None, "order": 10 ** 5000},
+               {"op": "set_lane", "id": "n0001", "order_kind": "audience", "lane": 10 ** 9 + 1},
+               {"op": "set_lane", "id": "n0001", "order_kind": "audience", "lane": -1}):
+        with pytest.raises(StoryGraphError) as info:
+            apply(root, cfg, [op], actor="agent")
+        assert type(info.value) is StoryGraphError
+    for call in (lambda: apply(root, cfg, [_add("movement", "B")], actor="agent", expected_revision=10 ** 5000),
+                 lambda: apply(root, cfg, [_add("movement", "B")], actor="agent", expected_revision=-1),
+                 lambda: undo(root, cfg, expected_revision=10 ** 5000)):
+        with pytest.raises(StoryGraphError):
+            call()
+    assert _graph_bytes(root, cfg) == before
+    assert sorted(p.name for p in (store_dir(root, cfg) / "snapshots").iterdir()) == snaps
+    g = apply(root, cfg, [{"op": "set_lane", "id": "n0001", "order_kind": "audience", "lane": 10 ** 9}],
+              actor="agent")
+    assert g.nodes["n0001"].lanes == {"audience": 10 ** 9}
+
+
+def test_a_hand_edited_huge_node_id_does_not_break_the_next_id_bump(tmp_path):
+    root, cfg = _project(tmp_path)
+    apply(root, cfg, [_add("movement", "A")], actor="agent")
+    big = "n" + "9" * 5000
+
+    def edit(d):
+        node = d["nodes"].pop("n0001")
+        node["id"] = big
+        d["nodes"][big] = node
+    _edit_graph(root, cfg, edit)
+    g = apply(root, cfg, [_add("movement", "B")], actor="agent")
+    assert big in g.nodes and len(g.nodes) == 2
+
+
+def test_undo_depth_reaches_100(tmp_path):
+    root, cfg = _project(tmp_path)
+    for _ in range(100):
+        apply(root, cfg, [{"op": "add_node", "level": "movement", "title": "m", "parent": None}], actor="agent")
+    for i in range(100):
+        g = undo(root, cfg)
+        assert len(g.nodes) == 99 - i
+    assert load(root, cfg).nodes == {}
+    with pytest.raises(StoryGraphError, match="nothing to undo"):
+        undo(root, cfg)
+
+
+def test_undo_skips_a_stack_entry_whose_snapshot_is_gone(tmp_path):
+    root, cfg = _project(tmp_path)
+    for t in ("A", "B", "C"):
+        apply(root, cfg, [_add("movement", t)], actor="agent")
+    (store_dir(root, cfg) / "snapshots" / "2.json").unlink()
+    g = undo(root, cfg)
+    assert [n.title for n in g.nodes.values()] == ["A"]
+    assert g.extra["undo_stack"] == [0]
+    (store_dir(root, cfg) / "snapshots" / "0.json").unlink()
+    with pytest.raises(StoryGraphError, match="nothing to undo"):
+        undo(root, cfg)
+
+
+def test_undo_keeps_current_top_level_unknown_fields(tmp_path):
+    root, cfg = _project(tmp_path)
+    apply(root, cfg, [_add("movement", "A")], actor="agent")
+    _edit_graph(root, cfg, lambda d: d.update(illmater={"project": "x"}))
+    apply(root, cfg, [_add("movement", "B")], actor="agent")
+    _edit_graph(root, cfg, lambda d: d.update(illmater={"project": "y"}, other=1))
+    g = undo(root, cfg)
+    assert list(g.nodes) == ["n0001"]
+    assert g.extra["illmater"] == {"project": "y"} and g.extra["other"] == 1
+    assert g.extra["undo_stack"] == [0]
+
+
+def test_delete_refuses_a_folder_shared_with_another_node(tmp_path):
+    root, cfg = _project(tmp_path)
+    apply(root, cfg, [_add("movement", "A"), _add("movement", "B")], actor="agent")
+    _edit_graph(root, cfg, lambda d: d["nodes"]["n0002"].update(folder=d["nodes"]["n0001"]["folder"]))
+    before = _graph_bytes(root, cfg)
+    base = store_dir(root, cfg)
+    with pytest.raises(StoryGraphError) as info:
+        apply(root, cfg, [{"op": "delete_node", "id": "n0001"}], actor="agent")
+    assert "n0001" in str(info.value) and "n0002" in str(info.value)
+    assert _graph_bytes(root, cfg) == before and (base / "nodes" / "n0001-a").is_dir()
+    assert not (base / "removed").exists()
+
+
+def test_lock_file_is_mode_644(tmp_path):
+    root, cfg = _project(tmp_path)
+    old = os.umask(0o077)
+    try:
+        apply(root, cfg, [_add("movement", "A")], actor="agent")
+        assert ((store_dir(root, cfg) / ".lock").stat().st_mode & 0o777) == 0o644
+    finally:
+        os.umask(old)
+
+
+def _origin(nid, file="story/outline.md", **kw):
+    return {"op": "add_origin", "id": nid, "file": file, "path": "wiki/story/outline.md",
+            "anchor": "Beats", "sha256": "ab" * 32, **kw}
+
+
+def test_add_origin_appends_and_checks_the_file_path(tmp_path):
+    root, cfg = _project(tmp_path)
+    apply(root, cfg, [_add("movement", "A")], actor="agent")
+    g = apply(root, cfg, [_origin("n0001"), _origin("n0001", "images/a/b.png")], actor="agent")
+    assert [o.file for o in g.nodes["n0001"].origins] == ["story/outline.md", "images/a/b.png"]
+    assert g.nodes["n0001"].origins[0].anchor == "Beats"
+    before = _graph_bytes(root, cfg)
+    for bad in ("", "../x.md", "story/../../x", "/etc/passwd", "a//b", "./a", "a\\b", "a/."):
+        with pytest.raises(StoryGraphError, match="add_origin"):
+            apply(root, cfg, [_origin("n0001", bad)], actor="agent")
+    with pytest.raises(StoryGraphError, match="add_origin"):
+        apply(root, cfg, [_origin("n9999")], actor="agent")
+    with pytest.raises(StoryGraphError, match="add_origin.*sha256"):
+        apply(root, cfg, [{**_origin("n0001"), "sha256": 3}], actor="agent")
+    assert _graph_bytes(root, cfg) == before
+
+
+def test_set_wiki_state_never_touches_state(tmp_path):
+    root, cfg = _project(tmp_path)
+    apply(root, cfg, [_add("movement", "A")], actor="agent")
+    g = apply(root, cfg, [{"op": "set_wiki_state", "id": "n0001", "wiki_state": "owner-established"}],
+              actor="agent")
+    assert g.nodes["n0001"].wiki_state == "owner-established" and g.nodes["n0001"].state == "proposed"
+    g = apply(root, cfg, [{"op": "set_wiki_state", "id": "n0001", "wiki_state": None}], actor="agent")
+    assert g.nodes["n0001"].wiki_state is None
+    with pytest.raises(StoryGraphError, match="set_wiki_state"):
+        apply(root, cfg, [{"op": "set_wiki_state", "id": "n0001", "wiki_state": "canon"}], actor="agent")
+
+
+def test_a_whole_tree_with_origins_and_links_in_one_apply_is_one_undo(tmp_path):
+    root, cfg = _project(tmp_path)
+    apply(root, cfg, [_add("movement", "Existing")], actor="agent")
+    ops = [dict(_add("movement", "Act"), ref="m"),
+           dict(_add("scene", "Scene", "@m"), ref="s"),
+           dict(_add("beat", "Beat", "@s"), ref="b"),
+           dict(_add("beat", "Beat 2", "@s", after="@b"), ref="b2"),
+           _origin("@b"), _origin("@s", "story/s.md"),
+           _link("@b", "@b2"),
+           {"op": "group_alternates", "members": ["@b", "@b2"]}]
+    g = apply(root, cfg, ops, actor="agent", expected_revision=1)
+    assert g.revision == 2 and len(g.nodes) == 5
+    by_title = {n.title: n for n in g.nodes.values()}
+    assert by_title["Scene"].parent == by_title["Act"].id
+    assert by_title["Beat 2"].order == 1 and by_title["Beat"].origins[0].file == "story/outline.md"
+    assert "ref" not in json.dumps(to_dict_nodes(g))
+    g = undo(root, cfg)
+    assert sorted(n.title for n in g.nodes.values()) == ["Existing"] and g.revision == 3
+    assert layout_report(root, cfg) == []
+    assert sorted(p.name for p in (store_dir(root, cfg) / "removed").iterdir()) == [
+        "n0002-act", "n0003-scene", "n0004-beat", "n0005-beat-2"]
+
+
+def to_dict_nodes(g):
+    from vizzer.story_graph_model import to_dict
+    return to_dict(g)["nodes"]
+
+
+def test_unknown_or_duplicate_refs_are_refused_and_nothing_is_written(tmp_path):
+    root, cfg = _project(tmp_path)
+    for ops in ([dict(_add("movement", "A"), ref="m"), _add("scene", "S", "@nope")],
+                [_add("scene", "S", "@m"), dict(_add("movement", "A"), ref="m")],
+                [dict(_add("movement", "A"), ref="m"), dict(_add("movement", "B"), ref="m")],
+                [dict(_add("movement", "A"), ref="")], [dict(_add("movement", "A"), ref=3)]):
+        with pytest.raises(StoryGraphError, match="ref|nope|'m'"):
+            apply(root, cfg, ops, actor="agent")
+    assert list(root.iterdir()) == []
+    apply(root, cfg, [_add("movement", "A")], actor="agent")
+    before = _graph_bytes(root, cfg)
+    with pytest.raises(StoryGraphError, match="@nope"):
+        apply(root, cfg, [dict(_add("movement", "B"), ref="b"), _link("@b", "@nope", "related")], actor="agent")
+    assert _graph_bytes(root, cfg) == before
