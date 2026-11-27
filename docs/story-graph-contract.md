@@ -1,12 +1,14 @@
 # Story graph file contract
 
-Status: specced, not implemented. This page is what illmater's integration will be written against. The design is in the [story graph design](superpowers/specs/2026-11-26-story-graph-design.md); the work is planned in the [story graph plan](superpowers/plans/2026-11-27-story-graph.md). Behavior is specified by the Stories listed in [current behavior](../product-spec/current-behavior.md), starting with [Story graph store](../product-spec/stories/story-graph-store.md).
+Status: the model is implemented in `src/vizzer/story_graph_model.py`; the store, CLI and views are not yet. This page is what illmater's integration will be written against. The design is in the [story graph design](superpowers/specs/2026-11-26-story-graph-design.md); the work is planned in the [story graph plan](superpowers/plans/2026-11-27-story-graph.md). Behavior is specified by the Stories listed in [current behavior](../product-spec/current-behavior.md), starting with [Story graph store](../product-spec/stories/story-graph-store.md).
 
 ## Schema number and compatibility
 
 `graph.json` and `summaries.json` each carry `"schema": 1`. A reader that sees any other number must refuse the file and name both numbers. Vizzer never overwrites a file it cannot parse.
 
 Unknown top-level fields and unknown per-node fields are preserved on every load and save round trip. A consumer such as illmater may add its own fields (for example an external id) to the top level or to a node, and Vizzer will keep them unchanged. Unknown fields on a link and on an alternate group are preserved the same way, in each object's `extra` (owner ruling 2026-11-27, "start with your recs"; assessment). Fields inside an origin are not covered by this rule.
+
+Optional keys take a default on load: link `label` becomes `""`, node `lanes` `{}`, `selected` `[]`, `origins` `[]`, `wiki_state` null, group `chosen` null, and top-level `links`, `alternates` and `unplaced` `[]`. Vizzer always writes every key. Nodes are written sorted by id, so equal graphs produce identical bytes; links and alternates keep their list order, which is meaningful.
 
 ## Store layout
 
@@ -25,61 +27,61 @@ All paths are relative to the store folder, a setting named `store` in the `[sto
 
 Top level:
 
-| Field | Type | Meaning |
-|---|---|---|
-| `schema` | integer | Always `1`. |
-| `revision` | integer | Increases by one on every successful write. A write against an older revision is refused as a conflict. |
-| `next_id` | integer | Counter for new ids. Ids are never reused. |
-| `nodes` | object | Map of node id to node. |
-| `links` | array | Links between nodes or alternate groups. |
-| `alternates` | array | Alternate groups. |
-| `unplaced` | array of node ids | Nodes with no parent that are not movements. |
+| Field | Type | Meaning | Required |
+|---|---|---|---|
+| `schema` | integer | Always `1`. | yes |
+| `revision` | integer | Increases by one on every successful write. A write against an older revision is refused as a conflict. | yes |
+| `next_id` | integer | Counter for new ids. Ids are never reused. | yes |
+| `nodes` | object | Map of node id to node. | yes |
+| `links` | array | Links between nodes or alternate groups. | no |
+| `alternates` | array | Alternate groups. | no |
+| `unplaced` | array of node ids | Nodes with no parent that are not movements. | no |
 
 Node:
 
-| Field | Type | Meaning |
-|---|---|---|
-| `id` | string | `n` followed by the counter zero-padded to four digits, for example `n0001`. Stable, never reused, not derived from title or position. |
-| `level` | string | `movement`, `scene`, `beat`, `shot` or `angle`. |
-| `parent` | string or null | Id of the single parent, exactly one level above. Null for a movement, and for nodes in `unplaced`. |
-| `order` | integer | Position among siblings. |
-| `title` | string | Short label. |
-| `state` | string | `owner-established`, `proposed`, `historical` or `open`. Only the owner raises it. Seeded nodes are `proposed`. |
-| `wiki_state` | string or null | The state word the copied source text states (one of the four states), or null. Information only: nothing reads it to change `state`; the owner may confirm it, which sets `state` (owner ruling 2026-11-27, "start with your recs"). |
-| `folder` | string | Node folder relative to the store, `nodes/<id>-<slug>`. Set at creation and never changed by a rename. |
-| `lanes` | object | Branch lane per order kind (`causal`, `audience`), when the owner has moved the node off the main line. Position along the timeline comes from `order` and links, not coordinates. |
-| `selected` | array of strings | File names in the node's `images` folder the owner picked. Every other image there is a candidate. Entries are file names with no path separator. |
-| `origins` | array | Provenance of copied content (see Origin). |
+| Field | Type | Meaning | Required |
+|---|---|---|---|
+| `id` | string | `n` followed by the counter zero-padded to four digits, for example `n0001`. Stable, never reused, not derived from title or position. | yes |
+| `level` | string | `movement`, `scene`, `beat`, `shot` or `angle`. | yes |
+| `parent` | string or null | Id of the single parent, exactly one level above. Null for a movement, and for nodes in `unplaced`. | yes |
+| `order` | integer | Position among siblings. | yes |
+| `title` | string | Short label. | yes |
+| `state` | string | `owner-established`, `proposed`, `historical` or `open`. Only the owner raises it. Seeded nodes are `proposed`. | yes |
+| `wiki_state` | string or null | The state word the copied source text states (one of the four states), or null. Information only: nothing reads it to change `state`; the owner may confirm it, which sets `state` (owner ruling 2026-11-27, "start with your recs"). | no |
+| `folder` | string | Node folder relative to the store, `nodes/<id>-<slug>`. Set at creation and never changed by a rename. | yes |
+| `lanes` | object | Branch lane per order kind (`causal`, `audience`), when the owner has moved the node off the main line. Position along the timeline comes from `order` and links, not coordinates. | no |
+| `selected` | array of strings | File names in the node's `images` folder the owner picked. Every other image there is a candidate. Entries are file names with no path separator. | no |
+| `origins` | array | Provenance of copied content (see Origin). | no |
 
 Origin (one per file copied in from an existing project):
 
-| Field | Type | Meaning |
-|---|---|---|
-| `file` | string | The copy's file name in the node folder. |
-| `path` | string | The original's path relative to the project root. |
-| `anchor` | string | Heading anchor within the original, or empty. |
-| `sha256` | string | Hash of the original at copy time. |
+| Field | Type | Meaning | Required |
+|---|---|---|---|
+| `file` | string | The copy's file name in the node folder. | yes |
+| `path` | string | The original's path relative to the project root. | yes |
+| `anchor` | string | Heading anchor within the original, or empty. | yes |
+| `sha256` | string | Hash of the original at copy time. | yes |
 
 Link:
 
-| Field | Type | Meaning |
-|---|---|---|
-| `id` | string | `l` plus four digits. |
-| `source`, `target` | string | A node id or an alternate-group id. |
-| `kind` | string | `causal` (this happens before that in the world), `audience` (the viewer sees this before that), `cut` (between angles or shots) or `related` (free connection). |
-| `label` | string | Optional text. |
-| `extra` | object | Unknown fields, preserved on round trip (not a literal key in the file; unknown keys sit beside the known ones). |
+| Field | Type | Meaning | Required |
+|---|---|---|---|
+| `id` | string | `l` plus four digits. | yes |
+| `source`, `target` | string | A node id or an alternate-group id. | yes |
+| `kind` | string | `causal` (this happens before that in the world), `audience` (the viewer sees this before that), `cut` (between angles or shots) or `related` (free connection). | yes |
+| `label` | string | Optional text. | no |
+| `extra` | object | Unknown fields, preserved on round trip (not a literal key in the file; unknown keys sit beside the known ones). | no |
 
 `causal` and `audience` links may not form a cycle. `related` links may.
 
 Alternate group:
 
-| Field | Type | Meaning |
-|---|---|---|
-| `id` | string | `a` plus four digits. |
-| `members` | array of node ids | Two or more nodes sharing one parent and one level. A node belongs to at most one group. |
-| `chosen` | string or null | The chosen member, or null when none is chosen. |
-| `extra` | object | Unknown fields, preserved on round trip (not a literal key in the file; unknown keys sit beside the known ones). |
+| Field | Type | Meaning | Required |
+|---|---|---|---|
+| `id` | string | `a` plus four digits. | yes |
+| `members` | array of node ids | Two or more nodes sharing one parent and one level. A node belongs to at most one group. | yes |
+| `chosen` | string or null | The chosen member, or null when none is chosen. | no |
+| `extra` | object | Unknown fields, preserved on round trip (not a literal key in the file; unknown keys sit beside the known ones). | no |
 
 Links into and out of an alternate stretch attach to the group id, so changing `chosen` never rewires the timeline. Unchosen members and their subtrees remain in the file and are part of the contract; a reader must treat them as unchosen alternatives, not as deleted.
 

@@ -1,3 +1,7 @@
+import copy
+import json
+import re
+
 import pytest
 
 from vizzer.story_graph_model import (
@@ -19,6 +23,9 @@ def _graph(*nodes, links=(), alternates=(), **top):
     data["nodes"] = {n["id"]: n for n in nodes}
     data["links"] = list(links)
     data["alternates"] = list(alternates)
+    suffixes = [int(m.group(1)) for i in list(data["nodes"]) + [x["id"] for x in data["links"]]
+                + [x["id"] for x in data["alternates"]] for m in [re.search(r"(\d+)$", i)] if m]
+    data["next_id"] = max(suffixes, default=0) + 1
     data.update(top)
     return from_dict(data)
 
@@ -103,6 +110,14 @@ def test_from_dict_rejects_wrong_schema():
     assert "2" in str(e.value) and "1" in str(e.value)
 
 
+def test_schema_must_be_exactly_the_int_one():
+    for bad in (True, 1.0, "1", None, [1]):
+        data = to_dict(empty_graph()); data["schema"] = bad
+        with pytest.raises(StoryGraphFormatError) as e:
+            from_dict(data)
+        assert repr(bad) in str(e.value) and "1" in str(e.value)
+
+
 def test_unknown_fields_on_links_and_groups_survive():
     data = to_dict(empty_graph())
     data["nodes"] = {"n0001": _node("n0001", "movement"), "n0002": _node("n0002", "movement")}
@@ -140,10 +155,208 @@ def test_validate_terminates_on_self_and_long_cycles():
 
 
 def test_to_dict_is_deterministic_and_children_sorted():
-    g = _graph(_node("n0001", "movement"), _node("n0003", "scene", parent="n0001", order=2),
-               _node("n0002", "scene", parent="n0001", order=1))
-    assert list(to_dict(g)) == ["schema", "revision", "next_id", "nodes", "links",
-                                "alternates", "unplaced"]
+    g = _graph(_node("n0001", "movement", zeta=1, alpha=2),
+               _node("n0003", "scene", parent="n0001", order=2),
+               _node("n0002", "scene", parent="n0001", order=1), zz=1, aa=2)
+    a, b = to_dict(g), to_dict(g)
+    assert json.dumps(a) == json.dumps(b)
+    assert list(a) == ["schema", "revision", "next_id", "nodes", "links",
+                       "alternates", "unplaced", "aa", "zz"]
+    assert list(a["nodes"]["n0001"]) == ["id", "level", "title", "parent", "order", "state",
+                                         "wiki_state", "folder", "lanes", "selected",
+                                         "origins", "alpha", "zeta"]
     assert [n.id for n in children(g, "n0001")] == ["n0002", "n0003"]
     assert [n.id for n in children(g, None)] == ["n0001"]
     assert SCHEMA == 1
+
+
+def test_to_dict_bytes_do_not_depend_on_node_insertion_order():
+    nodes = [_node("n0001", "movement"), _node("n0002", "movement"), _node("n0003", "movement")]
+    g1 = _graph(*nodes)
+    g2 = _graph(*reversed(nodes))
+    assert list(g2.nodes) != list(g1.nodes)
+    assert json.dumps(to_dict(g1)) == json.dumps(to_dict(g2))
+    assert list(to_dict(g2)["nodes"]) == ["n0001", "n0002", "n0003"]
+
+
+def test_link_and_alternate_list_order_is_kept():
+    g = _graph(_node("n0001", "movement"), _node("n0002", "movement"),
+               links=[_link("l0002", "n0001", "n0002", "related"),
+                      _link("l0001", "n0002", "n0001", "related")])
+    assert [l["id"] for l in to_dict(g)["links"]] == ["l0002", "l0001"]
+
+
+def _doc():
+    data = to_dict(empty_graph())
+    data["nodes"] = {"n0001": _node("n0001", "movement"), "n0002": _node("n0002", "movement")}
+    data["links"] = [_link("l0001", "n0001", "n0002")]
+    data["alternates"] = [_group("a0001", ["n0001", "n0002"])]
+    data["nodes"]["n0001"]["origins"] = [{"file": "f", "path": "p", "anchor": "", "sha256": "h"}]
+    return data
+
+
+def _set(path, value):
+    data = _doc()
+    cur = data
+    for k in path[:-1]:
+        cur = cur[k][0] if k in ("links", "alternates", "origins") else cur[k]
+    cur[path[-1]] = value
+    return data
+
+
+def test_from_dict_type_checks_every_field():
+    cases = [
+        (("nodes", "n0001", "parent"), ["x"], "n0001"),
+        (("nodes", "n0001", "selected"), [5], "n0001"),
+        (("nodes", "n0001", "selected"), "abc", "n0001"),
+        (("nodes", "n0001", "id"), 5, "n0001"),
+        (("nodes", "n0001", "level"), 3, "n0001"),
+        (("nodes", "n0001", "title"), None, "n0001"),
+        (("nodes", "n0001", "state"), ["proposed"], "n0001"),
+        (("nodes", "n0001", "folder"), 7, "n0001"),
+        (("nodes", "n0001", "wiki_state"), 4, "n0001"),
+        (("nodes", "n0001", "order"), True, "n0001"),
+        (("nodes", "n0001", "order"), "1", "n0001"),
+        (("nodes", "n0001", "lanes"), {"causal": "x"}, "n0001"),
+        (("nodes", "n0001", "lanes"), {"causal": True}, "n0001"),
+        (("nodes", "n0001", "lanes"), [], "n0001"),
+        (("nodes", "n0001", "origins"), ["x"], "n0001"),
+        (("nodes", "n0001", "origins"), {}, "n0001"),
+        (("nodes", "n0001", "origins", "sha256"), 5, "n0001"),
+        (("nodes", "n0001", "origins", "file"), None, "n0001"),
+        (("nodes", "n0001"), ["x"], "n0001"),
+        (("nodes",), [], "nodes"),
+        (("links", "source"), ["n0001"], "l0001"),
+        (("links", "target"), 3, "l0001"),
+        (("links", "kind"), None, "l0001"),
+        (("links", "label"), 3, "l0001"),
+        (("links", "id"), 3, "link"),
+        (("links",), {}, "links"),
+        (("links",), ["x"], "link"),
+        (("alternates", "members"), [["n0001"], "n0001"], "a0001"),
+        (("alternates", "members"), "n0001", "a0001"),
+        (("alternates", "chosen"), 3, "a0001"),
+        (("alternates", "id"), 3, "alternate"),
+        (("alternates",), {}, "alternates"),
+        (("revision",), True, "revision"),
+        (("revision",), 1.5, "revision"),
+        (("next_id",), "1", "next_id"),
+        (("unplaced",), [3], "unplaced"),
+        (("unplaced",), "n0001", "unplaced"),
+    ]
+    for path, value, name in cases:
+        if path[0] == "nodes" and len(path) == 4:
+            data = _doc(); data["nodes"]["n0001"]["origins"][0][path[3]] = value
+        elif path[0] == "nodes" and len(path) == 3:
+            data = _doc(); data["nodes"][path[1]][path[2]] = value
+        elif path[0] == "nodes" and len(path) == 2:
+            data = _doc(); data["nodes"][path[1]] = value
+        elif path[0] in ("links", "alternates") and len(path) == 2:
+            data = _doc(); data[path[0]][0][path[1]] = value
+        elif path[0] in ("links", "alternates") and value == ["x"]:
+            data = _doc(); data[path[0]] = value
+        else:
+            data = _doc(); data[path[0]] = value
+        with pytest.raises(StoryGraphFormatError) as e:
+            from_dict(data)
+        assert name in str(e.value), (path, value, str(e.value))
+    data = _doc(); data["nodes"]["n0001"]["lanes"] = {"causal": "x"}
+    with pytest.raises(StoryGraphFormatError) as e:
+        from_dict(data)
+    assert "lanes" in str(e.value)
+
+
+def test_from_dict_error_names_the_field():
+    data = _doc(); data["nodes"]["n0001"]["parent"] = ["x"]
+    with pytest.raises(StoryGraphFormatError) as e:
+        from_dict(data)
+    assert "n0001" in str(e.value) and "parent" in str(e.value)
+
+
+def test_duplicate_alternate_members_are_reported():
+    g = _graph(_node("n0001", "movement"), alternates=[_group("a0001", ["n0001", "n0001"])])
+    assert any("a0001" in p and ("duplicate" in p or "distinct" in p) for p in validate(g))
+
+
+def test_movement_with_parent_message():
+    g = _graph(_node("n0001", "movement"), _node("n0002", "movement", parent="n0001"))
+    msgs = [p for p in validate(g) if "n0002" in p]
+    assert any("a movement must have no parent" in p for p in msgs)
+    assert not any("must be a no parent" in p for p in msgs)
+
+
+def test_from_dict_does_not_alias_the_input():
+    data = _doc()
+    data["illmater"] = {"project": "x"}
+    data["nodes"]["n0001"]["illmater_id"] = {"a": [1]}
+    data["links"][0]["meta"] = {"k": []}
+    before = copy.deepcopy(data)
+    g = from_dict(data)
+    g.extra["illmater"]["project"] = "changed"
+    g.nodes["n0001"].extra["illmater_id"]["a"].append(2)
+    g.links[0].extra["meta"]["k"].append(1)
+    g.nodes["n0001"].selected.append("z.png")
+    g.nodes["n0001"].lanes["causal"] = 1
+    assert data == before
+
+
+def test_optional_keys_default_on_load():
+    data = {"schema": 1, "revision": 0, "next_id": 3, "nodes": {
+        "n0001": {"id": "n0001", "level": "movement", "title": "t", "parent": None,
+                  "order": 0, "state": "proposed", "folder": "nodes/n0001-t"}}}
+    g = from_dict(data)
+    n = g.nodes["n0001"]
+    assert (n.wiki_state, n.lanes, n.selected, n.origins) == (None, {}, [], [])
+    assert (g.links, g.alternates, g.unplaced) == ([], [], [])
+    out = to_dict(g)
+    assert out["nodes"]["n0001"]["wiki_state"] is None
+    assert out["nodes"]["n0001"]["lanes"] == {} and out["links"] == []
+    d2 = _doc()
+    del d2["links"][0]["label"]; del d2["alternates"][0]["chosen"]
+    g2 = from_dict(d2)
+    assert g2.links[0].label == "" and g2.alternates[0].chosen is None
+    assert to_dict(g2)["links"][0]["label"] == ""
+
+
+def test_required_keys_are_refused_when_missing():
+    for key in ("schema", "revision", "next_id", "nodes"):
+        d = _doc(); del d[key]
+        with pytest.raises(StoryGraphFormatError):
+            from_dict(d)
+    for key in ("id", "level", "title", "parent", "order", "state", "folder"):
+        d = _doc(); del d["nodes"]["n0001"][key]
+        with pytest.raises(StoryGraphFormatError):
+            from_dict(d)
+    for key in ("id", "source", "target", "kind"):
+        d = _doc(); del d["links"][0][key]
+        with pytest.raises(StoryGraphFormatError):
+            from_dict(d)
+    for key in ("id", "members"):
+        d = _doc(); del d["alternates"][0][key]
+        with pytest.raises(StoryGraphFormatError):
+            from_dict(d)
+    for key in ("file", "path", "anchor", "sha256"):
+        d = _doc(); del d["nodes"]["n0001"]["origins"][0][key]
+        with pytest.raises(StoryGraphFormatError):
+            from_dict(d)
+
+
+def test_next_id_must_exceed_existing_id_suffixes():
+    g = _graph(_node("n0005", "movement"), next_id=5)
+    assert any("next_id" in p and "5" in p for p in validate(g))
+    g = _graph(_node("n0001", "movement"), _node("n0002", "movement"),
+               links=[_link("l0007", "n0001", "n0002", "related")], next_id=7)
+    assert any("next_id" in p for p in validate(g))
+    assert not any("next_id" in p for p in validate(_graph(_node("n0005", "movement"), next_id=6)))
+
+
+def test_unplaced_is_checked():
+    g = _graph(_node("n0001", "movement"), _node("n0002", "scene", parent="n0001"),
+               _node("n0003", "scene"), _node("n0004", "scene"),
+               unplaced=["n0001", "n0002", "n9999", "n0003"])
+    text = validate(g)
+    assert any("unplaced" in p and "n0001" in p and "movement" in p for p in text)
+    assert any("unplaced" in p and "n0002" in p and "parent" in p for p in text)
+    assert any("unplaced" in p and "n9999" in p for p in text)
+    assert any("n0004" in p and "unplaced" in p for p in text)
+    assert not any("n0003" in p for p in text)

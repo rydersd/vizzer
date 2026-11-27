@@ -7,6 +7,8 @@ drops data another tool wrote.
 """
 from __future__ import annotations
 
+import copy
+import re
 from dataclasses import dataclass, field
 
 SCHEMA = 1
@@ -78,9 +80,13 @@ class StoryGraph:
 _ORIGIN_KEYS = ("file", "path", "anchor", "sha256")
 _NODE_KEYS = ("id", "level", "title", "parent", "order", "state", "wiki_state",
               "folder", "lanes", "selected", "origins")
+_NODE_REQUIRED = ("id", "level", "title", "parent", "order", "state", "folder")
 _LINK_KEYS = ("id", "source", "target", "kind", "label")
+_LINK_REQUIRED = ("id", "source", "target", "kind")
 _GROUP_KEYS = ("id", "members", "chosen")
+_GROUP_REQUIRED = ("id", "members")
 _TOP_KEYS = ("schema", "revision", "next_id", "nodes", "links", "alternates", "unplaced")
+_TOP_REQUIRED = ("schema", "revision", "next_id", "nodes")
 
 
 def empty_graph() -> StoryGraph:
@@ -91,9 +97,14 @@ def _fail(message: str):
     raise StoryGraphFormatError(message)
 
 
-def _require(d, keys, subject):
-    if not isinstance(d, dict):
+def _obj(value, subject):
+    if not isinstance(value, dict):
         _fail(f"{subject} must be an object")
+    return value
+
+
+def _require(d, keys, subject):
+    _obj(d, subject)
     missing = [k for k in keys if k not in d]
     if missing:
         _fail(f"{subject} is missing {', '.join(missing)}")
@@ -109,52 +120,83 @@ def _int(value, subject) -> int:
     return value
 
 
+def _str(value, subject) -> str:
+    if not isinstance(value, str):
+        _fail(f"{subject} must be a string")
+    return value
+
+
+def _opt_str(value, subject):
+    if value is not None and not isinstance(value, str):
+        _fail(f"{subject} must be a string or null")
+    return value
+
+
 def _list(value, subject) -> list:
     if not isinstance(value, list):
         _fail(f"{subject} must be a list")
     return value
 
 
+def _str_list(value, subject) -> list:
+    return [_str(v, f"{subject} entry") for v in _list(value, subject)]
+
+
 def from_dict(data: dict) -> StoryGraph:
+    data = copy.deepcopy(_obj(data, "story graph"))
     _require(data, ("schema",), "story graph")
-    if data["schema"] != SCHEMA:
-        _fail(f"unsupported story graph schema {data['schema']!r}; this version reads schema {SCHEMA}")
-    _require(data, _TOP_KEYS, "story graph")
-    nodes_raw = data["nodes"]
-    if not isinstance(nodes_raw, dict):
-        _fail("nodes must be an object keyed by node id")
+    schema = data["schema"]
+    if isinstance(schema, bool) or not isinstance(schema, int) or schema != SCHEMA:
+        _fail(f"unsupported story graph schema {schema!r}; this version reads schema {SCHEMA}")
+    _require(data, _TOP_REQUIRED, "story graph")
+    nodes_raw = _obj(data["nodes"], "nodes")
     nodes = {}
     for key, raw in nodes_raw.items():
-        _require(raw, _NODE_KEYS, f"node {key}")
-        if raw["id"] != key:
+        _require(raw, _NODE_REQUIRED, f"node {key}")
+        who = f"node {key}"
+        if _str(raw["id"], f"{who} id") != key:
             _fail(f"node key {key!r} does not match its id {raw['id']!r}")
         origins = []
-        for o in _list(raw["origins"], f"node {key} origins"):
-            _require(o, _ORIGIN_KEYS, f"node {key} origin")
-            origins.append(Origin(**{k: o[k] for k in _ORIGIN_KEYS}))
-        if not isinstance(raw["lanes"], dict):
-            _fail(f"node {key} lanes must be an object")
+        for o in _list(raw.get("origins", []), f"{who} origins"):
+            _require(o, _ORIGIN_KEYS, f"{who} origin")
+            origins.append(Origin(**{k: _str(o[k], f"{who} origin {k}") for k in _ORIGIN_KEYS}))
+        lanes = _obj(raw.get("lanes", {}), f"{who} lanes")
+        for lk, lv in lanes.items():
+            _str(lk, f"{who} lanes key")
+            _int(lv, f"{who} lanes {lk}")
         nodes[key] = Node(
-            id=raw["id"], level=raw["level"], title=raw["title"], parent=raw["parent"],
-            order=_int(raw["order"], f"node {key} order"), state=raw["state"],
-            wiki_state=raw["wiki_state"], folder=raw["folder"], lanes=dict(raw["lanes"]),
-            selected=list(_list(raw["selected"], f"node {key} selected")), origins=origins,
-            extra=_extra(raw, _NODE_KEYS),
+            id=key, level=_str(raw["level"], f"{who} level"),
+            title=_str(raw["title"], f"{who} title"),
+            parent=_opt_str(raw["parent"], f"{who} parent"),
+            order=_int(raw["order"], f"{who} order"),
+            state=_str(raw["state"], f"{who} state"),
+            wiki_state=_opt_str(raw.get("wiki_state"), f"{who} wiki_state"),
+            folder=_str(raw["folder"], f"{who} folder"), lanes=lanes,
+            selected=_str_list(raw.get("selected", []), f"{who} selected"),
+            origins=origins, extra=_extra(raw, _NODE_KEYS),
         )
     links = []
-    for raw in _list(data["links"], "links"):
-        _require(raw, _LINK_KEYS, "link")
-        links.append(Link(**{k: raw[k] for k in _LINK_KEYS}, extra=_extra(raw, _LINK_KEYS)))
+    for raw in _list(data.get("links", []), "links"):
+        _require(raw, _LINK_REQUIRED, "link")
+        lid = _str(raw["id"], "link id")
+        who = f"link {lid}"
+        links.append(Link(
+            id=lid, source=_str(raw["source"], f"{who} source"),
+            target=_str(raw["target"], f"{who} target"), kind=_str(raw["kind"], f"{who} kind"),
+            label=_str(raw.get("label", ""), f"{who} label"), extra=_extra(raw, _LINK_KEYS)))
     groups = []
-    for raw in _list(data["alternates"], "alternates"):
-        _require(raw, _GROUP_KEYS, "alternate group")
+    for raw in _list(data.get("alternates", []), "alternates"):
+        _require(raw, _GROUP_REQUIRED, "alternate group")
+        gid = _str(raw["id"], "alternate group id")
+        who = f"alternate group {gid}"
         groups.append(AlternateGroup(
-            id=raw["id"], members=list(_list(raw["members"], f"group {raw['id']} members")),
-            chosen=raw["chosen"], extra=_extra(raw, _GROUP_KEYS)))
+            id=gid, members=_str_list(raw["members"], f"{who} members"),
+            chosen=_opt_str(raw.get("chosen"), f"{who} chosen"),
+            extra=_extra(raw, _GROUP_KEYS)))
     return StoryGraph(
         schema=SCHEMA, revision=_int(data["revision"], "revision"),
         next_id=_int(data["next_id"], "next_id"), nodes=nodes, links=links,
-        alternates=groups, unplaced=list(_list(data["unplaced"], "unplaced")),
+        alternates=groups, unplaced=_str_list(data.get("unplaced", []), "unplaced"),
         extra=_extra(data, _TOP_KEYS),
     )
 
@@ -165,7 +207,7 @@ def to_dict(graph: StoryGraph) -> dict:
         return {k: extra[k] for k in sorted(extra)}
 
     nodes = {}
-    for nid, n in graph.nodes.items():
+    for nid, n in sorted(graph.nodes.items()):
         nodes[nid] = {
             "id": n.id, "level": n.level, "title": n.title, "parent": n.parent,
             "order": n.order, "state": n.state, "wiki_state": n.wiki_state,
@@ -245,10 +287,14 @@ def validate(graph: StoryGraph) -> list:
         elif n.level in LEVELS and parent.level in LEVELS:
             want = LEVELS.index(n.level) - 1
             if want < 0 or LEVELS.index(parent.level) != want:
-                expected = LEVELS[want] if want >= 0 else "no parent"
-                problems.append(
-                    f"node {n.id} ({n.level}) has parent {parent.id} ({parent.level}); "
-                    f"its parent must be a {expected}")
+                if want < 0:
+                    problems.append(
+                        f"node {n.id} is a movement with parent {parent.id}; "
+                        f"a movement must have no parent")
+                else:
+                    problems.append(
+                        f"node {n.id} ({n.level}) has parent {parent.id} ({parent.level}); "
+                        f"its parent must be a {LEVELS[want]}")
     for n in nodes.values():
         seen = {n.id}
         cur = n.parent
@@ -274,9 +320,11 @@ def validate(graph: StoryGraph) -> list:
             problems.append(f"{kind} cycle: {' -> '.join(cyc + [cyc[0]])}")
     owner = {}
     for g in graph.alternates:
-        if len(g.members) < 2:
+        if len(set(g.members)) < len(g.members):
+            problems.append(f"alternate group {g.id} has a duplicate member")
+        elif len(g.members) < 2:
             problems.append(f"alternate group {g.id} has fewer than two members")
-        for m in g.members:
+        for m in dict.fromkeys(g.members):
             if m in owner and owner[m] != g.id:
                 problems.append(f"node {m} is in two alternate groups: {owner[m]} and {g.id}")
             owner.setdefault(m, g.id)
@@ -290,4 +338,23 @@ def validate(graph: StoryGraph) -> list:
             problems.append(f"alternate group {g.id} members have different levels")
         if g.chosen is not None and g.chosen not in g.members:
             problems.append(f"alternate group {g.id} chosen {g.chosen} is not a member")
+    ids = list(nodes) + [l.id for l in graph.links] + [g.id for g in graph.alternates]
+    suffixes = [int(m.group(1)) for i in ids for m in [re.search(r"(\d+)$", i)] if m]
+    if suffixes and graph.next_id <= max(suffixes):
+        problems.append(
+            f"next_id {graph.next_id} is not greater than the highest existing id suffix "
+            f"{max(suffixes)}; new ids would be reused")
+    listed = set()
+    for uid in graph.unplaced:
+        listed.add(uid)
+        n = nodes.get(uid)
+        if n is None:
+            problems.append(f"unplaced entry {uid} does not exist")
+        elif n.level == LEVELS[0]:
+            problems.append(f"unplaced entry {uid} is a movement")
+        elif n.parent is not None:
+            problems.append(f"unplaced entry {uid} has a parent ({n.parent})")
+    for n in nodes.values():
+        if n.parent is None and n.level in LEVELS[1:] and n.id not in listed:
+            problems.append(f"node {n.id} has no parent but is missing from unplaced")
     return problems
