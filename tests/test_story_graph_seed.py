@@ -1,0 +1,346 @@
+import contextlib
+import hashlib
+import io
+import shutil
+from pathlib import Path
+
+from vizzer import story_graph_model as model
+from vizzer import story_graph_seed as seeder
+from vizzer import story_graph_store as store
+from vizzer.cli import main
+from vizzer.config import Config
+
+FIXTURE = Path(__file__).parent / "fixtures" / "story_project"
+STORE = "Lantern Road - viz"
+SEED = {
+    "movements": "wiki/story/outline.md#Causal chronology — what happens in the world",
+    "scenes": ["wiki/story/opening-scene.md", "wiki/story/sections/*/README.md"],
+    "beats": ["wiki/story/opening-scene.md#Beats", "wiki/story/sections/crossing/README.md#Beats"],
+    "shots": ["wiki/story/prompts/*"],
+}
+PROMPTS = "wiki/story/prompts"
+
+
+def _project(tmp_path, name="proj"):
+    root = tmp_path / name
+    shutil.copytree(FIXTURE, root)
+    return root
+
+
+def _cfg(**seed):
+    return Config(data={"story_graph": {"store": STORE, "seed": {**SEED, **seed}}})
+
+
+def _seeded(tmp_path, **seed):
+    root, cfg = _project(tmp_path), _cfg(**seed)
+    report = seeder.seed(root, cfg)
+    return root, cfg, report, store.load(root, cfg)
+
+
+def _hash_tree(root, skip=STORE):
+    out = {}
+    for p in sorted(Path(root).rglob("*")):
+        rel = p.relative_to(root)
+        if p.is_file() and rel.parts[0] != skip:
+            out[rel.as_posix()] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return out
+
+
+def _node(graph, title):
+    found = [n for n in graph.nodes.values() if n.title == title]
+    assert len(found) == 1, (title, [n.title for n in graph.nodes.values()])
+    return found[0]
+
+
+def _titles(graph, parent_id):
+    return [n.title for n in model.children(graph, parent_id)]
+
+
+def _files(root, cfg, node, folder):
+    d = store.node_dir(root, cfg, node) / folder
+    return sorted(p.name for p in d.iterdir()) if d.exists() else []
+
+
+def _texts(root, cfg, node, folder):
+    d = store.node_dir(root, cfg, node) / folder
+    return [p.read_text(encoding="utf-8") for p in sorted(d.iterdir())]
+
+
+def test_seed_builds_four_levels_from_fixture(tmp_path):
+    root, cfg, report, g = _seeded(tmp_path)
+    assert model.validate(g) == []
+    levels = [n.level for n in g.nodes.values()]
+    assert {lv: levels.count(lv) for lv in model.LEVELS} == {
+        "movement": 3, "scene": 7, "beat": 9, "shot": 8, "angle": 0}
+    assert report.created == len(g.nodes) == 27
+    movements = [n for n in model.children(g, None) if n.level == "movement"]
+    assert [m.title for m in movements] == ["The Lamplighter Leaves", "The Crossing", "The Return"]
+    assert [_titles(g, m.id) for m in movements] == [
+        ["Opening scene", "Harbour"], ["Crossing"], ["Kiln"]]
+    opening = _node(g, "Opening scene")
+    assert _titles(g, opening.id) == [
+        "Trim the lamp", "Count the boats", "Hear the bell", "Pocket the key"]
+    trim = _node(g, "Trim the lamp")
+    assert _titles(g, trim.id) == ["01 trim the lamp"]
+    assert _titles(g, _node(g, "Crossing").id) == ["Ferry bell", "Lantern handover"]
+    assert sorted(g.unplaced) == sorted(
+        n.id for n in g.nodes.values() if n.parent is None and n.level != "movement")
+    assert report.unplaced == len(g.unplaced) == 3
+    assert report.changed_originals == []
+
+
+def test_originals_are_byte_identical_after_seed(tmp_path):
+    root = _project(tmp_path)
+    before = _hash_tree(root)
+    seeder.seed(root, _cfg())
+    seeder.seed(root, _cfg())
+    assert _hash_tree(root) == before
+
+
+def test_beat_text_is_copied_out_as_its_own_file(tmp_path):
+    root, cfg, report, g = _seeded(tmp_path)
+    beat = _node(g, "Count the boats")
+    assert _files(root, cfg, beat, "story") == ["count-the-boats.md"]
+    text = _texts(root, cfg, beat, "story")[0]
+    assert "four hulls where there should be five" in text
+    assert "Trim the lamp" not in text and "Hear the bell" not in text
+    original = (root / "wiki/story/opening-scene.md").read_bytes()
+    (origin,) = beat.origins
+    assert origin.file == "story/count-the-boats.md"
+    assert origin.path == "wiki/story/opening-scene.md"
+    assert origin.anchor.startswith("Beats")
+    assert origin.sha256 == hashlib.sha256(original).hexdigest()
+
+
+def test_dialogue_section_is_copied_to_script(tmp_path):
+    root, cfg, report, g = _seeded(tmp_path)
+    scene = _node(g, "Opening scene")
+    script = "\n".join(_texts(root, cfg, scene, "script"))
+    story = "\n".join(_texts(root, cfg, scene, "story"))
+    assert "OLD TOM: Count again." in script
+    assert "OLD TOM" not in story and "Four hulls" not in story
+    assert "Trim the lamp" in story
+    beat_script = "\n".join(_texts(root, cfg, _node(g, "Ferry bell"), "script"))
+    assert "FERRYMAN: Twice means someone is waiting." in beat_script
+    beat_story = "\n".join(_texts(root, cfg, _node(g, "Ferry bell"), "story"))
+    assert "FERRYMAN" not in beat_story and "The bell sounds twice" in beat_story
+    assert any(o.path == "wiki/story/opening-scene.md" and o.file.startswith("script/")
+               for o in scene.origins)
+
+
+def test_lettered_prompt_is_a_sibling_shot(tmp_path):
+    root, cfg, report, g = _seeded(tmp_path)
+    plain, lettered = _node(g, "02 ferry bell"), _node(g, "02a ferry bell wide")
+    assert plain.level == lettered.level == "shot"
+    assert plain.parent == lettered.parent == _node(g, "Ferry bell").id
+    assert lettered.order == plain.order + 1
+    assert _files(root, cfg, lettered, "images") == ["02a-ferry-bell-wide.txt"]
+    assert not [n for n in g.nodes.values() if n.level == "angle"]
+
+
+def test_stated_alternatives_become_a_group(tmp_path):
+    root, cfg, report, g = _seeded(tmp_path)
+    assert len(g.alternates) == 1
+    group = g.alternates[0]
+    assert [g.nodes[m].title for m in group.members] == ["A — Lantern lit", "B — Lantern dark"]
+    assert group.chosen is None
+    assert len({g.nodes[m].parent for m in group.members}) == 1
+
+
+def test_duplicate_prompt_is_copied_once(tmp_path):
+    root, cfg, report, g = _seeded(tmp_path)
+    shot = _node(g, "2 — Midpoint of the river")
+    texts = _texts(root, cfg, shot, "images")
+    assert len(texts) == 2
+    assert sum("Two boats side by side" in t for t in texts) == 1
+    assert report.duplicates_skipped == 1
+
+
+def test_images_are_not_seeded(tmp_path):
+    root, cfg, report, g = _seeded(tmp_path)
+    assert (root / "art/lamp.png").exists()
+    copied = [p for p in (root / STORE).rglob("*") if p.is_file()]
+    assert not [p for p in copied if p.suffix.lower() in (".png", ".jpg", ".jpeg")]
+    assert all(o.path.endswith((".md", ".txt")) for n in g.nodes.values() for o in n.origins)
+    every = seeder.seed(root, _cfg(shots=["art/*", "wiki/story/prompts/*"]))
+    assert every.created == 0 and every.copied == 0
+
+
+def test_reseed_only_adds_unplaced_and_keeps_owner_edits(tmp_path):
+    root, cfg, first, g1 = _seeded(tmp_path)
+    crossing, ferry = _node(g1, "Crossing"), _node(g1, "Ferry bell")
+    store.apply(root, cfg, [
+        {"op": "rename_node", "id": crossing.id, "title": "River Crossing"},
+        {"op": "set_state", "id": ferry.id, "state": "owner-established"},
+        {"op": "move_node", "id": ferry.id, "parent": _node(g1, "Kiln").id, "order": 0},
+    ], actor="owner" )
+    (root / PROMPTS / "04-new-lamp.txt").write_text("A new lamp prompt. --ar 16:9\n")
+    outline = root / "wiki/story/outline.md"
+    outline.write_text(outline.read_text().replace("Proposed; may be cut", "Historical; cut"))
+    before = store.load(root, cfg)
+    report = seeder.seed(root, cfg)
+    after = store.load(root, cfg)
+    assert report.created == 1 and report.copied == 1
+    new = [n for n in after.nodes.values() if n.id not in before.nodes]
+    assert len(new) == 1 and new[0].level == "shot" and new[0].parent is None
+    assert new[0].id in after.unplaced and new[0].state == "proposed"
+    assert after.nodes[crossing.id].title == "River Crossing"
+    assert after.nodes[ferry.id].state == "owner-established"
+    assert after.nodes[ferry.id].parent == _node(g1, "Kiln").id
+    for nid, node in before.nodes.items():
+        kept = after.nodes[nid]
+        assert (kept.title, kept.parent, kept.order, kept.state, kept.folder) == (
+            node.title, node.parent, node.order, node.state, node.folder)
+    assert after.nodes[_node(g1, "The Crossing").id].wiki_state == "historical"
+    assert after.nodes[_node(g1, "The Crossing").id].state == "proposed"
+    assert after.links == before.links and after.alternates == before.alternates
+    again = seeder.seed(root, cfg)
+    assert again.created == 0 and again.copied == 0
+
+
+def test_store_is_excluded_from_globs(tmp_path):
+    root = _project(tmp_path)
+    cfg = Config(data={"story_graph": {"store": STORE, "seed": {"scenes": ["**/README.md"]}}})
+    first = seeder.seed(root, cfg)
+    g = store.load(root, cfg)
+    assert sorted(n.title for n in g.nodes.values()) == ["Crossing", "Harbour", "Kiln"]
+    assert first.created == 3
+    assert not any(o.path.startswith(("vizzer/", STORE)) for n in g.nodes.values()
+                   for o in n.origins)
+    assert any((root / STORE).rglob("README.md"))
+    again = seeder.seed(root, cfg)
+    assert again.created == 0
+    assert sorted(n.title for n in store.load(root, cfg).nodes.values()) == [
+        "Crossing", "Harbour", "Kiln"]
+
+
+def test_changed_original_is_flagged_and_pull_adds_a_file(tmp_path):
+    root, cfg, report, g = _seeded(tmp_path)
+    assert seeder.changed_originals(root, cfg) == []
+    target = root / "wiki/story/sections/harbour/README.md"
+    target.write_text(target.read_text() + "\nA gull lands on the rail.\n")
+    changed = seeder.changed_originals(root, cfg)
+    harbour = _node(g, "Harbour")
+    assert changed == [{"node": harbour.id, "file": "story/README.md",
+                        "path": "wiki/story/sections/harbour/README.md"}]
+    assert seeder.seed(root, cfg).changed_originals == ["wiki/story/sections/harbour/README.md"]
+    before = _hash_tree(root)
+    pulled = seeder.pull_original(root, cfg, harbour.id, "story/README.md")
+    assert pulled.parent == store.node_dir(root, cfg, harbour) / "story"
+    assert pulled.name.startswith("README.updated-") and pulled.name.endswith(".md")
+    assert "A gull lands on the rail." in pulled.read_text()
+    old = store.node_dir(root, cfg, harbour) / "story" / "README.md"
+    assert "gull" not in old.read_text()
+    assert _hash_tree(root) == before
+    second = seeder.seed(root, cfg)
+    assert second.created == 0 and second.changed_originals == []
+    again = seeder.pull_original(root, cfg, harbour.id, "story/README.md")
+    assert again != pulled and pulled.exists() and again.exists()
+    target.write_text(target.read_text() + "\nMore.\n")
+    assert [c["path"] for c in seeder.changed_originals(root, cfg)] == [
+        "wiki/story/sections/harbour/README.md"] * 1
+
+
+def test_orphan_shot_gets_placeholder_parents(tmp_path):
+    root, cfg, report, g = _seeded(tmp_path)
+    toll = _node(g, "03 toll gate")
+    beat = g.nodes[toll.parent]
+    scene = g.nodes[beat.parent]
+    assert (beat.title, beat.level, beat.state) == ("Numbered prompts", "beat", "proposed")
+    assert (scene.title, scene.level, scene.state, scene.parent) == (
+        "Numbered prompts", "scene", "proposed", None)
+    assert scene.id in g.unplaced
+    assert report.placeholders == ["Numbered prompts", "crossing package", "ferry pairs"]
+    matched = g.nodes[_node(g, "02 ferry bell").parent]
+    assert matched.title == "Ferry bell" and matched.parent == _node(g, "Crossing").id
+    pairs = g.nodes[_node(g, "A — Lantern lit").parent]
+    assert (pairs.title, g.nodes[pairs.parent].title) == ("ferry pairs", "ferry pairs")
+
+
+def test_dry_run_writes_nothing(tmp_path):
+    root = _project(tmp_path)
+    cfg = _cfg()
+    before = _hash_tree(root, skip="\0")
+    report = seeder.seed(root, cfg, dry_run=True)
+    assert not (root / STORE).exists()
+    assert _hash_tree(root, skip="\0") == before
+    assert sorted(p.name for p in root.iterdir()) == sorted(p.name for p in FIXTURE.iterdir())
+    for needle in ("The Lamplighter Leaves", "Trim the lamp", "01 trim the lamp",
+                   "Numbered prompts", "Lantern dark"):
+        assert needle in report.tree
+    real = seeder.seed(_project(tmp_path, "other"), cfg)
+    assert (report.created, report.copied, report.duplicates_skipped, report.unplaced) == (
+        real.created, real.copied, real.duplicates_skipped, real.unplaced)
+    assert report.placeholders == real.placeholders
+    seeder.seed(root, cfg)
+    raw = (root / STORE / "graph.json").read_bytes()
+    snapshot = _hash_tree(root, skip="\0")
+    (root / PROMPTS / "05-more.txt").write_text("More.\n")
+    snapshot = _hash_tree(root, skip="\0")
+    planned = seeder.seed(root, cfg, dry_run=True)
+    assert planned.created == 1
+    assert (root / STORE / "graph.json").read_bytes() == raw
+    assert _hash_tree(root, skip="\0") == snapshot
+
+
+def test_beats_from_subheadings(tmp_path):
+    root, cfg, report, g = _seeded(tmp_path)
+    crossing = _node(g, "Crossing")
+    beats = model.children(g, crossing.id)
+    assert [b.title for b in beats] == ["Ferry bell", "Lantern handover"]
+    assert all(b.level == "beat" and b.parent == crossing.id for b in beats)
+    handover = beats[1]
+    assert _files(root, cfg, handover, "story") == ["lantern-handover.md"]
+    assert "passes the lantern across the gap" in _texts(root, cfg, handover, "story")[0]
+    assert _files(root, cfg, handover, "script") == []
+    assert beats[0].origins[0].anchor == "Beats > Ferry bell"
+
+
+def test_numbered_package_seeds_one_shot_per_section(tmp_path):
+    root, cfg, report, g = _seeded(tmp_path)
+    one, two = _node(g, "1 — Boarding the ferry"), _node(g, "2 — Midpoint of the river")
+    assert one.parent == two.parent
+    holder = g.nodes[one.parent]
+    assert holder.title == "crossing package" and g.nodes[holder.parent].title == "crossing package"
+    assert two.order == one.order + 1
+    assert _files(root, cfg, one, "images") == ["graphic-novel-page-prompt.txt", "storyboard-prompt.txt"]
+    first = "\n".join(_texts(root, cfg, one, "images"))
+    assert "Mara steps onto a ferry plank" in first and "Four panels" in first
+    assert "Two boats side by side" not in first
+    assert "Five panels following the lantern" in "\n".join(_texts(root, cfg, two, "images"))
+    assert {o.anchor for o in one.origins} == {"1 — Boarding the ferry"}
+    assert {o.path for o in one.origins} == {PROMPTS + "/crossing-package.md"}
+    assert not [n for n in g.nodes.values() if n.title.startswith("crossing-package")]
+
+
+def test_seeded_state_is_proposed_with_wiki_state(tmp_path):
+    root, cfg, report, g = _seeded(tmp_path)
+    assert {n.state for n in g.nodes.values()} == {"proposed"}
+    assert _node(g, "The Lamplighter Leaves").wiki_state == "owner-established"
+    assert _node(g, "The Crossing").wiki_state == "proposed"
+    assert _node(g, "The Return").wiki_state == "historical"
+    assert _node(g, "Opening scene").wiki_state == "owner-established"
+    assert _node(g, "Harbour").wiki_state == "proposed"
+    assert _node(g, "Kiln").wiki_state == "open"
+    assert _node(g, "Count the boats").wiki_state is None
+    assert _node(g, "01 trim the lamp").wiki_state is None
+
+
+def _run(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = main(list(argv))
+    return code, out.getvalue(), err.getvalue()
+
+
+def test_seed_cli_dry_run_prints_tree(tmp_path):
+    root = _project(tmp_path)
+    code, out, err = _run("story", "seed", "--root", str(root), "--dry-run")
+    assert (code, err) == (0, "")
+    assert "The Lamplighter Leaves" in out and "Trim the lamp" in out
+    assert out.rstrip().endswith("dry run: nothing written")
+    assert not (root / STORE).exists()
+    code, out, err = _run("story", "seed", "--root", str(root))
+    assert (code, err) == (0, "")
+    assert "created 27" in out and "dry run" not in out
+    assert (root / STORE / "graph.json").exists()

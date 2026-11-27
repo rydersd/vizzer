@@ -27,7 +27,7 @@ except ImportError:  # pragma: no cover - Windows fallback
 
 from .story_edits import read_edit, save_edit, StoryEditConflict
 from .adapters import get_adapters
-from . import story_graph_model, story_graph_store
+from . import story_graph_model, story_graph_seed, story_graph_store
 from . import (
     RenderIdError, __version__, process_render_id, process_render_id_reason,
     read_marker, render_id,
@@ -2375,6 +2375,8 @@ def _story(root: Path, args: argparse.Namespace) -> int:
     if not story_graph_store.enabled(cfg):
         print("story graph is not configured", file=sys.stderr)
         return 2
+    if args.story_action == "seed":
+        return _story_seed(root, cfg, args.dry_run)
     try:
         if args.story_action == "apply":
             request = _read_request_file(args.file, "story apply")
@@ -2391,6 +2393,29 @@ def _story(root: Path, args: argparse.Namespace) -> int:
         print(f"story: {exc}", file=sys.stderr)
         return 2
     print(f"story graph revision {graph.revision}")
+    return 0
+
+
+def _story_seed(root: Path, cfg: Config, dry_run: bool) -> int:
+    try:
+        report = story_graph_seed.seed(root, cfg, dry_run=dry_run)
+    except story_graph_store.StoryGraphConflict as exc:
+        print(f"story: {exc}", file=sys.stderr)
+        return 3
+    except (story_graph_store.StoryGraphError, OSError) as exc:
+        print(f"story: {exc}", file=sys.stderr)
+        return 2
+    if report.tree:
+        print(report.tree)
+    verb = "would create" if dry_run else "created"
+    print(f"{verb} {report.created} nodes, copied {report.copied} files, "
+          f"skipped {report.duplicates_skipped} duplicates, {report.unplaced} unplaced")
+    if report.placeholders:
+        print("placeholders: " + ", ".join(report.placeholders))
+    for path in report.changed_originals:
+        print(f"changed since copied: {path}")
+    if dry_run:
+        print("dry run: nothing written")
     return 0
 
 
@@ -2819,7 +2844,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     story_apply.add_argument("--file", required=True)
     story_undo = story_subparsers.add_parser("undo", help="undo the last story graph change")
-    for story_command in (story_apply, story_undo):
+    story_seed = story_subparsers.add_parser(
+        "seed", help="copy the project's existing story content into the story graph"
+    )
+    story_seed.add_argument("--dry-run", action="store_true")
+    for story_command in (story_apply, story_undo, story_seed):
         story_command.add_argument("--root", default=".")
         story_command.set_defaults(handler=lambda args: _story(Path(args.root), args))
 

@@ -1,0 +1,11 @@
+[project]
+name = "Lantern Road"
+
+[story_graph]
+store = "Lantern Road - viz"
+
+[story_graph.seed]
+movements = "wiki/story/outline.md#Causal chronology — what happens in the world"
+scenes = ["wiki/story/opening-scene.md", "wiki/story/sections/*/README.md"]
+beats = ["wiki/story/opening-scene.md#Beats", "wiki/story/sections/crossing/README.md#Beats"]
+shots = ["wiki/story/prompts/*"]
