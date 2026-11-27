@@ -62,8 +62,15 @@ Heuristics (everything beyond the plan's pinned rules; kept deliberately simple)
   is moved, renamed, relinked or deleted, and ``state`` is never written.
   ``wiki_state`` follows the source's current word.
 
-The store has no operation for origins or ``wiki_state`` updates, so those two
-fields are written in a second revision through the store's own locked commit.
+* Placement by links: a scene page, or a named prompt package, that no outline row
+  links takes the movement of the first already-placed scene whose text links to it
+  (breadth-first from the placed scenes, in outline order). A package placeholder
+  scene is then parented to that movement instead of staying unplaced.
+
+One ``apply`` call (one revision, one undo) creates the whole tree: ``add_node`` with
+refs, ``set_wiki_state``, ``add_origin`` and ``group_alternates``. Files are copied into
+the node folders after it succeeds; a copy that fails is reported in
+``SeedReport.copy_errors`` and the applied graph is left as it is.
 """
 from __future__ import annotations
 
@@ -78,7 +85,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from . import story_graph_store as store
-from .story_graph_model import STATES, Origin, from_dict, to_dict, validate
+from .story_graph_model import STATES
 
 log = logging.getLogger(__name__)
 
@@ -95,6 +102,7 @@ class SeedReport:
     changed_originals: list = field(default_factory=list)
     tree: str = ""
     placeholders: list = field(default_factory=list)
+    copy_errors: list = field(default_factory=list)
 
 
 # --------------------------------------------------------------------------- markdown
@@ -321,6 +329,8 @@ class _P:
     copies: list = field(default_factory=list)
     links: set = field(default_factory=set)
     dups: int = 0
+    source: str | None = None
+    ref: str | None = None
     new: bool = True
     id: str | None = None
     seen: set = field(default_factory=set)
@@ -579,19 +589,53 @@ def _plan_shots(src: _Source, patterns, beats):
                     shared = _placeholder(title, holders, placeholders)
                 beat = shared
             else:
-                beat = _placeholder(_humanize(name), holders, placeholders)
+                beat = _placeholder(_humanize(name), holders, placeholders,
+                                    members[0][0].key[0])
         for shot, _ in members:
             _link(beat, shot)
     return holders, placeholders, alternates
 
 
-def _placeholder(title, holders, placeholders):
-    scene = _P("scene", title, placeholder=True)
+def _placeholder(title, holders, placeholders, source=None):
+    scene = _P("scene", title, placeholder=True, source=source)
     beat = _P("beat", title, placeholder=True)
     _link(scene, beat)
     holders.append(scene)
     placeholders.append(title)
     return beat
+
+
+def _place_by_links(src: _Source, movements, scenes, holders) -> None:
+    """Parent unplaced scenes and package placeholders under the movement of a placed page
+    that links to them (breadth-first, outline order)."""
+    def targets(scene):
+        text = src.read(scene.key[0])[0]
+        return _links(text.replace("\n", " "), scene.key[0])
+
+    rel_links = {}
+    queue = [s for m in movements for s in m.children if s.level == "scene"]
+    for s in queue:
+        rel_links[s.key[0]] = targets(s)
+    seen = 0
+    while seen < len(queue):
+        page = queue[seen]
+        seen += 1
+        movement = page.parent
+        for cand in scenes:
+            if cand.parent is None and cand.key[0] != page.key[0] and (
+                    cand.key[0] in rel_links[page.key[0]]
+                    or (posixpath.splitext(posixpath.basename(cand.key[0]))[0].lower() in ("readme", "index")
+                        and posixpath.dirname(cand.key[0]) in rel_links[page.key[0]])):
+                _link(movement, cand)
+                rel_links[cand.key[0]] = targets(cand)
+                queue.append(cand)
+    for h in holders:
+        if h.source is None or h.parent is not None:
+            continue
+        for page in queue:
+            if h.source in rel_links[page.key[0]]:
+                _link(page.parent, h)
+                break
 
 
 def _dfs(roots):
@@ -619,8 +663,9 @@ def _plan_units(root, cfg):
     scenes = _plan_scenes(src, _as_list(opts.get("scenes")), movements)
     beats = _plan_beats(src, _as_list(opts.get("beats")), scenes)
     holders, placeholders, alternates = _plan_shots(src, _as_list(opts.get("shots")), beats)
+    _place_by_links(src, movements, scenes, holders)
     roots = (movements + [s for s in scenes if s.parent is None]
-             + [b for b in beats if b.parent is None] + holders)
+             + [b for b in beats if b.parent is None] + [h for h in holders if h.parent is None])
     return roots, alternates, placeholders
 
 
@@ -703,27 +748,6 @@ def _write(folder: Path, name: str, data: bytes) -> str:
         return cand
 
 
-def _annotate(root, cfg, origins: dict, wiki: dict) -> None:
-    """Write origins and wiki_state in one revision (the store has no op for either)."""
-    if not origins and not wiki:
-        return
-    st = store.store_dir(root, cfg)
-    with store._locked(st):
-        current, raw = store._read_current(st)
-        work = from_dict(to_dict(current))
-        for nid, items in origins.items():
-            work.nodes[nid].origins.extend(items)
-        for nid, word in wiki.items():
-            work.nodes[nid].wiki_state = word
-        before = set(validate(current))
-        problems = [x for x in validate(work) if x not in before]
-        if problems:
-            raise store.StoryGraphError("seed change refused: " + "; ".join(problems))
-        work.extra[store.UNDO_STACK] = (store._stack(current) + [current.revision])[-store.SNAPSHOT_LIMIT:]
-        work.revision = current.revision + 1
-        store._commit(st, current, raw, work, [])
-
-
 def seed(root, cfg, *, dry_run: bool = False) -> SeedReport:
     root = Path(root)
     plan, graph = _plan(root, cfg)
@@ -736,42 +760,39 @@ def seed(root, cfg, *, dry_run: bool = False) -> SeedReport:
         tree=_tree(plan),
         placeholders=list(plan.placeholders),
     )
-    wiki = {p.id: p.wiki_state for p in plan.existing
-            if graph.nodes[p.id].wiki_state != p.wiki_state}
     if dry_run:
         report.changed_originals = _changed_paths(changed_originals(root, cfg))
         return report
-    if new:
-        base = graph.next_id
-        ops = []
-        for i, p in enumerate(new):
-            p.id = f"n{base + i:04d}"
-            ops.append({"op": "add_node", "level": p.level, "title": p.title,
-                        "parent": p.parent.id if p.parent else None,
-                        "wiki_state": p.wiki_state})
-        for group in plan.alternates:
-            ops.append({"op": "group_alternates", "members": [s.id for s in group]})
+    ops = []
+    for i, p in enumerate(new):
+        p.ref = f"p{i}"
+        ops.append({"op": "add_node", "ref": p.ref, "level": p.level, "title": p.title,
+                    "parent": f"@{p.parent.ref}" if p.parent else None})
+    for p in new:
+        if p.wiki_state:
+            ops.append({"op": "set_wiki_state", "id": f"@{p.ref}", "wiki_state": p.wiki_state})
+        for c in p.copies:
+            ops.append({"op": "add_origin", "id": f"@{p.ref}", "file": f"{c.folder}/{c.name}",
+                        "path": c.path, "anchor": c.anchor, "sha256": c.sha})
+    for p in plan.existing:
+        if graph.nodes[p.id].wiki_state != p.wiki_state:
+            ops.append({"op": "set_wiki_state", "id": p.id, "wiki_state": p.wiki_state})
+    for group in plan.alternates:
+        ops.append({"op": "group_alternates", "members": [f"@{s.ref}" for s in group]})
+    if ops:
         result = store.apply(root, cfg, ops, actor="agent", expected_revision=graph.revision)
-        try:
-            origins = {}
-            for p in new:
-                node = result.nodes.get(p.id)
-                if node is None or node.title != p.title or node.level != p.level:
-                    raise store.StoryGraphError("story graph changed while seeding; run again")
-                folder = store.node_dir(root, cfg, node)
-                origins[p.id] = []
-                for c in p.copies:
-                    name = _write(folder / c.folder, c.name, c.data)
-                    origins[p.id].append(Origin(f"{c.folder}/{name}", c.path, c.anchor, c.sha))
-            _annotate(root, cfg, origins, wiki)
-        except BaseException:
-            try:
-                store.undo(root, cfg)
-            except Exception:
-                log.exception("seed: could not undo the partial seed")
-            raise
-    else:
-        _annotate(root, cfg, {}, wiki)
+        ids = sorted(set(result.nodes) - set(graph.nodes), key=lambda i: int(i[1:]))
+        if len(ids) != len(new):
+            raise store.StoryGraphError("story graph changed while seeding; run again")
+        for p, nid in zip(new, ids):
+            node = result.nodes[nid]
+            folder = store.node_dir(root, cfg, node)
+            for c in p.copies:
+                try:
+                    _write(folder / c.folder, c.name, c.data)
+                except (OSError, store.StoryGraphError) as exc:
+                    log.warning("seed: could not copy %s: %s", c.path, exc)
+                    report.copy_errors.append(f"{nid} {c.folder}/{c.name}: {exc}")
     report.changed_originals = _changed_paths(changed_originals(root, cfg))
     return report
 
@@ -840,6 +861,7 @@ def pull_original(root, cfg, node_id: str, file: str) -> Path:
     date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     target = store.node_dir(root, cfg, node) / folder
     written = _write(target, f"{stem}.updated-{date}{ext}", found.data)
-    _annotate(root, cfg, {node_id: [Origin(f"{folder}/{written}", found.path, found.anchor,
-                                           found.sha)]}, {})
+    store.apply(root, cfg, [{"op": "add_origin", "id": node_id, "file": f"{folder}/{written}",
+                             "path": found.path, "anchor": found.anchor, "sha256": found.sha}],
+                actor="agent")
     return target / written

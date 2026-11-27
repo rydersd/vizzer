@@ -71,12 +71,12 @@ def test_seed_builds_four_levels_from_fixture(tmp_path):
     assert model.validate(g) == []
     levels = [n.level for n in g.nodes.values()]
     assert {lv: levels.count(lv) for lv in model.LEVELS} == {
-        "movement": 3, "scene": 7, "beat": 9, "shot": 8, "angle": 0}
-    assert report.created == len(g.nodes) == 27
+        "movement": 3, "scene": 8, "beat": 9, "shot": 8, "angle": 0}
+    assert report.created == len(g.nodes) == 28
     movements = [n for n in model.children(g, None) if n.level == "movement"]
     assert [m.title for m in movements] == ["The Lamplighter Leaves", "The Crossing", "The Return"]
     assert [_titles(g, m.id) for m in movements] == [
-        ["Opening scene", "Harbour"], ["Crossing"], ["Kiln"]]
+        ["Opening scene", "Harbour", "Dock"], ["Crossing", "ferry pairs"], ["Kiln"]]
     opening = _node(g, "Opening scene")
     assert _titles(g, opening.id) == [
         "Trim the lamp", "Count the boats", "Hear the bell", "Pocket the key"]
@@ -85,7 +85,7 @@ def test_seed_builds_four_levels_from_fixture(tmp_path):
     assert _titles(g, _node(g, "Crossing").id) == ["Ferry bell", "Lantern handover"]
     assert sorted(g.unplaced) == sorted(
         n.id for n in g.nodes.values() if n.parent is None and n.level != "movement")
-    assert report.unplaced == len(g.unplaced) == 3
+    assert report.unplaced == len(g.unplaced) == 2
     assert report.changed_originals == []
 
 
@@ -181,6 +181,7 @@ def test_reseed_only_adds_unplaced_and_keeps_owner_edits(tmp_path):
     report = seeder.seed(root, cfg)
     after = store.load(root, cfg)
     assert report.created == 1 and report.copied == 1
+    assert after_revision(root, cfg) == before.revision + 1
     new = [n for n in after.nodes.values() if n.id not in before.nodes]
     assert len(new) == 1 and new[0].level == "shot" and new[0].parent is None
     assert new[0].id in after.unplaced and new[0].state == "proposed"
@@ -203,15 +204,16 @@ def test_store_is_excluded_from_globs(tmp_path):
     cfg = Config(data={"story_graph": {"store": STORE, "seed": {"scenes": ["**/README.md"]}}})
     first = seeder.seed(root, cfg)
     g = store.load(root, cfg)
-    assert sorted(n.title for n in g.nodes.values()) == ["Crossing", "Harbour", "Kiln"]
-    assert first.created == 3
+    assert sorted(n.title for n in g.nodes.values()) == [
+        "Crossing", "Dock", "Harbour", "Kiln"]
+    assert first.created == 4
     assert not any(o.path.startswith(("vizzer/", STORE)) for n in g.nodes.values()
                    for o in n.origins)
     assert any((root / STORE).rglob("README.md"))
     again = seeder.seed(root, cfg)
     assert again.created == 0
     assert sorted(n.title for n in store.load(root, cfg).nodes.values()) == [
-        "Crossing", "Harbour", "Kiln"]
+        "Crossing", "Dock", "Harbour", "Kiln"]
 
 
 def test_changed_original_is_flagged_and_pull_adds_a_file(tmp_path):
@@ -255,6 +257,7 @@ def test_orphan_shot_gets_placeholder_parents(tmp_path):
     assert matched.title == "Ferry bell" and matched.parent == _node(g, "Crossing").id
     pairs = g.nodes[_node(g, "A — Lantern lit").parent]
     assert (pairs.title, g.nodes[pairs.parent].title) == ("ferry pairs", "ferry pairs")
+    assert g.nodes[pairs.parent].parent == _node(g, "The Crossing").id
 
 
 def test_dry_run_writes_nothing(tmp_path):
@@ -326,6 +329,10 @@ def test_seeded_state_is_proposed_with_wiki_state(tmp_path):
     assert _node(g, "01 trim the lamp").wiki_state is None
 
 
+def after_revision(root, cfg):
+    return store.load(root, cfg).revision
+
+
 def _run(*argv):
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -342,5 +349,45 @@ def test_seed_cli_dry_run_prints_tree(tmp_path):
     assert not (root / STORE).exists()
     code, out, err = _run("story", "seed", "--root", str(root))
     assert (code, err) == (0, "")
-    assert "created 27" in out and "dry run" not in out
+    assert "created 28" in out and "dry run" not in out
     assert (root / STORE / "graph.json").exists()
+
+
+def test_seed_is_one_revision_and_one_undo_reverts_it(tmp_path):
+    root, cfg = _project(tmp_path), _cfg()
+    seeder.seed(root, cfg)
+    g = store.load(root, cfg)
+    assert g.revision == 1 and len(g.nodes) == 28
+    assert any(n.origins for n in g.nodes.values())
+    store.undo(root, cfg)
+    assert store.load(root, cfg).nodes == {}
+
+
+def test_unlinked_pages_follow_the_page_that_links_them(tmp_path):
+    root, cfg, report, g = _seeded(tmp_path)
+    dock, harbour = _node(g, "Dock"), _node(g, "Harbour")
+    assert dock.parent == harbour.parent == _node(g, "The Lamplighter Leaves").id
+    assert dock.id not in g.unplaced
+    pairs_scene = [n for n in g.nodes.values() if n.title == "ferry pairs" and n.level == "scene"][0]
+    assert pairs_scene.parent == _node(g, "The Crossing").id and pairs_scene.id not in g.unplaced
+    still = [n.title for n in g.nodes.values() if n.id in g.unplaced]
+    assert sorted(still) == ["Numbered prompts", "crossing package"]
+
+
+def test_copy_failure_is_reported_and_graph_is_kept(tmp_path):
+    root, cfg = _project(tmp_path), _cfg()
+    real, calls = seeder._write, []
+
+    def flaky(folder, name, data):
+        calls.append(name)
+        if len(calls) == 3:
+            raise OSError("disk full")
+        return real(folder, name, data)
+
+    seeder._write = flaky
+    try:
+        report = seeder.seed(root, cfg)
+    finally:
+        seeder._write = real
+    assert len(report.copy_errors) == 1 and "disk full" in report.copy_errors[0]
+    assert len(store.load(root, cfg).nodes) == 28
