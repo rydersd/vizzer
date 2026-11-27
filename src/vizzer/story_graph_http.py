@@ -272,21 +272,26 @@ def _get_graph(ctx: ServeRequestContext, parsed: SplitResult) -> None:
     ctx.send_json(200, body)
 
 
-def _describe(path: Path, name: str, node_root: Path, budget: list) -> Optional[dict]:
+def _describe(path: Path, name: str, node_root: Path, budget: list,
+              inline: bool = True) -> Optional[dict]:
+    try:
+        mtime = int(os.lstat(path).st_mtime)
+    except OSError:
+        return None
     try:
         link = os.path.islink(path)
         target = path.resolve() if link else path
         if link and not target.is_relative_to(node_root):
-            return {"name": name, "kind": "other", "size": 0}
+            return {"name": name, "kind": "other", "size": 0, "mtime": mtime}
         info = os.stat(target)
         if not target.is_file():
             return None
     except (RuntimeError, OSError):  # a symlink loop, or the file vanished
         if os.path.islink(path):
-            return {"name": name, "kind": "other", "size": 0}
+            return {"name": name, "kind": "other", "size": 0, "mtime": mtime}
         return None
-    entry = {"name": name, "kind": _kind(name), "size": info.st_size}
-    if entry["kind"] != "text":
+    entry = {"name": name, "kind": _kind(name), "size": info.st_size, "mtime": mtime}
+    if entry["kind"] != "text" or not inline:
         return entry
     if info.st_size > MAX_INLINE_TEXT or info.st_size > budget[0]:
         entry["too_large"] = True
@@ -309,7 +314,10 @@ def _describe(path: Path, name: str, node_root: Path, budget: list) -> Optional[
 
 
 def _get_node(ctx: ServeRequestContext, parsed: SplitResult) -> None:
-    query = _query(parsed, ("id",))
+    query = _query(parsed, ("id", "text"))
+    if query.get("text", "0") != "0":
+        raise _Refused(400, "text may only be 0")
+    inline = "text" not in query
     node = _load_node(ctx, query.get("id", ""))
     node_path = store.node_dir(ctx.root, ctx.cfg, node)
     node_root = node_path.resolve()
@@ -322,7 +330,7 @@ def _get_node(ctx: ServeRequestContext, parsed: SplitResult) -> None:
             for name in sorted(os.listdir(base)):
                 if name.startswith(".tmp-"):
                     continue
-                entry = _describe(base / name, name, node_root, budget)
+                entry = _describe(base / name, name, node_root, budget, inline)
                 if entry is not None:
                     entries.append(entry)
         folders[folder] = entries

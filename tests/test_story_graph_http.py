@@ -2,6 +2,7 @@ import binascii
 import hashlib
 import http.client
 import json
+import os
 import shutil
 import struct
 import threading
@@ -41,6 +42,10 @@ def make_png(width=4, height=4):
             + _chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
             + _chunk(b"IDAT", zlib.compress(raw))
             + _chunk(b"IEND", b""))
+
+
+def site_path(site, node, folder):
+    return store.node_dir(site.repo, site.cfg, node) / folder
 
 
 class Site:
@@ -260,7 +265,8 @@ def test_vo_sounds_folder_is_reachable(site_factory):
     assert headers["Content-Type"] == "audio/wav"
     status, body = site.get_json(f"/api/story-graph/node?id={node.id}")
     assert status == 200 and body["folders"]["vo+sounds"][0] == {
-        "name": "line.wav", "kind": "audio", "size": 8}
+        "name": "line.wav", "kind": "audio", "size": 8,
+        "mtime": int((site_path(site, node, "vo+sounds") / "line.wav").lstat().st_mtime)}
 
 
 def test_node_listing_has_every_content_folder_and_inlines_small_text(site_factory):
@@ -273,7 +279,8 @@ def test_node_listing_has_every_content_folder_and_inlines_small_text(site_facto
     assert status == 200 and body["id"] == node.id
     assert set(body["folders"]) == {"story", "script", "images", "vo+sounds", "notes"}
     assert body["folders"]["story"] == [
-        {"name": "a.md", "kind": "text", "size": 6, "text": "héllo"}]
+        {"name": "a.md", "kind": "text", "size": 6, "text": "héllo",
+         "mtime": int((site_path(site, node, "story") / "a.md").lstat().st_mtime)}]
     assert body["folders"]["images"][0]["kind"] == "image"
     assert "text" not in body["folders"]["notes"][0]
     assert site.get_json("/api/story-graph/node?id=n9999")[0] == 404
@@ -526,7 +533,8 @@ def test_symlink_loop_is_listed_as_other_and_refused(site_factory):
     (images / "l2").symlink_to("l1")
     status, body = site.get_json(f"/api/story-graph/node?id={node.id}")
     assert status == 200
-    assert {"name": "l1", "kind": "other", "size": 0} in body["folders"]["images"]
+    assert {"name": "l1", "kind": "other", "size": 0,
+            "mtime": int((images / "l1").lstat().st_mtime)} in body["folders"]["images"]
     for route in ("file", "thumb"):
         url = f"/api/story-graph/{route}?id={node.id}&name=l1"
         if route == "file":
@@ -663,3 +671,22 @@ def test_pull_original_of_unchanged_unit_reports_unchanged(site_factory):
     assert status == 200, out
     assert out == {"file": None, "unchanged": True}
     assert sorted(p.name for p in story.iterdir()) == before
+
+
+def test_node_listing_includes_mtime_and_can_skip_text(site_factory):
+    site = site_factory()
+    node = site.add("scene", "Arrival")
+    path = site.folder(node, "story") / "a.md"
+    path.write_text("hello", encoding="utf-8")
+    os.utime(path, (1700000000, 1700000123))
+    (site.folder(node, "images") / "p.png").write_bytes(make_png())
+    status, body = site.get_json(f"/api/story-graph/node?id={node.id}")
+    assert body["folders"]["story"][0]["mtime"] == 1700000123 and body["folders"]["story"][0]["text"] == "hello"
+    assert isinstance(body["folders"]["images"][0]["mtime"], int)
+    status, body = site.get_json(f"/api/story-graph/node?id={node.id}&text=0")
+    assert status == 200
+    entry = body["folders"]["story"][0]
+    assert entry["name"] == "a.md" and entry["size"] == 5 and "text" not in entry
+    assert entry["mtime"] == 1700000123 and "too_large" not in entry
+    for bad in ("1", "", "yes", "00"):
+        assert site.get_json(f"/api/story-graph/node?id={node.id}&text={bad}")[0] == 400
