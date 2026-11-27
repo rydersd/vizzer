@@ -13,6 +13,7 @@
   var btn = { order: $('sg-order'), add: $('sg-add'), del: $('sg-delete'), group: $('sg-group'), choose: $('sg-choose'), undo: $('sg-undo') };
   $('sg-title').textContent = boot.title || 'Story graph';
 
+  var keyMove = false, sideRaf = 0, sideIds = null;
   var sidebar = null, lastPayload = null, busy = false, token = null, noToken = false, selection = [], order = 'causal', timings = [], sideTimings = [], lostResponse = false, swallowEnter = false;
 
   function show(text, isError) {
@@ -27,9 +28,23 @@
   var view = window.StoryGraphCanvas.create(canvas, {
     api: api,
     onBand: function (name) { bandLabel.textContent = cap(name); closeRename(false); },
-    onSelect: function (ids) { selection = ids; updateTools(); if (sidebar) sidebar.show(ids); },
+    onSelect: function (ids) {
+      selection = ids; updateTools();
+      if (keyMove) { announce(ids); sideSoon(ids); return; } // a held arrow redraws the panels once per frame, not per key
+      if (sidebar) sidebar.show(ids);
+    },
   });
   window.storyGraphView = view;
+
+  function sideSoon(ids) {
+    sideIds = ids;
+    if (sideRaf) return;
+    sideRaf = requestAnimationFrame(function () { sideRaf = 0; if (sidebar) sidebar.show(sideIds); });
+  }
+  function announce(ids) { // screen readers hear the selected node
+    var g = view.getGraph(), n = ids.length === 1 && g && g.nodes[ids[0]];
+    $('sg-live').textContent = n ? (n.title || n.id) + ', ' + n.level : ids.length ? ids.length + ' nodes selected' : 'Nothing selected';
+  }
 
   // ---------------------------------------------------------------- notices
   var noticeTimer = 0;
@@ -284,6 +299,34 @@
     if ((ev.key === 'z' || ev.key === 'Z') && (ev.metaKey || ev.ctrlKey) && !ev.shiftKey) { ev.preventDefault(); if (!ev.repeat) undo(ev); }
   });
   canvas.addEventListener('wheel', function () { closeRename(false); }, { passive: true });
+
+  // ---------------------------------------------------------------- keyboard (the canvas has focus)
+  var K = window.StoryGraphKeys;
+  function keyGo(id, band) {
+    if (band != null) view.setBand(band);
+    keyMove = true; view.setSelection([id]); keyMove = false;
+    view.reveal(id);
+  }
+  canvas.addEventListener('keydown', function (ev) {
+    if (K.typingTarget(ev.target) || ev.metaKey || ev.ctrlKey || ev.altKey || ev.defaultPrevented || noticeIsBlocking()) return;
+    var cur = selection.length ? selection[selection.length - 1] : null, g = currentGraph();
+    if (!g) return;
+    if (ev.key === ' ') { ev.preventDefault(); view.setSpace(true); return; } // never scrolls the page; a held Space turns drags into pans
+    if (K.ARROWS.indexOf(ev.key) >= 0) {
+      ev.preventDefault();
+      var id = K.nextSelection(view.getLayout(), cur, ev.key);
+      if (id && !(id === cur && selection.length === 1)) keyGo(id, null);
+    } else if (ev.key === 'Enter' && cur) {
+      var t = K.enterTarget(g, cur);
+      if (t) { ev.preventDefault(); keyGo(t.id, t.band); }
+    } else if (ev.key === 'Escape' && cur) {
+      var x = K.exitTarget(g, cur);
+      if (x) { ev.preventDefault(); keyGo(x.id, x.band); }
+    }
+  });
+  function noticeIsBlocking() { return !confirmBox.hidden || !chooser.hidden; }
+  canvas.addEventListener('keyup', function (ev) { if (ev.key === ' ') view.setSpace(false); });
+  canvas.addEventListener('blur', function () { view.setSpace(false); });
 
   // ---------------------------------------------------------------- gestures from the canvas
   view.setEditHooks({

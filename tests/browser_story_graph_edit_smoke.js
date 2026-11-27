@@ -108,11 +108,68 @@ const HOSTILE = '<img src=x onerror="window.__pwned=1">&amp; "q" </script>';
     // F2 with nothing selected does nothing; arrows, Enter, space are not taken when no input is focused
     await select(); await F2(); await delay(80);
     check(!(await visible('sg-rename')), 'F2 with no selection does nothing');
+    await evaluate('window.__bandBefore=window.storyGraphView.stats().band');
     await evaluate("window.__k2=[];window.__prevented=[];document.addEventListener('keydown',e=>{window.__k2.push(e.key);setTimeout(()=>window.__prevented.push(e.defaultPrevented),0)});document.getElementById('sg-canvas').focus();0");
     for (const [k, c, v, t] of [['ArrowRight', 'ArrowRight', 39], ['ArrowDown', 'ArrowDown', 40], ['Enter', 'Enter', 13, '\r'], [' ', 'Space', 32, ' '], ['Escape', 'Escape', 27]]) await key(k, c, v, t);
     await delay(50);
     check((await evaluate('window.__k2.join("|")')) === 'ArrowRight|ArrowDown|Enter| |Escape', 'reserved keys reach the page: ' + await evaluate('window.__k2.join("|")'));
-    check((await evaluate('window.__prevented.some(Boolean)')) === false, 'edit code does not preventDefault the reserved keys');
+    await evaluate("window.__band0=1;0");
+    await evaluate('window.storyGraphView.setSelection([])'); await setBand(await evaluate('window.__bandBefore'));
+    // ------------------------------------------------------------ 1b. keyboard: arrows, Enter, Escape, Space
+    {
+      const arrival = await idOf('Arrival');
+      const selNow = () => evaluate('window.storyGraphView.stats().selected.join()');
+      const live = () => evaluate("document.getElementById('sg-live').textContent");
+      await setBand(2); await select();
+      await evaluate("document.getElementById('sg-canvas').focus();window.__sp=[];document.addEventListener('keydown',e=>{if(e.key===' ')setTimeout(()=>window.__sp.push(e.defaultPrevented),0)});0");
+      const camBefore = await evaluate('JSON.stringify(window.storyGraphView.stats().cam)');
+      await key('ArrowRight', 'ArrowRight', 39);
+      const first = await selNow();
+      check(first && !first.includes(','), 'an arrow with nothing selected selects one card: ' + first);
+      const mainFirst = await evaluate(`(()=>{const L=window.storyGraphView.getLayout().cards.filter(c=>c.lane===0).sort((a,b)=>a.x-b.x);return L[0].id})()`);
+      check(first === mainFirst, 'it is the first main-line card: ' + first + ' vs ' + mainFirst);
+      await delay(60);
+      check((await live()).length > 0 && (await live()).startsWith(await evaluate(`window.storyGraphView.getGraph().nodes['${first}'].title`)), 'the live region announces the selected node: ' + await live());
+      await key('ArrowRight', 'ArrowRight', 39);
+      const second = await selNow();
+      check(second !== first, 'ArrowRight moves the selection: ' + first + ' -> ' + second);
+      await key('ArrowLeft', 'ArrowLeft', 37);
+      check((await selNow()) === first, 'ArrowLeft moves back');
+      check(await evaluate(`window.storyGraphView.cardRect('${first}').x>=0`), 'the selected card is on screen');
+      await select(arrival); await evaluate("document.getElementById('sg-canvas').focus();0");
+      await setBand(1); await select(arrival); await evaluate("document.getElementById('sg-canvas').focus();0");
+      await key('Enter', 'Enter', 13, '\r');
+      check((await evaluate('window.storyGraphView.stats().band')) === 2, 'Enter zooms one band in');
+      const kid = await selNow();
+      check(await evaluate(`window.storyGraphView.getGraph().nodes['${kid}'].parent==='${arrival}'`), 'and selects a child of the node: ' + kid);
+      await key('Escape', 'Escape', 27);
+      check((await evaluate('window.storyGraphView.stats().band')) === 1 && (await selNow()) === arrival, 'Escape zooms one band out and selects the parent');
+      // Space: never prevents nothing-but-scroll, and a held Space turns a drag into a pan without moving the card
+      await setBand(2); await select(); await evaluate("document.getElementById('sg-canvas').focus();0");
+      await key(' ', 'Space', 32, ' ');
+      await delay(30);
+      check((await evaluate('window.__sp.every(Boolean) && window.__sp.length>0')), 'Space is not left to scroll the page');
+      const cardId = await idOf('Stairs'); const rc = await rectOf(cardId);
+      rev = (await server()).revision;
+      const cam1 = JSON.parse(await evaluate('JSON.stringify(window.storyGraphView.stats().cam)'));
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' });
+      await drag(rc.x + rc.w / 2, rc.y + rc.h / 3, rc.x + rc.w / 2 - 60, rc.y + rc.h / 3 - 20);
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+      await delay(120);
+      const cam2 = JSON.parse(await evaluate('JSON.stringify(window.storyGraphView.stats().cam)'));
+      check(cam1.x !== cam2.x || cam1.y !== cam2.y, 'Space held + drag panned: ' + JSON.stringify([cam1, cam2]));
+      check((await server()).revision === rev, 'and moved no card');
+      // typing into a text control leaves the graph alone
+      await select(await idOf('Stairs'));
+      await waitFor(() => evaluate("!!document.querySelector('#sg-side textarea.sg-note')"), 'note box');
+      const selBefore = await selNow(), camT = await evaluate('JSON.stringify(window.storyGraphView.stats().cam)');
+      await evaluate("document.querySelector('#sg-side textarea.sg-note').focus();0");
+      for (const [k2, c2, v2, t2] of [['a', 'KeyA', 65, 'a'], [' ', 'Space', 32, ' '], ['ArrowRight', 'ArrowRight', 39], ['Enter', 'Enter', 13, '\r']]) await key(k2, c2, v2, t2);
+      check((await selNow()) === selBefore && (await evaluate('JSON.stringify(window.storyGraphView.stats().cam)')) === camT, 'typing space, arrows and Enter into the note box does not move the graph');
+      check((await evaluate("document.querySelector('#sg-side textarea.sg-note').value")).startsWith('a '), 'the text went into the note');
+      await evaluate("(()=>{const t=document.querySelector('#sg-side textarea.sg-note');t.value='';t.dispatchEvent(new Event('input'));t.blur();0})()");
+      await select(); await setBand(await evaluate('window.__bandBefore'));
+    }
     // put the title back through the UI (also undo coverage below)
     n = await nTimings();
     await select(hall); await F2(); await waitFor(() => visible('sg-rename'), 'F2'); await evaluate(`${sel('sg-rename')}.value='Hall'`); await ENTER(); await afterEdit(n, 'rename back');
@@ -569,6 +626,11 @@ const HOSTILE = '<img src=x onerror="window.__pwned=1">&amp; "q" </script>';
     report.bigGraph = { cards: ids3, dragFrameMs: { max: +Math.max(...frames).toFixed(2), median: +frames.slice().sort((x, y) => x - y)[10].toFixed(2) }, dropOpsMs: +dropMs.toFixed(3) };
     check(Math.max(...frames) <= 60, 'drag frames within 60 ms on 1200 shots: ' + JSON.stringify(report.bigGraph));
     check(dropMs <= 60, 'dropOps within 60 ms');
+    // held arrows on the big graph: each synthetic key press (select + reveal + redraw) within 60 ms
+    await evaluate("window.storyGraphView.setSelection([]);document.getElementById('sg-canvas').focus();0");
+    const keyMs = await evaluate(`(()=>{const c=document.getElementById('sg-canvas'),out=[];for(let i=0;i<40;i++){const t=performance.now();c.dispatchEvent(new KeyboardEvent('keydown',{key:i<30?'ArrowRight':'ArrowDown',bubbles:true,cancelable:true,repeat:i>0}));out.push(performance.now()-t)}return out})()`);
+    report.bigGraph.keyStepMs = { max: +Math.max(...keyMs).toFixed(2), median: +keyMs.slice().sort((x, y) => x - y)[20].toFixed(2) };
+    check(Math.max(...keyMs) <= 60, 'arrow steps within 60 ms on 1200 shots: ' + JSON.stringify(report.bigGraph.keyStepMs));
 
     process.stdout.write(JSON.stringify(report, null, 1) + '\n');
   } finally {

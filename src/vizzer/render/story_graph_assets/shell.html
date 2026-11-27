@@ -21,7 +21,7 @@ __APP_CSS__</style>
     <button type="button" id="sg-undo" title="Undo the last change" disabled>Undo</button>
   </div>
   <span id="sg-help-wrap"><button type="button" id="sg-help" aria-haspopup="true" aria-expanded="false" aria-controls="sg-help-pop" title="How to use the graph">?</button>
-    <div id="sg-help-pop" role="note" hidden>Scroll to zoom · drag to pan · drag a card to move it · drag from a card's right edge to wire · Shift-click or Shift-drag to select more · double-click a title or press F2 to rename</div></span>
+    <div id="sg-help-pop" role="note" hidden>Scroll to zoom · drag to pan · drag a card to move it · drag from a card's right edge to wire · Shift-click or Shift-drag to select more · double-click a title or press F2 to rename<br>Keyboard (click the graph first): arrows move the selection, up and down between lanes · Enter zooms in to the first child · Escape zooms out to the parent · hold Space and drag to pan · F2 renames · Ctrl/Cmd+Z undoes</div></span>
 </header>
 <div id="sg-body">
 <main id="sg-stage">
@@ -45,6 +45,7 @@ __APP_CSS__</style>
     <h2>Unplaced</h2>
     <ul id="sg-tray-list"></ul>
   </aside>
+  <div id="sg-live" class="sg-sr" role="status" aria-live="polite" aria-atomic="true"></div>
   <div id="sg-notice" role="status" aria-live="polite" hidden></div>
 </main>
 <aside id="sg-side" aria-label="Selected nodes" hidden></aside>
@@ -53,6 +54,7 @@ __APP_CSS__</style>
 <script>__LAYOUT_JS__</script>
 <script>__EDIT_JS__</script>
 <script>__SIDEBAR_JS__</script>
+<script>__KEYS_JS__</script>
 <script>__CANVAS_JS__</script>
 <script>__BOOT_JS__</script>
 </body>

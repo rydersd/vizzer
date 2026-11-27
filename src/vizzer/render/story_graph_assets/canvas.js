@@ -60,6 +60,7 @@
       graph: null, summaries: {}, changed: {}, thumbPx: 96, order: 'causal',
       zoom: 1, band: 0, cx: -MARGIN, cy: 0, selected: [], cameraSet: false,
     };
+    var spaceHeld = false; // Space held: a drag pans, even over a card
     var edit = { on: false, busy: false, drop: null, wire: null, rename: null, blocked: null };
     var tok = null, fontFamily = 'sans-serif';
     var cache = null;      // layout + indexes for (band, order, data version)
@@ -658,7 +659,7 @@
       var r = canvas.getBoundingClientRect(), sx = ev.clientX - r.left, sy = ev.clientY - r.top;
       drag = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, x: sx, y: sy, px: ev.clientX, py: ev.clientY, sx: sx, sy: sy,
         moved: false, mode: 'pan', cardId: null, shift: !!ev.shiftKey };
-      if (edit.on && !edit.busy) {
+      if (edit.on && !edit.busy && !spaceHeld) {
         var hid = hitAt(sx, sy);
         if (hid) { drag.cardId = hid; drag.mode = edgeHit(hid, sx) ? 'wire' : 'card'; }
         else if (ev.shiftKey) drag.mode = 'marquee';
@@ -743,6 +744,7 @@
       cardRect: cardRect, cardInfo: cardInfo, hitAt: hitAt, toWorld: toWorld, titleRect: titleRect,
       counts: countsText, retryThumb: retryThumb,
       setEditHooks: function (h) { edit.on = true; edit.drop = h.drop || null; edit.wire = h.wire || null; edit.rename = h.rename || null; edit.blocked = h.blocked || null; invalidate(); },
+      setSpace: function (on) { spaceHeld = !!on; canvas.style.cursor = on ? 'grab' : ''; },
       setBusy: function (b) { edit.busy = !!b; if (b) drag = null; },
       _testDetail: function (id) { detail[id] = { state: 'ready', candidate: null, images: 0, prompts: 0, tries: 0 }; touchDetail(id); },
       getLayout: function () { return getCache().layout; }, getGraph: function () { return st.graph; },

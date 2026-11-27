@@ -54,6 +54,7 @@ def render(cfg: Config, root: Path) -> dict[str, str]:
         "LAYOUT_JS": _asset("layout.js"),
         "EDIT_JS": _asset("edit.js"),
         "SIDEBAR_JS": _asset("sidebar.js"),
+        "KEYS_JS": _asset("keys.js"),
         "CANVAS_JS": _asset("canvas.js"),
         "BOOT_JS": _asset("boot.js"),
     }

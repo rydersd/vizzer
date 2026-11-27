@@ -43,7 +43,7 @@ def test_render_inlines_assets_and_escapes_json(tmp_path):
     boot = re.search(r'<script type="application/json" id="story-graph-boot">(.*?)</script>', page, re.S)
     assert boot, "bootstrap JSON block missing"
     assert json.loads(boot.group(1))["title"] == hostile
-    assert page.count("</script>") == 6  # bootstrap JSON, layout, edit, sidebar, canvas, boot: nothing in the data closes one early
+    assert page.count("</script>") == 7  # bootstrap JSON, layout, edit, sidebar, keys, canvas, boot: nothing in the data closes one early
 
 
 def test_page_has_no_external_resources(tmp_path):
