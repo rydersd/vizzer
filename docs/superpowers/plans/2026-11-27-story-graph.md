@@ -27,6 +27,11 @@
 - Node `.cjs` tests use `tests/story_graph_test_helper.cjs` (Task 8 step 1): `test(name, fn)` prints `PASS <name>` or
   `FAIL <name>: <message>`, runs only names matching `process.argv[2]` when given, and exits 1 on any failure.
   Node and browser tests are a declared local gate, not CI; PR bodies list them separately.
+- Owner rulings 2026-11-27 ("start with your recs"): prompt packages seed one shot per numbered section; audience
+  order may intercut scenes (frames split into segments); seeded nodes are `proposed` with the wiki's stated state
+  recorded as `wiki_state` and a one-click confirm; the Spurious Interrupt `AGENTS.md` gets Vizzer's managed note
+  after a backup; Stories split as proposed; inline rename; movement and scene cards prefer roll-ups; Vizzer's
+  product identity adopted. Marked "(ruling)" below.
 - Added 2026-11-27 after the story assessment: guard tests marked "(assessment)" below route its high-surprise
   entries; they are part of their task's Step 1.
 
@@ -104,7 +109,7 @@ class Origin: file: str; path: str; anchor: str; sha256: str
 @dataclass
 class Node:
     id: str; level: str; title: str; parent: str | None; order: int
-    state: str; folder: str; lanes: dict[str, int]; selected: list[str]
+    state: str; wiki_state: str | None; folder: str; lanes: dict[str, int]; selected: list[str]
     origins: list[Origin]; extra: dict            # unknown fields, preserved
 @dataclass
 class Link: id: str; source: str; target: str; kind: str; label: str; extra: dict
@@ -126,7 +131,10 @@ def children(graph: StoryGraph, node_id: str | None) -> list[Node]   # sorted by
 
 Ids are `<prefix><next_id zero-padded to 4>` and are never reused. A link endpoint is a node id or an alternate-group id. `unplaced` holds ids of nodes with `parent=None` that are not movements.
 
-`validate` reports, each as one message: unknown level, state or link kind; a parent that is missing or not exactly one level above; a node that is its own ancestor; a link endpoint that does not exist; a `causal` or `audience` cycle; an alternate group with fewer than two members, members of different parents or levels, a node in two groups, or a `chosen` id that is not a member; a `selected` entry with a path separator.
+`validate` reports, each as one message: unknown level, state or link kind; a parent that is missing or not exactly one level above; a node that is its own ancestor; a link endpoint that does not exist; a `causal` or `audience` cycle; an alternate group with fewer than two members, members of different parents or levels, a node in two groups, or a `chosen` id that is not a member; a `selected` entry with a path separator; a `wiki_state` that is not `None` or one of `STATES`.
+
+`wiki_state` (ruling) is the state the copied source text states, recorded by the seed. It is information only:
+nothing reads it to change `state`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -148,6 +156,7 @@ def test_node_in_two_alternate_groups_is_reported(): ...
 def test_new_id_never_reuses(): ...                      # new_id twice → "n0001", "n0002"; next_id == 3
 def test_from_dict_rejects_wrong_schema(): ...           # schema 2 → StoryGraphFormatError naming 2 and 1
 def test_unknown_fields_on_links_and_groups_survive(): ... # (assessment) extra keys on a link and a group round-trip
+def test_wiki_state_must_be_a_state_or_none(): ...       # (ruling) "canon" → reported; None and "open" → []
 ```
 
 - [ ] **Step 2:** Run `python3 -m pytest tests/test_story_graph_model.py -v`. Expected: FAIL, module not found.
@@ -194,7 +203,7 @@ Operations (`op` plus fields):
 
 | `op` | Fields | Effect |
 |---|---|---|
-| `add_node` | `level`, `title`, `parent`, optional `after` | New node, state `proposed`, five empty folders created. |
+| `add_node` | `level`, `title`, `parent`, optional `after`, optional `wiki_state` | New node, state `proposed`, five empty folders created. |
 | `rename_node` | `id`, `title` | Title only. |
 | `move_node` | `id`, `parent`, `order` | Regroup or reorder. If it leaves an alternate group's parent, it is removed from the group; a group left with one member is dissolved. |
 | `set_lane` | `id`, `order_kind`, `lane` | Branch lane for one order. |
@@ -277,7 +286,9 @@ Rules the tests pin (heuristics beyond these are the implementer's, per the spec
 - Movements: one per row of the Markdown table under the `movements` heading; title from the row's second cell; the row text is copied to `story/outline.md`.
 - Scenes: one per `scenes` match, parented to the first movement whose row links that folder; the file is copied to `story/`.
 - Beats: one per list item, table row or `###` subheading under each `beats` anchor, parented to the scene seeded from that page; the item text is copied out as its own file in `story/`.
-- Shots: one per `shots` file, as siblings in filename order; lettered files (`02a`) are separate shots, not angles. The file is copied to `images/` (it is a prompt). A shot with no beat goes under a placeholder scene and beat named after its filename stem's package, state `proposed`.
+- Shots: one per `shots` file, as siblings in filename order, except that a `.md` file with numbered `##` sections
+  (`## 1 — …`, `## 2 — …`) seeds one shot per section, titled from the heading, with every prompt in that section
+  (storyboard and graphic-novel page alike) copied into the shot's `images/` folder (ruling). Otherwise: lettered files (`02a`) are separate shots, not angles. The file is copied to `images/` (it is a prompt). A shot with no beat goes under a placeholder scene and beat named after its filename stem's package, state `proposed`.
 - Script: within any copied scene or beat source, a section whose heading contains `dialogue` or `script`
   (case-insensitive) is copied to that node's `script/` folder instead of `story/` (design: "dialogue and action lines
   into `script`").
@@ -286,9 +297,12 @@ Rules the tests pin (heuristics beyond these are the implementer's, per the spec
 - Every copy records an `Origin` with the original's path, anchor and SHA-256. Originals are never modified. The store folder and Vizzer's own folder are excluded from every glob.
 - Only `.md` and `.txt` are copied. Images and other assets are never seeded.
 - A second `seed` adds only originals whose `(path, anchor)` is not already an origin, as unplaced nodes; it never moves, renames, relinks or deletes anything.
-- All seeded nodes go through `apply(..., actor="agent")`, so state stays `proposed` unless the source text contains one of the four state words for that row.
+- All seeded nodes go through `apply(..., actor="agent")` and are `proposed`. When a node's copied source text
+  contains one of the four state words, the first found is recorded as `wiki_state` (ruling). A re-seed updates
+  `wiki_state` when the wiki's word changes and never touches `state`.
 
-- [ ] **Step 1:** Tests: `test_seed_builds_four_levels_from_fixture`, `test_originals_are_byte_identical_after_seed` (hash the whole fixture before and after), `test_beat_text_is_copied_out_as_its_own_file`, `test_dialogue_section_is_copied_to_script`, `test_lettered_prompt_is_a_sibling_shot`, `test_stated_alternatives_become_a_group`, `test_duplicate_prompt_is_copied_once`, `test_images_are_not_seeded`, `test_reseed_only_adds_unplaced_and_keeps_owner_edits`, `test_store_is_excluded_from_globs`, `test_changed_original_is_flagged_and_pull_adds_a_file`, `test_orphan_shot_gets_placeholder_parents`, `test_dry_run_writes_nothing` (assessment), `test_beats_from_subheadings` (assessment).
+- [ ] **Step 1:** Tests: `test_seed_builds_four_levels_from_fixture`, `test_originals_are_byte_identical_after_seed` (hash the whole fixture before and after), `test_beat_text_is_copied_out_as_its_own_file`, `test_dialogue_section_is_copied_to_script`, `test_lettered_prompt_is_a_sibling_shot`, `test_stated_alternatives_become_a_group`, `test_duplicate_prompt_is_copied_once`, `test_images_are_not_seeded`, `test_reseed_only_adds_unplaced_and_keeps_owner_edits`, `test_store_is_excluded_from_globs`, `test_changed_original_is_flagged_and_pull_adds_a_file`, `test_orphan_shot_gets_placeholder_parents`, `test_dry_run_writes_nothing` (assessment), `test_beats_from_subheadings` (assessment),
+  `test_numbered_package_seeds_one_shot_per_section` (ruling), `test_seeded_state_is_proposed_with_wiki_state` (ruling).
   The CLI gets `story seed --dry-run`.
 - [ ] **Step 2–4:** Run `python3 -m pytest tests/test_story_graph_seed.py -v` red, implement, green.
 - [ ] **Step 5:** Commit.
@@ -312,7 +326,8 @@ def pin(root, cfg, node_id: str, summary: str) -> None # owner-only path; called
 def summaries_view(root, cfg) -> dict[str, dict]       # node_id → {"text","stale","pinned","kind"}
 ```
 
-- A node with own text longer than `LONG_TEXT` is `kind: "text"`. A node with no own text and at least one child that has a summary is `kind: "rollup"`; its `text` is the children's summaries in order and its hash is over that text.
+- A node with own text longer than `LONG_TEXT` is `kind: "text"`. A movement or scene with at least one child that has a summary is `kind: "rollup"`, even when it has text of
+  its own (ruling); any other node with no own text and a summarised child is a rollup too; its `text` is the children's summaries in order and its hash is over that text.
 - `write` stores every valid record and returns the rejected ones with reasons (CLI exits 2 if any were rejected).
   A record is rejected if it names a missing node, a hash that no longer matches, a pinned node, more than two sentences, more than 320 characters, or an empty summary. A sentence ends at `.`, `!` or `?` followed by whitespace or the end, except after a short abbreviation (`Mr`, `Mrs`,
   `Ms`, `Dr`, `St`, `vs`, `etc`, `U.S`, single capital letters).
@@ -321,7 +336,7 @@ def summaries_view(root, cfg) -> dict[str, dict]       # node_id → {"text","st
 - `summaries.json` is `{"schema": 1, "summaries": {node_id: {"text","text_sha256","at","model","pinned","kind"}}}`. `model` is metadata only.
 - Install note text: "When the story graph is enabled, run `python3 vizzer/engine story summaries pending`; write at most two sentences per node and submit them with `story summaries write --file`."
 
-- [ ] **Step 1:** Tests: `test_long_text_is_pending_short_is_not`, `test_write_then_not_pending`, `test_text_change_marks_stale_and_pending_again`, `test_three_sentences_rejects_that_record_only`, `test_abbreviations_are_not_sentence_ends` (assessment), `test_stale_hash_rejected`, `test_pinned_is_never_pending_or_overwritten`, `test_rollup_from_child_summaries`, `test_binary_and_oversize_files_are_skipped`.
+- [ ] **Step 1:** Tests: `test_long_text_is_pending_short_is_not`, `test_write_then_not_pending`, `test_text_change_marks_stale_and_pending_again`, `test_three_sentences_rejects_that_record_only`, `test_abbreviations_are_not_sentence_ends` (assessment), `test_stale_hash_rejected`, `test_pinned_is_never_pending_or_overwritten`, `test_rollup_from_child_summaries`, `test_movement_prefers_rollup_over_own_text` (ruling), `test_binary_and_oversize_files_are_skipped`.
 - [ ] **Step 2–4:** Run `python3 -m pytest tests/test_story_graph_summaries.py -v` red, implement, green.
 - [ ] **Step 5:** Commit.
 
@@ -391,6 +406,7 @@ const BANDS = ['movement', 'scene', 'beat', 'shot', 'angle'];
 function layoutTimeline(graph, {order, band, thumbPx}) →
   {cards: [{id, x, lane, w, h, scale, childIds}], frames: [{id, x, w, laneMin, laneMax}],
    wires: [{from, to, kind, branch}], width, lanes}
+// frames: [{id, segments: [{x, w}], laneMin, laneMax}] — one segment per contiguous run of descendants (ruling)
 function hitTest(layout, x, y) → id | null
 function bandForZoom(zoom) → 0..4
 ```
@@ -398,7 +414,12 @@ function bandForZoom(zoom) → 0..4
 Layout rules:
 
 - Cards are the nodes at `band`; each ancestor draws as a frame spanning its descendants; descendants below the band are not cards.
-- Sequence along x: follow links of the active `order` kind between siblings; siblings without such links fall back to `order`. A visited set guarantees termination on any input.
+- Sequence along x (ruling: intercutting): the band's nodes are first listed in hierarchy order (depth-first by
+  `order`). Links of the active order kind between any two band-level nodes, in any parents, are then applied as
+  constraints by a stable topological sort that keeps hierarchy order wherever the links allow; links that would
+  form a cycle are ignored for ordering and still drawn. A link to a node above or below the band applies to its
+  band-level descendants or ancestor. Each ancestor frame is drawn as one segment per contiguous run of its
+  descendants, so an intercut scene shows as several labelled segments.
 - Lane 0 is the main line. An alternate group occupies consecutive x positions' worth of one column: the chosen member (or the first, when none is chosen) on lane 0 and the others on lanes 1…n, with wires forking before and rejoining after. A stored `lanes[order]` moves a node to that lane. A node with several outgoing links in the active order forks one lane per extra target.
 - `scale` is 2 for the chosen member of an alternate group and 1 otherwise. Card thumbnails draw at `thumbPx`, or `2 * thumbPx` for a selected image.
 - Each card lists `childIds`; `canvas.js` draws them as points around the card (the constellation) and deeper levels as a count.
@@ -413,6 +434,8 @@ test('order toggle changes sequence without mutating graph', ...); // deepEqual(
 test('alternates share a column on separate lanes, chosen on lane 0 at scale 2', ...);
 test('unchosen group puts the first member on lane 0 at scale 1', ...);
 test('frames span their descendants', ...);
+test('audience link across scenes splits the scene frame into segments', ...);   // (ruling)
+test('causal order without cross-parent links keeps every frame in one segment', ...);  // (ruling)
 test('cyclic links and cyclic parents terminate', ...);           // returns within the test timeout, every node appears once
 test('hitTest returns the card under a point and null in gaps', ...);
 test('synthetic graph lays out and hit-tests within 60 ms', ...);  // 10 movements × 4 scenes × 5 beats × 6 shots = 1200 shots, 200 with images; layout + 100 hitTests < 60 ms
@@ -441,11 +464,13 @@ function wireOps(graph, {from, to, kind, label}) → ops[]     // add_link; [] w
 function groupOps(graph, ids) → ops[] | {error}              // group_alternates; error text when parents or levels differ or a member is already grouped
 function addChildOps(graph, parentId, title) → ops[]         // add_node one level below; {error} under an angle
 function deleteOps(graph, id) → {ops, needsConfirm}          // needsConfirm when the node has children
+function renameOps(graph, id, title) → ops[]                 // (ruling) rename_node; [] when unchanged or blank after trim
 ```
 
-`boot.js` posts ops with the current revision, replaces local state with the response, and on 409 refetches and shows "The graph changed elsewhere; reloaded." A link-kind chooser appears after a wire is dropped. The toolbar holds the causal/audience toggle, "Group as alternates" (enabled for a valid selection), "Choose" on an alternate, "Undo", and an "Unplaced" tray that lists `graph.unplaced` and accepts drags out of it. Shift-click and drag-rectangle extend the selection.
+`boot.js` posts ops with the current revision, replaces local state with the response, and on 409 refetches and shows "The graph changed elsewhere; reloaded." A link-kind chooser appears after a wire is dropped. The toolbar holds the causal/audience toggle, "Group as alternates" (enabled for a valid selection), "Choose" on an alternate, "Undo", and an "Unplaced" tray that lists `graph.unplaced` and accepts drags out of it. Shift-click and drag-rectangle extend the selection. Double-clicking a card title, or F2 on the selected card,
+opens an inline title input: Enter posts `renameOps`, Escape cancels (ruling).
 
-- [ ] **Step 1:** Tests: `drop to the left of a sibling reorders`, `drop on another lane sets the lane for the active order only`, `drop on a frame of the wrong level returns no ops`, `wire to self returns no ops`, `group of mixed parents returns an error`, `add child under an angle returns an error`, `delete with children needs confirmation`.
+- [ ] **Step 1:** Tests: `drop to the left of a sibling reorders`, `drop on another lane sets the lane for the active order only`, `drop on a frame of the wrong level returns no ops`, `wire to self returns no ops`, `group of mixed parents returns an error`, `add child under an angle returns an error`, `delete with children needs confirmation`, `rename to the same or a blank title returns no ops` (ruling).
 - [ ] **Step 2–4:** `node tests/story_graph_edit.cjs` red, implement, green.
 - [ ] **Step 5:** Extend the browser smoke: group two beats, choose one, reload, assert the chosen one is on lane 0 and drawn larger; trigger a 409 by applying from the CLI mid-session and assert the reload notice. Expected: pass.
 - [ ] **Step 6:** Commit.
@@ -465,9 +490,10 @@ function deleteOps(graph, id) → {ops, needsConfirm}          // needsConfirm w
 - vo+sounds: a list with an `<audio controls>` element per playable file.
 - Notes: files rendered as text plus an input that posts `add_note`.
 - Items the route marked `too_large` or `other` show name and size only.
-- With several nodes selected, each node's five panels follow in selection order under its title. A node flagged in `changed` shows "Original changed" with a "Pull in" action.
+- With several nodes selected, each node's five panels follow in selection order under its title. A node flagged in `changed` shows "Original changed" with a "Pull in" action. A node whose `wiki_state` differs
+  from `state` shows "Wiki says: <wiki_state>" with a "Confirm" button that posts `set_state` (ruling).
 
-- [ ] **Step 1:** Tests: `five panels in fixed order even when empty`, `selected image item has double size`, `too_large item has no text`, `prompt text in images is listed as a prompt, not an image`.
+- [ ] **Step 1:** Tests: `five panels in fixed order even when empty`, `selected image item has double size`, `too_large item has no text`, `prompt text in images is listed as a prompt, not an image`, `differing wiki_state shows a confirm action` (ruling).
 - [ ] **Step 2–4:** `node tests/story_graph_sidebar.cjs` red, implement, green.
 - [ ] **Step 5:** Extend the browser smoke: select a shot, assert five panel headings; add a note and assert a file appears in the node's `notes/`. Expected: pass.
 - [ ] **Step 6:** Commit.
@@ -500,8 +526,8 @@ function deleteOps(graph, id) → {ops, needsConfirm}          // needsConfirm w
 - Test: `tests/test_render_story_graph.py::test_story_only_project_links_to_story_graph`
 
 - [ ] **Step 1:** Write the test, run red, implement, run green. Commit.
-- [ ] **Step 2 (orchestrator, not a subagent):** Install Vizzer into `/Users/ryders/Documents/Spurious Interrupt` with the `[story_graph]` configuration shown under File Structure. Before running, confirm `Spurious Interrupt - viz` does not already exist.
-- [ ] **Step 3:** Hash every file outside `vizzer/` and `Spurious Interrupt - viz/`, run `python3 vizzer/engine story seed`, hash again. Expected: identical. Record the `SeedReport`.
+- [ ] **Step 2 (orchestrator, not a subagent):** Install Vizzer into `/Users/ryders/Documents/Spurious Interrupt` with the `[story_graph]` configuration shown under File Structure. Before running, confirm `Spurious Interrupt - viz` does not already exist. Copy `AGENTS.md` to `Spurious Interrupt - viz/backups/AGENTS.md.<date>.bak` first; after install, diff it against the backup and confirm only Vizzer's managed block was added (ruling).
+- [ ] **Step 3:** Run `story seed --dry-run` and show the owner its report and planned tree. Only after he says go: hash every file outside `vizzer/`, `AGENTS.md` and `Spurious Interrupt - viz/`, run `python3 vizzer/engine story seed`, hash again. Expected: identical. Record the `SeedReport`.
 - [ ] **Step 4:** Run `story summaries pending`, write the summaries, run `check`. Expected: exit 0, nothing pending.
 - [ ] **Step 5:** Serve, open the page, and record a pan/zoom/select timing on the real graph. Hand the owner the URL, the seed report and the list of nodes under placeholder parents. This is his acceptance check; the Stories do not flip to shipped without it.
 
