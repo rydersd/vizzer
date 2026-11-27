@@ -323,9 +323,13 @@ def pin(root, cfg, node_id: str, summary: str) -> None:
         _save(root, cfg, data)
 
 
-def summaries_view(root, cfg) -> dict:
-    """node_id -> {"text", "stale", "pinned", "kind"} for nodes still in the graph."""
-    graph = store.load(root, cfg)
+def summaries_view(root, cfg, graph=None) -> dict:
+    """node_id -> {"text", "stale", "pinned", "kind"} for nodes still in the graph.
+
+    ``graph`` is an already loaded graph the caller guarantees is current (read only).
+    """
+    if graph is None:
+        graph = store.load(root, cfg)
     summaries = _read(root, cfg)["summaries"]
     if not summaries:
         return {}

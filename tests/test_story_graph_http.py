@@ -697,3 +697,107 @@ def test_node_listing_includes_mtime_and_can_skip_text(site_factory):
     assert entry["mtime"] == 1700000123 and "too_large" not in entry
     for bad in ("1", "", "yes", "00"):
         assert site.get_json(f"/api/story-graph/node?id={node.id}&text={bad}")[0] == 400
+
+
+# --------------------------------------------------------------------------- read cache
+
+def _count_parses(monkeypatch):
+    calls = []
+    real = store._parse
+
+    def counting(raw, label):
+        calls.append(label)
+        return real(raw, label)
+
+    monkeypatch.setattr(store, "_parse", counting)
+    return calls
+
+
+def test_repeated_gets_parse_the_graph_once(site_factory, monkeypatch):
+    site = site_factory()
+    site.add("movement", "Act One")
+    calls = _count_parses(monkeypatch)
+    first = site.get_json("/api/story-graph")
+    second = site.get_json("/api/story-graph")
+    assert first[0] == second[0] == 200 and first[1] == second[1]
+    assert len(calls) == 1
+
+
+def test_node_route_needs_no_graph_load_once_cached(site_factory, monkeypatch):
+    site = site_factory()
+    node = site.add("scene", "Arrival")
+    assert site.get_json("/api/story-graph")[0] == 200
+    calls = _count_parses(monkeypatch)
+    monkeypatch.setattr(store, "load", lambda *a, **k: (_ for _ in ()).throw(AssertionError("load")))
+    status, body = site.get_json(f"/api/story-graph/node?id={node.id}&text=0")
+    assert status == 200 and body["id"] == node.id
+    assert site.get_json("/api/story-graph/node?id=n9999&text=0")[0] == 404
+    assert calls == []
+
+
+def test_outside_apply_is_seen_by_the_next_get_and_node(site_factory):
+    site = site_factory()
+    node = site.add("scene", "Arrival")
+    before = site.get_json("/api/story-graph")[1]["graph"]
+    site.get_json(f"/api/story-graph/node?id={node.id}&text=0")
+    other = site.add("scene", "Departure")  # another process (the CLI) writes graph.json
+    after = site.get_json("/api/story-graph")[1]["graph"]
+    assert after["revision"] == before["revision"] + 1
+    assert other.id in json.dumps(after)
+    assert site.get_json(f"/api/story-graph/node?id={other.id}&text=0")[0] == 200
+    store.undo(site.repo, site.cfg, actor="agent")
+    assert site.get_json("/api/story-graph")[1]["graph"]["revision"] == after["revision"] + 1
+    assert site.get_json(f"/api/story-graph/node?id={other.id}&text=0")[0] == 404
+
+
+def test_http_apply_is_seen_by_the_next_get(site_factory):
+    site = site_factory()
+    node = site.add("movement", "Act One")
+    revision = site.get_json("/api/story-graph")[1]["graph"]["revision"]
+    status, _ = site.post("/api/story-graph/apply", {
+        "expected_revision": revision,
+        "ops": [{"op": "rename_node", "id": node.id, "title": "Renamed"}]})
+    assert status == 200
+    graph = site.get_json("/api/story-graph")[1]["graph"]
+    assert graph["revision"] == revision + 1 and "Renamed" in json.dumps(graph)
+
+
+def test_cached_get_equals_fresh_load(site_factory):
+    site = site_factory()
+    site.add("movement", "Act One")
+    site.get_json("/api/story-graph")
+    cached = site.get_json("/api/story-graph")[1]["graph"]
+    assert cached == json.loads(json.dumps(http_routes.to_dict(store.load(site.repo, site.cfg))))
+
+
+def test_concurrent_gets_share_one_load(site_factory, monkeypatch):
+    site = site_factory()
+    node = site.add("scene", "Arrival")
+    calls = _count_parses(monkeypatch)
+    results = []
+
+    def get():
+        results.append(site.get_json(f"/api/story-graph/node?id={node.id}&text=0")[0])
+
+    threads = [threading.Thread(target=get) for _ in range(12)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert results == [200] * 12 and len(calls) == 1
+
+
+def test_changed_originals_is_cached_by_source_stats(site_factory, monkeypatch):
+    site = site_factory(seed=True)
+    cfg = _seed_cfg()
+    seeder.seed(site.repo, cfg)
+    plans = []
+    real = seeder._plan_units
+    monkeypatch.setattr(seeder, "_plan_units", lambda *a, **k: (plans.append(1), real(*a, **k))[1])
+    first = site.get_json("/api/story-graph")[1]["changed"]
+    second = site.get_json("/api/story-graph")[1]["changed"]
+    assert first == second == [] and len(plans) == 1
+    opening = site.repo / "wiki/story/opening-scene.md"
+    opening.write_text(opening.read_text(encoding="utf-8") + "\nAn edit.\n", encoding="utf-8")
+    changed = site.get_json("/api/story-graph")[1]["changed"]
+    assert len(plans) == 2 and changed and changed != first

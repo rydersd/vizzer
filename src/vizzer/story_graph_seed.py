@@ -1170,10 +1170,13 @@ def _changed(root, graph, copymap) -> list:
     return out
 
 
-def changed_originals(root, cfg) -> list:
-    """[{"node", "file", "path"}] for origins whose unit in the original no longer hashes the same."""
+def changed_originals(root, cfg, graph=None) -> list:
+    """[{"node", "file", "path"}] for origins whose unit in the original no longer hashes the same.
+
+    ``graph`` is an already loaded graph the caller guarantees is current (read only).
+    """
     copymap = _copymap(_plan_units(root, cfg)[0])
-    return _changed(root, store.load(root, cfg), copymap)
+    return _changed(root, store.load(root, cfg) if graph is None else graph, copymap)
 
 
 def pull_original(root, cfg, node_id: str, file: str):

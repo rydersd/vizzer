@@ -7,14 +7,17 @@ are made on one background worker thread, never inside a request.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import queue
 import shutil
+import stat as stat_mod
 import tempfile
 import threading
 import time
 from pathlib import Path
+from collections import namedtuple
 from typing import TYPE_CHECKING, Callable, Dict, Optional, Tuple
 from urllib.parse import SplitResult, parse_qs
 
@@ -144,6 +147,98 @@ _WORKER = _ThumbWorker()
 _SHA_MEMO = {}  # type: Dict[tuple, str]
 
 
+# --------------------------------------------------------------------------- read cache
+
+_FolderRef = namedtuple("_FolderRef", "id folder")
+
+
+class _Entry:
+    """One loaded graph, valid while graph.json keeps its (mtime_ns, size, inode).
+
+    ``graph`` and ``payload`` are shared between requests and are read only.
+    """
+
+    __slots__ = ("key", "revision", "graph", "payload", "folders", "changed")
+
+    def __init__(self, key, graph) -> None:
+        self.key = key
+        self.revision = graph.revision
+        self.graph = graph
+        self.payload = to_dict(graph)
+        self.folders = {nid: node.folder for nid, node in graph.nodes.items()}
+        self.changed = None  # type: Optional[Tuple[tuple, list]]
+
+
+class _GraphCache:
+    """Loaded graphs by store folder; another process rewriting graph.json invalidates by stat.
+
+    The stat is taken before the read, so a rewrite in between can only make an entry
+    look older than its content, never newer. One lock per store makes a burst of
+    requests share a single load.
+    """
+
+    def __init__(self) -> None:
+        self._guard = threading.Lock()
+        self._locks = {}  # type: Dict[str, threading.Lock]
+        self._entries = {}  # type: Dict[str, _Entry]
+
+    @staticmethod
+    def _key(store_path: Path):
+        try:
+            info = os.lstat(store_path / "graph.json")
+        except OSError:
+            return None
+        if not stat_mod.S_ISREG(info.st_mode):
+            return None
+        return (info.st_mtime_ns, info.st_size, info.st_ino)
+
+    def get(self, ctx: ServeRequestContext) -> _Entry:
+        store_path = store.store_dir(ctx.root, ctx.cfg)
+        name = str(store_path)
+        key = self._key(store_path)
+        if key is None:  # no graph yet, or a symlink: let the store answer (and refuse)
+            return _Entry(None, store.load(ctx.root, ctx.cfg))
+        entry = self._entries.get(name)
+        if entry is not None and entry.key == key:
+            return entry
+        with self._guard:
+            lock = self._locks.setdefault(name, threading.Lock())
+        with lock:
+            entry = self._entries.get(name)
+            if entry is not None and entry.key == key:
+                return entry
+            key = self._key(store_path) or key  # newest stat taken before the read
+            entry = _Entry(key, store.load(ctx.root, ctx.cfg))
+            self._entries[name] = entry
+            return entry
+
+    def forget(self, ctx: ServeRequestContext) -> None:
+        self._entries.pop(str(store.store_dir(ctx.root, ctx.cfg)), None)
+
+
+_CACHE = _GraphCache()
+
+
+def _changed(ctx: ServeRequestContext, entry: _Entry) -> list:
+    """``changed_originals``, reused while the graph, the seed settings and the origin files hold still."""
+    stats = []
+    for path in sorted({o.path for n in entry.graph.nodes.values() for o in n.origins}):
+        try:
+            info = os.lstat(ctx.root / path)
+            stats.append((path, info.st_mtime_ns, info.st_size, info.st_ino))
+        except (OSError, ValueError):
+            stats.append((path, None))
+    key = (entry.key, json.dumps(ctx.cfg.get("story_graph.seed", {}), sort_keys=True, default=str),
+           tuple(stats))
+    held = entry.changed
+    if entry.key is not None and held is not None and held[0] == key:
+        return held[1]
+    changed = story_graph_seed.changed_originals(ctx.root, ctx.cfg, graph=entry.graph)
+    if entry.key is not None:
+        entry.changed = (key, changed)
+    return changed
+
+
 # --------------------------------------------------------------------------- helpers
 
 def _query(parsed: SplitResult, allowed: Tuple[str, ...]) -> Dict[str, str]:
@@ -172,11 +267,10 @@ def _clean_name(name: str) -> str:
 def _load_node(ctx: ServeRequestContext, node_id: str):
     if not node_id:
         raise _Refused(400, "id is required")
-    graph = store.load(ctx.root, ctx.cfg)
-    node = graph.nodes.get(node_id)
-    if node is None:
+    folder = _CACHE.get(ctx).folders.get(node_id)
+    if folder is None:
         raise _Refused(404, "node " + repr(node_id) + " does not exist")
-    return node
+    return _FolderRef(node_id, folder)
 
 
 def _confined_file(ctx: ServeRequestContext, node, folder: str, name: str) -> Path:
@@ -258,11 +352,12 @@ def _save_unique(directory: Path, name: str, data: bytes) -> str:
 def _get_graph(ctx: ServeRequestContext, parsed: SplitResult) -> None:
     _query(parsed, ())
     try:
-        graph = store.load(ctx.root, ctx.cfg)
+        entry = _CACHE.get(ctx)
         body = {
-            "graph": to_dict(graph),
-            "summaries": story_graph_summaries.summaries_view(ctx.root, ctx.cfg),
-            "changed": story_graph_seed.changed_originals(ctx.root, ctx.cfg),
+            "graph": entry.payload,
+            "summaries": story_graph_summaries.summaries_view(
+                ctx.root, ctx.cfg, graph=entry.graph),
+            "changed": _changed(ctx, entry),
             "thumb_px": _thumb_px(ctx),
             "csrfToken": ctx.csrf_token,
         }
@@ -408,6 +503,7 @@ def _post_apply(ctx: ServeRequestContext, parsed: SplitResult) -> None:
     with ctx.mutation_guard():
         graph = store.apply(ctx.root, ctx.cfg, body["ops"], actor="owner",
                             expected_revision=body["expected_revision"])
+        _CACHE.forget(ctx)
     ctx.send_json(200, {"graph": to_dict(graph)})
 
 
@@ -417,6 +513,7 @@ def _post_undo(ctx: ServeRequestContext, parsed: SplitResult) -> None:
     with ctx.mutation_guard():
         graph = store.undo(ctx.root, ctx.cfg, actor="owner",
                            expected_revision=body["expected_revision"])
+        _CACHE.forget(ctx)
     ctx.send_json(200, {"graph": to_dict(graph)})
 
 
