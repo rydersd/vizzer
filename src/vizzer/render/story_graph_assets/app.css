@@ -1,0 +1,38 @@
+/* Story graph view. Colours come from the shared Vizzer tokens (dark by default, light via
+   prefers-color-scheme or data-theme), so every --sg-* token below follows the active scheme. */
+:root{
+  --sg-font:system-ui,-apple-system,"Segoe UI",sans-serif;
+  --sg-bg:var(--bg);
+  --sg-card:var(--panel);
+  --sg-card-line:var(--line);
+  --sg-ink:var(--ink);
+  --sg-muted:var(--mut);
+  --sg-frame:var(--bg2);
+  --sg-frame-line:var(--line);
+  --sg-wire:var(--specced);
+  --sg-wire-audience:var(--foundation);
+  --sg-wire-cut:var(--accent);
+  --sg-wire-related:var(--faint);
+  --sg-select:var(--accent);
+  --sg-placeholder:var(--progress-track);
+  --sg-chip:var(--accent);
+  --sg-state-owner-established:var(--ready);
+  --sg-state-proposed:var(--active);
+  --sg-state-historical:var(--parked);
+  --sg-state-open:var(--buggap);
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--sg-bg);color:var(--sg-ink);font:13px/1.4 var(--sg-font)}
+#sg-bar{display:flex;align-items:baseline;gap:16px;padding:8px 16px;border-bottom:1px solid var(--sg-card-line);background:var(--sg-card)}
+#sg-bar h1{margin:0;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#sg-band{font-weight:600;color:var(--sg-select);white-space:nowrap}
+#sg-hint{margin-left:auto;color:var(--sg-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#sg-stage{position:relative;flex:1 1 auto;min-height:0}
+#sg-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none;outline:none}
+#sg-canvas[hidden]{display:none}
+#sg-canvas:active{cursor:grabbing}
+#sg-canvas:focus-visible{outline:2px solid var(--sg-select);outline-offset:-2px}
+#sg-message{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:32px;text-align:center;font-size:15px;color:var(--sg-ink);background:var(--sg-bg);overflow-wrap:anywhere}
+#sg-message[hidden]{display:none}
+#sg-message.error{color:var(--buggap)}

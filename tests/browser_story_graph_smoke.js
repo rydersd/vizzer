@@ -1,0 +1,261 @@
+'use strict';
+// Story graph browser smoke. Usage: node tests/browser_story_graph_smoke.js <chrome> < story-graph.html
+// Serves the rendered page and the Task 7 routes (same shapes as story_graph_http.py) on loopback,
+// drives headless Chrome over CDP, prints one JSON report on stdout. SG_SHOTS=<dir> keeps screenshots.
+const fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), zlib = require('zlib');
+const { spawn } = require('child_process');
+
+const chrome = process.argv[2];
+if (!chrome) { console.error('usage: browser_story_graph_smoke.js <chrome> < page.html'); process.exit(2); }
+const pageHtml = fs.readFileSync(0, 'utf8');
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+const check = (cond, msg) => { if (!cond) throw new Error('ASSERT ' + msg); };
+
+// ---------------------------------------------------------------- fixtures
+function makeGraph(o) {
+  const nodes = {}, links = [], alternates = [], summaries = {};
+  let n = 0, li = 0;
+  const add = (id, level, parent, order, extra) => {
+    nodes[id] = Object.assign({ id, level, title: id, parent, order, state: ['proposed', 'owner-established', 'open', 'historical'][n++ % 4],
+      wiki_state: null, folder: id, lanes: {}, selected: [], origins: [] }, extra || {});
+    summaries[id] = { text: 'First sentence about ' + id + '. Second sentence that keeps going for a little while so it needs wrapping.', stale: n % 7 === 0, pinned: false, kind: 'text' };
+  };
+  for (let m = 0; m < o.m; m++) {
+    const M = 'm' + m; add(M, 'movement', null, m, { title: 'Movement ' + m });
+    for (let s = 0; s < o.s; s++) {
+      const S = M + 's' + s; add(S, 'scene', M, s, { title: 'Scene ' + m + '.' + s + ' with a rather long title that cannot possibly fit on one line of a card' });
+      for (let b = 0; b < o.b; b++) {
+        const B = S + 'b' + b; add(B, 'beat', S, b, { title: b === 0 && !m && !s ? 'Unbreakable_' + 'W'.repeat(120) : 'Beat ' + m + '.' + s + '.' + b });
+        if (b > 0) links.push({ id: 'l' + (li++), source: S + 'b' + (b - 1), target: B, kind: 'causal', label: '' });
+        for (let h = 0; h < o.sh; h++) {
+          const H = B + 'h' + h;
+          add(H, 'shot', B, h, { title: 'Shot ' + h + ' </script><b>', selected: (h === 0 && b === 0) ? ['hero-' + H + '.png'] : [] });
+          for (let a = 0; a < (o.angles || 0); a++) {
+            const A = H + 'a' + a; add(A, 'angle', H, a, { title: 'Angle ' + a });
+            if (a > 0) links.push({ id: 'l' + (li++), source: H + 'a' + (a - 1), target: A, kind: 'cut', label: '' });
+          }
+        }
+      }
+    }
+  }
+  if (o.alt) alternates.push({ id: 'a0001', members: ['m0s0b1', 'm0s0b2'], chosen: 'm0s0b2' });
+  if (o.alt) nodes.m0s0b2.selected = ['pick.png'];
+  return { schema: 1, revision: 'r1', next_id: 9999, nodes, links, alternates, unplaced: [] , _summaries: summaries };
+}
+function payload(g) {
+  const { _summaries, ...graph } = g;
+  return { graph, summaries: _summaries, changed: {}, thumb_px: 64 };
+}
+function png(seed) {
+  const w = 32, h = 32, raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) { raw[y * (w * 3 + 1)] = 0; for (let x = 0; x < w; x++) { const o = y * (w * 3 + 1) + 1 + x * 3; raw[o] = 60 + seed % 150; raw[o + 1] = 90 + (x * 4); raw[o + 2] = 120 + (y * 3); } }
+  const crc = (buf) => { let c, t = png.t || (png.t = Array.from({ length: 256 }, (_, n) => { c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; })); c = 0xffffffff; for (const b of buf) c = t[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const cr = Buffer.alloc(4); cr.writeUInt32BE(crc(td)); return Buffer.concat([len, td, cr]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+function serve(mode, graph) {
+  const log = [], seenThumb = new Set();
+  const server = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x'); log.push(u.pathname + (u.pathname.endsWith('/thumb') ? '?' + u.searchParams.get('name') : ''));
+    const json = (code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(typeof body === 'string' ? body : JSON.stringify(body)); };
+    if (u.pathname === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(pageHtml); }
+    if (u.pathname === '/api/story-graph') {
+      if (mode === 'bad') return json(500, { error: 'story graph could not be loaded: graph.json is corrupt' });
+      if (mode === 'garbled') return json(200, '{"graph": {not json');
+      return json(200, payload(graph));
+    }
+    if (u.pathname === '/api/story-graph/node') {
+      const id = u.searchParams.get('id');
+      return json(200, { id, folders: { story: [], script: [], images: [{ name: 'cand-a.png', kind: 'image', size: 10 }, { name: 'cand-b.png', kind: 'image', size: 10 }], 'vo+sounds': [], notes: [] } });
+    }
+    if (u.pathname === '/api/story-graph/thumb') {
+      const key = u.searchParams.get('id') + '|' + u.searchParams.get('name');
+      if (mode === 'good' && !seenThumb.has(key)) { seenThumb.add(key); res.writeHead(202, { 'content-type': 'image/png' }); return res.end(); }
+      seenThumb.add(key);
+      res.writeHead(200, { 'content-type': 'image/png' }); return res.end(png(key.length * 7));
+    }
+    res.writeHead(404); res.end();
+  });
+  return new Promise((r) => server.listen(0, '127.0.0.1', () => r({ server, log, url: 'http://127.0.0.1:' + server.address().port + '/' })));
+}
+
+// ---------------------------------------------------------------- browser
+(async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vizzer-story-graph-')), profile = path.join(root, 'profile');
+  fs.mkdirSync(profile);
+  const useGroup = process.platform !== 'win32';
+  let browser, socket;
+  const servers = [];
+  const report = {};
+  try {
+    const small = makeGraph({ m: 2, s: 2, b: 3, sh: 2, angles: 2, alt: true });
+    const big = makeGraph({ m: 10, s: 4, b: 5, sh: 6 });
+    const good = await serve('good', small), bad = await serve('bad'), garbled = await serve('garbled'), huge = await serve('big', big);
+    servers.push(good, bad, garbled, huge);
+    browser = spawn(chrome, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
+      '--disable-dev-shm-usage', '--remote-debugging-port=0', '--window-size=1400,900', '--user-data-dir=' + profile, 'about:blank'],
+    { stdio: 'ignore', detached: useGroup });
+    const waitFor = async (fn, label, timeout = 10000) => { const end = Date.now() + timeout; while (Date.now() < end) { try { const v = await fn(); if (v) return v; } catch (_) { /* retry */ } await delay(40); } throw new Error('timed out waiting for ' + label); };
+    const port = await waitFor(() => fs.existsSync(path.join(profile, 'DevToolsActivePort')) && fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0], 'DevTools port', 20000);
+    const target = await waitFor(async () => (await (await fetch('http://127.0.0.1:' + port + '/json/list')).json()).find((t) => t.type === 'page'), 'page target');
+    socket = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((res, rej) => { socket.addEventListener('open', res, { once: true }); socket.addEventListener('error', rej, { once: true }); });
+    let nextId = 0; const pending = new Map();
+    socket.addEventListener('message', (ev) => { const m = JSON.parse(ev.data); const slot = m.id && pending.get(m.id); if (!slot) return; pending.delete(m.id); m.error ? slot.reject(new Error(m.error.message)) : slot.resolve(m.result); });
+    const send = (method, params = {}) => new Promise((resolve, reject) => { const id = ++nextId; pending.set(id, { resolve, reject }); socket.send(JSON.stringify({ id, method, params })); });
+    const evaluate = async (expression) => { const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception ? r.exceptionDetails.exception.description : r.exceptionDetails.text); return r.result.value; };
+    await send('Runtime.enable'); await send('Page.enable');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+    const open = async (srv, ready) => { await send('Page.navigate', { url: srv.url }); await waitFor(() => evaluate("document.readyState==='complete'"), 'load'); if (ready) await waitFor(() => evaluate(ready), 'view ready'); };
+    const shot = async (name) => { if (!process.env.SG_SHOTS) return; const r = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(process.env.SG_SHOTS, name + '.png'), Buffer.from(r.data, 'base64')); };
+    const READY = "!!window.storyGraphView && window.storyGraphView.stats().cards>0";
+    const stats = () => evaluate('JSON.stringify(window.storyGraphView.stats())').then(JSON.parse);
+    const canvasBox = () => evaluate('(()=>{const r=document.querySelector("canvas").getBoundingClientRect();return {x:r.left,y:r.top,w:r.width,h:r.height}})()');
+
+    // ---- 1. small fixture: non-blank canvas, wheel to the shot band, selection, requests
+    await open(good, READY);
+    await waitFor(async () => (await stats()).placeholders !== undefined, 'stats');
+    const nonBlank = await evaluate(`(()=>{const c=document.querySelector('canvas'),x=c.getContext('2d'),d=x.getImageData(0,0,c.width,c.height).data;
+      const bg=[d[0],d[1],d[2],d[3]];let n=0;for(let i=0;i<d.length;i+=4)if(d[i]!==bg[0]||d[i+1]!==bg[1]||d[i+2]!==bg[2])n++;return n;})()`);
+    check(nonBlank > 2000, 'canvas non-blank: ' + nonBlank + ' differing pixels');
+    report.nonBlankPixels = nonBlank;
+    const box = await canvasBox();
+    let st = await stats();
+    check(st.bandName === 'movement', 'starts at the movement band, got ' + st.bandName);
+    check(st.thumbPx === 64, 'thumbPx taken from the route');
+    await shot('01-movements');
+    const bands = [st.bandName];
+    for (let i = 0; i < 4; i++) {
+      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: box.x + 300, y: box.y + 200, deltaX: 0, deltaY: -100 });
+      await delay(120); bands.push((await stats()).bandName);
+    }
+    report.wheelBands = bands;
+    check(bands[4] === 'shot', 'four wheel steps reach the shot band, got ' + bands.join('>'));
+    st = await stats();
+    check(st.cards > 0 && st.frames >= 1, 'shot band has cards and frames');
+
+    // beat band: alternates on lanes, chosen at 2x, thumb requests
+    await evaluate('window.storyGraphView.setBand(2)');
+    const alt = JSON.parse(await evaluate("JSON.stringify([window.storyGraphView.cardInfo('m0s0b1'),window.storyGraphView.cardInfo('m0s0b2')])"));
+    check(alt[1].lane === 0 && alt[1].scale === 2 && alt[0].lane === 1 && alt[0].scale === 1 && alt[0].x === alt[1].x, 'alternates: ' + JSON.stringify(alt));
+    check(alt[1].w > alt[0].w, 'chosen alternate is drawn larger');
+    await shot('02-beats');
+    await evaluate('window.storyGraphView.setBand(3)');
+    await waitFor(async () => (await stats()).thumbsLoaded > 0, 'a thumbnail to load (202 then retry)', 15000);
+    await shot('03-shots');
+    await evaluate('window.storyGraphView.setBand(4)');
+    st = await stats();
+    check(st.wiresByKind.cut >= 1, 'cut links drawn between angles: ' + JSON.stringify(st.wiresByKind));
+    await shot('04-angles');
+
+    // click-select through real input
+    await evaluate('window.storyGraphView.setBand(2)');
+    await evaluate("window.storyGraphView.reveal('m0s0b0')");
+    const rect = JSON.parse(await evaluate("JSON.stringify(window.storyGraphView.cardRect('m0s0b0'))"));
+    check(rect, 'card rect for m0s0b0');
+    const cx = box.x + rect.x + rect.w / 2, cy = box.y + rect.y + rect.h / 2;
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: cx, y: cy, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: cx, y: cy, button: 'left', clickCount: 1 });
+    await delay(80);
+    st = await stats();
+    check(JSON.stringify(st.selected) === '["m0s0b0"]', 'click selects the card: ' + JSON.stringify(st.selected));
+    // drag pans
+    const before = st.cam;
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x + 700, y: box.y + 700, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x + 640, y: box.y + 690, button: 'left' });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x + 640, y: box.y + 690, button: 'left', clickCount: 1 });
+    await delay(80);
+    st = await stats();
+    check(st.cam.x !== before.x || st.cam.y !== before.y, 'drag pans the camera');
+    check(JSON.stringify(st.selected) === '["m0s0b0"]', 'a drag does not change the selection');
+
+    // text never overflows: worst-case strings through the card text wrapper
+    const wrap = await evaluate(`(()=>{const c=document.createElement('canvas').getContext('2d');c.font='12px sans-serif';
+      const cases=['W'.repeat(400),'word '.repeat(80),'\\u4e2d\\u6587'.repeat(60),'a'];const out=[];
+      for(const t of cases){const lines=StoryGraphCanvas.wrapText(c,t,120,2);out.push({n:lines.length,max:Math.max(...lines.map(l=>c.measureText(l).width))});}
+      return out;})()`);
+    for (const w of wrap) check(w.n <= 2 && w.max <= 120.01, 'wrapText overflow ' + JSON.stringify(wrap));
+    report.wrapWorstCase = wrap;
+
+    // DPR awareness
+    await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 2, mobile: false });
+    await delay(250);
+    const dpr = await evaluate('(()=>{const c=document.querySelector("canvas");return {w:c.width,cw:c.clientWidth,dpr:window.devicePixelRatio}})()');
+    check(dpr.dpr === 2 && dpr.w === Math.round(dpr.cw * 2), 'canvas backing store follows DPR: ' + JSON.stringify(dpr));
+    await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+    await delay(250);
+
+    // dark and light both render
+    for (const scheme of ['dark', 'light']) {
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+      await delay(200);
+      const bg = await evaluate('getComputedStyle(document.body).backgroundColor');
+      report['bg_' + scheme] = bg;
+      await shot('05-' + scheme);
+    }
+    check(report.bg_dark !== report.bg_light, 'light and dark differ');
+
+    // only thumb routes are used for images; never an original
+    const paths = good.log.map((p) => p.split('?')[0]);
+    const allowed = new Set(['/', '/api/story-graph', '/api/story-graph/node', '/api/story-graph/thumb', '/favicon.ico']);
+    const stray = paths.filter((p) => !allowed.has(p));
+    check(!stray.length, 'unexpected requests: ' + stray.join(', '));
+    check(paths.includes('/api/story-graph/thumb'), 'thumbnails were requested');
+    const retried = good.log.filter((p) => p.startsWith('/api/story-graph/thumb?'));
+    check(new Set(retried).size < retried.length, 'a 202 thumbnail was retried');
+    report.requests = { total: good.log.length, thumbs: retried.length };
+
+    // ---- 2. corrupt graph: error text in place of the canvas
+    for (const [srv, name] of [[bad, 'bad'], [garbled, 'garbled']]) {
+      await open(srv, "document.body.innerText.length>20");
+      await waitFor(() => evaluate("/corrupt|could not|unreadable|invalid/i.test(document.body.innerText)"), name + ' error text');
+      const msg = await evaluate('document.body.innerText');
+      const canvasShown = await evaluate('(()=>{const c=document.querySelector("canvas");return !!c&&c.offsetParent!==null&&c.getBoundingClientRect().width>0})()');
+      check(!canvasShown, name + ': canvas hidden while the error shows');
+      if (name === 'bad') check(msg.includes('graph.json is corrupt'), 'server message shown verbatim: ' + msg);
+      report['error_' + name] = msg.trim().slice(0, 100);
+    }
+
+    // ---- 3. 300+ node graph: pan / zoom / select <= 60 ms
+    await open(huge, READY);
+    st = await stats();
+    report.bigNodes = Object.keys(big.nodes).length;
+    check(report.bigNodes >= 300, 'at least 300 nodes');
+    const timings = { pan: [], zoomWithinBand: [], zoomAcrossBand: [], select: [] };
+    const frameTime = (js) => evaluate(`(async()=>{const v=window.storyGraphView;const t0=performance.now();${js};const t1=performance.now();
+      await new Promise(r=>requestAnimationFrame(()=>r()));return [t1-t0,performance.now()-t0];})()`);
+    // measure at the beat band (200 cards) and at the shot band (1200 cards)
+    for (const band of [2, 3]) {
+      await evaluate(`window.storyGraphView.setBand(${band})`);
+      for (let i = 0; i < 20; i++) timings.pan.push(await frameTime(`v.panBy(${i % 2 ? -37 : 41},${i % 2 ? 9 : -11})`));
+      for (let i = 0; i < 20; i++) timings.zoomWithinBand.push(await frameTime(`v.zoomBy(${i % 2 ? 0.93 : 1.07},500,300)`));
+      await evaluate(`window.storyGraphView.setBand(${band})`);
+      const s2 = await stats(); const r = JSON.parse(await evaluate("JSON.stringify(window.storyGraphView.cardRect(window.storyGraphView.stats().firstCardId))"));
+      check(r, 'visible first card'); const x = r.x + r.w / 2, y = r.y + r.h / 2;
+      for (let i = 0; i < 20; i++) timings.select.push(await frameTime(`v.selectAt(${x},${y})`));
+    }
+    for (let i = 0; i < 6; i++) { // cross bands in both directions at the busiest band boundary
+      await evaluate('window.storyGraphView.setBand(2)');
+      timings.zoomAcrossBand.push(await frameTime('v.zoomBy(2.4,500,300)'));
+      timings.zoomAcrossBand.push(await frameTime('v.zoomBy(1/2.4,500,300)'));
+    }
+    const summarize = (a) => { const sync = a.map((x) => x[0]).sort((p, q) => p - q), frame = a.map((x) => x[1]).sort((p, q) => p - q);
+      const f = (v) => +v.toFixed(2); return { n: a.length, syncMedian: f(sync[sync.length >> 1]), syncMax: f(sync[sync.length - 1]), frameMedian: f(frame[frame.length >> 1]), frameMax: f(frame[frame.length - 1]) }; };
+    report.timings = Object.fromEntries(Object.entries(timings).map(([k, v]) => [k, summarize(v)]));
+    for (const [k, v] of Object.entries(report.timings)) check(v.frameMax <= 60 && v.syncMax <= 60, k + ' exceeds 60 ms: ' + JSON.stringify(v));
+    const bigStray = huge.log.map((p) => p.split('?')[0]).filter((p) => !allowed.has(p));
+    check(!bigStray.length, 'big graph made unexpected requests: ' + bigStray.slice(0, 3).join(', '));
+    await shot('06-big');
+    process.stdout.write(JSON.stringify(report, null, 1) + '\n');
+  } finally {
+    if (socket) socket.close();
+    for (const s of servers) s.server.close();
+    if (browser) {
+      const sig = (s) => { try { useGroup ? process.kill(-browser.pid, s) : browser.kill(s); } catch (_) { /* gone */ } };
+      sig('SIGTERM'); await delay(800); sig('SIGKILL');
+    }
+    for (let i = 0; i < 20; i++) { try { fs.rmSync(root, { recursive: true, force: true }); break; } catch (_) { await delay(150); } }
+  }
+})().then(() => process.exit(0)).catch((e) => { console.error(e && e.stack || e); process.exit(1); });

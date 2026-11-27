@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>__TITLE__ · Story graph</title>
+<style>__VIZZER_TOKENS__
+__APP_CSS__</style>
+</head>
+<body>
+<header id="sg-bar">
+  <h1 id="sg-title"></h1>
+  <span id="sg-band" aria-live="polite"></span>
+  <span id="sg-hint">Scroll to zoom · drag to pan · click a card to select</span>
+</header>
+<main id="sg-stage">
+  <canvas id="sg-canvas" tabindex="0" role="application" aria-label="Story graph timeline"></canvas>
+  <div id="sg-message" role="alert" hidden></div>
+</main>
+<script type="application/json" id="story-graph-boot">__DATA__</script>
+<script>__LAYOUT_JS__</script>
+<script>__CANVAS_JS__</script>
+<script>__BOOT_JS__</script>
+</body>
+</html>

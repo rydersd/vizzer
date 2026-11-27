@@ -51,7 +51,7 @@ from .discussion_queue import (
 from .model import Graph, owner_question_fingerprint
 from .progress_history import ProgressHistory, prepare_progress_history
 from .reconcile import build_graph
-from .render import render_all
+from .render import render_all, story_graph as story_graph_render
 from .render.velocity import stage_merge_ledger
 from .planning import (
     PlanningError, StaleRevisionError, analyze_change, apply_change,
@@ -1705,7 +1705,14 @@ def _render_graph(cfg: Config, graph: Graph, root: Path, only_value: str | None,
     if only_value is not None:
         only = {name.strip() for name in only_value.split(",") if name.strip()}
     try:
-        rendered = render_all(graph, cfg, root, only=only)
+        # story_graph renders from the served routes, not from the work graph, so it is
+        # selected here beside developer_flow rather than through RENDERERS.
+        rendered = render_all(
+            graph, cfg, root,
+            only=None if only is None else only - {"story_graph"},
+        )
+        if only is None or "story_graph" in only:
+            rendered.update(story_graph_render.render(cfg, root))
     except Exception as exc:
         print(f"{command}: {exc}")
         return 2
