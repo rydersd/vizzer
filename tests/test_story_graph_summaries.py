@@ -127,11 +127,47 @@ def test_abbreviations_are_not_sentence_ends():
     assert sm.sentence_count("Lamps, ropes, etc. were left behind.") == 1
     assert sm.sentence_count("The U.S. Army arrived. J. R. Smith waved.") == 2
     assert sm.sentence_count("One. Two! Three?") == 3
-    assert sm.sentence_count("Wait... what? Yes.") == 3
+    assert sm.sentence_count("Wait... what? Yes.") == 2
     assert sm.sentence_count('She said "no." Then left.') == 2
     assert sm.sentence_count("No terminal stop") == 1
     assert sm.sentence_count("Version 3.5 shipped. Done.") == 2
     assert sm.sentence_count("") == 0
+
+
+def test_more_abbreviations_and_ellipsis():
+    for text in ("Acme Inc. hires her. She quits.", "He is called Lt. Hale. She trusts him.",
+                 "Wait... then go. Done."):
+        assert sm.sentence_count(text) == 2, text
+    assert sm.sentence_count("Arrives at 9 a.m. Leaves at 5 p.m.") == 1
+    assert sm.sentence_count("Mara finds the key, e.g. in the drawer, and leaves.") == 1
+    assert sm.sentence_count("Gen. Ito and Capt. Ray met Sgt. Poe at Mt. Hale.") == 1
+    assert sm.sentence_count("Room No. 5 is locked.") == 1
+    assert sm.sentence_count("It was late... and dark. Done.") == 2
+    assert sm.sentence_count('"Run!" Mara shouts.') == 2
+
+
+def test_lone_surrogate_rejects_that_record_only(tmp_path):
+    root, cfg = _beat(tmp_path)
+    store.apply(root, cfg, [_add("beat", "Second", "n0002")], actor="agent")
+    _put(root, cfg, "n0003", "story", "a.md", _long())
+    _put(root, cfg, "n0004", "story", "a.md", _long("torch"))
+    bad = _record(root, cfg, "n0003", "Bad \ud800 text.")
+    bad_model = {**_record(root, cfg, "n0004"), "model": "m\ud800"}
+    good = _record(root, cfg, "n0004")
+    rejected = sm.write(root, cfg, [bad, bad_model, good])
+    assert [r["node_id"] for r in rejected] == ["n0003", "n0004"]
+    assert all("UTF-8" in r["reason"] for r in rejected)
+    assert set(sm.summaries_view(root, cfg)) == {"n0004"}
+
+
+def test_duplicate_node_in_batch_is_rejected(tmp_path):
+    root, cfg = _beat(tmp_path)
+    _put(root, cfg, "n0003", "story", "a.md", _long())
+    first = _record(root, cfg, "n0003", "First.")
+    second = _record(root, cfg, "n0003", "Second.")
+    rejected = sm.write(root, cfg, [first, second])
+    assert [(r["node_id"], r["reason"]) for r in rejected] == [("n0003", "duplicate node in this batch")]
+    assert sm.summaries_view(root, cfg)["n0003"]["text"] == "First."
 
 
 def test_abbreviation_summary_is_accepted_by_write(tmp_path):
@@ -318,6 +354,26 @@ def test_install_note_only_when_story_graph_is_configured(tmp_path):
     text = doc.read_text()
     assert text.count("story summaries pending") == 1 and text.count("vizzer:begin") == 1
     assert "story summaries write --file" in text
-    (target / "vizzer" / "vizzer.toml").write_text("")
+    for body in ("", '[story_graph]\nstore = ""\n'):
+        (target / "vizzer" / "vizzer.toml").write_text(body)
+        install._upsert_managed_block(doc, target)
+        assert "story summaries" not in doc.read_text()
+    (target / "vizzer" / "vizzer.toml").write_text('story_graph.store = "x"\n')
     install._upsert_managed_block(doc, target)
-    assert "story summaries" not in doc.read_text()
+    # the bundled TOML subset does not read dotted keys, so story mode is not enabled either
+    assert "story summaries pending" not in doc.read_text()
+
+
+def test_cli_surrogate_summary_does_not_trace_back(tmp_path):
+    repo = tmp_path / "proj"
+    shutil.copytree(FIXTURE, repo)
+    toml = repo / "vizzer" / "vizzer.toml"
+    toml.write_text(toml.read_text() + f'\n[story_graph]\nstore = "{STORE}"\n')
+    cfg = Config.load(repo)
+    store.apply(repo, cfg, [_add("movement", "Act One")], actor="agent")
+    _put(repo, cfg, "n0001", "story", "a.md", _long())
+    record = _record(repo, cfg, "n0001", "Bad \ud800 text.")
+    request = tmp_path / "r.json"
+    request.write_text(json.dumps([record]))      # json.dumps escapes the surrogate
+    code, out, err = _run("story", "summaries", "write", "--root", str(repo), "--file", str(request))
+    assert code == 2 and "UTF-8" in out and "Traceback" not in out + err

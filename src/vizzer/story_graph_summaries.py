@@ -32,7 +32,9 @@ _TEXT_FOLDERS = ("story", "script")
 _PROMPT_FOLDER = "images"
 _PROMPT_SUFFIXES = (".md", ".txt")
 _ROLLUP_LEVELS = ("movement", "scene")
-_ABBREVIATIONS = frozenset({"mr", "mrs", "ms", "dr", "st", "vs", "etc", "u.s"})
+_ABBREVIATIONS = frozenset({
+    "mr", "mrs", "ms", "dr", "st", "vs", "etc", "u.s", "e.g", "i.e", "inc", "ltd", "co",
+    "lt", "capt", "gen", "col", "sgt", "mt", "jr", "sr", "no", "a.m", "p.m"})
 _END_RE = re.compile(r"[.!?]+[\"')\]”’]*(?=\s|\Z)")
 _WORD_BEFORE_RE = re.compile(r"([A-Za-z][A-Za-z.]*)\Z")
 
@@ -106,10 +108,16 @@ def sentence_count(text: str) -> int:
     count = 0
     start = 0
     for match in _END_RE.finditer(text):
+        if match.group().count(".") >= 2 or "\u2026" in match.group():
+            following = text[match.end():].lstrip()
+            if following[:1].islower():
+                continue          # an ellipsis before a lowercase word is not an end
         if match.group().startswith(".") and match.group().count(".") == 1:
             word = _WORD_BEFORE_RE.search(text[:match.start()])
             if word:
                 token = word.group(1)
+                if token.lower() == "no" and not text[match.end():].lstrip()[:1].isdigit():
+                    token = ""    # "No. 5" is an abbreviation; 'said "no." Then' is not
                 if token.lower() in _ABBREVIATIONS or (len(token) == 1 and token.isupper()):
                     continue
         if text[start:match.start()].strip():
@@ -217,6 +225,14 @@ def pending(root, cfg) -> list:
     return out
 
 
+def _encodable(value) -> bool:
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _check(record, graph, plans, summaries):
     """None when the record is valid, else the reason it is rejected."""
     if not isinstance(record, dict):
@@ -231,6 +247,9 @@ def _check(record, graph, plans, summaries):
     if not isinstance(summary, str) or not summary.strip():
         return "summary is empty"
     summary = summary.strip()
+    if not _encodable(summary) or not _encodable(record.get("model") or "") \
+            or not _encodable(str(record.get("text_sha256"))):
+        return "summary or model is not valid UTF-8"
     if len(summary) > MAX_SUMMARY:
         return f"summary is {len(summary)} characters; the limit is {MAX_SUMMARY}"
     sentences = sentence_count(summary)
@@ -257,8 +276,13 @@ def write(root, cfg, records) -> list:
         summaries = data["summaries"]
         plans = _plans(root, cfg, graph, summaries)
         stored_any = False
+        seen = set()
         for record in records:
             reason = _check(record, graph, plans, summaries)
+            if not reason and record["node_id"] in seen:
+                reason = "duplicate node in this batch"
+            if not reason:
+                seen.add(record["node_id"])
             if reason:
                 rejected.append({"node_id": record.get("node_id") if isinstance(record, dict) else None,
                                  "reason": reason})
@@ -280,6 +304,8 @@ def pin(root, cfg, node_id: str, summary: str) -> None:
     if not isinstance(summary, str) or not summary.strip():
         raise StoryGraphError("summary is empty")
     summary = summary.strip()
+    if not _encodable(summary):
+        raise StoryGraphError("summary is not valid UTF-8")
     if len(summary) > MAX_SUMMARY:
         raise StoryGraphError(f"summary is {len(summary)} characters; the limit is {MAX_SUMMARY}")
     if not store.store_dir(root, cfg).exists():

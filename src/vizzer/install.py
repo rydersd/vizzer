@@ -678,13 +678,15 @@ def _harness_docs(target: Path, harness: str) -> list[Path]:
 
 
 def _story_graph_configured(target: Path | None) -> bool:
+    """True when ``<target>/vizzer/vizzer.toml`` enables the story graph (Config + story_graph_store.enabled)."""
     if target is None:
         return False
+    from .config import Config, ConfigError
+    from .story_graph_store import enabled
     try:
-        text = (Path(target) / "vizzer" / "vizzer.toml").read_text(encoding="utf-8")
-    except (OSError, UnicodeError):
+        return enabled(Config.load(Path(target)))
+    except (ConfigError, OSError, UnicodeError):
         return False
-    return re.search(r"^\s*\[story_graph\]", text, re.MULTILINE) is not None
 
 
 def _upsert_managed_block(path: Path, target: Path | None = None) -> None:
