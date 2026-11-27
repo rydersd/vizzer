@@ -44,7 +44,8 @@ function makeGraph(o) {
 }
 function payload(g) {
   const { _summaries, ...graph } = g;
-  return { graph, summaries: _summaries, changed: {}, thumb_px: 64, csrfToken: 'mock-token' };
+  return { graph, summaries: _summaries, changed: {}, thumb_px: 64, csrfToken: 'mock-token',
+    changed: [{ node: 'm0s0b0', file: 'story/a.md', path: 'wiki/a.md' }] };
 }
 function png(seed) {
   const w = 32, h = 32, raw = Buffer.alloc((w * 3 + 1) * h);
@@ -56,10 +57,22 @@ function png(seed) {
 }
 
 function serve(mode, graph) {
-  const log = [], seenThumb = new Set();
+  const log = [], seenThumb = new Set(), posts = [];
+  let pulls = 0;
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x'); log.push(u.pathname + (u.pathname.endsWith('/thumb') ? '?' + u.searchParams.get('name') : ''));
     const json = (code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(typeof body === 'string' ? body : JSON.stringify(body)); };
+    if (req.method === 'POST') {
+      let raw = ''; req.on('data', (c) => { raw += c; });
+      req.on('end', () => {
+        if (req.headers['x-vizzer-csrf'] !== 'mock-token') return json(403, { error: 'same-origin CSRF check failed' });
+        const body = raw ? JSON.parse(raw) : {}; posts.push({ path: u.pathname, body });
+        if (u.pathname === '/api/story-graph/pull-original') return json(200, pulls++ ? { file: null, unchanged: true } : { file: 'story/a.updated-2026-11-27.md' });
+        if (u.pathname === '/api/story-graph/pin-summary') return json(200, { id: body.id, pinned: true });
+        return json(404, { error: 'not in the mock' });
+      });
+      return;
+    }
     if (u.pathname === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(pageHtml); }
     if (u.pathname === '/api/story-graph') {
       if (mode === 'bad') return json(500, { error: 'story graph could not be loaded: graph.json is corrupt' });
@@ -79,7 +92,7 @@ function serve(mode, graph) {
     }
     res.writeHead(404); res.end();
   });
-  return new Promise((r) => server.listen(0, '127.0.0.1', () => r({ server, log, url: 'http://127.0.0.1:' + server.address().port + '/' })));
+  return new Promise((r) => server.listen(0, '127.0.0.1', () => r({ server, log, posts, url: 'http://127.0.0.1:' + server.address().port + '/' })));
 }
 
 // ---------------------------------------------------------------- browser
@@ -200,7 +213,7 @@ function serve(mode, graph) {
 
     // only thumb routes are used for images; never an original
     const paths = good.log.map((p) => p.split('?')[0]);
-    const allowed = new Set(['/', '/api/story-graph', '/api/story-graph/node', '/api/story-graph/thumb', '/favicon.ico']);
+    const allowed = new Set(['/', '/api/story-graph', '/api/story-graph/node', '/api/story-graph/thumb', '/api/story-graph/pull-original', '/api/story-graph/pin-summary', '/favicon.ico']);
     const stray = paths.filter((p) => !allowed.has(p));
     check(!stray.length, 'unexpected requests: ' + stray.join(', '));
     check(paths.includes('/api/story-graph/thumb'), 'thumbnails were requested');
@@ -216,7 +229,27 @@ function serve(mode, graph) {
     check(/did not provide an edit token/.test(await evaluate("document.getElementById('sg-notice').innerText")), 'no-token notice text');
     check(await evaluate("document.getElementById('sg-add').disabled && document.getElementById('sg-undo').disabled"), 'read-only: edit buttons disabled');
     check(notoken.log.every((p) => !p.includes('area-chat')), 'no area-chat fallback request');
+    // read-only page: the sidebar shows the node but its actions are disabled
+    await evaluate("window.storyGraphView.setSelection(['m0s0b0'])");
+    await waitFor(() => evaluate("document.querySelectorAll('#sg-side .sg-panel').length===5"), 'sidebar panels (read-only)');
+    check(await evaluate("[...document.querySelectorAll('#sg-side button')].filter(b=>/Pull in|Edit summary|Select/.test(b.innerText)).every(b=>b.disabled) && document.querySelector('#sg-side select').disabled"), 'read-only: sidebar actions are disabled');
     await open(good, READY);
+
+    // ---- 1c. original changed: flag, Pull in (token sent), unchanged answer, pin summary
+    await evaluate("window.storyGraphView.setSelection(['m0s0b0'])");
+    await waitFor(() => evaluate("document.querySelectorAll('#sg-side .sg-panel').length===5"), 'sidebar panels');
+    check(/Original changed: story\/a\.md/.test(await evaluate("document.querySelector('#sg-side .sg-changed').innerText")), 'original-changed flag shown');
+    await evaluate("document.querySelector('#sg-side .sg-changed button').click()");
+    await waitFor(() => evaluate("/Pulled in story\\/a\\.updated/.test(document.getElementById('sg-notice').innerText)"), 'pull notice');
+    await evaluate("document.querySelector('#sg-side .sg-changed button').click()");
+    await waitFor(() => evaluate("/has not changed/.test(document.getElementById('sg-notice').innerText)"), 'unchanged notice');
+    check(JSON.stringify(good.posts.filter((p) => p.path.endsWith('pull-original')).map((p) => p.body)) === JSON.stringify([{ id: 'm0s0b0', file: 'story/a.md' }, { id: 'm0s0b0', file: 'story/a.md' }]), 'pull-original bodies: ' + JSON.stringify(good.posts));
+    await evaluate("[...document.querySelectorAll('#sg-side .sg-summary button')].find(b=>/Edit summary/.test(b.innerText)).click()");
+    await evaluate("document.querySelector('#sg-side textarea.sg-summary-edit').value='Mine </script>';document.querySelector('#sg-side textarea.sg-summary-edit').dispatchEvent(new Event('input',{bubbles:true}))");
+    await evaluate("[...document.querySelectorAll('#sg-side .sg-summary button')].find(b=>/Pin summary/.test(b.innerText)).click()");
+    await waitFor(() => evaluate("/pinned/.test(document.querySelector('#sg-side .sg-summary-head').innerText)"), 'pinned mark');
+    check(good.posts.some((p) => p.path.endsWith('pin-summary') && p.body.summary === 'Mine </script>' && p.body.id === 'm0s0b0'), 'pin-summary body');
+    await evaluate("window.storyGraphView.setSelection([])");
 
     // ---- 2. corrupt graph: error text in place of the canvas
     for (const [srv, name] of [[bad, 'bad'], [garbled, 'garbled']]) {

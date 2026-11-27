@@ -32,7 +32,7 @@ def test_render_inlines_assets_and_escapes_json(tmp_path):
     out = story_graph.render(_cfg(name=hostile), tmp_path)
     assert list(out) == ["story-graph.html"]
     page = out["story-graph.html"]
-    for name in ("layout.js", "edit.js", "canvas.js", "boot.js", "app.css"):
+    for name in ("layout.js", "edit.js", "sidebar.js", "canvas.js", "boot.js", "app.css"):
         assert (ASSETS / name).read_text(encoding="utf-8").strip() in page, name
     assert (ROOT / "src/vizzer/render/constellation/tokens.css").read_text(
         encoding="utf-8").strip() in page
@@ -43,7 +43,7 @@ def test_render_inlines_assets_and_escapes_json(tmp_path):
     boot = re.search(r'<script type="application/json" id="story-graph-boot">(.*?)</script>', page, re.S)
     assert boot, "bootstrap JSON block missing"
     assert json.loads(boot.group(1))["title"] == hostile
-    assert page.count("</script>") == 5  # bootstrap JSON, layout, edit, canvas, boot: nothing in the data closes one early
+    assert page.count("</script>") == 6  # bootstrap JSON, layout, edit, sidebar, canvas, boot: nothing in the data closes one early
 
 
 def test_page_has_no_external_resources(tmp_path):
@@ -131,6 +131,7 @@ def test_story_graph_edit_browser_smoke(tmp_path, make_repo):
         add("b1", "beat", "Door", "@s1"), add("b2", "beat", "Hall", "@s1"), add("b3", "beat", "Stairs", "@s1"),
         add("b4", "beat", "Window", "@s2"),
         add("h1", "shot", "Wide", "@b1"),
+        {"op": "set_wiki_state", "id": "@b1", "wiki_state": "owner-established"},
     ], actor="agent")
     assert main(["render", "--root", str(repo)]) == 0
     assert (repo / "vizzer/views/story-graph.html").is_file()
@@ -142,7 +143,7 @@ def test_story_graph_edit_browser_smoke(tmp_path, make_repo):
         env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
         done = subprocess.run(
             [shutil.which("node") or "node", str(ROOT / "tests/browser_story_graph_edit_smoke.js"), CHROME,
-             f"http://{host}:{port}/", sys.executable, str(repo)],
+             f"http://{host}:{port}/", sys.executable, str(repo), "Edit Story - viz"],
             capture_output=True, text=True, timeout=240, cwd=str(ROOT), env=env)
         assert done.returncode == 0, done.stdout + done.stderr
         print(done.stdout)

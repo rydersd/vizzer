@@ -13,7 +13,7 @@
   var btn = { order: $('sg-order'), add: $('sg-add'), del: $('sg-delete'), group: $('sg-group'), choose: $('sg-choose'), undo: $('sg-undo') };
   $('sg-title').textContent = boot.title || 'Story graph';
 
-  var lastPayload = null, busy = false, token = null, noToken = false, selection = [], order = 'causal', timings = [];
+  var sidebar = null, lastPayload = null, busy = false, token = null, noToken = false, selection = [], order = 'causal', timings = [], sideTimings = [];
 
   function show(text, isError) {
     message.textContent = text;
@@ -27,7 +27,7 @@
   var view = window.StoryGraphCanvas.create(canvas, {
     api: api,
     onBand: function (name) { bandLabel.textContent = cap(name); closeRename(); },
-    onSelect: function (ids) { selection = ids; updateTools(); },
+    onSelect: function (ids) { selection = ids; updateTools(); if (sidebar) sidebar.show(ids); },
   });
   window.storyGraphView = view;
 
@@ -68,6 +68,7 @@
     bandLabel.textContent = cap(s.bandName);
     view.drawNow();
     updateTools();
+    if (sidebar) sidebar.update();
     return true;
   }
 
@@ -305,7 +306,41 @@
     document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
   });
 
-  window.storyGraphBoot = { load: load, api: api, timings: timings,
+  // ---------------------------------------------------------------- sidebar and file drops
+  function record(kind, t0) { var ms = +(performance.now() - t0).toFixed(2); sideTimings.push({ kind: kind, ok: true, localMs: ms, totalMs: ms }); }
+  function upload(url, file) {
+    if (!token) return Promise.reject(new Error('the server did not provide an edit token'));
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Vizzer-CSRF': token }, body: file }).then(function (res) {
+      return res.text().then(function (text) {
+        var parsed = null; try { parsed = JSON.parse(text); } catch (_) { /* not JSON */ }
+        return { status: res.status, body: parsed };
+      });
+    });
+  }
+  sidebar = window.StoryGraphSidebar.create({
+    api: api, el: $('sg-side'),
+    getGraph: currentGraph,
+    getSummaries: function () { return (lastPayload && lastPayload.summaries) || {}; },
+    getChanged: function () { return lastPayload && lastPayload.changed; },
+    thumbPx: function () { return (lastPayload && lastPayload.thumb_px) || 64; },
+    canEdit: function () { return !noToken; },
+    apply: apply, post: post, upload: upload, say: say, reload: load, record: record,
+    refreshCanvas: function () { view.drawNow(); },
+  });
+  // Dropping image files on a card uploads them into that node's images folder, like dropping them on the panel.
+  canvas.addEventListener('dragover', function (ev) {
+    if (ev.dataTransfer && Array.prototype.indexOf.call(ev.dataTransfer.types || [], 'Files') >= 0) ev.preventDefault();
+  });
+  canvas.addEventListener('drop', function (ev) {
+    if (!ev.dataTransfer || !ev.dataTransfer.files || !ev.dataTransfer.files.length) return;
+    ev.preventDefault();
+    var r = canvas.getBoundingClientRect(), id = view.hitAt(ev.clientX - r.left, ev.clientY - r.top);
+    if (!id) { say('Drop the image onto a card to add it to that node.'); return; }
+    if (noToken) { say('The server did not provide an edit token; the graph is read-only.', { error: true }); return; }
+    sidebar.uploadFiles(id, ev.dataTransfer.files);
+  });
+
+  window.storyGraphBoot = { sidebar: function () { return sidebar; }, sideTimings: sideTimings, load: load, api: api, timings: timings,
     revision: function () { var g = view.getGraph(); return g ? g.revision : null; } };
   load();
 })();

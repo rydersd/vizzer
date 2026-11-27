@@ -1,14 +1,14 @@
 'use strict';
 // Story graph editing smoke against a REAL Vizzer server (started by tests/test_render_story_graph.py).
-// Usage: node tests/browser_story_graph_edit_smoke.js <chrome> <base-url> <python> <project-root>
+// Usage: node tests/browser_story_graph_edit_smoke.js <chrome> <base-url> <python> <project-root> <store-folder>
 // Drives headless Chrome over CDP with real mouse and key events; every change is checked on the server's
 // own graph. Prints one JSON report (timings included) on stdout. PYTHONPATH must make `vizzer` importable
 // (the 409 step runs the real CLI as another writer).
 const fs = require('fs'), os = require('os'), path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
-const [chrome, base, python, projectRoot] = process.argv.slice(2);
-if (!chrome || !base || !python || !projectRoot) { console.error('usage: <chrome> <base-url> <python> <project-root>'); process.exit(2); }
+const [chrome, base, python, projectRoot, storeName] = process.argv.slice(2);
+if (!chrome || !base || !python || !projectRoot || !storeName) { console.error('usage: <chrome> <base-url> <python> <project-root> <store-folder>'); process.exit(2); }
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 const check = (cond, msg) => { if (!cond) throw new Error('ASSERT ' + msg); };
 const HOSTILE = '<img src=x onerror="window.__pwned=1">&amp; "q" </script>';
@@ -45,7 +45,7 @@ const HOSTILE = '<img src=x onerror="window.__pwned=1">&amp; "q" </script>';
     const afterEdit = async (n, label) => { await waitFor(async () => (await nTimings()) > n, label + ' to finish'); const t = await lastTiming(); report.timings[t.kind] = report.timings[t.kind] || []; report.timings[t.kind].push(t); return t; };
     const box = () => evaluate('(()=>{const r=document.querySelector("canvas").getBoundingClientRect();return {x:r.left,y:r.top,w:r.width,h:r.height}})()');
     const idOf = async (title) => evaluate(`(()=>{const g=window.storyGraphView.getGraph();return Object.values(g.nodes).find(n=>n.title===${JSON.stringify(title)}).id})()`);
-    const rectOf = async (id) => { const r = JSON.parse(await evaluate(`JSON.stringify(window.storyGraphView.cardRect(${JSON.stringify(id)}))`)); const b = await box(); return r && { x: b.x + r.x, y: b.y + r.y, w: r.w, h: r.h }; };
+    const rectOf = async (id) => { await evaluate(`window.storyGraphView.reveal(${JSON.stringify(id)})`); const r = JSON.parse(await evaluate(`JSON.stringify(window.storyGraphView.cardRect(${JSON.stringify(id)}))`)); const b = await box(); return r && { x: b.x + r.x, y: b.y + r.y, w: r.w, h: r.h }; };
     const titlePoint = async (id) => { const t = JSON.parse(await evaluate(`JSON.stringify(window.storyGraphView.titleRect(${JSON.stringify(id)}))`)); const b = await box(); return { x: b.x + t.x + 20, y: b.y + t.y + t.h / 2 }; };
     const mouse = (type, x, y, extra) => send('Input.dispatchMouseEvent', Object.assign({ type, x, y, button: 'left', clickCount: 1 }, extra || {}));
     const click = async (x, y, extra) => { await mouse('mousePressed', x, y, extra); await mouse('mouseReleased', x, y, extra); };
@@ -293,6 +293,138 @@ const HOSTILE = '<img src=x onerror="window.__pwned=1">&amp; "q" </script>';
     const m0 = await rectOf(ids[2]);
     await drag(b.x + 4, m0.y - 30, m0.x + m0.w + 20, m0.y + m0.h + 30, { modifiers: 8 });
     check((await evaluate('window.storyGraphView.stats().selected.length')) >= 2, 'shift-drag rectangle selects several cards');
+
+    // ------------------------------------------------------------ 5b. sidebar: panels, notes, images, sounds, wiki says, summary
+    const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const folderOf = (id, sub) => path.join(projectRoot, storeName, g.nodes[id].folder, sub);
+    g = await server();
+    const door5 = Object.values(g.nodes).find((x) => x.title === 'Door').id;
+    const wide = Object.values(g.nodes).find((x) => x.title === 'Wide').id;
+    // files placed by hand, as the owner would in Finder
+    fs.writeFileSync(path.join(folderOf(wide, 'images'), 'prompt.txt'), 'wide shot of a door <img src=x onerror="window.__pwned=1">');
+    fs.writeFileSync(path.join(folderOf(wide, 'story'), 'big.md'), 'x'.repeat(300000));
+    fs.writeFileSync(path.join(folderOf(wide, 'story'), '<i>odd & name.md'), 'Text with <script>window.__pwned=2</script> inside');
+    fs.writeFileSync(path.join(folderOf(wide, 'vo+sounds'), 'line.wav'), Buffer.from('RIFF....WAVEfmt '));
+    fs.writeFileSync(path.join(folderOf(wide, 'vo+sounds'), 'mix.bin'), Buffer.alloc(2048));
+    await setBand(3);
+    const sideOpen = () => evaluate("document.getElementById('sg-side').hidden");
+    await select();
+    check(await sideOpen(), 'the sidebar is closed with nothing selected');
+    await select(wide);
+    await waitFor(() => evaluate(`document.querySelectorAll('#sg-side .sg-node[data-id="${wide}"] .sg-panel').length===5`), 'five panels');
+    const heads = JSON.parse(await evaluate(`JSON.stringify([...document.querySelectorAll('#sg-side .sg-node[data-id="${wide}"] .sg-panel h3')].map(h=>h.textContent))`));
+    check(['Story', 'Script', 'Images', 'Voice-over and sounds', 'Notes'].every((t, i) => heads[i].startsWith(t)), 'five headings in order: ' + heads);
+    check(await evaluate("document.querySelector('#sg-side .sg-node h2').textContent.startsWith('Wide')"), 'the node title heads the sidebar');
+    check(!(await sideOpen()), 'the sidebar opens on selection');
+    // text is shown as text; oversize is listed with an open link; weird names are data
+    check(await evaluate("document.querySelectorAll('#sg-side [data-folder=story] pre').length===1"), 'one text file shown, the oversize one is not inlined');
+    check(await evaluate("/big\\.md/.test(document.querySelector('#sg-side [data-folder=story]').innerText) && /too large/.test(document.querySelector('#sg-side [data-folder=story]').innerText)"), 'oversize file listed by name and size');
+    check(await evaluate("[...document.querySelectorAll('#sg-side [data-folder=story] a.sg-open')].every(a=>a.href.includes('/api/story-graph/file?id=')&&a.href.includes('folder=story'))"), 'open links go through /file');
+    check(await evaluate("window.__pwned===undefined && !document.querySelector('#sg-side i') && !document.querySelector('#sg-side script')"), 'file text and names never become markup');
+    const open1 = await evaluate("fetch(document.querySelector('#sg-side [data-folder=story] a.sg-open').href).then(r=>r.status)");
+    check(open1 === 200, 'the open link serves the file: ' + open1);
+    // prompt listed as a prompt, not an image
+    check(await evaluate("/prompt\\.txt · prompt/.test(document.querySelector('#sg-side [data-folder=images]').innerText) && document.querySelectorAll('#sg-side [data-folder=images] figure').length===0"), 'prompt.txt listed as a prompt');
+    // sounds: audio control for the playable file (folder name with +), by name and size for the rest
+    const audioSrc = await evaluate("(document.querySelector('#sg-side [data-folder=\"vo+sounds\"] audio')||{}).src||''");
+    check(/folder=vo%2Bsounds/.test(audioSrc), 'audio element reads vo+sounds as vo%2Bsounds: ' + audioSrc);
+    check((await evaluate("fetch('" + audioSrc + "').then(r=>r.status)")) === 200, 'the audio file is reachable');
+    check(await evaluate("document.querySelectorAll('#sg-side [data-folder=\"vo+sounds\"] audio').length===1 && /mix\\.bin/.test(document.querySelector('#sg-side [data-folder=\"vo+sounds\"]').innerText)"), 'the unplayable file has no audio control');
+    // upload through the file input
+    fs.writeFileSync(path.join(root, 'one.png'), PNG); fs.writeFileSync(path.join(root, 'two.png'), PNG);
+    const doc = await send('DOM.getDocument', { depth: 0 });
+    const inp = await send('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '#sg-side [data-folder=images] input.sg-pick' });
+    await send('DOM.setFileInputFiles', { nodeId: inp.nodeId, files: [path.join(root, 'one.png'), path.join(root, 'two.png')] });
+    await waitFor(() => evaluate("document.querySelectorAll('#sg-side [data-folder=images] figure').length===2"), 'two uploaded images in the grid');
+    check(fs.existsSync(path.join(folderOf(wide, 'images'), 'one.png')) && fs.existsSync(path.join(folderOf(wide, 'images'), 'two.png')), 'uploads landed in images/');
+    // a drop on the panel and a drop on the canvas card both upload
+    await evaluate(`(()=>{const b=atob('${PNG.toString('base64')}');const u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);
+      const dt=new DataTransfer();dt.items.add(new File([u],'dropped.png',{type:'image/png'}));
+      document.querySelector('#sg-side [data-folder=images] .sg-drop').dispatchEvent(new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true}));0})()`);
+    await waitFor(() => evaluate("document.querySelectorAll('#sg-side [data-folder=images] figure').length===3"), 'panel drop uploaded');
+    const wr = await rectOf(wide);
+    await evaluate(`(()=>{const b=atob('${PNG.toString('base64')}');const u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);
+      const dt=new DataTransfer();dt.items.add(new File([u],'oncard.png',{type:'image/png'}));
+      document.getElementById('sg-canvas').dispatchEvent(new DragEvent('drop',{dataTransfer:dt,clientX:${wr.x + wr.w / 2},clientY:${wr.y + wr.h / 2},bubbles:true,cancelable:true}));0})()`);
+    await waitFor(() => evaluate("document.querySelectorAll('#sg-side [data-folder=images] figure').length===4"), 'card drop uploaded');
+    check(fs.existsSync(path.join(folderOf(wide, 'images'), 'oncard.png')), 'the card drop landed in images/');
+    // non-image upload is refused and writes nothing
+    const before = fs.readdirSync(folderOf(wide, 'images')).length;
+    await evaluate(`(()=>{const dt=new DataTransfer();dt.items.add(new File(['not an image'],'evil.png',{type:'image/png'}));
+      document.querySelector('#sg-side [data-folder=images] .sg-drop').dispatchEvent(new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true}));0})()`);
+    await waitFor(() => evaluate("/valid PNG|refused|not a valid/i.test(document.getElementById('sg-notice').innerText)"), 'refusal shown');
+    check(fs.readdirSync(folderOf(wide, 'images')).length === before, 'a refused upload writes nothing');
+    // pick: Select marks it (double size), Unselect clears it
+    const thumbPx = (await server(), await evaluate('window.storyGraphView.stats().thumbPx'));
+    n = await nTimings();
+    await evaluate("[...document.querySelectorAll('#sg-side [data-folder=images] figure')].find(f=>/one\\.png/.test(f.innerText)).querySelector('button').click()");
+    const tPick = await afterEdit(n, 'select image');
+    check((await server()).nodes[wide].selected.join() === 'one.png', 'select_image stored');
+    const sizes = JSON.parse(await evaluate("JSON.stringify([...document.querySelectorAll('#sg-side [data-folder=images] figure')].map(f=>[f.innerText.split('\\n').find(t=>/png/.test(t)),f.classList.contains('selected'),f.querySelector('.sg-frame').offsetWidth]))"));
+    const one = sizes.find((x) => /one/.test(x[0])), two = sizes.find((x) => /two/.test(x[0]));
+    check(one[1] && one[2] === 2 * thumbPx && two[2] === thumbPx, 'the selected image is drawn at twice the size: ' + JSON.stringify(sizes));
+    check(tPick.totalMs <= 60, 'pick within 60 ms: ' + JSON.stringify(tPick));
+    n = await nTimings();
+    await evaluate("[...document.querySelectorAll('#sg-side [data-folder=images] figure')].find(f=>/one\\.png/.test(f.innerText)).querySelector('button').click()");
+    await afterEdit(n, 'unselect image');
+    check((await server()).nodes[wide].selected.length === 0, 'unselect_image stored');
+    // notes: typing never moves the graph or reaches page shortcuts; Add note writes a timestamped file
+    await evaluate("window.__k3=[];document.addEventListener('keydown',e=>window.__k3.push(e.key));document.querySelector('#sg-side textarea.sg-note').focus();0");
+    const cam0 = JSON.stringify((JSON.parse(await evaluate('JSON.stringify(window.storyGraphView.stats())'))).cam);
+    await send('Input.insertText', { text: 'Check the door ' });
+    await key('ArrowRight', 'ArrowRight', 39); await key(' ', 'Space', 32, ' '); await key('Enter', 'Enter', 13, '\r');
+    await send('Input.insertText', { text: 'twice.' });
+    check((await evaluate('window.__k3.join()')) === '', 'note typing leaks no keys to the page: ' + await evaluate('window.__k3.join()'));
+    check(JSON.stringify((JSON.parse(await evaluate('JSON.stringify(window.storyGraphView.stats())'))).cam) === cam0, 'the graph did not move while typing a note');
+    const typed = await evaluate("document.querySelector('#sg-side textarea.sg-note').value");
+    check(typed.startsWith('Check the door ') && typed.includes('twice.') && typed.includes('\n'), 'text, space and Enter went into the note: ' + JSON.stringify(typed));
+    n = await nTimings();
+    await evaluate("document.querySelector('#sg-side .sg-note-row button').click()");
+    const tNote = await afterEdit(n, 'add note');
+    const noteFiles = fs.readdirSync(folderOf(wide, 'notes'));
+    check(noteFiles.length === 1 && /\.md$/.test(noteFiles[0]), 'a note file appeared in notes/: ' + noteFiles);
+    check(fs.readFileSync(path.join(folderOf(wide, 'notes'), noteFiles[0]), 'utf8').includes('Check the door'), 'note content saved');
+    await waitFor(() => evaluate("/Check the door/.test(document.querySelector('#sg-side [data-folder=notes]').innerText)"), 'the note shows in the panel');
+    check(await evaluate("document.querySelector('#sg-side textarea.sg-note').value===''"), 'the note box is cleared');
+    check(tNote.totalMs <= 60, 'add note within 60 ms: ' + JSON.stringify(tNote));
+    // summary: edit and pin
+    await select(door5);
+    await waitFor(() => evaluate(`!!document.querySelector('#sg-side .sg-node[data-id="${door5}"] .sg-summary')`), 'summary block');
+    check(await evaluate("/No summary yet/.test(document.querySelector('#sg-side .sg-summary').innerText)"), 'no summary yet');
+    await evaluate("[...document.querySelectorAll('#sg-side .sg-summary button')].find(b=>/Edit summary/.test(b.innerText)).click()");
+    await evaluate("document.querySelector('#sg-side textarea.sg-summary-edit').focus();0");
+    await send('Input.insertText', { text: 'The door opens inward.' });
+    await evaluate("[...document.querySelectorAll('#sg-side .sg-summary button')].find(b=>/Pin summary/.test(b.innerText)).click()");
+    await waitFor(() => evaluate("/pinned/.test(document.querySelector('#sg-side .sg-summary-head').innerText)"), 'pinned mark');
+    const sums = await (await fetch(base + 'api/story-graph')).json();
+    check(sums.summaries[door5] && sums.summaries[door5].pinned && sums.summaries[door5].text === 'The door opens inward.', 'summary pinned on the server: ' + JSON.stringify(sums.summaries[door5]));
+    // wiki says: Confirm sets the state; the state control sets it too
+    check(await evaluate("/Wiki says: owner-established/.test(document.querySelector('#sg-side .sg-wiki').innerText)"), 'Wiki says row shown');
+    check(g.nodes[door5].state === 'proposed', 'seeded state is still proposed');
+    n = await nTimings();
+    await evaluate("document.querySelector('#sg-side .sg-wiki button').click()");
+    const tConfirm = await afterEdit(n, 'confirm state');
+    check((await server()).nodes[door5].state === 'owner-established', 'Confirm set the state');
+    check(await evaluate("!document.querySelector('#sg-side .sg-wiki')"), 'the wiki row is gone once they agree');
+    check(tConfirm.totalMs <= 60, 'confirm within 60 ms: ' + JSON.stringify(tConfirm));
+    n = await nTimings();
+    await evaluate("(()=>{const s=document.querySelector('#sg-side .sg-node select');s.value='historical';s.dispatchEvent(new Event('change',{bubbles:true}));})()");
+    await afterEdit(n, 'state control');
+    check((await server()).nodes[door5].state === 'historical', 'the state control set historical');
+    // several nodes selected: each node's panels follow in selection order
+    await select(wide, door5);
+    await waitFor(() => evaluate("document.querySelectorAll('#sg-side .sg-node').length===2 && document.querySelectorAll('#sg-side .sg-panel').length===10"), 'two nodes, ten panels');
+    check(await evaluate("[...document.querySelectorAll('#sg-side .sg-node')].map(n=>n.dataset.id).join()") === wide + ',' + door5, 'panels follow selection order');
+    // the sidebar never blocks the canvas: a wheel step still zooms
+    const zb = await evaluate('window.storyGraphView.stats().band');
+    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: b.x + 300, y: b.y + 200, deltaX: 0, deltaY: 100 });
+    await delay(120);
+    check((await evaluate('window.storyGraphView.stats().band')) !== zb, 'the canvas still zooms with the sidebar open');
+    await setBand(2);
+    report.sidebarTimings = JSON.parse(await evaluate('JSON.stringify(window.storyGraphBoot.sideTimings)'));
+    // what the owner sees at once (the panel, the "Uploading…"/"Saving…" notice) must be within 60 ms; the upload and pin round trips write to disk and are reported, not asserted
+    for (const t of report.sidebarTimings.filter((x) => x.kind === 'sidebar-open' || /-feedback$/.test(x.kind))) check(t.totalMs <= 60, 'sidebar feedback within 60 ms: ' + JSON.stringify(t));
+    check(report.sidebarTimings.some((t) => t.kind === 'sidebar-open') && report.sidebarTimings.some((t) => t.kind === 'upload-feedback') && report.sidebarTimings.some((t) => t.kind === 'pin-summary-feedback'), 'sidebar timings recorded');
 
     // ------------------------------------------------------------ 6. another writer: 409 reloads, change not applied
     await select(ids[2]);

@@ -22,6 +22,7 @@ __APP_CSS__</style>
   </div>
   <span id="sg-hint">Scroll to zoom · drag to pan · drag a card to move it · drag from a card's right edge to wire · Shift-click or Shift-drag to select more · double-click a title or press F2 to rename</span>
 </header>
+<div id="sg-body">
 <main id="sg-stage">
   <canvas id="sg-canvas" tabindex="0" role="application" aria-label="Story graph timeline"></canvas>
   <div id="sg-message" role="alert" hidden></div>
@@ -45,9 +46,12 @@ __APP_CSS__</style>
   </aside>
   <div id="sg-notice" role="status" aria-live="polite" hidden></div>
 </main>
+<aside id="sg-side" aria-label="Selected nodes" hidden></aside>
+</div>
 <script type="application/json" id="story-graph-boot">__DATA__</script>
 <script>__LAYOUT_JS__</script>
 <script>__EDIT_JS__</script>
+<script>__SIDEBAR_JS__</script>
 <script>__CANVAS_JS__</script>
 <script>__BOOT_JS__</script>
 </body>
