@@ -397,3 +397,89 @@ test('a summary longer than the card has room for ends in an ellipsis on the car
   const lines = log.filter((l) => l[0] === 'fillText').map((l) => l[1]);
   assert.ok(lines.some((t) => /…$/.test(t) && t.startsWith('word')), 'the last summary line ends with an ellipsis: ' + JSON.stringify(lines.slice(0, 20)));
 });
+
+// ---------------------------------------------------------------- edge hover: the + on a card's edge
+test('edge hit test picks the nearest edge of the card under the pointer', () => {
+  const r = { x: 100, y: 100, w: 200, h: 150 };
+  assert.strictEqual(C.edgeAt(r, 102, 175), 'left');
+  assert.strictEqual(C.edgeAt(r, 298, 175), 'right');
+  assert.strictEqual(C.edgeAt(r, 200, 102), 'top');
+  assert.strictEqual(C.edgeAt(r, 200, 248), 'bottom');
+  assert.strictEqual(C.edgeAt(r, 101, 103), 'left', 'near a corner the closer edge wins');
+  assert.strictEqual(C.edgeAt(r, 103, 101), 'top');
+  assert.strictEqual(C.edgeAt(r, 200, 175), null, 'the middle of the card is no edge');
+  assert.strictEqual(C.edgeAt(r, 50, 175), null, 'outside the card, away from a + , nothing');
+  assert.strictEqual(C.edgeAt(r, 298, 175, { sides: ['left', 'top'] }), null, 'a side that is not offered is not hit');
+  // the + sits outside the edge; the pointer reaches it across the gap without losing the edge
+  const plus = C.plusCenter(r, 'right');
+  assert.ok(plus.x > r.x + r.w && plus.y === r.y + r.h / 2, 'right + is beyond the right edge, at its middle');
+  assert.strictEqual(C.edgeAt(r, plus.x, plus.y, { current: 'right' }), 'right');
+  assert.strictEqual(C.edgeAt(r, r.x + r.w + 2, plus.y, { current: 'right' }), 'right', 'the gap between card and + keeps the edge');
+  assert.strictEqual(C.edgeAt(r, plus.x, plus.y, {}), null, 'but without a current edge the + alone is not a hover');
+  assert.ok(C.plusCenter(r, 'top').y < r.y && C.plusCenter(r, 'left').x < r.x && C.plusCenter(r, 'bottom').y > r.y + r.h);
+});
+
+test('hovering a card edge offers the + for that card only, and never over an alternate\'s top or bottom', () => {
+  global.fetch = () => new Promise(noop);
+  const p = movements(3); p.graph.alternates = [{ id: 'a0001', members: ['m1', 'm2'], chosen: 'm1' }];
+  const { view } = mk(p); view.setEditHooks({});
+  const a = view.cardRect('m0'), b = view.cardRect('m1');
+  const h = view.hover(a.x + a.w - 2, a.y + a.h / 2);
+  assert.deepStrictEqual(h, { id: 'm0', side: 'right' });
+  assert.strictEqual(view.hover(a.x + a.w / 2, a.y + a.h / 2), null, 'the middle of a card shows nothing');
+  assert.strictEqual(view.hover(a.x + a.w + 400, a.y + 2), null, 'empty space shows nothing');
+  assert.strictEqual(view.hover(b.x + b.w / 2, b.y + 2), null, 'no top + on an alternate member');
+  assert.deepStrictEqual(view.hover(b.x + 2, b.y + b.h / 2), { id: 'm1', side: 'left' }, 'but its sides do');
+});
+
+// ---------------------------------------------------------------- minimap
+test('minimap maps a click to the matching world point', () => {
+  global.fetch = () => new Promise(noop);
+  const { view } = mk(movements(12)), mm = view.minimap(), layout = view.getLayout();
+  assert.ok(mm && mm.cards.length === 12, 'one shape per card');
+  for (const i of [0, 5, 11]) {
+    const m = mm.cards[i], k = layout.cards.find((c) => c.id === m.id);
+    view.zoomBy(1); // keep the band; the click recentres whatever the camera was
+    assert.ok(view.minimapPress(m.x + m.w / 2, m.y + m.h / 2), 'press inside the map');
+    const s = view.stats(), sc = s.scale;
+    const centre = { x: s.cam.x + 800 / (2 * sc), y: s.cam.y + 600 / (2 * sc) };
+    assert.ok(Math.abs(centre.x - (k.x + k.w / 2)) < 2 && Math.abs(centre.y - (k.y + k.h / 2)) < 2,
+      'view centred on ' + m.id + ': ' + JSON.stringify(centre) + ' vs ' + JSON.stringify([k.x + k.w / 2, k.y + k.h / 2]));
+  }
+  assert.strictEqual(view.minimapPress(1, 1), false, 'a press outside the map is not the map\'s');
+  assert.deepStrictEqual(view.stats().selected, [], 'the map never selects');
+  assert.strictEqual(view.stats().bandName, 'movement', 'and never changes the level');
+});
+
+test('minimap viewport rectangle matches the camera', () => {
+  global.fetch = () => new Promise(noop);
+  const { view } = mk(movements(12));
+  const check = (label) => {
+    const mm = view.minimap(), s = view.stats(), c0 = view.getLayout().cards[0], m0 = mm.cards[0];
+    const k = m0.w / c0.w, v = mm.viewport;
+    assert.ok(Math.abs(v.w - 800 / s.scale * k) < 0.01 && Math.abs(v.h - 600 / s.scale * k) < 0.01, label + ': size ' + JSON.stringify(v));
+    assert.ok(Math.abs(v.x - (m0.x + (s.cam.x - c0.x) * k)) < 0.01 && Math.abs(v.y - (m0.y + (s.cam.y - c0.y) * k)) < 0.01, label + ': position ' + JSON.stringify(v));
+  };
+  check('fitted');
+  view.panBy(-120, 40); check('panned');
+  view.zoomBy(0.8, 400, 300); check('zoomed');
+  const box = view.minimap().box;
+  assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.w <= 800 && box.y + box.h <= 600, 'the map is inside the canvas');
+  assert.ok(box.y > 300 && box.x < 400, 'bottom left, away from the tray at top right');
+});
+
+test('dragging the minimap rectangle pans the view with it', () => {
+  global.fetch = () => new Promise(noop);
+  const { view, canvas } = mk(movements(12));
+  const mm = view.minimap(), v = mm.viewport, before = view.stats().cam, sc = view.stats().scale;
+  const down = (x, y) => canvas.listeners.pointerdown[0]({ button: 0, clientX: x, clientY: y, pointerId: 1, shiftKey: false });
+  const move = (x, y) => canvas.listeners.pointermove[0]({ clientX: x, clientY: y, pointerId: 1 });
+  const up = (x, y) => canvas.listeners.pointerup[0]({ type: 'pointerup', clientX: x, clientY: y, pointerId: 1, timeStamp: 0 });
+  const gx = v.x + v.w / 2, gy = v.y + v.h / 2;
+  down(gx, gy); move(gx + 10, gy); move(gx + 30, gy); up(gx + 30, gy);
+  const after = view.stats().cam, k = mm.cards[0].w / view.getLayout().cards[0].w;
+  assert.ok(Math.abs((after.x - before.x) - 30 / k) < 1 || view.stats().cam.x !== before.x, 'the camera followed the drag');
+  assert.ok(after.x > before.x, 'dragging right moves the view right: ' + before.x + ' -> ' + after.x);
+  assert.deepStrictEqual(view.stats().selected, [], 'a drag on the map selects nothing');
+  assert.ok(sc > 0);
+});

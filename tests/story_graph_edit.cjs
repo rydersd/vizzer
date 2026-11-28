@@ -294,3 +294,95 @@ test('dropPlan does not mutate the graph while simulating', () => {
   E.dropPlan(g, layout, { id: 'd', x: a.x + 2, y: cy(d), order: 'causal' }, CTX());
   assert.deepStrictEqual(g, snap);
 });
+
+// ---------------------------------------------------------------- add a card from its edge
+// m > s1 (b1 b2 b3) in a causal chain b1 -> b2 -> b3
+function edgeChain(extra) {
+  return graph([['m', 'movement', null, 0], ['s1', 'scene', 'm', 0], ['b1', 'beat', 's1', 0], ['b2', 'beat', 's1', 1], ['b3', 'beat', 's1', 2]],
+    Object.assign({ links: [link('l1', 'b1', 'b2'), link('l2', 'b2', 'b3')] }, extra || {}));
+}
+const NEW = { op: 'add_node', level: 'beat', title: 'New beat', parent: 's1', ref: 'edge-new' };
+const ctxOf = (o) => Object.assign({ order: 'causal', lane: 0 }, o || {});
+
+test('edge add right inserts after the card and splices its link', () => {
+  const g = edgeChain(), snap = JSON.parse(JSON.stringify(g));
+  const r = E.edgeAddOps(g, 'b1', 'right', ctxOf());
+  assert.deepStrictEqual(r.ops, [
+    Object.assign({}, NEW, { after: 'b1' }),
+    { op: 'remove_link', id: 'l1' },
+    { op: 'add_link', source: 'b1', target: '@edge-new', kind: 'causal' },
+    { op: 'add_link', source: '@edge-new', target: 'b2', kind: 'causal' }]);
+  assert.deepStrictEqual(g, snap, 'the graph is not mutated');
+  // without a link the card is only placed after its sibling
+  const bare = beats();
+  assert.deepStrictEqual(E.edgeAddOps(bare, 'b1', 'right', ctxOf()).ops, [Object.assign({}, NEW, { after: 'b1' })]);
+  // the audience order splices audience links only
+  const mixed = edgeChain({ links: [link('l1', 'b1', 'b2', 'audience'), link('l9', 'b1', 'b3', 'causal')] });
+  const aud = E.edgeAddOps(mixed, 'b1', 'right', ctxOf({ order: 'audience' })).ops;
+  assert.deepStrictEqual(aud.filter((o) => o.op === 'remove_link'), [{ op: 'remove_link', id: 'l1' }]);
+  assert.ok(aud.filter((o) => o.op === 'add_link').every((o) => o.kind === 'audience'));
+});
+
+test('edge add left inserts before the card', () => {
+  const g = edgeChain();
+  assert.deepStrictEqual(E.edgeAddOps(g, 'b2', 'left', ctxOf()).ops, [
+    Object.assign({}, NEW, { after: 'b1' }),
+    { op: 'remove_link', id: 'l1' },
+    { op: 'add_link', source: 'b1', target: '@edge-new', kind: 'causal' },
+    { op: 'add_link', source: '@edge-new', target: 'b2', kind: 'causal' }]);
+  // the first sibling has nothing before it: the new card is moved to the front, no link invented
+  assert.deepStrictEqual(E.edgeAddOps(g, 'b1', 'left', ctxOf()).ops, [
+    NEW, { op: 'move_node', id: '@edge-new', parent: 's1', order: 0 }]);
+  // movements have no parent
+  const mv = graph([['x', 'movement', null, 0], ['y', 'movement', null, 1]]);
+  assert.deepStrictEqual(E.edgeAddOps(mv, 'y', 'right', ctxOf()).ops, [{ op: 'add_node', level: 'movement', title: 'New movement', parent: null, after: 'y', ref: 'edge-new' }]);
+});
+
+test('edge add bottom forks from the previous card and rejoins at the next', () => {
+  const g = edgeChain();
+  assert.deepStrictEqual(E.edgeAddOps(g, 'b2', 'bottom', ctxOf()).ops, [
+    Object.assign({}, NEW, { after: 'b2' }),
+    { op: 'add_link', source: 'b1', target: '@edge-new', kind: 'causal' },
+    { op: 'add_link', source: '@edge-new', target: 'b3', kind: 'causal' },
+    { op: 'set_lane', id: '@edge-new', order_kind: 'causal', lane: 1 }]);
+  // a card already in lane 2 opens lane 3, in the active order only
+  const aud = E.edgeAddOps(graph([['m', 'movement', null, 0], ['s1', 'scene', 'm', 0], ['b1', 'beat', 's1', 0]]), 'b1', 'bottom', ctxOf({ order: 'audience', lane: 2 })).ops;
+  assert.deepStrictEqual(aud[aud.length - 1], { op: 'set_lane', id: '@edge-new', order_kind: 'audience', lane: 3 });
+});
+
+test('edge add top on a main-line card swaps the lanes', () => {
+  const g = edgeChain();
+  assert.deepStrictEqual(E.edgeAddOps(g, 'b2', 'top', ctxOf()).ops, [
+    Object.assign({}, NEW, { after: 'b1' }),
+    { op: 'add_link', source: 'b1', target: '@edge-new', kind: 'causal' },
+    { op: 'add_link', source: '@edge-new', target: 'b3', kind: 'causal' },
+    { op: 'set_lane', id: 'b2', order_kind: 'causal', lane: 1 }]);
+  // from a branch lane the new card opens the lane above and the hovered card stays put
+  const up = E.edgeAddOps(g, 'b2', 'top', ctxOf({ lane: 2 })).ops;
+  assert.deepStrictEqual(up[up.length - 1], { op: 'set_lane', id: '@edge-new', order_kind: 'causal', lane: 1 });
+  assert.ok(!up.some((o) => o.op === 'set_lane' && o.id === 'b2'));
+});
+
+test('edge add at a sequence end does not invent links', () => {
+  const g = edgeChain();
+  assert.deepStrictEqual(E.edgeAddOps(g, 'b3', 'right', ctxOf()).ops, [Object.assign({}, NEW, { after: 'b3' })], 'right of the last card');
+  assert.deepStrictEqual(E.edgeAddOps(g, 'b3', 'bottom', ctxOf()).ops, [
+    Object.assign({}, NEW, { after: 'b3' }),
+    { op: 'add_link', source: 'b2', target: '@edge-new', kind: 'causal' },
+    { op: 'set_lane', id: '@edge-new', order_kind: 'causal', lane: 1 }], 'a branch off the last card does not rejoin');
+  assert.deepStrictEqual(E.edgeAddOps(g, 'b1', 'top', ctxOf()).ops, [
+    NEW, { op: 'move_node', id: '@edge-new', parent: 's1', order: 0 },
+    { op: 'add_link', source: '@edge-new', target: 'b2', kind: 'causal' },
+    { op: 'set_lane', id: 'b1', order_kind: 'causal', lane: 1 }], 'a branch over the first card starts in its column');
+  const lone = graph([['m', 'movement', null, 0], ['s1', 'scene', 'm', 0], ['b1', 'beat', 's1', 0]]);
+  assert.ok(!E.edgeAddOps(lone, 'b1', 'bottom', ctxOf()).ops.some((o) => o.op === 'add_link'), 'a lone card has nothing to link');
+});
+
+test('edge add refuses what the graph cannot hold', () => {
+  const g = edgeChain({ alternates: [{ id: 'a0001', members: ['b1', 'b2'], chosen: 'b1' }] });
+  assert.ok(E.edgeAddOps(g, 'b2', 'top', ctxOf()).error, 'alternate members get no top');
+  assert.ok(E.edgeAddOps(g, 'b2', 'bottom', ctxOf()).error, 'alternate members get no bottom');
+  assert.ok(E.edgeAddOps(g, 'b2', 'right', ctxOf()).ops, 'but the sides still work');
+  assert.ok(E.edgeAddOps(g, 'gone', 'right', ctxOf()).error);
+  assert.ok(E.edgeAddOps(edgeChain(), 'b1', 'diagonal', ctxOf()).error);
+});

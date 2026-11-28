@@ -334,3 +334,59 @@ test('reverse-ordered chain with fan-out lays out within 60 ms', () => {
   const ms = timeBig(bigGraph(true, true));
   assert.ok(ms < 60, 'took ' + ms.toFixed(1) + ' ms');
 });
+
+// ---------------------------------------------------------------- edge add: the result draws where the edge said
+const E = require(path.join(__dirname, '..', 'src', 'vizzer', 'render', 'story_graph_assets', 'edit.js'));
+// Applies the ops the way the store does, for the few ops edge add uses.
+function applyOps(g, ops) {
+  const out = JSON.parse(JSON.stringify(g)), refs = {};
+  const sib = (parent, level) => Object.values(out.nodes).filter((n) => n.parent === parent && n.level === level).sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
+  const place = (n, at) => { const l = sib(n.parent, n.level).filter((x) => x.id !== n.id); l.splice(at === undefined ? l.length : at, 0, n); l.forEach((x, i) => { x.order = i; }); };
+  const R = (v) => (typeof v === 'string' && v[0] === '@' ? refs[v.slice(1)] : v);
+  let seq = 0;
+  for (const op of ops) {
+    if (op.op === 'add_node') {
+      const id = 'new' + (++seq);
+      out.nodes[id] = { id, level: op.level, parent: op.parent, order: 0, title: op.title, state: 'proposed', lanes: {}, selected: [] };
+      if (op.ref) refs[op.ref] = id;
+      const l = sib(op.parent, op.level).filter((x) => x.id !== id);
+      place(out.nodes[id], op.after ? l.findIndex((x) => x.id === op.after) + 1 : undefined);
+    } else if (op.op === 'move_node') place(out.nodes[R(op.id)], op.order);
+    else if (op.op === 'remove_link') out.links = out.links.filter((l) => l.id !== op.id);
+    else if (op.op === 'add_link') out.links.push({ id: 'k' + (++seq), source: R(op.source), target: R(op.target), kind: op.kind, label: '' });
+    else if (op.op === 'set_lane') out.nodes[R(op.id)].lanes[op.order_kind] = op.lane;
+    else throw new Error('unexpected op ' + op.op);
+  }
+  return { graph: out, fresh: Object.keys(out.nodes).find((id) => /^new/.test(id)) };
+}
+function edgeFixture() {
+  return graph([['m', 'movement', null, 0], ['s1', 'scene', 'm', 0], ['b1', 'beat', 's1', 0], ['b2', 'beat', 's1', 1], ['b3', 'beat', 's1', 2]],
+    { links: [link('l1', 'b1', 'b2'), link('l2', 'b2', 'b3')] });
+}
+function edgeResult(id, side, lane) {
+  const g = edgeFixture(), before = byId(L.layoutTimeline(g, { order: 'causal', band: BEAT, thumbPx: 64 }));
+  const r = E.edgeAddOps(g, id, side, { order: 'causal', lane: lane === undefined ? before[id].lane : lane });
+  assert.ok(r.ops, 'ops for ' + id + ' ' + side + ': ' + JSON.stringify(r));
+  const done = applyOps(g, r.ops), after = byId(L.layoutTimeline(done.graph, { order: 'causal', band: BEAT, thumbPx: 64 }));
+  const seq = (m) => Object.values(m).filter((c) => c.id !== done.fresh).sort((a, b) => a.x - b.x).map((c) => c.id).join();
+  assert.strictEqual(seq(after), seq(before), 'no other card changes column');
+  return { before, after, fresh: after[done.fresh] };
+}
+
+test('edge add results draw where the edge said', () => {
+  let r = edgeResult('b2', 'right');
+  assert.ok(r.fresh.x > r.after.b2.x && r.fresh.x < r.after.b3.x && r.fresh.lane === r.after.b2.lane, 'right: next column, same lane');
+  r = edgeResult('b2', 'left');
+  assert.ok(r.fresh.x < r.after.b2.x && r.fresh.x > r.after.b1.x && r.fresh.lane === r.after.b2.lane, 'left: previous column, same lane');
+  r = edgeResult('b2', 'bottom');
+  assert.ok(r.fresh.lane === r.after.b2.lane + 1 && r.after.b2.lane === 0, 'bottom: the lane below, hovered card stays');
+  assert.ok(r.fresh.x > r.after.b2.x && r.fresh.x < r.after.b3.x, 'bottom: between the hovered card and the rejoin');
+  r = edgeResult('b2', 'top');
+  assert.ok(r.fresh.lane === 0 && r.after.b2.lane === 1, 'top on the main line: new card takes it, hovered card drops to the branch');
+  assert.ok(r.fresh.x < r.after.b2.x && r.fresh.x > r.after.b1.x, 'top: the new card sits before the hovered one');
+  // a sequence end, main-line top, and the sides of a branch card
+  r = edgeResult('b3', 'right'); assert.ok(r.fresh.x > r.after.b3.x && r.fresh.lane === 0, 'after the last card');
+  r = edgeResult('b3', 'bottom'); assert.ok(r.fresh.lane === 1 && r.fresh.x > r.after.b3.x, 'a branch off the last card');
+  r = edgeResult('b1', 'top'); assert.ok(r.fresh.lane === 0 && r.after.b1.lane === 1 && r.fresh.x < r.after.b1.x, 'top over the first card');
+  r = edgeResult('b1', 'left'); assert.ok(r.fresh.x < r.after.b1.x, 'before the first card');
+});
