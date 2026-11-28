@@ -405,3 +405,13 @@ test('edge add results draw where the edge said, with a long-range link and besi
   r = edgeResult('b4', 'left', 0, g);
   assert.ok(r.fresh.x > r.after.b2.x && r.fresh.x < r.after.b4.x, 'group to node: between the group and the node');
 });
+
+test('edge add across a scene boundary draws between the two cards', () => {
+  const g = graph([['m', 'movement', null, 0], ['S1', 'scene', 'm', 0], ['S2', 'scene', 'm', 1], ['a', 'beat', 'S1', 0], ['b', 'beat', 'S2', 0]], { links: [link('l1', 'a', 'b')] });
+  let r = edgeResult('a', 'right', 0, g);
+  assert.ok(r.fresh.x > r.after.a.x && r.fresh.x < r.after.b.x, 'right of a: between a and b');
+  r = edgeResult('b', 'left', 0, g);
+  assert.ok(r.fresh.x > r.after.a.x && r.fresh.x < r.after.b.x, 'left of b: between a and b');
+  r = edgeResult('a', 'bottom', 0, g);
+  assert.ok(r.fresh.lane === 1 && r.fresh.x > r.after.a.x && r.fresh.x < r.after.b.x, 'bottom of a: a branch before b');
+});

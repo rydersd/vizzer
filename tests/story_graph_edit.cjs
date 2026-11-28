@@ -433,3 +433,26 @@ test('edge add beside an alternate group splices the group link', () => {
   const inn = E.edgeAddOps(g, 'b3', 'left', ctxOf()).ops;
   assert.deepStrictEqual([inn[0].after, inn[1], addLinks(inn)], ['b1', { op: 'remove_link', id: 'l1' }, ['b1>@edge-new', '@edge-new>a0001']]);
 });
+
+// ---------------------------------------------------------------- edge add across a parent boundary
+function twoScenes() {
+  return graph([['m', 'movement', null, 0], ['S1', 'scene', 'm', 0], ['S2', 'scene', 'm', 1], ['a', 'beat', 'S1', 0], ['b', 'beat', 'S2', 0]],
+    { links: [link('l1', 'a', 'b')] });
+}
+
+test('edge add right across a scene boundary splices the cross-parent link', () => {
+  const g = twoScenes();
+  assert.deepStrictEqual(E.edgeAddOps(g, 'a', 'right', ctxOf()).ops, [
+    { op: 'add_node', level: 'beat', title: 'New beat', parent: 'S1', ref: 'edge-new', after: 'a' },
+    { op: 'remove_link', id: 'l1' },
+    { op: 'add_link', source: 'a', target: '@edge-new', kind: 'causal' },
+    { op: 'add_link', source: '@edge-new', target: 'b', kind: 'causal' }], 'the new card stays under the hovered card\'s scene');
+  assert.deepStrictEqual(E.edgeAddOps(g, 'b', 'left', ctxOf()).ops, [
+    { op: 'add_node', level: 'beat', title: 'New beat', parent: 'S2', ref: 'edge-new' },
+    { op: 'move_node', id: '@edge-new', parent: 'S2', order: 0 },
+    { op: 'remove_link', id: 'l1' },
+    { op: 'add_link', source: 'a', target: '@edge-new', kind: 'causal' },
+    { op: 'add_link', source: '@edge-new', target: 'b', kind: 'causal' }], 'left of the first card of the next scene');
+  const bottom = E.edgeAddOps(g, 'a', 'bottom', ctxOf()).ops;
+  assert.deepStrictEqual(addLinks(bottom), ['@edge-new>b'], 'a branch rejoins at the card drawn next, in the other scene');
+});

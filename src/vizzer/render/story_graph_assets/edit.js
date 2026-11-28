@@ -201,9 +201,9 @@
     function ends(cid) { var g = groupOf(graph, cid); return g ? [cid, g.id] : [cid]; }
     var at = -1;
     xs.forEach(function (x, i) { if (cols[x].indexOf(id) >= 0) at = i; });
-    function drawn(i) { // a sibling card in column i, or null
-      var col = cols[xs[i]], c = col && col[0] && graph.nodes[col[0]];
-      return c && c.parent === node.parent && c.level === node.level ? col[0] : null;
+    function drawn(i) { // the card in column i (every card of the band is one level; a neighbour may sit under another parent)
+      var col = cols[xs[i]];
+      return col && col[0] && graph.nodes[col[0]] ? col[0] : null;
     }
     var prevCard = at > 0 ? drawn(at - 1) : null, nextCard = at >= 0 && at < xs.length - 1 ? drawn(at + 1) : null;
     function between(from, to) { // the link joining two drawn cards, with its own endpoints
