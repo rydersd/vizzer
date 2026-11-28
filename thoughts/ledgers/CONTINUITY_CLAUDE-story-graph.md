@@ -166,3 +166,10 @@ installed and seeded; final report to the owner. No push, PR or merge until the 
 - [x] Deployed to SI: server stopped, `update` (AGENTS.md unchanged), refresh wrote story-graph.html (fix live), re-seed: 0 new nodes, 40 placement questions; hash before/after re-seed identical (1177 files). Served /api/questions = 40 in 23 ms; "? 40" mark on Numbered prompts tray entry. Timing run 2 (single): frame max 17.9 ms, load→cards 247 ms. Server: http://127.0.0.1:59605/story-graph.html (background).
 - Spec wording to amend (owner approval): questions live in `<store>/questions.json`, not the feed; id `question:sg-place-…`; 3 options (pending ruling); no refresh after seed; new `question-applications.json`.
 - Observation: the second-choice beat ignores story order (e.g. 00 coffee shop → 2nd choice "Grav-system failure"); it is the next-best score anywhere.
+
+### 2026-11-28 — Task 14: edge add + minimap
+- [~] Stories specced: product-spec/stories/story-graph-edge-add.md, story-graph-minimap.md (owner "a" = top/bottom are branch lanes).
+- Commits 756e57b (red), f41f0ed (impl), 14c7c55 (Codex r1 blockers: drawn-sequence neighbours, group endpoints), bf3757d (Codex r2 medium: cross-parent neighbour; unreviewed, cap reached).
+- Orchestrator rerun on bf3757d: node edit/layout/canvas 0 FAIL; test_render_story_graph.py 15 passed.
+- Deployed to SI: install.update + refresh; hashes identical except .DS_Store; AGENTS.md unchanged; server restarted on 59605; live screenshot shows the minimap bottom-left.
+- Open: help text omits + and minimap; minimap not tested after level change/graph reload; edit smoke ran 3x (over the 2-run cap).
