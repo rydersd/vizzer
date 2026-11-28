@@ -128,6 +128,8 @@ class SeedReport:
     skipped: list = field(default_factory=list)
     missing: list = field(default_factory=list)
     restored: list = field(default_factory=list)
+    suggested: int = 0
+    suggestion_notes: list = field(default_factory=list)
 
 
 # --------------------------------------------------------------------------- markdown
@@ -1053,7 +1055,7 @@ def _heal_list(root, cfg, graph, copymap, heal_all: bool):
     return out, missing
 
 
-def seed(root, cfg, *, dry_run: bool = False, heal: bool = False) -> SeedReport:
+def seed(root, cfg, *, dry_run: bool = False, heal: bool = False, story_ids=None) -> SeedReport:
     root = Path(root)
     plan, graph = _plan(root, cfg)
     new = [p for p in _dfs(plan.roots) if p.new]
@@ -1119,7 +1121,19 @@ def seed(root, cfg, *, dry_run: bool = False, heal: bool = False) -> SeedReport:
         except store.StoryGraphError as exc:
             report.copy_errors.append(f"could not record renamed copies: {exc}")
     report.changed_originals = _changed_paths(_changed(root, result, plan.copymap))
+    _suggest(root, cfg, report, story_ids)
     return report
+
+
+def _suggest(root, cfg, report: SeedReport, story_ids) -> None:
+    """Ask where unplaced numbered prompts belong (``story_graph_suggest``); never fails the seed."""
+    from . import story_graph_suggest
+    try:
+        report.suggested, report.suggestion_notes = story_graph_suggest.suggest(
+            root, cfg, store.load(root, cfg), story_ids=story_ids)
+    except (store.StoryGraphError, OSError, UnicodeError, ValueError) as exc:
+        log.warning("seed: placement suggestions skipped: %s", exc)
+        report.suggestion_notes = [f"suggestions skipped: {exc}"]
 
 
 # --------------------------------------------------------------------------- originals

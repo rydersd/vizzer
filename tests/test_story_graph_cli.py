@@ -159,5 +159,5 @@ def test_story_seed_prints_copy_errors_and_exits_2(tmp_path):
         story_graph_seed._write = real
     assert code == 2
     assert out.count("copy failed:") == 2 and "disk full" in out
-    assert "created 28 nodes" in out
+    assert "created 30 nodes" in out
     assert (repo / "Lantern Road - viz" / "graph.json").exists()

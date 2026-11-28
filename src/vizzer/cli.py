@@ -27,7 +27,9 @@ except ImportError:  # pragma: no cover - Windows fallback
 
 from .story_edits import read_edit, save_edit, StoryEditConflict
 from .adapters import get_adapters
-from . import story_graph_model, story_graph_seed, story_graph_store, story_graph_summaries
+from . import (
+    story_graph_model, story_graph_seed, story_graph_store, story_graph_suggest, story_graph_summaries,
+)
 from . import (
     RenderIdError, __version__, process_render_id, process_render_id_reason,
     read_marker, render_id,
@@ -781,14 +783,18 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                         })
                         return
                     decision = decisions[0]
+                    placements = _place_story_answers(root, live_cfg, live_graph, decisions)
                 # The answer is durable; the derived views catch up in the
                 # background and a refresh failure never rolls it back.
                 _schedule_background_refresh(root)
-                self._send_json(200, {
+                reply = {
                     "revision": ledger["revision"],
                     "decision": decision_to_api(decision),
                     "reloadRequired": True,
-                })
+                }
+                if placements:
+                    reply["placement"] = placements[0]
+                self._send_json(200, reply)
             except QuestionAnswerConflict as exc:
                 self._send_json(409, {"error": str(exc)})
             except QuestionNotFoundError as exc:
@@ -869,13 +875,17 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                             "revision": body["expectedRevision"],
                         })
                         return
+                    placements = _place_story_answers(root, live_cfg, live_graph, decisions)
                 # Same durability contract as the single-answer path.
                 _schedule_background_refresh(root)
-                self._send_json(200, {
+                reply = {
                     "revision": ledger["revision"],
                     "decisions": [decision_to_api(value) for value in decisions],
                     "reloadRequired": False,
-                })
+                }
+                if placements:
+                    reply["placements"] = placements
+                self._send_json(200, reply)
             except QuestionAnswerConflict as exc:
                 self._send_json(409, {"error": str(exc)})
             except QuestionNotFoundError as exc:
@@ -1539,6 +1549,16 @@ def _record_answers(cfg: Config, graph: Graph, root: Path, answers: list[dict],
         raise _AnswerNotRecorded(
             f"its story evolution event could not be written: {exc}") from exc
     return ledger, decisions
+
+
+def _place_story_answers(root: Path, cfg: Config, graph: Graph, decisions: list) -> list:
+    """Apply accepted story-graph placement answers (``sg-place-`` questions). Call under ``_mutation_guard``.
+
+    The answers are already recorded and stay recorded whatever happens here; a move that cannot be
+    made comes back as ``{"status": "failed", "error": ...}`` for the response to report.
+    """
+    return [placed for placed in (
+        story_graph_suggest.place(root, cfg, graph, decision) for decision in decisions) if placed]
 
 
 def _answer_authority(root: Path) -> tuple[Config, Graph] | None:
@@ -2475,6 +2495,11 @@ def _story_seed(root: Path, cfg: Config, dry_run: bool, heal: bool = False) -> i
           f"skipped {report.duplicates_skipped} duplicates, {report.unplaced} unplaced")
     if report.placeholders:
         print("placeholders: " + ", ".join(report.placeholders))
+    if report.suggested:
+        print(f"suggestions: {report.suggested} placement question(s) in the activity feed; "
+              "run vizzer refresh to show them")
+    for line in report.suggestion_notes:
+        print(line)
     for path in report.changed_originals:
         print(f"changed since copied: {path}")
     for line in report.skipped:

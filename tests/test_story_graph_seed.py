@@ -74,8 +74,8 @@ def test_seed_builds_four_levels_from_fixture(tmp_path):
     assert model.validate(g) == []
     levels = [n.level for n in g.nodes.values()]
     assert {lv: levels.count(lv) for lv in model.LEVELS} == {
-        "movement": 3, "scene": 8, "beat": 9, "shot": 8, "angle": 0}
-    assert report.created == len(g.nodes) == 28
+        "movement": 3, "scene": 8, "beat": 9, "shot": 10, "angle": 0}
+    assert report.created == len(g.nodes) == 30
     movements = [n for n in model.children(g, None) if n.level == "movement"]
     assert [m.title for m in movements] == ["The Lamplighter Leaves", "The Crossing", "The Return"]
     assert [_titles(g, m.id) for m in movements] == [
@@ -355,7 +355,7 @@ def test_seed_cli_dry_run_prints_tree(tmp_path):
     assert not (root / STORE).exists()
     code, out, err = _run("story", "seed", "--root", str(root))
     assert (code, err) == (0, "")
-    assert "created 28" in out and "dry run" not in out
+    assert "created 30" in out and "dry run" not in out
     assert (root / STORE / "graph.json").exists()
 
 
@@ -363,7 +363,7 @@ def test_seed_is_one_revision_and_one_undo_reverts_it(tmp_path):
     root, cfg = _project(tmp_path), _cfg()
     seeder.seed(root, cfg)
     g = store.load(root, cfg)
-    assert g.revision == 1 and len(g.nodes) == 28
+    assert g.revision == 1 and len(g.nodes) == 30
     assert any(n.origins for n in g.nodes.values())
     store.undo(root, cfg)
     assert store.load(root, cfg).nodes == {}
@@ -396,7 +396,7 @@ def test_copy_failure_is_reported_and_graph_is_kept(tmp_path):
     finally:
         seeder._write = real
     assert len(report.copy_errors) == 1 and "disk full" in report.copy_errors[0]
-    assert len(store.load(root, cfg).nodes) == 28
+    assert len(store.load(root, cfg).nodes) == 30
 
 
 # ----------------------------------------------------------------- review round 1
@@ -554,7 +554,7 @@ def test_first_seed_means_no_seeded_origin_yet(tmp_path):
                 actor="owner")
     report = seeder.seed(root, cfg)
     g = store.load(root, cfg)
-    assert report.created == 28 and report.unplaced == 2 and len(g.unplaced) == 2
+    assert report.created == 30 and report.unplaced == 2 and len(g.unplaced) == 2
     assert _titles(g, _node(g, "The Crossing").id) == ["Crossing", "ferry pairs"]
 
 
@@ -821,3 +821,217 @@ def test_decomposed_unicode_links_and_paths_match(tmp_path):
     seeder.seed(root, cfg)
     g = store.load(root, cfg)
     assert _node(g, "Cafe scene").parent == _node(g, "The Crossing").id
+
+
+# ----------------------------------------------------------------------------- placement suggestions
+
+FEED = "vizzer/active-work.json"
+LEDGER = "vizzer/question-answers.json"
+PAGE = "wiki/story/opening-scene.md"
+PAGE_STORY = "doc:wiki/story/opening-scene"
+UNPLACED_PROMPTS = ["03-toll-gate", "04-bell-far-out-on-the-water", "05-brass-key-from-the-lamp-base"]
+
+
+def _story_ids(path):
+    return PAGE_STORY if path == PAGE else None
+
+
+def _feed_cfg(**seed):
+    return Config(data={"story_graph": {"store": STORE, "seed": {**SEED, **seed}},
+                        "activity": {"path": FEED}})
+
+
+def _canonical(data):
+    import json
+    return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def _write_feed(root, data):
+    (root / FEED).write_bytes(_canonical(data))
+
+
+def _read_feed(root):
+    import json
+    return json.loads((root / FEED).read_text(encoding="utf-8"))
+
+
+def _asked(root):
+    return [q for q in _read_feed(root)["questions"] if q["id"].startswith("question:sg-place-")]
+
+
+def _other_entries():
+    return {"schema": 1,
+            "work": [{"storyId": "doc:wiki/story/outline", "agent": "codex", "task": "outline",
+                      "state": "active", "completed": 1, "total": 2,
+                      "updatedAt": "2026-11-28T01:02:03Z", "unknownKey": [3, {"b": 1, "a": 2}]}],
+            "questions": [{"id": "question:other", "storyId": "doc:wiki/story/outline", "owner": "Ryder",
+                           "prompt": "Keep me?", "options": [{"id": "y", "label": "Yes", "tradeoff": "t"},
+                                                              {"id": "n", "label": "No", "tradeoff": "t"}],
+                           "recommendation": {"optionId": "y", "rationale": "r"}, "falsifier": "f",
+                           "evidence": ["a.md:1"], "extra": {"z": 1, "a": 2}}]}
+
+
+def _seed_with_feed(tmp_path, feed=None):
+    root, cfg = _project(tmp_path), _feed_cfg()
+    _write_feed(root, feed or _other_entries())
+    report = seeder.seed(root, cfg, story_ids=_story_ids)
+    return root, cfg, report, store.load(root, cfg)
+
+
+def _title_of(graph, node_id):
+    return graph.nodes[node_id].title
+
+
+def _node_of(question):
+    return next(e[len("story-graph:"):] for e in question["evidence"] if e.startswith("story-graph:"))
+
+
+def test_unplaced_numbered_prompts_get_one_question_each(tmp_path):
+    from vizzer.model import owner_question_from_dict
+    root, cfg, report, g = _seed_with_feed(tmp_path)
+    questions = _asked(root)
+    assert report.suggested == len(questions) == 3
+    assert sorted(_title_of(g, _node_of(q)).replace(" ", "-") for q in questions) == sorted(UNPLACED_PROMPTS)
+    assert len({q["id"] for q in questions}) == 3
+    by_title = {_title_of(g, _node_of(q)): q for q in questions}
+    q = by_title["04 bell far out on the water"]
+    node = _node_of(q)
+    assert q["id"] == f"question:sg-place-{node}"
+    assert q["storyId"] == PAGE_STORY and q["owner"] == "Ryder"
+    assert q["prompt"] == "Which beat does 04 bell far out on the water belong to?"
+    assert q["falsifier"] == "The item's text describes a moment from a different beat."
+    options = q["options"]
+    assert options[-1] == {"id": "unplaced", "label": "Leave unplaced", "tradeoff": options[-1]["tradeoff"]}
+    beats = options[:-1]
+    assert all(o["id"].startswith("beat:") and g.nodes[o["id"][5:]].level == "beat" for o in beats)
+    assert beats[0]["label"] == "Hear the bell" and "bell" in beats[0]["tradeoff"]
+    assert q["recommendation"]["optionId"] == beats[0]["id"]
+    assert q["recommendation"]["rationale"].startswith("Matched words: ") and "bell" in q["recommendation"]["rationale"]
+    assert all(len(o["tradeoff"].split(": ", 1)[-1].split(", ")) <= 5 for o in options[:-1])
+    assert f"{PAGE}#Hear the bell" in q["evidence"]
+    assert "wiki/story/prompts/04-bell-far-out-on-the-water.txt" in q["evidence"]
+    assert any(e.startswith("sha256:") and len(e) == 71 for e in q["evidence"])
+    # the feed reader's own validation accepts it (storyId and option count included)
+    owner_question_from_dict({
+        "id": q["id"], "story_id": q["storyId"], "owner": q["owner"], "prompt": q["prompt"], "options": q["options"],
+        "recommendation": {"option_id": q["recommendation"]["optionId"], "rationale": q["recommendation"]["rationale"]},
+        "falsifier": q["falsifier"], "evidence": q["evidence"]})
+    # suggest, never place: the items are exactly where they were
+    assert sorted(g.unplaced) == sorted(n.id for n in g.nodes.values()
+                                        if n.parent is None and n.level != "movement")
+    placeholder = next(n for n in g.nodes.values() if n.level == "beat" and n.title == "Numbered prompts")
+    assert {g.nodes[_node_of(x)].parent for x in questions} == {placeholder.id}
+    # placed numbered prompts (01, 02, 02a) are not asked about
+    assert not [x for x in questions if _title_of(g, _node_of(x)).startswith(("01", "02"))]
+    # a re-seed neither duplicates nor rewrites
+    before = (root / FEED).read_bytes()
+    again = seeder.seed(root, cfg, story_ids=_story_ids)
+    assert (root / FEED).read_bytes() == before and again.suggested == 3
+    assert len(_asked(root)) == 3
+
+
+def test_seed_keeps_other_feed_entries_byte_for_byte(tmp_path):
+    other = _other_entries()
+    root, cfg, report, g = _seed_with_feed(tmp_path, other)
+    after = _read_feed(root)
+    assert after["work"] == other["work"] and after["schema"] == 1
+    assert after["questions"][0] == other["questions"][0]
+    assert [q["id"] for q in after["questions"]][:1] == ["question:other"]
+    # only the questions array grew: serialising the original questions back gives the old text
+    expected = dict(other)
+    expected["questions"] = after["questions"]
+    assert (root / FEED).read_bytes() == _canonical(expected)
+    # without [activity] path nothing is written and the seed still succeeds
+    root2 = _project(tmp_path, "plain")
+    quiet = seeder.seed(root2, _cfg(), story_ids=_story_ids)
+    assert quiet.created == 30 and quiet.suggested == 0
+    assert "suggestions need [activity] path" in quiet.suggestion_notes
+    assert not (root2 / FEED).exists()
+    # a feed that is not a schema-1 object is left alone
+    root3, cfg3 = _project(tmp_path, "bad"), _feed_cfg()
+    (root3 / FEED).write_text("[1, 2]", encoding="utf-8")
+    seeder.seed(root3, cfg3, story_ids=_story_ids)
+    assert (root3 / FEED).read_text(encoding="utf-8") == "[1, 2]"
+
+
+def test_alignment_keeps_story_order(tmp_path):
+    import collections
+    from vizzer import story_graph_suggest as suggest
+    doc = lambda text: collections.Counter(suggest.tokens(text))
+    beats = [doc("harbour lamp quay"), doc("ferry bell water"), doc("brass key gate")]
+    # the second prompt reads like the first beat, but it follows a prompt that reads like the last one
+    items = [doc("brass key gate"), doc("harbour lamp quay"), doc("ferry bell water")]
+    choice, scores = suggest.align(items, beats)
+    assert choice == sorted(choice), choice
+    assert max(range(3), key=lambda j: scores[1][j]) == 0 and choice[1] >= choice[0]
+    # an item order that already follows the story is kept exactly
+    ordered, _ = suggest.align([beats[0], beats[1], beats[2]], beats)
+    assert ordered == [0, 1, 2]
+    assert suggest.align([], beats)[0] == [] and suggest.align(items, [])[0] == []
+    # through the seed: suggestions never run backwards along the prompt order
+    root, cfg, report, g = _seed_with_feed(tmp_path)
+    order = [t for t in UNPLACED_PROMPTS]
+    asked = {_title_of(g, _node_of(q)).replace(" ", "-"): q for q in _asked(root)}
+    beat_index = {n.id: n.order for n in g.nodes.values() if n.level == "beat" and n.parent == _node(g, "Opening scene").id}
+    picks = [beat_index[asked[t]["recommendation"]["optionId"][5:]] for t in order]
+    assert picks == sorted(picks), picks
+    assert asked["04-bell-far-out-on-the-water"]["recommendation"]["optionId"] == \
+        "beat:" + _node(g, "Hear the bell").id
+    assert asked["05-brass-key-from-the-lamp-base"]["recommendation"]["optionId"] == \
+        "beat:" + _node(g, "Pocket the key").id
+
+
+def _answer_ledger(root, question, option_id, *, revision=1):
+    import json
+    from dataclasses import asdict
+    from vizzer.model import owner_question_fingerprint, owner_question_from_dict
+    snapshot = owner_question_from_dict({
+        "id": question["id"], "story_id": question["storyId"], "owner": question["owner"],
+        "prompt": question["prompt"], "options": question["options"],
+        "recommendation": {"option_id": question["recommendation"]["optionId"],
+                           "rationale": question["recommendation"]["rationale"]},
+        "falsifier": question["falsifier"], "evidence": question["evidence"]})
+    path = root / LEDGER
+    ledger = json.loads(path.read_text()) if path.exists() else {"schema": 1, "revision": 0, "answers": []}
+    ledger["answers"].append({
+        "revision": len(ledger["answers"]) + 1, "questionId": snapshot.id, "question": asdict(snapshot),
+        "fingerprint": owner_question_fingerprint(snapshot), "answeredAt": "2026-11-28T01:02:03Z",
+        "answeredBy": "owner", "kind": "option", "optionId": option_id, "text": None})
+    ledger["revision"] = len(ledger["answers"])
+    path.write_text(json.dumps(ledger, indent=2), encoding="utf-8")
+
+
+def test_reseed_does_not_repeat_an_answered_question(tmp_path):
+    root, cfg, report, g = _seed_with_feed(tmp_path)
+    questions = {_title_of(g, _node_of(q)): q for q in _asked(root)}
+    answered = questions["03 toll gate"]
+    _answer_ledger(root, answered, "unplaced")
+    kept = _canonical(_read_feed(root))
+    # the answered entry is never refreshed (that would change its fingerprint and reopen it) ...
+    assert seeder.seed(root, cfg, story_ids=_story_ids).suggested == 3
+    assert (root / FEED).read_bytes() == kept
+    # ... and is not asked again even if its entry disappears from the feed
+    feed = _read_feed(root)
+    feed["questions"] = [q for q in feed["questions"] if q["id"] != answered["id"]]
+    _write_feed(root, feed)
+    again = seeder.seed(root, cfg, story_ids=_story_ids)
+    assert answered["id"] not in [q["id"] for q in _asked(root)] and len(_asked(root)) == 2
+    assert again.suggested == 2
+    # the text changed: the same item is asked again, under the same id, with the new sha
+    prompt = root / "wiki/story/prompts/03-toll-gate.txt"
+    prompt.write_text(prompt.read_text() + " A second lantern hangs beside the first.\n")
+    seeder.seed(root, cfg, story_ids=_story_ids)
+    asked = {q["id"]: q for q in _asked(root)}
+    assert len(asked) == 3 and answered["id"] in asked
+    old_sha = [e for e in answered["evidence"] if e.startswith("sha256:")]
+    new_sha = [e for e in asked[answered["id"]]["evidence"] if e.startswith("sha256:")]
+    assert old_sha and new_sha and old_sha != new_sha
+
+
+def test_open_question_is_refreshed_in_place_not_duplicated(tmp_path):
+    root, cfg, report, g = _seed_with_feed(tmp_path)
+    ids = [q["id"] for q in _read_feed(root)["questions"]]
+    prompt = root / "wiki/story/prompts/05-brass-key-from-the-lamp-base.txt"
+    prompt.write_text(prompt.read_text() + " The gate stays open.\n")
+    seeder.seed(root, cfg, story_ids=_story_ids)
+    assert [q["id"] for q in _read_feed(root)["questions"]] == ids
