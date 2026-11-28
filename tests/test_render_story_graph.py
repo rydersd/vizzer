@@ -93,6 +93,18 @@ def test_cli_render_all_includes_story_graph_only_when_enabled(tmp_path):
     assert not (off / "vizzer/views/story-graph.html").exists()
 
 
+def test_refresh_writes_story_graph_page_when_enabled(tmp_path, make_repo):
+    """install runs refresh, not render: refresh alone must leave a servable story-graph.html."""
+    from vizzer.cli import main
+
+    repo = make_repo(tmp_path, "mixed_proj")
+    toml = repo / "vizzer/vizzer.toml"
+    toml.write_text(toml.read_text() + '\n[story_graph]\nstore = "Refresh Story - viz"\n', encoding="utf-8")
+    assert main(["refresh", "--root", str(repo)]) == 0
+    page = repo / "vizzer/views/story-graph.html"
+    assert page.is_file() and "StoryGraphLayout" in page.read_text(encoding="utf-8")
+
+
 def test_package_data_ships_the_assets():
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert '"story_graph_assets/*"' in text

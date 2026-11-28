@@ -1800,6 +1800,8 @@ def _refresh_entries(root: Path, cfg: Config, graph: Graph,
         # cannot restale what it lands.
         merge_ledger = stage_merge_ledger(graph, cfg, root)
         rendered = render_all(graph, cfg, root)
+        # install runs refresh, not render: write the story graph page here too.
+        rendered.update(story_graph_render.render(cfg, root))
     except Exception as exc:
         print(f"refresh: {exc}")
         return None
