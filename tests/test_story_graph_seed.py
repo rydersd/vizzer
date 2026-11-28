@@ -1035,3 +1035,38 @@ def test_open_question_is_refreshed_in_place_not_duplicated(tmp_path):
     prompt.write_text(prompt.read_text() + " The gate stays open.\n")
     seeder.seed(root, cfg, story_ids=_story_ids)
     assert [q["id"] for q in _read_feed(root)["questions"]] == ids
+
+
+def _late_writer(root, counter):
+    """What another feed writer does between our read and our replace."""
+    def racing(feed):
+        counter.append(1)
+        data = _read_feed(root)
+        late = dict(_other_entries()["questions"][0], id=f"question:late-{len(counter)}")
+        data["questions"].append(late)
+        feed.write_bytes(_canonical(data))
+    return racing
+
+
+def test_feed_write_survives_a_concurrent_writer(tmp_path, monkeypatch):
+    from vizzer import story_graph_suggest as suggest
+    root, cfg = _project(tmp_path), _feed_cfg()
+    _write_feed(root, _other_entries())
+    calls = []
+    racing = _late_writer(root, calls)
+    monkeypatch.setattr(suggest, "_before_swap", lambda feed: racing(feed) if len(calls) < 1 else None)
+    report = seeder.seed(root, cfg, story_ids=_story_ids)
+    ids = [q["id"] for q in _read_feed(root)["questions"]]
+    assert "question:late-1" in ids and "question:other" in ids      # the other writer's entry survived
+    assert len(_asked(root)) == 3 and report.suggested == 3           # and ours were merged on top of it
+
+
+def test_feed_that_keeps_changing_is_left_untouched(tmp_path, monkeypatch):
+    from vizzer import story_graph_suggest as suggest
+    root, cfg = _project(tmp_path), _feed_cfg()
+    _write_feed(root, _other_entries())
+    calls = []
+    monkeypatch.setattr(suggest, "_before_swap", _late_writer(root, calls))
+    report = seeder.seed(root, cfg, story_ids=_story_ids)
+    assert "activity feed kept changing; suggestions not written" in report.suggestion_notes
+    assert len(calls) == suggest.SWAP_TRIES and _asked(root) == [] and report.suggested == 0

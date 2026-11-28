@@ -81,8 +81,7 @@ def site(tmp_path, make_repo):
         encoding="utf-8")
     shutil.copytree(WIKI, repo / "wiki")
     assert main(["refresh", "--root", str(repo)]) == 0       # the work graph now holds the wiki page items
-    assert main(["story", "seed", "--root", str(repo)]) == 0  # the seed asks its placement questions
-    assert main(["refresh", "--root", str(repo)]) == 0       # the questions reach the stored graph
+    assert main(["story", "seed", "--root", str(repo)]) == 0  # the seed asks, and refreshes so they are served
     server = _make_serve_server(repo, _read_graph(repo), repo / "vizzer/views", 0, csrf_token=TOKEN)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -91,6 +90,16 @@ def site(tmp_path, make_repo):
     server.shutdown()
     server.server_close()
     thread.join(timeout=2)
+
+
+def _write_question(repo, **over):
+    feed = repo / "vizzer/active-work.json"
+    data = json.loads(feed.read_text(encoding="utf-8"))
+    base = dict(data["questions"][0])
+    base.update(over)
+    data["questions"].append(base)
+    feed.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    assert main(["refresh", "--root", str(repo)]) == 0
 
 
 def _node(graph, title):
@@ -174,3 +183,65 @@ def test_failed_move_keeps_the_answer(site):
     assert site.graph().revision == revision
     ledger, _ = read_answers(site.cfg, site.repo)
     assert [a["questionId"] for a in ledger["answers"]] == [q["id"]]
+
+
+def test_seed_refresh_shows_questions_without_manual_refresh(site):
+    asked = [q for q in site.questions()["questions"] if q["id"].startswith("question:sg-place-")]
+    assert len(asked) == 3
+
+
+def test_placement_trusts_the_graph_not_the_feed(site):
+    graph = site.graph()
+    placed = _node(graph, "01 trim the lamp")
+    beat = _node(graph, "Hear the bell")
+    mine = site.question("04 bell far out on the water")
+    forged = dict(mine, id="question:sg-place-forged", prompt="Which beat does 01 trim the lamp belong to?",
+                  evidence=["story-graph:" + placed.id, "a.md:1"])
+    forged.pop("fingerprint")
+    _write_question(site.repo, **forged)
+    revision = site.graph().revision
+    status, reply = site.answer(site.question("01 trim the lamp"), "beat:" + beat.id)
+    assert status == 200
+    assert reply["placement"]["status"] == "not-applied" and "unplaced" in reply["placement"]["message"]
+    after = site.graph()
+    assert after.revision == revision and after.nodes[placed.id].parent == placed.parent
+    ledger, _ = read_answers(site.cfg, site.repo)
+    assert [a["questionId"] for a in ledger["answers"]] == ["question:sg-place-forged"]
+
+
+def test_interrupted_placement_is_healed_once(site, monkeypatch):
+    from vizzer import story_graph_suggest as suggest
+    q = site.question("04 bell far out on the water")
+    node = _node(site.graph(), "04 bell far out on the water")
+    beat = _node(site.graph(), "Hear the bell")
+
+    def boom(*a, **k):
+        raise OSError("disk full")
+    with monkeypatch.context() as m:
+        m.setattr(store, "apply", boom)
+        status, reply = site.answer(q, "beat:" + beat.id)
+    assert status == 200 and reply["placement"]["status"] == "failed"
+    assert site.graph().nodes[node.id].parent != beat.id
+    revision = site.graph().revision
+    first = suggest.reconcile(site.repo, site.cfg, _read_graph(site.repo))
+    second = suggest.reconcile(site.repo, site.cfg, _read_graph(site.repo))
+    assert first[q["id"]]["status"] == "placed" and q["id"] not in second   # the second pass finds it noted
+    after = site.graph()
+    assert after.nodes[node.id].parent == beat.id and after.revision == revision + 1
+    assert (site.repo / PAGE).read_text(encoding="utf-8").count("## Decision application — " + q["id"]) == 1
+
+
+def test_batch_answer_reports_the_graph_change(site):
+    q = site.question("04 bell far out on the water")
+    status, reply = site.call("POST", "/api/questions/answers", {
+        "expectedRevision": site.questions()["revision"],
+        "answers": [{"questionId": q["id"], "expectedFingerprint": q["fingerprint"],
+                     "answer": {"kind": "option", "optionId": q["recommendation"]["optionId"]}}]})
+    assert status == 200 and reply["placements"][0]["status"] == "placed"
+    assert reply["reloadRequired"] is True and reply["graphRevision"] == site.graph().revision
+    r2 = site.question("03 toll gate")
+    status, reply = site.call("POST", "/api/questions/answers", {
+        "expectedRevision": site.questions()["revision"],
+        "answers": [{"questionId": r2["id"], "expectedFingerprint": r2["fingerprint"],
+                     "answer": {"kind": "option", "optionId": "unplaced"}}]})
+    assert status == 200 and reply["reloadRequired"] is False

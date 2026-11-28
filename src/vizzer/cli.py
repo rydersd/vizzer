@@ -885,6 +885,10 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                 }
                 if placements:
                     reply["placements"] = placements
+                    if any(value.get("status") == "placed" for value in placements):
+                        reply["reloadRequired"] = True
+                        reply["graphRevision"] = max(
+                            value.get("revision", 0) for value in placements)
                 self._send_json(200, reply)
             except QuestionAnswerConflict as exc:
                 self._send_json(409, {"error": str(exc)})
@@ -1552,13 +1556,14 @@ def _record_answers(cfg: Config, graph: Graph, root: Path, answers: list[dict],
 
 
 def _place_story_answers(root: Path, cfg: Config, graph: Graph, decisions: list) -> list:
-    """Apply accepted story-graph placement answers (``sg-place-`` questions). Call under ``_mutation_guard``.
+    """Apply accepted story-graph placement answers (``sg-place`` questions). Call under ``_mutation_guard``.
 
-    The answers are already recorded and stay recorded whatever happens here; a move that cannot be
-    made comes back as ``{"status": "failed", "error": ...}`` for the response to report.
+    The answers are already recorded and stay recorded whatever happens here. Reconciling first heals any
+    earlier answer whose placement was interrupted; the results for ``decisions`` come back in order, a
+    move that cannot be made as ``{"status": "failed", "error": ...}``.
     """
-    return [placed for placed in (
-        story_graph_suggest.place(root, cfg, graph, decision) for decision in decisions) if placed]
+    done = story_graph_suggest.reconcile(root, cfg, graph)
+    return [done[d.question.id] for d in decisions if d.question.id in done]
 
 
 def _answer_authority(root: Path) -> tuple[Config, Graph] | None:
@@ -2480,6 +2485,18 @@ def _story_summaries(root: Path, cfg: Config, args: argparse.Namespace) -> int:
 
 
 def _story_seed(root: Path, cfg: Config, dry_run: bool, heal: bool = False) -> int:
+    if not dry_run:
+        # Finish any accepted placement whose move was interrupted before this seed reads the graph.
+        try:
+            with _mutation_guard(root):
+                work_graph = _read_graph(root)
+                healed = story_graph_suggest.reconcile(root, cfg, work_graph) if work_graph is not None else {}
+        except (story_graph_store.StoryGraphError, OSError, ValueError) as exc:
+            healed = {}
+            print(f"story: could not finish earlier placements: {exc}", file=sys.stderr)
+        for result in healed.values():
+            if result.get("status") == "placed":
+                print(f"placement: {result.get('nodeId')} {result.get('summary', 'placed')}")
     try:
         report = story_graph_seed.seed(root, cfg, dry_run=dry_run, heal=heal)
     except story_graph_store.StoryGraphConflict as exc:
@@ -2496,8 +2513,16 @@ def _story_seed(root: Path, cfg: Config, dry_run: bool, heal: bool = False) -> i
     if report.placeholders:
         print("placeholders: " + ", ".join(report.placeholders))
     if report.suggested:
-        print(f"suggestions: {report.suggested} placement question(s) in the activity feed; "
-              "run vizzer refresh to show them")
+        print(f"suggestions: {report.suggested} placement question(s) in the activity feed")
+    refresh_failed = False
+    if report.suggestions_written:
+        try:
+            refresh_failed = _refresh(root) != 0
+        except Exception as exc:  # the seed's result stands whatever the refresh does
+            print(f"suggestions: refresh raised {exc}")
+            refresh_failed = True
+        print("suggestions: the questions are written but the refresh failed; run vizzer refresh"
+              if refresh_failed else "suggestions: refreshed, so the questions are served now")
     for line in report.suggestion_notes:
         print(line)
     for path in report.changed_originals:

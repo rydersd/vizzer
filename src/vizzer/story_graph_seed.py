@@ -130,6 +130,7 @@ class SeedReport:
     restored: list = field(default_factory=list)
     suggested: int = 0
     suggestion_notes: list = field(default_factory=list)
+    suggestions_written: bool = False
 
 
 # --------------------------------------------------------------------------- markdown
@@ -1129,7 +1130,7 @@ def _suggest(root, cfg, report: SeedReport, story_ids) -> None:
     """Ask where unplaced numbered prompts belong (``story_graph_suggest``); never fails the seed."""
     from . import story_graph_suggest
     try:
-        report.suggested, report.suggestion_notes = story_graph_suggest.suggest(
+        report.suggested, report.suggestion_notes, report.suggestions_written = story_graph_suggest.suggest(
             root, cfg, store.load(root, cfg), story_ids=story_ids)
     except (store.StoryGraphError, OSError, UnicodeError, ValueError) as exc:
         log.warning("seed: placement suggestions skipped: %s", exc)

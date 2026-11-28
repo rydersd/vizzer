@@ -293,57 +293,80 @@ def _write_atomic(path: Path, data: bytes) -> None:
         raise
 
 
-def _merge(root: Path, cfg, feed: Path, wanted: list, answered: dict):
-    """(entries present for ``wanted``, notes); rewrites the feed only when an entry changed."""
-    notes = []
-    with store._locked(store.store_dir(root, cfg)):
-        raw = feed.read_bytes() if feed.exists() else None
-        if raw is None:
-            data = {"schema": 1, "work": [], "questions": []}
-        else:
-            try:
-                data = json.loads(raw.decode("utf-8"))
-            except (UnicodeError, ValueError):
-                return 0, [f"activity feed {feed.name} is unreadable or malformed; suggestions not written"]
-        if not isinstance(data, dict) or data.get("schema") != 1:
-            return 0, [f"activity feed {feed.name} must be a schema-1 JSON object; suggestions not written"]
-        questions = data.setdefault("questions", [])
-        if not isinstance(questions, list):
-            return 0, [f"activity feed {feed.name} questions must be an array; suggestions not written"]
-        index = {q.get("id"): i for i, q in enumerate(questions) if isinstance(q, dict)}
-        present, changed = 0, False
-        for q in wanted:
-            sha = next(e for e in q["evidence"] if e.startswith(SHA))
-            if sha in answered.get(q["id"], ()):
-                present += 1 if q["id"] in index else 0
-                continue
-            if q["id"] in index:
-                present += 1
-                if questions[index[q["id"]]] != q:
-                    questions[index[q["id"]]] = q
-                    changed = True
-            else:
-                questions.append(q)
-                present += 1
+SWAP_TRIES = 5
+
+
+def _before_swap(feed: Path) -> None:
+    """Seam between building the merged feed and swapping it in (tests race a second writer here)."""
+
+
+def _merged(raw, name: str, wanted: list, answered: dict):
+    """``(entries present, new bytes or None when nothing changes, notes)`` for the feed bytes ``raw``."""
+    if raw is None:
+        data = {"schema": 1, "work": [], "questions": []}
+    else:
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeError, ValueError):
+            return 0, None, [f"activity feed {name} is unreadable or malformed; suggestions not written"]
+    if not isinstance(data, dict) or data.get("schema") != 1:
+        return 0, None, [f"activity feed {name} must be a schema-1 JSON object; suggestions not written"]
+    questions = data.setdefault("questions", [])
+    if not isinstance(questions, list):
+        return 0, None, [f"activity feed {name} questions must be an array; suggestions not written"]
+    index = {q.get("id"): i for i, q in enumerate(questions) if isinstance(q, dict)}
+    present, changed = 0, False
+    for q in wanted:
+        sha = next(e for e in q["evidence"] if e.startswith(SHA))
+        if sha in answered.get(q["id"], ()):
+            present += 1 if q["id"] in index else 0
+            continue
+        if q["id"] in index:
+            present += 1
+            if questions[index[q["id"]]] != q:
+                questions[index[q["id"]]] = q
                 changed = True
-        if changed:
-            _write_atomic(feed, _dump(data, raw))
-    return present, notes
+        else:
+            questions.append(q)
+            present += 1
+            changed = True
+    return present, (_dump(data, raw) if changed else None), []
+
+
+def _merge(root: Path, cfg, feed: Path, wanted: list, answered: dict):
+    """``(entries present for wanted, notes, whether the feed was rewritten)``.
+
+    Other feed writers do not take the store lock, so the swap is optimistic: the merged bytes are built
+    from a snapshot and written only if the feed still holds exactly that snapshot; otherwise the merge is
+    redone from the new bytes (``SWAP_TRIES`` times), and the feed is left as the other writer left it.
+    """
+    with store._locked(store.store_dir(root, cfg)):
+        for _ in range(SWAP_TRIES):
+            raw = feed.read_bytes() if feed.exists() else None
+            present, out, notes = _merged(raw, feed.name, wanted, answered)
+            if notes or out is None:
+                return present, notes, False
+            _before_swap(feed)
+            if (feed.read_bytes() if feed.exists() else None) != raw:
+                continue
+            _write_atomic(feed, out)
+            return present, [], True
+    return 0, ["activity feed kept changing; suggestions not written"], False
 
 
 def suggest(root, cfg, graph, *, story_ids=None):
-    """Ask where each unplaced numbered prompt belongs. Returns ``(questions in the feed, notes)``."""
+    """Ask where each unplaced numbered prompt belongs: ``(questions in the feed, notes, feed rewritten)``."""
     root = Path(root)
     from .activity import _safe_feed_path
     items = _items(root, cfg, graph)
     if not items:
-        return 0, []
+        return 0, [], False
     configured = cfg.get("activity.path", "")
     if not isinstance(configured, str) or not configured.strip():
-        return 0, [NEEDS_ACTIVITY]
+        return 0, [NEEDS_ACTIVITY], False
     feed, warning = _safe_feed_path(root, configured)
     if feed is None:
-        return 0, [warning or NEEDS_ACTIVITY]
+        return 0, [warning or NEEDS_ACTIVITY], False
     pages = _beat_pages(root, cfg, graph)
     resolve = story_ids if story_ids is not None else default_story_ids(root)
     notes, wanted = [], []
@@ -372,12 +395,12 @@ def suggest(root, cfg, graph, *, story_ids=None):
             wanted.append(_question(member, beats, row, pick, page, story_id,
                                     existing_owner or "Owner", idf))
     if not wanted:
-        return 0, notes
+        return 0, notes, False
     answered = _answered(cfg, root)
     if answered is None:
-        return 0, notes + ["the answers ledger is unreadable; suggestions not written"]
-    present, merge_notes = _merge(root, cfg, feed, wanted, answered)
-    return present, notes + merge_notes
+        return 0, notes + ["the answers ledger is unreadable; suggestions not written"], False
+    present, merge_notes, wrote = _merge(root, cfg, feed, wanted, answered)
+    return present, notes + merge_notes, wrote
 
 
 # --------------------------------------------------------------------------- answering
@@ -393,38 +416,50 @@ def node_of(question) -> str:
 def place(root, cfg, work_graph, decision) -> dict:
     """Apply an accepted placement answer; the answer itself is already recorded and stays so.
 
-    Returns ``{"questionId", "status", ...}`` for the served response, or ``{}`` when the decision is
-    not a placement question. ``status`` is ``placed``, ``left-unplaced``, ``not-applied`` or ``failed``.
+    Nothing in the answer is trusted: the question comes from an editable feed, so the node and the beat are
+    checked against the story graph as it is now. Returns ``{"questionId", "status", ...}`` for the served
+    response, or ``{}`` when the decision is not a placement question. ``status`` is ``placed``,
+    ``left-unplaced``, ``not-applied`` (with ``message``) or ``failed`` (with ``error``).
     """
     question = decision.question
     if not question.id.startswith(PREFIX):
         return {}
     out = {"questionId": question.id, "nodeId": node_of(question)}
+
+    def refuse(message):
+        return dict(out, status="not-applied", message=message)
+
     if decision.kind != "option":
-        return dict(out, status="not-applied", message="A free-form answer is recorded; nothing was moved.")
+        return refuse("A free-form answer is recorded; nothing was moved.")
     if decision.option_id == "unplaced":
         return dict(out, status="left-unplaced", message="Left unplaced; the question is closed.")
-    if not (decision.option_id or "").startswith("beat:"):
-        return dict(out, status="failed", error=f"unknown placement option {decision.option_id!r}")
+    if decision.option_id not in {o.id for o in question.options} or not (decision.option_id or "").startswith("beat:"):
+        return refuse(f"{decision.option_id!r} is not a placement option of this question.")
     beat_id = decision.option_id[len("beat:"):]
     out["parent"] = beat_id
     try:
-        graph = store.load(root, cfg)
         if not store.enabled(cfg):
             raise store.StoryGraphError("the story graph is not enabled")
+        graph = store.load(root, cfg)
         node, beat = graph.nodes.get(out["nodeId"]), graph.nodes.get(beat_id)
-        if node is None:
-            raise store.StoryGraphError(f"node {out['nodeId']} no longer exists")
+        if node is None or node.level != "shot":
+            return refuse("The question does not name a shot of the story graph.")
         if beat is None:
             raise store.StoryGraphError(f"beat {beat_id} no longer exists")
-        siblings = [n for n in children(graph, beat_id) if n.id != node.id]
-        result = store.apply(root, cfg, [{"op": "move_node", "id": node.id, "parent": beat_id,
-                                          "order": len(siblings)}],
-                             actor="owner", expected_revision=graph.revision)
+        if beat.level != "beat":
+            return refuse(f"{beat_id} is not a beat.")
+        revision = graph.revision
+        if node.parent != beat_id:
+            if _root_of(graph, node).level == "movement":
+                return refuse("The shot is not in the unplaced tray any more; it was not moved.")
+            siblings = [n for n in children(graph, beat_id) if n.id != node.id]
+            revision = store.apply(root, cfg, [{"op": "move_node", "id": node.id, "parent": beat_id,
+                                                "order": len(siblings)}],
+                                   actor="owner", expected_revision=graph.revision).revision
     except (store.StoryGraphError, OSError, UnicodeError) as exc:
         log.warning("story graph placement for %s failed: %s", question.id, exc)
         return dict(out, status="failed", error=f"The placement failed: {exc}")
-    out.update(status="placed", revision=result.revision)
+    out.update(status="placed", revision=revision)
     summary = f"Placed under {beat.title}"
     out["summary"] = summary
     try:
@@ -433,8 +468,36 @@ def place(root, cfg, work_graph, decision) -> dict:
             work_graph, Path(root), decision,
             applied_at=datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
             summary=summary,
-            evidence=[LINK + node.id, f"story graph revision {result.revision}"])
+            evidence=[LINK + node.id, f"story graph revision {revision}"])
     except (DecisionJournalError, OSError, UnicodeError) as exc:
         log.warning("placement of %s was applied but its note could not be written: %s", node.id, exc)
         out["noteError"] = f"The node was moved but its note could not be written: {exc}"
+    return out
+
+
+def reconcile(root, cfg, work_graph) -> dict:
+    """Finish every accepted placement answer that was recorded but not applied; safe to repeat.
+
+    For the latest answer of each placement question with no application note yet: a node still in the
+    tray is moved and noted; one already under the chosen beat is only noted. An answer already noted is
+    skipped, so an owner's later undo is never re-applied. Returns ``{question id: place() result}``.
+    """
+    from .decision_journal import decision_application_is_recorded
+    from .question_answers import _decision, read_answers
+    ledger, _ = read_answers(cfg, root, strict=False)
+    if ledger is None:
+        return {}
+    latest = {}
+    for answer in ledger["answers"]:
+        if answer["questionId"].startswith(PREFIX):
+            latest[answer["questionId"]] = answer
+    out = {}
+    for qid, answer in sorted(latest.items()):
+        decision = _decision(answer)
+        if decision.kind == "option" and decision.option_id != "unplaced" \
+                and decision_application_is_recorded(work_graph, Path(root), decision):
+            continue
+        result = place(root, cfg, work_graph, decision)
+        if result:
+            out[qid] = result
     return out
