@@ -51,6 +51,39 @@
   function isHigh(code) { return code >= 0xD800 && code <= 0xDBFF; }
   function fitOneLine(ctx, s, maxW) { return ctx.measureText(s).width <= maxW ? s : ellipsize(ctx, s, maxW); }
 
+  // ---- the + on a card's edge. r is a card's screen rectangle. The + sits PLUS_OFF px outside the edge's middle so it never
+  // covers the wire handle at the right edge; the line along the edge is only drawn, the + circle is what a press hits.
+  var SIDES = ['left', 'right', 'top', 'bottom'], EDGE_NEAR = 10, PLUS_R = 9, PLUS_OFF = 14, MIN_EDGE_CARD = 48;
+  function plusCenter(r, side) {
+    var mx = r.x + r.w / 2, my = r.y + r.h / 2;
+    return side === 'left' ? { x: r.x - PLUS_OFF, y: my } : side === 'right' ? { x: r.x + r.w + PLUS_OFF, y: my }
+      : side === 'top' ? { x: mx, y: r.y - PLUS_OFF } : { x: mx, y: r.y + r.h + PLUS_OFF };
+  }
+  function inBridge(r, side, x, y) { // the strip from the edge out to the far side of its +, so the pointer can travel to it
+    var c = plusCenter(r, side), e = PLUS_R + 1;
+    if (side === 'right') return x >= r.x + r.w && x <= c.x + e && Math.abs(y - c.y) <= e;
+    if (side === 'left') return x < r.x && x >= c.x - e && Math.abs(y - c.y) <= e;
+    if (side === 'bottom') return y >= r.y + r.h && y <= c.y + e && Math.abs(x - c.x) <= e;
+    return y < r.y && y >= c.y - e && Math.abs(x - c.x) <= e;
+  }
+  function overPlus(r, side, x, y) { var c = plusCenter(r, side), dx = x - c.x, dy = y - c.y; return dx * dx + dy * dy <= (PLUS_R + 2) * (PLUS_R + 2); }
+  // The edge the pointer is at: the nearest of `sides` within EDGE_NEAR px inside the card, or `current` while the pointer is on its way out to its +.
+  function edgeAt(r, x, y, o) {
+    o = o || {};
+    var sides = o.sides || SIDES;
+    if (o.current && sides.indexOf(o.current) >= 0 && inBridge(r, o.current, x, y)) return o.current;
+    if (x < r.x || x >= r.x + r.w || y < r.y || y >= r.y + r.h) return null;
+    var near = Math.min(EDGE_NEAR, r.w * 0.25, r.h * 0.25), best = null, bd = Infinity;
+    sides.forEach(function (sd) {
+      var d = sd === 'left' ? x - r.x : sd === 'right' ? r.x + r.w - x : sd === 'top' ? y - r.y : r.y + r.h - y;
+      if (d <= near && d < bd) { bd = d; best = sd; }
+    });
+    return best;
+  }
+
+  // ---- the minimap: a fixed box in the bottom left corner of the canvas (the tray is top right, the panels beside the canvas)
+  var MINI_W = 180, MINI_H = 110, MINI_MARGIN = 12, MINI_PAD = 6, MINI_MIN_VW = 440, MINI_MIN_VH = 300;
+
   function create(canvas, opts) {
     opts = opts || {};
     var api = opts.api || '/api/story-graph';
@@ -61,7 +94,8 @@
       zoom: 1, band: 0, cx: -MARGIN, cy: 0, selected: [], cameraSet: false,
     };
     var spaceHeld = false; // Space held: a drag pans, even over a card
-    var edit = { on: false, busy: false, drop: null, wire: null, rename: null, blocked: null };
+    var edit = { on: false, busy: false, drop: null, wire: null, rename: null, blocked: null, edgeAdd: null };
+    var hover = null, hoverT0 = null, hoverTimes = [], altMember = {}, lastMiniMs = 0;
     var tok = null, fontFamily = 'sans-serif';
     var cache = null;      // layout + indexes for (band, order, data version)
     var dataVersion = 0;
@@ -93,7 +127,8 @@
     function levelOf(id) { return BANDS.indexOf(st.graph.nodes[id].level); }
     function buildIndexes() {
       var nodes = st.graph.nodes, ids = Object.keys(nodes);
-      parentOf = {}; rollups = {}; hidden = {}; altCount = {};
+      parentOf = {}; rollups = {}; hidden = {}; altCount = {}; altMember = {};
+      ((st.graph && st.graph.alternates) || []).forEach(function (g) { (g.members || []).forEach(function (m) { altMember[m] = true; }); });
       ids.forEach(function (id) { var p = nodes[id].parent; if (p != null && nodes[p] && p !== id) parentOf[id] = p; });
       // unplaced nodes and everything below them are not on the timeline (same rule as layout.js)
       var unplacedSet = {};
@@ -193,7 +228,12 @@
         return { id: f.id, d: d, side: side, top: top - topP, bottom: bot + side, segs: f.segments };
       }).sort(function (p, q) { return q.d - p.d; }); // outermost first, so an outer fill never dims an inner label
       var mk = function (name) { return name; };
-      cache = { band: st.band, layout: layout, byId: byId, frames: frames, wiresByKind: wiresByKind, mk: mk };
+      var bb = null;
+      layout.cards.forEach(function (k) {
+        if (!bb) bb = { x0: k.x, y0: k.y, x1: k.x + k.w, y1: k.y + k.h };
+        else { bb.x0 = Math.min(bb.x0, k.x); bb.y0 = Math.min(bb.y0, k.y); bb.x1 = Math.max(bb.x1, k.x + k.w); bb.y1 = Math.max(bb.y1, k.y + k.h); }
+      });
+      cache = { band: st.band, layout: layout, byId: byId, frames: frames, wiresByKind: wiresByKind, mk: mk, bbox: bb };
       return cache;
     }
     function scaleFor(zoom, band) { return band === 0 ? zoom : zoom / ZOOM_AT[band]; }
@@ -585,8 +625,10 @@
           ctx.textAlign = 'left';
         }
         overlay();
+        drawMinimap();
       }
       lastDrawMs = performance.now() - t0;
+      if (hoverT0 != null) { if (hover) { hoverTimes.push(+(performance.now() - hoverT0).toFixed(2)); if (hoverTimes.length > 50) hoverTimes.shift(); } hoverT0 = null; }
       dirty = false;
     }
     function frame() { raf = 0; if (dirty) draw(); }
@@ -650,6 +692,7 @@
         ctx.beginPath(); ctx.arc(r.x + r.w, r.y + r.h / 2, 4.5, 0, 6.2832);
         ctx.fillStyle = tok.select; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = tok.bg; ctx.stroke();
       });
+      if (hover) drawEdge(hover);
       if (!drag || !drag.moved) return;
       if (drag.mode === 'card') {
         var r0 = cardRect(drag.cardId); if (!r0) return;
@@ -667,6 +710,95 @@
         ctx.lineWidth = 1; ctx.strokeStyle = tok.select; ctx.strokeRect(x0, y0, Math.abs(drag.x - drag.sx), Math.abs(drag.y - drag.sy));
       }
     }
+    function sidesFor(id) { return altMember[id] ? ['left', 'right'] : SIDES; } // alternates already stack in lanes
+    function drawEdge(h) { // a line along the hovered edge and a + joined to its middle
+      var r = cardRect(h.id); if (!r) return;
+      var c = plusCenter(r, h.side), ex = h.side === 'left' ? r.x : r.x + r.w, ey = h.side === 'top' ? r.y : r.y + r.h, horiz = h.side === 'top' || h.side === 'bottom';
+      ctx.save();
+      ctx.lineCap = 'round'; ctx.strokeStyle = tok.select; ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      if (horiz) { ctx.moveTo(r.x, ey); ctx.lineTo(r.x + r.w, ey); ctx.moveTo(c.x, ey); ctx.lineTo(c.x, c.y); }
+      else { ctx.moveTo(ex, r.y); ctx.lineTo(ex, r.y + r.h); ctx.moveTo(ex, c.y); ctx.lineTo(c.x, c.y); }
+      ctx.stroke();
+      ctx.beginPath(); ctx.arc(c.x, c.y, PLUS_R, 0, 6.2832); ctx.fillStyle = tok.select; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = tok.bg; ctx.beginPath();
+      ctx.moveTo(c.x - 4, c.y); ctx.lineTo(c.x + 4, c.y); ctx.moveTo(c.x, c.y - 4); ctx.lineTo(c.x, c.y + 4); ctx.stroke();
+      ctx.restore();
+    }
+    function setHover(next, t0) { // redraws at once when the + appears, moves or goes
+      var same = (!hover && !next) || (hover && next && hover.id === next.id && hover.side === next.side);
+      if (same) return;
+      hover = next;
+      if (next && t0 != null) hoverT0 = t0;
+      if (st.graph && tok) drawNow(); else invalidate();
+    }
+    function hoverAt(sx, sy, t0) { // {id, side} of the edge under the pointer, or null; sets the hover
+      var next = null;
+      if (edit.on && !edit.busy && !spaceHeld && st.graph && !miniHit(sx, sy)) {
+        var id = null, side = null, r;
+        if (hover) {
+          r = cardRect(hover.id);
+          if (r) { side = edgeAt(r, sx, sy, { sides: sidesFor(hover.id), current: hover.side }); if (side) id = hover.id; }
+        }
+        if (!side) {
+          id = hitAt(sx, sy);
+          r = id ? cardRect(id) : null;
+          if (r && r.w >= MIN_EDGE_CARD && r.h >= MIN_EDGE_CARD) side = edgeAt(r, sx, sy, { sides: sidesFor(id) });
+        }
+        if (side) next = { id: id, side: side };
+      }
+      setHover(next, t0);
+      return next ? { id: next.id, side: next.side } : null;
+    }
+
+    // ------------------------------------------------------------ minimap
+    function miniGeo() { // null when the canvas is too small for it to stay clear of the tray, or there is nothing to show
+      if (!st.graph || vw < MINI_MIN_VW || vh < MINI_MIN_VH) return null;
+      var bb = getCache().bbox; if (!bb) return null;
+      var x = MINI_MARGIN, y = vh - MINI_MARGIN - MINI_H, bw = bb.x1 - bb.x0, bh = bb.y1 - bb.y0;
+      var k = Math.min((MINI_W - 2 * MINI_PAD) / bw, (MINI_H - 2 * MINI_PAD) / bh);
+      return { x: x, y: y, w: MINI_W, h: MINI_H, k: k, ox: x + (MINI_W - bw * k) / 2 - bb.x0 * k, oy: y + (MINI_H - bh * k) / 2 - bb.y0 * k };
+    }
+    function miniHit(sx, sy) { var g = miniGeo(); return !!g && sx >= g.x && sx < g.x + g.w && sy >= g.y && sy < g.y + g.h; }
+    function miniViewport(g) { var sc = scale(); return { x: g.ox + st.cx * g.k, y: g.oy + st.cy * g.k, w: vw / sc * g.k, h: vh / sc * g.k }; }
+    // A press in the map centres the view on the point. A press inside the rectangle waits (grab.wait): a drag then moves the
+    // rectangle from where it is, and a release without a drag centres.
+    function miniStart(sx, sy, wait) {
+      var g = miniGeo(); if (!g || !miniHit(sx, sy)) return null;
+      var v = miniViewport(g), inside = sx >= v.x && sx < v.x + v.w && sy >= v.y && sy < v.y + v.h;
+      if (wait && inside) return { x: sx - (v.x + v.w / 2), y: sy - (v.y + v.h / 2), wait: true };
+      miniMove(sx, sy, { x: 0, y: 0 });
+      return { x: 0, y: 0 };
+    }
+    function miniMove(sx, sy, grab) {
+      var g = miniGeo(); if (!g) return;
+      var sc = scale();
+      st.cx = (sx - grab.x - g.ox) / g.k - vw / (2 * sc); st.cy = (sy - grab.y - g.oy) / g.k - vh / (2 * sc);
+      drawNow();
+    }
+    function minimap() {
+      var g = miniGeo(); if (!g) return null;
+      return { box: { x: g.x, y: g.y, w: g.w, h: g.h }, viewport: miniViewport(g),
+        cards: getCache().layout.cards.map(function (c) { return { id: c.id, x: g.ox + c.x * g.k, y: g.oy + c.y * g.k, w: c.w * g.k, h: c.h * g.k }; }) };
+    }
+    function drawMinimap() {
+      var g = miniGeo(); if (!g || !tok) return;
+      var tm = performance.now();
+      var c = getCache(), cards = c.layout.cards, k = g.k;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.save();
+      roundRect(g.x, g.y, g.w, g.h, 6); ctx.globalAlpha = 0.92; ctx.fillStyle = tok.card; ctx.fill(); ctx.globalAlpha = 1;
+      ctx.lineWidth = 1; ctx.strokeStyle = tok['card-line']; ctx.stroke(); ctx.clip();
+      ctx.fillStyle = tok.muted; ctx.globalAlpha = 0.85;
+      for (var i = 0; i < cards.length; i++) { var m = cards[i]; ctx.fillRect(g.ox + m.x * k, g.oy + m.y * k, Math.max(1.5, m.w * k), Math.max(1.5, m.h * k)); }
+      ctx.fillStyle = tok.select; ctx.globalAlpha = 1;
+      st.selected.forEach(function (id) { var m = c.byId[id]; if (m) ctx.fillRect(g.ox + m.x * k, g.oy + m.y * k, Math.max(2, m.w * k), Math.max(2, m.h * k)); });
+      var v = miniViewport(g);
+      ctx.globalAlpha = 0.14; ctx.fillRect(v.x, v.y, v.w, v.h); ctx.globalAlpha = 1;
+      ctx.lineWidth = 1.5; ctx.strokeStyle = tok.select; ctx.strokeRect(v.x, v.y, v.w, v.h);
+      ctx.restore();
+      lastMiniMs = performance.now() - tm;
+    }
     function titleRect(id) { // screen rectangle of a card's title row (the inline rename input sits here)
       var k = getCache().byId[id], sc = scale(); if (!k) return null;
       var top = k.y + k.h - textH;
@@ -682,6 +814,15 @@
       var r = canvas.getBoundingClientRect(), sx = ev.clientX - r.left, sy = ev.clientY - r.top;
       drag = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, x: sx, y: sy, px: ev.clientX, py: ev.clientY, sx: sx, sy: sy,
         moved: false, mode: 'pan', cardId: null, shift: !!ev.shiftKey };
+      var grab = miniStart(sx, sy, true); // a press in the minimap never reaches the cards behind it
+      if (grab) { drag.mode = 'minimap'; drag.grab = grab; try { canvas.setPointerCapture(ev.pointerId); } catch (_) { /* synthetic pointer */ } canvas.focus({ preventScroll: true }); return; }
+      var hv = edit.on && !edit.busy && !spaceHeld ? hoverAt(sx, sy, ev.timeStamp) : null, hr = hv && cardRect(hv.id);
+      if (hv && hr && overPlus(hr, hv.side, sx, sy)) { // the + itself: a click adds a card, a drag does nothing
+        drag.mode = 'plus'; drag.plus = hv; drag.cardId = hv.id;
+        try { canvas.setPointerCapture(ev.pointerId); } catch (_) { /* synthetic pointer */ }
+        canvas.focus({ preventScroll: true });
+        return;
+      }
       if (edit.on && !edit.busy && !spaceHeld) {
         var hid = hitAt(sx, sy);
         if (hid) { drag.cardId = hid; drag.mode = edgeHit(hid, sx) ? 'wire' : 'card'; }
@@ -693,10 +834,18 @@
     canvas.addEventListener('pointermove', function (ev) {
       var r = canvas.getBoundingClientRect(), sx = ev.clientX - r.left, sy = ev.clientY - r.top;
       if (!drag) {
-        if (edit.on && !edit.busy) { var h = hitAt(sx, sy); canvas.style.cursor = h ? (edgeHit(h, sx) ? 'crosshair' : 'move') : ''; }
+        if (miniHit(sx, sy)) { setHover(null); canvas.style.cursor = 'default'; return; }
+        if (edit.on && !edit.busy) {
+          var eh = hoverAt(sx, sy, ev.timeStamp), er = eh && cardRect(eh.id), h = hitAt(sx, sy);
+          canvas.style.cursor = er && overPlus(er, eh.side, sx, sy) ? 'pointer' : h ? (edgeHit(h, sx) ? 'crosshair' : 'move') : '';
+        } else canvas.style.cursor = '';
         return;
       }
       if (ev.pointerId !== drag.id) return;
+      if (drag.mode === 'minimap') {
+        if (drag.grab.wait) { if (Math.abs(ev.clientX - drag.x0) + Math.abs(ev.clientY - drag.y0) < 4) return; drag.grab.wait = false; drag.moved = true; }
+        miniMove(sx, sy, drag.grab); return;
+      }
       if (!drag.moved) {
         if (Math.abs(ev.clientX - drag.x0) + Math.abs(ev.clientY - drag.y0) < 4) return; // a click, not a drag
         drag.moved = true;
@@ -711,8 +860,17 @@
       if (!drag || ev.pointerId !== drag.id) return;
       var d = drag; drag = null;
       try { canvas.releasePointerCapture(ev.pointerId); } catch (_) { /* not captured */ }
+      if (d.mode === 'minimap') {
+        if (d.grab.wait && ev.type === 'pointerup') { var mr = canvas.getBoundingClientRect(); miniMove(ev.clientX - mr.left, ev.clientY - mr.top, { x: 0, y: 0 }); }
+        return;
+      }
       if (ev.type !== 'pointerup') { if (d.moved && d.mode !== 'pan') drawNow(); return; }
       var rr = canvas.getBoundingClientRect(), sx = ev.clientX - rr.left, sy = ev.clientY - rr.top;
+      if (d.mode === 'plus') {
+        var pr = cardRect(d.plus.id);
+        if (!d.moved && pr && overPlus(pr, d.plus.side, sx, sy) && edit.edgeAdd) edit.edgeAdd({ id: d.plus.id, side: d.plus.side, clientX: ev.clientX, clientY: ev.clientY, timeStamp: ev.timeStamp });
+        return;
+      }
       if (!d.moved) {
         if (d.shift && d.cardId) {
           var next = st.selected.indexOf(d.cardId) >= 0 ? st.selected.filter(function (x) { return x !== d.cardId; }) : st.selected.concat([d.cardId]);
@@ -733,6 +891,7 @@
         setSelection(st.selected.concat(ids.filter(function (id) { return st.selected.indexOf(id) < 0; })));
       }
     }
+    canvas.addEventListener('pointerleave', function () { if (!drag) setHover(null); });
     canvas.addEventListener('pointerup', end);
     canvas.addEventListener('pointercancel', end);
     canvas.addEventListener('dblclick', function (ev) { // a double-click on a card's title row renames it
@@ -767,9 +926,11 @@
       setQuestionMarks: setQuestionMarks, markRect: markRect,
       cardRect: cardRect, cardInfo: cardInfo, hitAt: hitAt, toWorld: toWorld, titleRect: titleRect,
       counts: countsText, retryThumb: retryThumb,
-      setEditHooks: function (h) { edit.on = true; edit.drop = h.drop || null; edit.wire = h.wire || null; edit.rename = h.rename || null; edit.blocked = h.blocked || null; invalidate(); },
+      setEditHooks: function (h) { edit.on = true; edit.drop = h.drop || null; edit.wire = h.wire || null; edit.rename = h.rename || null; edit.blocked = h.blocked || null; edit.edgeAdd = h.edgeAdd || null; invalidate(); },
       setSpace: function (on) { spaceHeld = !!on; canvas.style.cursor = on ? 'grab' : ''; },
-      setBusy: function (b) { edit.busy = !!b; if (b) drag = null; },
+      setBusy: function (b) { edit.busy = !!b; if (b) { drag = null; setHover(null); } },
+      hover: function (sx, sy) { return hoverAt(sx, sy, null); }, minimap: minimap,
+      minimapPress: function (sx, sy) { return !!miniStart(sx, sy); },
       _testDetail: function (id) { detail[id] = { state: 'ready', candidate: null, images: 0, prompts: 0, tries: 0 }; touchDetail(id); },
       getLayout: function () { return getCache().layout; }, getGraph: function () { return st.graph; },
       onSelect: function (fn) { hooks.select = fn; }, onBand: function (fn) { hooks.band = fn; },
@@ -780,10 +941,10 @@
           lanes: c.layout.lanes, selected: st.selected.slice(), drawMs: lastDrawMs, thumbsLoaded: thumbsLoaded,
           placeholders: placeholders, thumbPx: st.thumbPx, emptyBand: emptyBand(c.layout), detailCached: detailOrder.length,
           thumbsFailed: Object.keys(bitmaps).filter(function (k) { return bitmaps[k].state === 'failed'; }).length, changedCards: Object.keys(changedNodes), questionMarks: Object.keys(questionMarks),
-          thumbsUnavailable: Object.keys(bitmaps).filter(function (k) { return bitmaps[k].state === 'unavailable'; }).length, order: st.order, visible: visibleIds.length, firstCardId: firstFullId || visibleIds[0] || null };
+          thumbsUnavailable: Object.keys(bitmaps).filter(function (k) { return bitmaps[k].state === 'unavailable'; }).length, order: st.order, hover: hover && { id: hover.id, side: hover.side }, hoverMs: hoverTimes.slice(), miniMs: lastMiniMs, visible: visibleIds.length, firstCardId: firstFullId || visibleIds[0] || null };
       },
     };
   }
 
-  root.StoryGraphCanvas = { create: create, wrapText: wrapText, fitOneLine: fitOneLine };
+  root.StoryGraphCanvas = { create: create, wrapText: wrapText, fitOneLine: fitOneLine, edgeAt: edgeAt, plusCenter: plusCenter };
 })(typeof self !== 'undefined' ? self : this);

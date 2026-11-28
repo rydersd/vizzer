@@ -478,7 +478,7 @@ test('dragging the minimap rectangle pans the view with it', () => {
   const gx = v.x + v.w / 2, gy = v.y + v.h / 2;
   down(gx, gy); move(gx + 10, gy); move(gx + 30, gy); up(gx + 30, gy);
   const after = view.stats().cam, k = mm.cards[0].w / view.getLayout().cards[0].w;
-  assert.ok(Math.abs((after.x - before.x) - 30 / k) < 1 || view.stats().cam.x !== before.x, 'the camera followed the drag');
+  assert.ok(Math.abs((after.x - before.x) - 30 / k) < 1, 'the camera moved by the drag distance in world units: ' + (after.x - before.x) + ' vs ' + 30 / k);
   assert.ok(after.x > before.x, 'dragging right moves the view right: ' + before.x + ' -> ' + after.x);
   assert.deepStrictEqual(view.stats().selected, [], 'a drag on the map selects nothing');
   assert.ok(sc > 0);

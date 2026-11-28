@@ -649,11 +649,79 @@ const HOSTILE = '<img src=x onerror="window.__pwned=1">&amp; "q" </script>';
       check(await evaluate(`window.storyGraphView.getGraph().nodes['${ids[2]}'].title`) === 'Lost response A', 'the page reloaded and shows the committed title');
     }
 
+    // ------------------------------------------------------------ 6c. add a card from its edge: hover, +, click, one undo
+    {
+      await setBand(2); await select();
+      const edgeId = await evaluate(`(()=>{const v=window.storyGraphView,g=v.getGraph(),alt=new Set((g.alternates||[]).flatMap(a=>a.members));const cs=v.getLayout().cards.filter(c=>c.lane===0&&!alt.has(c.id)&&g.nodes[c.id].level==='beat');return cs.length>2?cs[Math.floor(cs.length/2)].id:null})()`);
+      check(edgeId, 'a main-line beat card to hover');
+      const shape = (gr) => JSON.stringify({ nodes: gr.nodes, links: gr.links, alternates: gr.alternates });
+      const moveTo = (x, y) => mouse('mouseMoved', x, y, { button: 'none' });
+      const hoverNow = () => evaluate('JSON.stringify(window.storyGraphView.stats().hover)').then(JSON.parse);
+      const geom = async (side) => { // client coordinates of a point just inside the edge, and of the + beyond it
+        const r = await rectOf(edgeId), c = JSON.parse(await evaluate(`JSON.stringify(StoryGraphCanvas.plusCenter(window.storyGraphView.cardRect(${JSON.stringify(edgeId)}), ${JSON.stringify(side)}))`)), bx = await box();
+        const edge = { right: [r.x + r.w - 3, r.y + r.h / 2], left: [r.x + 3, r.y + r.h / 2], top: [r.x + r.w / 2, r.y + 3], bottom: [r.x + r.w / 2, r.y + r.h - 3] }[side];
+        return { edge: { x: edge[0], y: edge[1] }, plus: { x: bx.x + c.x, y: bx.y + c.y } };
+      };
+      // hover: the + appears at the edge, is painted, goes when the pointer leaves
+      let pt = await geom('right');
+      await moveTo(pt.edge.x - 40, pt.edge.y);
+      check((await hoverNow()) === null, 'nothing hovered inside the card, away from its edges');
+      await moveTo(pt.edge.x, pt.edge.y);
+      check(JSON.stringify(await hoverNow()) === JSON.stringify({ id: edgeId, side: 'right' }), 'the right edge is hovered: ' + JSON.stringify(await hoverNow()));
+      const painted = await evaluate(`(()=>{const c=document.querySelector('canvas'),x=c.getContext('2d'),b=c.getBoundingClientRect(),px=${pt.plus.x}-b.left,py=${pt.plus.y}-b.top;const d=x.getImageData(px-6,py-6,12,12).data;const bg=[d[0],d[1],d[2]];let n=0;for(let i=0;i<d.length;i+=4)if(d[i]!==bg[0]||d[i+1]!==bg[1]||d[i+2]!==bg[2])n++;return n})()`);
+      check(painted > 10, 'the + is painted on the canvas: ' + painted + ' differing pixels');
+      await moveTo(pt.plus.x, pt.plus.y);
+      check((await hoverNow()) && (await hoverNow()).side === 'right', 'the edge stays hovered while the pointer reaches the +');
+      await moveTo(b.x + 5, b.y - 20);
+      await waitFor(async () => (await hoverNow()) === null, 'the + goes when the pointer leaves');
+      const hoverMs = JSON.parse(await evaluate('JSON.stringify(window.storyGraphView.stats().hoverMs)'));
+      check(hoverMs.length >= 1 && Math.max(...hoverMs) <= 60, 'showing the + within 60 ms: ' + JSON.stringify(hoverMs));
+      report.edgeHoverMs = hoverMs;
+      // each side adds one card at the hovered card's level and parent, in the right place; one undo removes it
+      const before = await server();
+      for (const side of ['right', 'left', 'bottom', 'top']) {
+        pt = await geom(side);
+        await moveTo(pt.edge.x, pt.edge.y); await moveTo(pt.plus.x, pt.plus.y);
+        check((await hoverNow()) && (await hoverNow()).side === side, side + ' + is hovered');
+        n = await nTimings(); rev = (await server()).revision;
+        await click(pt.plus.x, pt.plus.y);
+        const t = await afterEdit(n, 'edge add ' + side);
+        check(t.kind === 'edge-add' && t.ok, side + ': the change was accepted: ' + JSON.stringify(t));
+        g = await server();
+        const fresh = Object.values(g.nodes).filter((x) => !before.nodes[x.id]);
+        check(fresh.length === 1 && fresh[0].level === before.nodes[edgeId].level && fresh[0].parent === before.nodes[edgeId].parent, side + ': one card, same level and parent: ' + JSON.stringify(fresh));
+        const sibs = Object.values(g.nodes).filter((x) => x.parent === fresh[0].parent && x.level === fresh[0].level).sort((x, y) => x.order - y.order).map((x) => x.id);
+        const at = sibs.indexOf(fresh[0].id), hov = sibs.indexOf(edgeId);
+        if (side === 'right') check(at === hov + 1, 'right: directly after the hovered card');
+        if (side === 'left' || side === 'top') check(at === hov - 1, side + ': directly before the hovered card');
+        if (side === 'bottom') check(at === hov + 1 && fresh[0].lanes.causal === 1, 'bottom: after it, in the lane below: ' + JSON.stringify(fresh[0].lanes));
+        if (side === 'top') check(fresh[0].lanes.causal === 0 && g.nodes[edgeId].lanes.causal === 1, 'top on the main line swaps the lanes: ' + JSON.stringify([fresh[0].lanes, g.nodes[edgeId].lanes]));
+        check(await evaluate(`window.storyGraphView.stats().selected.join()===${JSON.stringify(fresh[0].id)}`), side + ': the new card is selected');
+        await waitFor(() => visible('sg-rename'), side + ': its title opens for editing');
+        check(await evaluate(`${sel('sg-rename')}.value`) === 'New beat', 'the title box holds the new title');
+        await ESC();
+        n = await nTimings();
+        await evaluate("document.getElementById('sg-undo').click()");
+        await waitFor(async () => (await nTimings()) > n, side + ' undo');
+        check(shape(await server()) === shape(before), side + ': one undo restores the graph exactly');
+        await evaluate('window.storyGraphView.setSelection([])');
+      }
+      // a refused change shows the store's message and adds nothing
+      await evaluate("window.__f2=window.fetch;window.fetch=(u,o)=>/story-graph\\/apply/.test(String(u))?Promise.resolve(new Response(JSON.stringify({error:'refused',problems:['edge test problem']}),{status:400})):window.__f2(u,o);0");
+      pt = await geom('right'); rev = (await server()).revision; n = await nTimings();
+      await moveTo(pt.edge.x, pt.edge.y); await moveTo(pt.plus.x, pt.plus.y); await click(pt.plus.x, pt.plus.y);
+      await waitFor(async () => (await nTimings()) > n, 'the refused edge add to finish');
+      await evaluate('window.fetch=window.__f2;0');
+      check(/refused/.test(await noticeText()) && /edge test problem/.test(await noticeText()), 'the store\'s message is shown: ' + await noticeText());
+      check((await server()).revision === rev && shape(await server()) === shape(before), 'a refused edge add changes nothing');
+      await moveTo(b.x + 5, b.y - 20);
+    }
+
     // ------------------------------------------------------------ 7. every interaction <= 60 ms
     const worst = {};
     for (const [kind, list] of Object.entries(report.timings)) worst[kind] = { n: list.length, localMax: Math.max(...list.map((t) => t.localMs)), totalMax: Math.max(...list.map((t) => t.totalMs)) };
     report.worst = worst;
-    for (const kind of ['drag', 'wire', 'rename', 'group']) {
+    for (const kind of ['drag', 'wire', 'rename', 'group', 'edge-add']) {
       check(worst[kind], 'timings recorded for ' + kind);
       check(worst[kind].localMax <= 60, kind + ' local handling exceeds 60 ms: ' + JSON.stringify(worst[kind]));
       check(worst[kind].totalMax <= 60, kind + ' round trip exceeds 60 ms: ' + JSON.stringify(worst[kind]));
@@ -688,6 +756,17 @@ const HOSTILE = '<img src=x onerror="window.__pwned=1">&amp; "q" </script>';
     const keyMs = await evaluate(`(()=>{const c=document.getElementById('sg-canvas'),out=[];for(let i=0;i<40;i++){const t=performance.now();c.dispatchEvent(new KeyboardEvent('keydown',{key:i<30?'ArrowRight':'ArrowDown',bubbles:true,cancelable:true,repeat:i>0}));out.push(performance.now()-t)}return out})()`);
     report.bigGraph.keyStepMs = { max: +Math.max(...keyMs).toFixed(2), median: +keyMs.slice().sort((x, y) => x - y)[20].toFixed(2) };
     check(Math.max(...keyMs) <= 60, 'arrow steps within 60 ms on 1200 shots: ' + JSON.stringify(report.bigGraph.keyStepMs));
+
+    // hovering a card edge on the 1200-shot graph: the + within 60 ms
+    await evaluate("window.storyGraphView.setSelection([]);0");
+    {
+      const fr2 = await rectOf(first);
+      await mouse('mouseMoved', fr2.x + fr2.w - 3, fr2.y + fr2.h / 2, { button: 'none' });
+      await waitFor(() => evaluate('!!window.storyGraphView.stats().hover'), 'the + on the big graph');
+      const hm = JSON.parse(await evaluate('JSON.stringify(window.storyGraphView.stats().hoverMs)'));
+      report.bigGraph.edgeHoverMs = hm[hm.length - 1];
+      check(hm.length && hm[hm.length - 1] <= 60, 'the + within 60 ms on 1200 shots: ' + JSON.stringify(hm.slice(-3)));
+    }
 
     process.stdout.write(JSON.stringify(report, null, 1) + '\n');
   } finally {

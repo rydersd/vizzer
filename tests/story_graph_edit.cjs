@@ -356,6 +356,7 @@ test('edge add top on a main-line card swaps the lanes', () => {
     Object.assign({}, NEW, { after: 'b1' }),
     { op: 'add_link', source: 'b1', target: '@edge-new', kind: 'causal' },
     { op: 'add_link', source: '@edge-new', target: 'b3', kind: 'causal' },
+    { op: 'set_lane', id: '@edge-new', order_kind: 'causal', lane: 0 },
     { op: 'set_lane', id: 'b2', order_kind: 'causal', lane: 1 }]);
   // from a branch lane the new card opens the lane above and the hovered card stays put
   const up = E.edgeAddOps(g, 'b2', 'top', ctxOf({ lane: 2 })).ops;
@@ -373,6 +374,7 @@ test('edge add at a sequence end does not invent links', () => {
   assert.deepStrictEqual(E.edgeAddOps(g, 'b1', 'top', ctxOf()).ops, [
     NEW, { op: 'move_node', id: '@edge-new', parent: 's1', order: 0 },
     { op: 'add_link', source: '@edge-new', target: 'b2', kind: 'causal' },
+    { op: 'set_lane', id: '@edge-new', order_kind: 'causal', lane: 0 },
     { op: 'set_lane', id: 'b1', order_kind: 'causal', lane: 1 }], 'a branch over the first card starts in its column');
   const lone = graph([['m', 'movement', null, 0], ['s1', 'scene', 'm', 0], ['b1', 'beat', 's1', 0]]);
   assert.ok(!E.edgeAddOps(lone, 'b1', 'bottom', ctxOf()).ops.some((o) => o.op === 'add_link'), 'a lone card has nothing to link');

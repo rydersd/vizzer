@@ -414,6 +414,19 @@
       apply('drag', plan.ops, d, plan.message ? function () { say(plan.message); } : null);
     },
     blocked: function () { say('Still saving the last change'); },
+    edgeAdd: function (d) { // the + on a card's edge: one batch, one undo; the new card is selected with its title open
+      var g = currentGraph(), info = view.cardInfo(d.id);
+      var r = E.edgeAddOps(g || { nodes: {} }, d.id, d.side, { order: order, lane: info ? info.lane : 0 });
+      if (r.error) { say(r.error, { error: true }); return; }
+      var before = Object.keys(g.nodes);
+      apply('edge-add', r.ops, d, function (ng) {
+        var fresh = Object.keys(ng.nodes).filter(function (id) { return before.indexOf(id) < 0; })[0];
+        if (!fresh) return;
+        view.setSelection([fresh]);
+        view.reveal(fresh);
+        startRename(fresh, true);
+      });
+    },
     wire: function (w) {
       var g = currentGraph(), any = false;
       chooser.querySelectorAll('button[data-kind]').forEach(function (b) {

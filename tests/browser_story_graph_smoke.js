@@ -388,6 +388,68 @@ function serve(mode, graph, qstate) {
     for (const [k, v] of Object.entries(report.timings)) check(v.frameMax <= 60 && v.syncMax <= 60, k + ' exceeds 60 ms: ' + JSON.stringify(v));
     const bigStray = huge.log.map((p) => p.split('?')[0]).filter((p) => !allowed.has(p));
     check(!bigStray.length, 'big graph made unexpected requests: ' + bigStray.slice(0, 3).join(', '));
+    // minimap cost on the 1200-shot band: what the map adds to a frame
+    await evaluate('window.storyGraphView.setBand(3)');
+    const miniMs = [];
+    for (let i = 0; i < 20; i++) { await evaluate(`window.storyGraphView.panBy(${i % 2 ? -29 : 31},7)`); miniMs.push(await evaluate('window.storyGraphView.stats().miniMs')); }
+    miniMs.sort((p, q) => p - q);
+    report.minimapDrawMs = { median: +miniMs[10].toFixed(2), max: +miniMs[19].toFixed(2) };
+    check(miniMs[10] <= 5, 'the minimap adds a few ms per frame on 1200 shots: ' + JSON.stringify(report.minimapDrawMs));
+
+    // ---- 4. minimap: visible, clear of the tray and panels at every window size, click recentres, drag pans, <= 60 ms
+    const mouse = (type, x, y, extra) => send('Input.dispatchMouseEvent', Object.assign({ type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 }, extra || {}));
+    const mini = () => evaluate('JSON.stringify(window.storyGraphView.minimap())').then(JSON.parse);
+    const rectsOf = () => evaluate(`(()=>{const r=e=>{const el=document.querySelector(e);if(!el||el.hidden)return null;const b=el.getBoundingClientRect();return b.width>0&&b.height>0?{x:b.left,y:b.top,w:b.width,h:b.height}:null};return {tray:r('#sg-tray'),side:r('#sg-side'),notice:r('#sg-notice'),chooser:r('#sg-chooser')}})()`);
+    const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    await open(asking, READY);
+    await evaluate("window.storyGraphView.setSelection(['m0s0b1']);0");
+    await waitFor(() => evaluate("!document.getElementById('sg-side').hidden && !!document.querySelector('#sg-tray') && !document.getElementById('sg-tray').hidden"), 'the sidebar and the tray are showing');
+    const sizes = [[1400, 900], [1100, 700], [900, 600], [700, 500], [1400, 360]];
+    report.minimapSizes = [];
+    for (const [w, h] of sizes) {
+      await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+      await evaluate('window.dispatchEvent(new Event("resize"));0');
+      await waitFor(() => evaluate(`window.innerWidth===${w}`), 'viewport ' + w);
+      await delay(150);
+      const m = await mini(), cb = await canvasBox(), rects = await rectsOf();
+      report.minimapSizes.push({ size: w + 'x' + h, shown: !!m });
+      if (!m) continue;
+      const abs = { x: cb.x + m.box.x, y: cb.y + m.box.y, w: m.box.w, h: m.box.h };
+      check(abs.x >= cb.x && abs.y >= cb.y && abs.x + abs.w <= cb.x + cb.w && abs.y + abs.h <= cb.y + cb.h, w + 'x' + h + ': the map is inside the canvas');
+      for (const [name, r] of Object.entries(rects)) if (r) check(!overlaps(abs, r), w + 'x' + h + ': the map overlaps #' + name + ': ' + JSON.stringify([abs, r]));
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+    await evaluate('window.dispatchEvent(new Event("resize"));0');
+    await delay(150);
+    check(report.minimapSizes[0].shown, 'the map shows at 1400x900');
+    // click recentres, drag pans, neither changes the level or the selection (real mouse events)
+    await open(good, READY);
+    await evaluate('window.storyGraphView.setBand(2);window.storyGraphView.zoomBy(2.2,400,300);window.storyGraphView.setSelection([]);0');
+    const cb2 = await canvasBox(), m1 = await mini(), st0 = await stats();
+    const v = m1.viewport, bx = m1.box;
+    check(m1.cards.length === st0.cards, 'one shape per card: ' + m1.cards.length + ' vs ' + st0.cards);
+    const c0 = JSON.parse(await evaluate('JSON.stringify(window.storyGraphView.getLayout().cards[0])')), k = m1.cards[0].w / c0.w;
+    const outside = [0.15, 0.85, 0.5].map((f) => ({ x: bx.x + bx.w * f, y: bx.y + bx.h / 2 })).find((p) => p.x < v.x || p.x > v.x + v.w);
+    check(outside, 'a point in the map outside the rectangle');
+    await mouse('mousePressed', cb2.x + outside.x, cb2.y + outside.y); await mouse('mouseReleased', cb2.x + outside.x, cb2.y + outside.y);
+    const st1 = await stats();
+    const wx = c0.x + (outside.x - m1.cards[0].x) / k, wy = c0.y + (outside.y - m1.cards[0].y) / k;
+    const vwpx = await evaluate('document.querySelector("canvas").getBoundingClientRect().width'), vhpx = await evaluate('document.querySelector("canvas").getBoundingClientRect().height');
+    const cx1 = st1.cam.x + vwpx / (2 * st1.scale), cy1 = st1.cam.y + vhpx / (2 * st1.scale);
+    check(Math.abs(cx1 - wx) < 3 && Math.abs(cy1 - wy) < 3, 'the click centred the view on the point: ' + JSON.stringify({ cx1, cy1, wx, wy }));
+    check(st1.band === st0.band && st1.selected.length === 0, 'the click changed neither the level nor the selection');
+    check(st1.drawMs <= 60, 'the click frame within 60 ms: ' + st1.drawMs);
+    const m2 = await mini(), r2 = m2.viewport;
+    const gx = cb2.x + r2.x + r2.w / 2, gy = cb2.y + r2.y + r2.h / 2;
+    await mouse('mousePressed', gx, gy);
+    const frames = [];
+    for (let i = 1; i <= 6; i++) { await mouse('mouseMoved', gx + i * 5, gy, { button: 'left' }); frames.push((await stats()).drawMs); }
+    await mouse('mouseReleased', gx + 30, gy);
+    const st2 = await stats();
+    check(Math.abs((st2.cam.x - st1.cam.x) - 30 / k) < 3, 'dragging the rectangle 30 px moved the view 30/k world units: ' + (st2.cam.x - st1.cam.x) + ' vs ' + 30 / k);
+    check(st2.band === st0.band && st2.selected.length === 0, 'the drag changed neither the level nor the selection');
+    check(Math.max(...frames) <= 60, 'drag frames within 60 ms: ' + JSON.stringify(frames));
+    report.minimap = { clickFrameMs: st1.drawMs, dragFrameMsMax: Math.max(...frames) };
     await shot('06-big');
     process.stdout.write(JSON.stringify(report, null, 1) + '\n');
   } finally {

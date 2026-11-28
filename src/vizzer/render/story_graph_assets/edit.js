@@ -177,6 +177,65 @@
     return [{ op: 'add_node', level: level, title: t || 'New ' + level, parent: parentId == null ? null : parentId }];
   }
 
+  // Add a card from one edge of a hovered card. side: 'left' | 'right' (next in line) or 'top' | 'bottom' (a branch lane).
+  // ctx = {order: active order kind, lane: the hovered card's lane as drawn}. One batch, so one undo: {ops} or {error}.
+  var SIDES = ['left', 'right', 'top', 'bottom'], NEW_REF = 'edge-new';
+  function edgeAddOps(graph, id, side, ctx) {
+    var nodes = (graph && graph.nodes) || {}, node = nodes[id];
+    if (!node) return { error: 'That node no longer exists.' };
+    if (SIDES.indexOf(side) < 0) return { error: 'Unknown edge.' };
+    var kind = ctx && ctx.order === 'audience' ? 'audience' : 'causal', lane = ctx && ctx.lane > 0 ? Math.floor(ctx.lane) : 0;
+    var group = groupOf(graph, id), branch = side === 'top' || side === 'bottom';
+    if (branch && group) return { error: 'Alternates already stack in lanes; add beside the group instead.' };
+    var sibs = childrenOf(graph, node.parent).filter(function (n) { return n.level === node.level; });
+    var ids = sibs.map(function (n) { return n.id; });
+    var span = group ? group.members.map(function (m) { return ids.indexOf(m); }).filter(function (i) { return i >= 0; }) : [ids.indexOf(id)];
+    var lo = Math.min.apply(null, span), hi = Math.max.apply(null, span);
+    var links = (graph.links || []).filter(function (l) { return l.kind === kind; });
+    var touches = links.some(function (l) { return l.source === id || l.target === id; });
+    function neighbour(incoming) { // a sibling joined to the card by a link of the active order
+      for (var i = 0; i < links.length; i++) {
+        var l = links[i], other = incoming ? l.source : l.target;
+        if ((incoming ? l.target : l.source) === id && other !== id && ids.indexOf(other) >= 0) return { link: l, id: other };
+      }
+      return null;
+    }
+    var before = neighbour(true), after = neighbour(false);
+    var ops = [{ op: 'add_node', level: node.level, title: 'New ' + node.level, parent: node.parent == null ? null : node.parent, ref: NEW_REF }];
+    var me = '@' + NEW_REF;
+    function link(source, target, label) {
+      var op = { op: 'add_link', source: source, target: target, kind: kind };
+      if (label) op.label = label;
+      return op;
+    }
+    function splice(n, incoming) { // A->B becomes A->new->B
+      ops.push({ op: 'remove_link', id: n.link.id });
+      if (incoming) { ops.push(link(n.id, me, n.link.label), link(me, id)); } else { ops.push(link(id, me, n.link.label), link(me, n.id)); }
+    }
+    function placeBefore() { // directly before the hovered card (or its group)
+      if (lo > 0) ops[0].after = ids[lo - 1]; else ops.push({ op: 'move_node', id: me, parent: node.parent == null ? null : node.parent, order: 0 });
+    }
+    if (side === 'right') {
+      ops[0].after = ids[hi];
+      if (!group && after) splice(after, false);
+    } else if (side === 'left') {
+      placeBefore();
+      if (!group && before) splice(before, true);
+    } else {
+      var prev = before ? before.id : (!touches && lo > 0 ? ids[lo - 1] : null);
+      var next = after ? after.id : (!touches && hi < ids.length - 1 ? ids[hi + 1] : null);
+      if (side === 'bottom') ops[0].after = id; else placeBefore();
+      if (prev) ops.push(link(prev, me));
+      if (next) ops.push(link(me, next));
+      if (side === 'bottom') ops.push({ op: 'set_lane', id: me, order_kind: kind, lane: lane + 1 });
+      else if (lane > 0) ops.push({ op: 'set_lane', id: me, order_kind: kind, lane: lane - 1 });
+      else ops.push({ op: 'set_lane', id: me, order_kind: kind, lane: 0 }, { op: 'set_lane', id: id, order_kind: kind, lane: 1 }); // pinned, or the fork rule would push the new card down
+      return { ops: ops };
+    }
+    if (lane > 0 && !group) ops.push({ op: 'set_lane', id: me, order_kind: kind, lane: lane });
+    return { ops: ops };
+  }
+
   function deleteOps(graph, id) {
     if (!graph.nodes || !graph.nodes[id]) return { ops: [], needsConfirm: false, childCount: 0 };
     var n = childrenOf(graph, id).length;
@@ -201,7 +260,7 @@
   function unionSelection(a, b) { return a.concat(b.filter(function (id) { return a.indexOf(id) < 0; })); }
 
   var api = { LEVELS: LEVELS, KINDS: KINDS, dropOps: dropOps, dropPlan: dropPlan, wireOps: wireOps, groupOps: groupOps, chooseOps: chooseOps,
-    addChildOps: addChildOps, deleteOps: deleteOps, renameOps: renameOps, cardsInRect: cardsInRect,
+    addChildOps: addChildOps, edgeAddOps: edgeAddOps, deleteOps: deleteOps, renameOps: renameOps, cardsInRect: cardsInRect,
     toggleSelection: toggleSelection, unionSelection: unionSelection, groupOf: groupOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StoryGraphEdit = api;
