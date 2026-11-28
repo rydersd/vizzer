@@ -28,7 +28,8 @@ except ImportError:  # pragma: no cover - Windows fallback
 from .story_edits import read_edit, save_edit, StoryEditConflict
 from .adapters import get_adapters
 from . import (
-    story_graph_model, story_graph_seed, story_graph_store, story_graph_suggest, story_graph_summaries,
+    story_graph_model, story_graph_questions, story_graph_seed, story_graph_store, story_graph_suggest,
+    story_graph_summaries,
 )
 from . import (
     RenderIdError, __version__, process_render_id, process_render_id_reason,
@@ -766,6 +767,19 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                         )
                         return
                     live_cfg, live_graph = authority
+                    # A retry of an answer whose placement was interrupted: finish the placement first, and
+                    # when that did the work answer the retry with the same success, not a conflict.
+                    healed = story_graph_suggest.reconcile(root, live_cfg, live_graph)
+                    earlier = next((d for d in live_graph.owner_decisions if d.question.id == question_id), None)
+                    if (earlier is not None and question_id in healed
+                            and healed[question_id].get("status") == "placed"
+                            and earlier.kind == answer["kind"] and earlier.option_id == answer.get("optionId")):
+                        ledger, _ = read_answers(live_cfg, root)
+                        _schedule_background_refresh(root)
+                        self._send_json(200, {
+                            "revision": ledger["revision"], "decision": decision_to_api(earlier),
+                            "reloadRequired": True, "placement": healed[question_id]})
+                        return
                     try:
                         ledger, decisions = _record_answers(
                             live_cfg, live_graph, root, [{
@@ -1168,6 +1182,7 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                     })
                     return
                 live_cfg = cfg
+                story_graph_questions.merge_into(live_graph, live_cfg, root)
                 try:
                     ledger, _ = read_answers(live_cfg, root)
                 except QuestionAnswerError as exc:
@@ -1585,6 +1600,7 @@ def _answer_authority(root: Path) -> tuple[Config, Graph] | None:
         return None
     graph = _read_graph(root)
     if graph is not None:
+        story_graph_questions.merge_into(graph, cfg, root)
         ledger, _ = read_answers(cfg, root)
         assert ledger is not None
         open_questions, decisions = current_questions_and_decisions(graph, ledger)
@@ -2513,16 +2529,7 @@ def _story_seed(root: Path, cfg: Config, dry_run: bool, heal: bool = False) -> i
     if report.placeholders:
         print("placeholders: " + ", ".join(report.placeholders))
     if report.suggested:
-        print(f"suggestions: {report.suggested} placement question(s) in the activity feed")
-    refresh_failed = False
-    if report.suggestions_written:
-        try:
-            refresh_failed = _refresh(root) != 0
-        except Exception as exc:  # the seed's result stands whatever the refresh does
-            print(f"suggestions: refresh raised {exc}")
-            refresh_failed = True
-        print("suggestions: the questions are written but the refresh failed; run vizzer refresh"
-              if refresh_failed else "suggestions: refreshed, so the questions are served now")
+        print(f"suggestions: {report.suggested} placement question(s) in the story store")
     for line in report.suggestion_notes:
         print(line)
     for path in report.changed_originals:

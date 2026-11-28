@@ -720,7 +720,8 @@ def _prune(store: Path, keep=frozenset()) -> None:
             log.warning("could not prune snapshot %s", p)
 
 
-def apply(root, cfg, ops, *, actor, expected_revision=None) -> StoryGraph:
+def apply(root, cfg, ops, *, actor, expected_revision=None, after=None) -> StoryGraph:
+    """Apply ``ops`` as one revision. ``after(graph)``, when given, runs inside the store lock right after the commit."""
     store = store_dir(root, cfg)
     _precheck(ops, actor)
     if expected_revision is not None and (isinstance(expected_revision, bool)
@@ -752,6 +753,8 @@ def apply(root, cfg, ops, *, actor, expected_revision=None) -> StoryGraph:
         work.extra[UNDO_STACK] = stack[-SNAPSHOT_LIMIT:]
         work.revision = current.revision + 1
         _commit(store, current, raw, work, effects)
+        if after is not None:
+            after(work)
         return work
 
 

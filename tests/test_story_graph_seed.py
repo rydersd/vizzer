@@ -855,8 +855,17 @@ def _read_feed(root):
     return json.loads((root / FEED).read_text(encoding="utf-8"))
 
 
+QUESTIONS = f"{STORE}/questions.json"
+
+
+def _read_store_questions(root):
+    import json
+    return json.loads((root / QUESTIONS).read_text(encoding="utf-8"))
+
+
 def _asked(root):
-    return [q for q in _read_feed(root)["questions"] if q["id"].startswith("question:sg-place-")]
+    path = root / QUESTIONS
+    return _read_store_questions(root)["questions"] if path.exists() else []
 
 
 def _other_entries():
@@ -924,34 +933,37 @@ def test_unplaced_numbered_prompts_get_one_question_each(tmp_path):
     # placed numbered prompts (01, 02, 02a) are not asked about
     assert not [x for x in questions if _title_of(g, _node_of(x)).startswith(("01", "02"))]
     # a re-seed neither duplicates nor rewrites
-    before = (root / FEED).read_bytes()
+    before = (root / QUESTIONS).read_bytes()
     again = seeder.seed(root, cfg, story_ids=_story_ids)
-    assert (root / FEED).read_bytes() == before and again.suggested == 3
+    assert (root / QUESTIONS).read_bytes() == before and again.suggested == 3
     assert len(_asked(root)) == 3
 
 
-def test_seed_keeps_other_feed_entries_byte_for_byte(tmp_path):
+def test_seed_never_touches_the_activity_feed(tmp_path):
     other = _other_entries()
-    root, cfg, report, g = _seed_with_feed(tmp_path, other)
-    after = _read_feed(root)
-    assert after["work"] == other["work"] and after["schema"] == 1
-    assert after["questions"][0] == other["questions"][0]
-    assert [q["id"] for q in after["questions"]][:1] == ["question:other"]
-    # only the questions array grew: serialising the original questions back gives the old text
-    expected = dict(other)
-    expected["questions"] = after["questions"]
-    assert (root / FEED).read_bytes() == _canonical(expected)
-    # without [activity] path nothing is written and the seed still succeeds
+    root, cfg = _project(tmp_path), _feed_cfg()
+    _write_feed(root, other)
+    before = (root / FEED).read_bytes()
+    report = seeder.seed(root, cfg, story_ids=_story_ids)
+    assert report.suggested == 3 and (root / FEED).read_bytes() == before
+    seeder.seed(root, cfg, story_ids=_story_ids)
+    assert (root / FEED).read_bytes() == before
+    store_file = _read_store_questions(root)
+    assert store_file["schema"] == 1 and len(store_file["questions"]) == 3
+    # [activity] path is not needed: the questions live in the story store
     root2 = _project(tmp_path, "plain")
     quiet = seeder.seed(root2, _cfg(), story_ids=_story_ids)
-    assert quiet.created == 30 and quiet.suggested == 0
-    assert "suggestions need [activity] path" in quiet.suggestion_notes
-    assert not (root2 / FEED).exists()
-    # a feed that is not a schema-1 object is left alone
+    assert quiet.created == 30 and quiet.suggested == 3 and not (root2 / FEED).exists()
+    # a malformed feed is irrelevant to the seed and stays as it is
     root3, cfg3 = _project(tmp_path, "bad"), _feed_cfg()
     (root3 / FEED).write_text("[1, 2]", encoding="utf-8")
-    seeder.seed(root3, cfg3, story_ids=_story_ids)
+    assert seeder.seed(root3, cfg3, story_ids=_story_ids).suggested == 3
     assert (root3 / FEED).read_text(encoding="utf-8") == "[1, 2]"
+    # a damaged store file is refused, not overwritten
+    (root3 / QUESTIONS).write_text("{nope", encoding="utf-8")
+    bad = seeder.seed(root3, cfg3, story_ids=_story_ids)
+    assert bad.suggested == 0 and any("not written" in n for n in bad.suggestion_notes)
+    assert (root3 / QUESTIONS).read_text(encoding="utf-8") == "{nope"
 
 
 def test_alignment_keeps_story_order(tmp_path):
@@ -1006,14 +1018,14 @@ def test_reseed_does_not_repeat_an_answered_question(tmp_path):
     questions = {_title_of(g, _node_of(q)): q for q in _asked(root)}
     answered = questions["03 toll gate"]
     _answer_ledger(root, answered, "unplaced")
-    kept = _canonical(_read_feed(root))
+    kept = (root / QUESTIONS).read_bytes()
     # the answered entry is never refreshed (that would change its fingerprint and reopen it) ...
     assert seeder.seed(root, cfg, story_ids=_story_ids).suggested == 3
-    assert (root / FEED).read_bytes() == kept
-    # ... and is not asked again even if its entry disappears from the feed
-    feed = _read_feed(root)
-    feed["questions"] = [q for q in feed["questions"] if q["id"] != answered["id"]]
-    _write_feed(root, feed)
+    assert (root / QUESTIONS).read_bytes() == kept
+    # ... and is not asked again even if its entry disappears from the file
+    data = _read_store_questions(root)
+    data["questions"] = [q for q in data["questions"] if q["id"] != answered["id"]]
+    (root / QUESTIONS).write_bytes(_canonical(data))
     again = seeder.seed(root, cfg, story_ids=_story_ids)
     assert answered["id"] not in [q["id"] for q in _asked(root)] and len(_asked(root)) == 2
     assert again.suggested == 2
@@ -1030,43 +1042,8 @@ def test_reseed_does_not_repeat_an_answered_question(tmp_path):
 
 def test_open_question_is_refreshed_in_place_not_duplicated(tmp_path):
     root, cfg, report, g = _seed_with_feed(tmp_path)
-    ids = [q["id"] for q in _read_feed(root)["questions"]]
+    ids = [q["id"] for q in _asked(root)]
     prompt = root / "wiki/story/prompts/05-brass-key-from-the-lamp-base.txt"
     prompt.write_text(prompt.read_text() + " The gate stays open.\n")
     seeder.seed(root, cfg, story_ids=_story_ids)
-    assert [q["id"] for q in _read_feed(root)["questions"]] == ids
-
-
-def _late_writer(root, counter):
-    """What another feed writer does between our read and our replace."""
-    def racing(feed):
-        counter.append(1)
-        data = _read_feed(root)
-        late = dict(_other_entries()["questions"][0], id=f"question:late-{len(counter)}")
-        data["questions"].append(late)
-        feed.write_bytes(_canonical(data))
-    return racing
-
-
-def test_feed_write_survives_a_concurrent_writer(tmp_path, monkeypatch):
-    from vizzer import story_graph_suggest as suggest
-    root, cfg = _project(tmp_path), _feed_cfg()
-    _write_feed(root, _other_entries())
-    calls = []
-    racing = _late_writer(root, calls)
-    monkeypatch.setattr(suggest, "_before_swap", lambda feed: racing(feed) if len(calls) < 1 else None)
-    report = seeder.seed(root, cfg, story_ids=_story_ids)
-    ids = [q["id"] for q in _read_feed(root)["questions"]]
-    assert "question:late-1" in ids and "question:other" in ids      # the other writer's entry survived
-    assert len(_asked(root)) == 3 and report.suggested == 3           # and ours were merged on top of it
-
-
-def test_feed_that_keeps_changing_is_left_untouched(tmp_path, monkeypatch):
-    from vizzer import story_graph_suggest as suggest
-    root, cfg = _project(tmp_path), _feed_cfg()
-    _write_feed(root, _other_entries())
-    calls = []
-    monkeypatch.setattr(suggest, "_before_swap", _late_writer(root, calls))
-    report = seeder.seed(root, cfg, story_ids=_story_ids)
-    assert "activity feed kept changing; suggestions not written" in report.suggestion_notes
-    assert len(calls) == suggest.SWAP_TRIES and _asked(root) == [] and report.suggested == 0
+    assert [q["id"] for q in _asked(root)] == ids

@@ -13,6 +13,7 @@ from .config import Config
 from .model import Graph, Group, Item
 from .priority import apply_priorities
 from .question_answers import reconcile_answers
+from .story_graph_questions import merge_into as merge_story_questions
 
 
 _MERGE_FIELDS = ("status", "release", "wave", "title", "one_liner", "appetite")
@@ -390,6 +391,8 @@ def build_graph(
     # codex-sequence-2026-08-08: activity is a validated overlay. Loading it
     # after reconciliation lets unknown ids fail visibly without affecting work truth.
     graph.warnings = sorted(set(graph.warnings) | set(load_active_work(graph, cfg, root)))
+    # The story store's own placement questions join the activity feed's before answers are reconciled.
+    graph.warnings = sorted(set(graph.warnings) | set(merge_story_questions(graph, cfg, root)))
     # Answers are reconciled after activity questions are loaded. Current exact
     # matches become decisions; changed questions remain open while old ledger
     # entries stay available as audit history.
