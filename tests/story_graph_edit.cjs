@@ -388,3 +388,48 @@ test('edge add refuses what the graph cannot hold', () => {
   assert.ok(E.edgeAddOps(g, 'gone', 'right', ctxOf()).error);
   assert.ok(E.edgeAddOps(edgeChain(), 'b1', 'diagonal', ctxOf()).error);
 });
+
+// ---------------------------------------------------------------- edge add follows the drawn sequence and group links
+function fourBeats(links, extra) {
+  return graph([['m', 'movement', null, 0], ['s1', 'scene', 'm', 0], ['b1', 'beat', 's1', 0], ['b2', 'beat', 's1', 1], ['b3', 'beat', 's1', 2], ['b4', 'beat', 's1', 3]],
+    Object.assign({ links }, extra || {}));
+}
+const addLinks = (ops) => ops.filter((o) => o.op === 'add_link').map((o) => o.source + '>' + o.target);
+
+test('edge add right with a competing long-range link splices only the immediate link', () => {
+  // listed out of drawn order: b1>b3 first, but the line is b1 > b2 > b3
+  const g = edgeChain({ links: [link('l1', 'b1', 'b3'), link('l2', 'b1', 'b2'), link('l3', 'b2', 'b3')] });
+  assert.deepStrictEqual(E.edgeAddOps(g, 'b1', 'right', ctxOf()).ops, [
+    Object.assign({}, NEW, { after: 'b1' }),
+    { op: 'remove_link', id: 'l2' },
+    { op: 'add_link', source: 'b1', target: '@edge-new', kind: 'causal' },
+    { op: 'add_link', source: '@edge-new', target: 'b2', kind: 'causal' }]);
+  const left = E.edgeAddOps(g, 'b3', 'left', ctxOf()).ops;
+  assert.deepStrictEqual(left.filter((o) => o.op === 'remove_link'), [{ op: 'remove_link', id: 'l3' }], 'left splices the link from the card drawn before');
+});
+
+test('edge add bottom with a long-range link forks and rejoins at the drawn neighbours', () => {
+  const g = fourBeats([link('l1', 'b2', 'b4'), link('l2', 'b1', 'b2'), link('l3', 'b2', 'b3'), link('l4', 'b3', 'b4')]);
+  const ops = E.edgeAddOps(g, 'b2', 'bottom', ctxOf()).ops;
+  assert.deepStrictEqual(addLinks(ops), ['b1>@edge-new', '@edge-new>b3'], 'not b4, which is only linked from afar');
+  assert.ok(!ops.some((o) => o.op === 'remove_link'), 'a branch splices nothing');
+});
+
+test('edge add beside an alternate group splices the group link', () => {
+  // b1 > a0001 (b2, b3 are alternates) > b4: the links attach to the group
+  const g = fourBeats([link('l1', 'b1', 'a0001'), link('l2', 'a0001', 'b4')], { alternates: [{ id: 'a0001', members: ['b2', 'b3'], chosen: 'b2' }] });
+  assert.deepStrictEqual(E.edgeAddOps(g, 'b1', 'right', ctxOf()).ops, [
+    Object.assign({}, NEW, { after: 'b1' }),
+    { op: 'remove_link', id: 'l1' },
+    { op: 'add_link', source: 'b1', target: '@edge-new', kind: 'causal' },
+    { op: 'add_link', source: '@edge-new', target: 'a0001', kind: 'causal' }], 'node to group');
+  assert.deepStrictEqual(E.edgeAddOps(g, 'b4', 'left', ctxOf()).ops, [
+    Object.assign({}, NEW, { after: 'b3' }),
+    { op: 'remove_link', id: 'l2' },
+    { op: 'add_link', source: 'a0001', target: '@edge-new', kind: 'causal' },
+    { op: 'add_link', source: '@edge-new', target: 'b4', kind: 'causal' }], 'group to node');
+  const out = E.edgeAddOps(g, 'b2', 'right', ctxOf()).ops;
+  assert.deepStrictEqual([out[0].after, out[1], addLinks(out)], ['b3', { op: 'remove_link', id: 'l2' }, ['a0001>@edge-new', '@edge-new>b4']], 'from a group member, the group is the endpoint');
+  const inn = E.edgeAddOps(g, 'b3', 'left', ctxOf()).ops;
+  assert.deepStrictEqual([inn[0].after, inn[1], addLinks(inn)], ['b1', { op: 'remove_link', id: 'l1' }, ['b1>@edge-new', '@edge-new>a0001']]);
+});

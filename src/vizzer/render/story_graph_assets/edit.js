@@ -192,15 +192,28 @@
     var span = group ? group.members.map(function (m) { return ids.indexOf(m); }).filter(function (i) { return i >= 0; }) : [ids.indexOf(id)];
     var lo = Math.min.apply(null, span), hi = Math.max.apply(null, span);
     var links = (graph.links || []).filter(function (l) { return l.kind === kind; });
-    var touches = links.some(function (l) { return l.source === id || l.target === id; });
-    function neighbour(incoming) { // a sibling joined to the card by a link of the active order
-      for (var i = 0; i < links.length; i++) {
-        var l = links[i], other = incoming ? l.source : l.target;
-        if ((incoming ? l.target : l.source) === id && other !== id && ids.indexOf(other) >= 0) return { link: l, id: other };
-      }
+    // The cards drawn directly before and after the hovered unit, from the layout of the active order (link-list order
+    // means nothing). A group's cards share a column; a link into or out of a group names the group.
+    var layout = layoutLib().layoutTimeline(graph, { order: kind, band: levelIdx(node), thumbPx: (ctx && ctx.thumbPx) || 64 });
+    var cols = {}, xs = [];
+    layout.cards.forEach(function (c) { if (!cols[c.x]) { cols[c.x] = []; xs.push(c.x); } cols[c.x].push(c.id); });
+    xs.sort(function (p, q) { return p - q; });
+    function ends(cid) { var g = groupOf(graph, cid); return g ? [cid, g.id] : [cid]; }
+    var at = -1;
+    xs.forEach(function (x, i) { if (cols[x].indexOf(id) >= 0) at = i; });
+    function drawn(i) { // a sibling card in column i, or null
+      var col = cols[xs[i]], c = col && col[0] && graph.nodes[col[0]];
+      return c && c.parent === node.parent && c.level === node.level ? col[0] : null;
+    }
+    var prevCard = at > 0 ? drawn(at - 1) : null, nextCard = at >= 0 && at < xs.length - 1 ? drawn(at + 1) : null;
+    function between(from, to) { // the link joining two drawn cards, with its own endpoints
+      if (!from || !to) return null;
+      var f = ends(from), t = ends(to);
+      for (var i = 0; i < links.length; i++) if (f.indexOf(links[i].source) >= 0 && t.indexOf(links[i].target) >= 0) return links[i];
       return null;
     }
-    var before = neighbour(true), after = neighbour(false);
+    function endOf(cid) { var g = groupOf(graph, cid); return g ? g.id : cid; }
+    var before = between(prevCard, id), after = between(id, nextCard);
     var ops = [{ op: 'add_node', level: node.level, title: 'New ' + node.level, parent: node.parent == null ? null : node.parent, ref: NEW_REF }];
     var me = '@' + NEW_REF;
     function link(source, target, label) {
@@ -208,22 +221,21 @@
       if (label) op.label = label;
       return op;
     }
-    function splice(n, incoming) { // A->B becomes A->new->B
-      ops.push({ op: 'remove_link', id: n.link.id });
-      if (incoming) { ops.push(link(n.id, me, n.link.label), link(me, id)); } else { ops.push(link(id, me, n.link.label), link(me, n.id)); }
+    function splice(l) { // A->B becomes A->new->B, keeping the link's own endpoints (a group id stays the group id)
+      ops.push({ op: 'remove_link', id: l.id }, link(l.source, me, l.label), link(me, l.target));
     }
     function placeBefore() { // directly before the hovered card (or its group)
       if (lo > 0) ops[0].after = ids[lo - 1]; else ops.push({ op: 'move_node', id: me, parent: node.parent == null ? null : node.parent, order: 0 });
     }
     if (side === 'right') {
       ops[0].after = ids[hi];
-      if (!group && after) splice(after, false);
+      if (after) splice(after);
     } else if (side === 'left') {
       placeBefore();
-      if (!group && before) splice(before, true);
+      if (before) splice(before);
     } else {
-      var prev = before ? before.id : (!touches && lo > 0 ? ids[lo - 1] : null);
-      var next = after ? after.id : (!touches && hi < ids.length - 1 ? ids[hi + 1] : null);
+      var prev = prevCard ? (before ? before.source : endOf(prevCard)) : null;
+      var next = nextCard ? (after ? after.target : endOf(nextCard)) : null;
       if (side === 'bottom') ops[0].after = id; else placeBefore();
       if (prev) ops.push(link(prev, me));
       if (next) ops.push(link(me, next));

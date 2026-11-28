@@ -363,8 +363,8 @@ function edgeFixture() {
   return graph([['m', 'movement', null, 0], ['s1', 'scene', 'm', 0], ['b1', 'beat', 's1', 0], ['b2', 'beat', 's1', 1], ['b3', 'beat', 's1', 2]],
     { links: [link('l1', 'b1', 'b2'), link('l2', 'b2', 'b3')] });
 }
-function edgeResult(id, side, lane) {
-  const g = edgeFixture(), before = byId(L.layoutTimeline(g, { order: 'causal', band: BEAT, thumbPx: 64 }));
+function edgeResult(id, side, lane, graphIn) {
+  const g = graphIn || edgeFixture(), before = byId(L.layoutTimeline(g, { order: 'causal', band: BEAT, thumbPx: 64 }));
   const r = E.edgeAddOps(g, id, side, { order: 'causal', lane: lane === undefined ? before[id].lane : lane });
   assert.ok(r.ops, 'ops for ' + id + ' ' + side + ': ' + JSON.stringify(r));
   const done = applyOps(g, r.ops), after = byId(L.layoutTimeline(done.graph, { order: 'causal', band: BEAT, thumbPx: 64 }));
@@ -389,4 +389,19 @@ test('edge add results draw where the edge said', () => {
   r = edgeResult('b3', 'bottom'); assert.ok(r.fresh.lane === 1 && r.fresh.x > r.after.b3.x, 'a branch off the last card');
   r = edgeResult('b1', 'top'); assert.ok(r.fresh.lane === 0 && r.after.b1.lane === 1 && r.fresh.x < r.after.b1.x, 'top over the first card');
   r = edgeResult('b1', 'left'); assert.ok(r.fresh.x < r.after.b1.x, 'before the first card');
+});
+
+test('edge add results draw where the edge said, with a long-range link and beside a group', () => {
+  const four = (links, extra) => graph([['m', 'movement', null, 0], ['s1', 'scene', 'm', 0], ['b1', 'beat', 's1', 0], ['b2', 'beat', 's1', 1], ['b3', 'beat', 's1', 2], ['b4', 'beat', 's1', 3]], Object.assign({ links }, extra || {}));
+  let g = four([link('l1', 'b1', 'b3'), link('l2', 'b1', 'b2'), link('l3', 'b2', 'b3'), link('l4', 'b3', 'b4')]);
+  let r = edgeResult('b1', 'right', 0, g);
+  assert.ok(r.fresh.x > r.after.b1.x && r.fresh.x < r.after.b2.x, 'right: one place right, before b2');
+  g = four([link('l1', 'b2', 'b4'), link('l2', 'b1', 'b2'), link('l3', 'b2', 'b3'), link('l4', 'b3', 'b4')]);
+  r = edgeResult('b2', 'bottom', 0, g);
+  assert.ok(r.fresh.lane === 1 && r.fresh.x > r.after.b2.x && r.fresh.x < r.after.b3.x, 'bottom: in the lane below, before the next drawn card');
+  g = four([link('l1', 'b1', 'a0001'), link('l2', 'a0001', 'b4')], { alternates: [{ id: 'a0001', members: ['b2', 'b3'], chosen: 'b2' }] });
+  r = edgeResult('b1', 'right', 0, g);
+  assert.ok(r.fresh.x > r.after.b1.x && r.fresh.x < r.after.b2.x, 'node to group: between the node and the group');
+  r = edgeResult('b4', 'left', 0, g);
+  assert.ok(r.fresh.x > r.after.b2.x && r.fresh.x < r.after.b4.x, 'group to node: between the group and the node');
 });
