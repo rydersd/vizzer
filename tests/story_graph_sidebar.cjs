@@ -162,3 +162,34 @@ test('a batch of uploads reports how many went in, where, and why the rest were 
   assert.strictEqual(S.uploadSummary('Door', [{ name: 'a.png', ok: true }, { name: 'x.mov', ok: false, error: 'name must end in .png' }]),
     '1 of 2 added to "Door"; refused: x.mov — name must end in .png');
 });
+
+test('a question concerns the node named by its story-graph evidence, for every question not only suggestions', () => {
+  const q = (evidence) => ({ id: 'question:x', evidence });
+  assert.strictEqual(S.questionNode(q(['a.md:1', 'story-graph:n0007', 'sha256:ab'])), 'n0007');
+  assert.strictEqual(S.questionNode(q(['a.md:1'])), null);
+  assert.strictEqual(S.questionNode(q(['story-graph:'])), null);
+  assert.strictEqual(S.questionNode({ id: 'question:x' }), null);
+});
+
+test('a node below an unplaced root is marked on the root\'s tray entry, a placed node on its own card', () => {
+  const g = { nodes: { m: { parent: null }, s: { parent: 'm' }, u: { parent: null }, ub: { parent: 'u' }, us: { parent: 'ub' } }, unplaced: ['u'] };
+  const q = (node, id) => ({ id: id || 'question:' + node, evidence: ['story-graph:' + node] });
+  assert.deepStrictEqual(S.questionTarget(g, q('us')), { id: 'u', tray: true });
+  assert.deepStrictEqual(S.questionTarget(g, q('u')), { id: 'u', tray: true });
+  assert.deepStrictEqual(S.questionTarget(g, q('s')), { id: 's', tray: false });
+  assert.strictEqual(S.questionTarget(g, q('gone')), null);
+  const map = S.questionMap(g, [q('us', 'question:a'), q('ub', 'question:b'), q('s'), q('gone')]);
+  assert.deepStrictEqual(Object.keys(map.by).sort(), ['s', 'u']);
+  assert.strictEqual(map.by.u.length, 2);
+  assert.deepStrictEqual(map.tray, { u: true });
+  assert.deepStrictEqual(S.questionMap(g, null), { by: {}, tray: {} });
+});
+
+test('an answer is the standard Vizzer answer body, to the served answer route', () => {
+  const q = { id: 'question:sg-place-n0003', fingerprint: 'f'.repeat(64) };
+  assert.deepStrictEqual(S.answerBody(q, 'beat:n0005', 4), { expectedRevision: 4, expectedFingerprint: 'f'.repeat(64), answer: { kind: 'option', optionId: 'beat:n0005' } });
+  assert.strictEqual(S.answerUrl(q), '/api/questions/question%3Asg-place-n0003/answer');
+  assert.strictEqual(S.placementNote({ status: 'placed', summary: 'Placed under Hear the bell' }), 'Placed under Hear the bell');
+  assert.strictEqual(S.placementNote({ status: 'failed', error: 'The placement failed: beat n0005 no longer exists' }), 'The placement failed: beat n0005 no longer exists');
+  assert.strictEqual(S.placementNote(null), '');
+});

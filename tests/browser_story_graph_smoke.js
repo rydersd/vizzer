@@ -4,6 +4,7 @@
 // drives headless Chrome over CDP, prints one JSON report on stdout. SG_SHOTS=<dir> keeps screenshots.
 const fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), zlib = require('zlib');
 const { spawn } = require('child_process');
+const { createHash } = require('crypto');
 
 const chrome = process.argv[2];
 if (!chrome) { console.error('usage: browser_story_graph_smoke.js <chrome> < page.html'); process.exit(2); }
@@ -56,7 +57,31 @@ function png(seed) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-function serve(mode, graph) {
+// Owner questions the way GET /api/questions serves them (Vizzer's own shape); one concerns a placed card, one a shot
+// below an unplaced root. `answer` mirrors the real route: ledger revision +1, the question leaves the open list, a placement note.
+function makeQuestions(graph) {
+  const q = (id, node, prompt, beats) => ({ id, storyId: 'doc:wiki/story/opening-scene', owner: 'Ryder', prompt, fingerprint: createHash('sha256').update(id).digest('hex'),
+    options: beats.map((b) => ({ id: 'beat:' + b[0], label: b[1], tradeoff: 'Matched words: ' + b[2] })).concat([{ id: 'unplaced', label: 'Leave unplaced', tradeoff: 'The item stays in the unplaced tray and the question closes.' }]),
+    recommendation: { optionId: 'beat:' + beats[0][0], rationale: 'Matched words: ' + beats[0][2] }, falsifier: "The item's text describes a moment from a different beat.",
+    evidence: ['story-graph:' + node, 'wiki/story/prompts/04-bell.txt', 'wiki/story/opening-scene.md#' + beats[0][1], 'sha256:' + '0'.repeat(64)] });
+  const state = { revision: 0, answered: [], questions: [
+    q('question:sg-place-m0s0b0', 'm0s0b0', 'Which beat does Beat 0.0.0 belong to?', [['m0s0b1', 'Beat 0.0.1', 'bell, water'], ['m0s0b2', 'Beat 0.0.2', 'key']]),
+    q('question:sg-place-us', 'us', 'Which beat does 04 bell belong to?', [['m0s0b1', 'Beat 0.0.1', 'bell, water'], ['m0s0b2', 'Beat 0.0.2', 'key']]),
+  ] };
+  state.answer = (id, body) => {
+    const hit = state.questions.find((x) => x.id === id);
+    if (!hit) return [404, { error: 'unknown open question: ' + id }];
+    if (body.expectedFingerprint !== hit.fingerprint || body.expectedRevision !== state.revision) return [409, { error: 'stale question fingerprint' }];
+    state.questions = state.questions.filter((x) => x.id !== id); state.revision += 1; state.answered.push(body);
+    const optionId = body.answer.optionId;
+    if (optionId.startsWith('beat:') && id.endsWith('-us')) { graph.nodes.us.parent = optionId.slice(5); graph.nodes.us.order = 9; graph.revision = 'r2'; }
+    return [200, { revision: state.revision, decision: { kind: 'option', optionId }, reloadRequired: true,
+      placement: optionId === 'unplaced' ? { status: 'left-unplaced' } : { status: 'placed', summary: 'Placed under ' + optionId.slice(5) } }];
+  };
+  return state;
+}
+
+function serve(mode, graph, qstate) {
   const log = [], seenThumb = new Set(), posts = [];
   let pulls = 0;
   const server = http.createServer((req, res) => {
@@ -67,12 +92,15 @@ function serve(mode, graph) {
       req.on('end', () => {
         if (req.headers['x-vizzer-csrf'] !== 'mock-token') return json(403, { error: 'same-origin CSRF check failed' });
         const body = raw ? JSON.parse(raw) : {}; posts.push({ path: u.pathname, body });
+        const asked = /^\/api\/questions\/([^/]+)\/answer$/.exec(u.pathname);
+        if (asked && qstate) return json(...qstate.answer(decodeURIComponent(asked[1]), body));
         if (u.pathname === '/api/story-graph/pull-original') return json(200, pulls++ ? { file: null, unchanged: true } : { file: 'story/a.updated-2026-11-27.md' });
         if (u.pathname === '/api/story-graph/pin-summary') return json(200, { id: body.id, pinned: true });
         return json(404, { error: 'not in the mock' });
       });
       return;
     }
+    if (u.pathname === '/api/questions' && qstate) return json(200, { schema: 1, csrfToken: 'mock-token', revision: qstate.revision, questions: qstate.questions, decisions: [] });
     if (u.pathname === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(pageHtml); }
     if (u.pathname === '/api/story-graph') {
       if (mode === 'bad') return json(500, { error: 'story graph could not be loaded: graph.json is corrupt' });
@@ -106,8 +134,18 @@ function serve(mode, graph) {
   try {
     const small = makeGraph({ m: 2, s: 2, b: 3, sh: 2, angles: 2, alt: true });
     const big = makeGraph({ m: 10, s: 4, b: 5, sh: 6 });
+    const qgraph = makeGraph({ m: 2, s: 2, b: 3, sh: 2 });
+    Object.assign(qgraph.nodes, {
+      u1: { id: 'u1', level: 'scene', title: 'Numbered prompts', parent: null, order: 0, state: 'proposed', wiki_state: null, folder: 'u1', lanes: {}, selected: [], origins: [] },
+      ub: { id: 'ub', level: 'beat', title: 'Numbered prompts', parent: 'u1', order: 0, state: 'proposed', wiki_state: null, folder: 'ub', lanes: {}, selected: [], origins: [] },
+      us: { id: 'us', level: 'shot', title: '04 bell far out on the water', parent: 'ub', order: 0, state: 'proposed', wiki_state: null, folder: 'us', lanes: {}, selected: [], origins: [] },
+    });
+    qgraph.unplaced = ['u1'];
+    qgraph._summaries.u1 = qgraph._summaries.ub = qgraph._summaries.us = { text: 'x', stale: false, pinned: false, kind: 'text' };
+    const qstate = makeQuestions(qgraph);
     const notoken = await serve('notoken', small), good = await serve('good', small), bad = await serve('bad'), garbled = await serve('garbled'), huge = await serve('big', big);
-    servers.push(good, bad, garbled, huge, notoken);
+    const asking = await serve('good', qgraph, qstate);
+    servers.push(good, bad, garbled, huge, notoken, asking);
     browser = spawn(chrome, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
       '--disable-dev-shm-usage', '--remote-debugging-port=0', '--window-size=1400,900', '--user-data-dir=' + profile, 'about:blank'],
     { stdio: 'ignore', detached: useGroup });
@@ -213,7 +251,7 @@ function serve(mode, graph) {
 
     // only thumb routes are used for images; never an original
     const paths = good.log.map((p) => p.split('?')[0]);
-    const allowed = new Set(['/', '/api/story-graph', '/api/story-graph/node', '/api/story-graph/thumb', '/api/story-graph/pull-original', '/api/story-graph/pin-summary', '/favicon.ico']);
+    const allowed = new Set(['/', '/api/story-graph', '/api/story-graph/node', '/api/story-graph/thumb', '/api/story-graph/pull-original', '/api/story-graph/pin-summary', '/api/questions', '/favicon.ico']);
     const stray = paths.filter((p) => !allowed.has(p));
     check(!stray.length, 'unexpected requests: ' + stray.join(', '));
     check(paths.includes('/api/story-graph/thumb'), 'thumbnails were requested');
@@ -250,6 +288,65 @@ function serve(mode, graph) {
     await waitFor(() => evaluate("/pinned/.test(document.querySelector('#sg-side .sg-summary-head').innerText)"), 'pinned mark');
     check(good.posts.some((p) => p.path.endsWith('pin-summary') && p.body.summary === 'Mine </script>' && p.body.id === 'm0s0b0'), 'pin-summary body');
     await evaluate("window.storyGraphView.setSelection([])");
+
+    // ---- 1d. owner questions about nodes: mark, open, answer (each local step <= 60 ms), new questions without a reload
+    await open(asking, READY);
+    await waitFor(() => evaluate('window.storyGraphBoot.questions().length === 2'), 'both questions read');
+    st = await stats();
+    check(JSON.stringify(st.questionMarks) === '["m0s0b0"]', 'a card with an open question shows a mark; a node below an unplaced root does not (its root does): ' + JSON.stringify(st.questionMarks));
+    check(await evaluate("(()=>{const m=document.querySelector('#sg-tray-list li[data-id=u1] .sg-qmark');return !!m&&m.textContent==='?'&&m.getAttribute('aria-label')==='1 open question about this'})()"), 'the unplaced-tray entry of the root shows the mark');
+    // a question that arrives while the page is open appears through the refresh path, with no reload
+    await evaluate('window.__sgSame = 1');
+    qstate.questions.push(Object.assign({}, qstate.questions[0], { id: 'question:sg-place-m0s0b1', fingerprint: 'b'.repeat(64),
+      evidence: ['story-graph:m0s0b1', 'wiki/story/opening-scene.md#Beat 0.0.1', 'sha256:' + '1'.repeat(64)], prompt: 'Which beat does Beat 0.0.1 belong to?' }));
+    const tLoad = await evaluate("(async()=>{const t0=performance.now();await window.storyGraphBoot.loadQuestions();return performance.now()-t0;})()");
+    st = await stats();
+    check(st.questionMarks.includes('m0s0b1') && await evaluate('window.__sgSame === 1'), 'a new question shows its mark without a reload');
+    report.questionMarkMs = +tLoad.toFixed(2);
+    check(tLoad <= 60, 'reading the questions and showing the marks took ' + tLoad + ' ms');
+    qstate.questions.pop(); await evaluate("window.dispatchEvent(new Event('focus'))");
+    await waitFor(async () => !(await stats()).questionMarks.includes('m0s0b1'), 'the focus refresh drops an answered-elsewhere question');
+    // open it by pressing the mark on the card, with real input
+    await evaluate('window.storyGraphView.setBand(2)');
+    await evaluate("window.storyGraphView.reveal('m0s0b0')");
+    const mark = JSON.parse(await evaluate("JSON.stringify(window.storyGraphView.markRect('m0s0b0'))"));
+    check(mark && mark.w > 4, 'the mark has an on-screen rectangle');
+    const mx = box.x + mark.x + mark.w / 2, my = box.y + mark.y + mark.h / 2;
+    const sideBefore = await evaluate('window.storyGraphBoot.sideTimings.length');
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: mx, y: my, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: mx, y: my, button: 'left', clickCount: 1 });
+    await waitFor(() => evaluate("!!document.querySelector('#sg-side .sg-question')"), 'the question opens in the sidebar');
+    const opened = await evaluate(`JSON.stringify({ prompt: document.querySelector('#sg-side .sg-question-prompt').textContent,
+      options: [...document.querySelectorAll('#sg-side .sg-question .sg-option')].map(o => o.innerText.replace(/\\s+/g, ' ')),
+      answers: document.querySelectorAll('#sg-side .sg-question button.sg-answer').length,
+      recommended: document.querySelectorAll('#sg-side .sg-question .sg-recommended').length,
+      text: document.querySelector('#sg-side .sg-questions').innerText, openMs: window.storyGraphBoot.sideTimings.filter(t => t.kind === 'sidebar-open').slice(-1)[0].localMs })`);
+    const op = JSON.parse(opened);
+    check(op.prompt === 'Which beat does Beat 0.0.0 belong to?' && op.answers === 3 && op.recommended === 1, 'the question shows its prompt, three options and one recommendation: ' + opened);
+    check(/Matched words: bell, water/.test(op.options[0]) && /Leave unplaced/.test(op.options[2]) && /Recommended because: Matched words: bell, water/.test(op.text) && /Wrong if:/.test(op.text), 'tradeoffs, recommendation and falsifier shown: ' + op.text);
+    check(op.openMs <= 60, 'opening the question took ' + op.openMs + ' ms');
+    report.questionOpenMs = op.openMs;
+    // the tray entry opens the questions below its root
+    await evaluate("document.querySelector('#sg-tray-list .sg-qmark').click()");
+    await waitFor(() => evaluate("document.querySelector('#sg-side .sg-question-prompt')?.textContent==='Which beat does 04 bell belong to?'"), 'the tray mark opens the question of the shot below the root');
+    // answer the recommended option with a real click: the request carries the token, revision and fingerprint
+    const abox = JSON.parse(await evaluate("JSON.stringify(document.querySelector('#sg-side .sg-recommended button.sg-answer').getBoundingClientRect())"));
+    const ax = abox.x + abox.width / 2, ay = abox.y + abox.height / 2, loads = asking.log.filter((p) => p === '/api/questions').length;
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: ax, y: ay, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: ax, y: ay, button: 'left', clickCount: 1 });
+    await waitFor(() => evaluate("window.storyGraphBoot.timings.some(t => t.kind === 'question-answer')"), 'the answer round trip');
+    const timing = JSON.parse(await evaluate("JSON.stringify({ feedback: window.storyGraphBoot.sideTimings.filter(t => t.kind === 'question-answer-feedback').slice(-1)[0], answer: window.storyGraphBoot.timings.filter(t => t.kind === 'question-answer').slice(-1)[0] })"));
+    check(timing.feedback.localMs <= 60 && timing.answer.ok, 'answering gave feedback within 60 ms: ' + JSON.stringify(timing));
+    report.questionAnswer = { feedbackMs: timing.feedback.localMs, localMs: timing.answer.localMs, roundTripMs: timing.answer.totalMs };
+    check(qstate.answered.length === 1 && qstate.answered[0].expectedRevision === 0 && qstate.answered[0].answer.kind === 'option'
+      && qstate.answered[0].answer.optionId === 'beat:m0s0b1' && /^[0-9a-f]{64}$/.test(qstate.answered[0].expectedFingerprint), 'answer body: ' + JSON.stringify(qstate.answered));
+    await waitFor(() => evaluate("/Placed under m0s0b1/.test(document.getElementById('sg-notice').innerText)"), 'the placement is reported');
+    await waitFor(async () => asking.log.filter((p) => p === '/api/questions').length > loads, 'the open list is read again after the answer');
+    await waitFor(() => evaluate("!document.querySelector('#sg-tray-list .sg-qmark')"), 'the tray mark is gone once the question is answered');
+    check(asking.log.filter((p) => p === '/api/story-graph').length >= 2, 'the graph is reloaded after an answer (the node moved)');
+    check(await evaluate("window.storyGraphView.getGraph().nodes.us.parent === 'm0s0b1'"), 'the reloaded graph shows the node under the chosen beat');
+    check(await evaluate('window.__sgSame === 1'), 'no page reload happened');
+    await open(good, READY);
 
     // ---- 2. corrupt graph: error text in place of the canvas
     for (const [srv, name] of [[bad, 'bad'], [garbled, 'garbled']]) {

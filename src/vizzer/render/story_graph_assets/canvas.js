@@ -261,6 +261,7 @@
     // thumbnail is "unavailable" until the owner clicks the card.
     var POLL_WINDOW_MS = 120000, POLL_MAX_MS = 8000, DETAIL_CAP = 500;
     var changedNodes = {};
+    var questionMarks = {}; // node id -> number of open questions drawn as a badge on its card
     var sumLines = 2, textH = 64; // the summary's room under the picture: sized so the longest summary shows whole
     var bitmaps = {}, bitmapOrder = [];  // key -> {state, bmp, tries, waited}
     var detail = {}, detailOrder = [];   // node id -> {state, candidate, images, prompts, tries}
@@ -476,6 +477,13 @@
           ctx.fillStyle = stateColor(stt); ctx.fillRect(bx, y + h - 3 * k, segW, 3 * k); bx += segW;
         });
       }
+      if (questionMarks[c.id]) { // an open owner question concerns this node: a round "?" badge, top right
+        var qr = 8 * k, qx = x + w - qr - 5 * k, qy = y + qr + 5 * k;
+        ctx.beginPath(); ctx.arc(qx, qy, qr, 0, 6.2832); ctx.fillStyle = tok.chip; ctx.fill();
+        ctx.lineWidth = 1.5 / px; ctx.strokeStyle = tok.bg; ctx.stroke();
+        ctx.fillStyle = tok.bg; ctx.font = font(11 * k, 700); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('?', qx, qy + 0.5 * k); ctx.textAlign = 'left';
+      }
       ctx.restore();
       // constellation halo: one dot per child, coloured by state
       var kids = c.childIds || [];
@@ -612,6 +620,15 @@
       var k = getCache().byId[id], sc = scale();
       return k ? { x: (k.x - st.cx) * sc, y: (k.y - st.cy) * sc, w: k.w * sc, h: k.h * sc } : null;
     }
+    function setQuestionMarks(map) { // {node id: count}; only cards that are drawn show one
+      questionMarks = {};
+      Object.keys(map || {}).forEach(function (id) { if (map[id] > 0) questionMarks[id] = map[id]; });
+      invalidate();
+    }
+    function markRect(id) { // screen rectangle of a card's question badge, or null
+      var r = questionMarks[id] ? cardRect(id) : null, sc = scale();
+      return r ? { x: r.x + r.w - 21 * sc, y: r.y + 5 * sc, w: 16 * sc, h: 16 * sc } : null;
+    }
     function cardInfo(id) { var k = getCache().byId[id]; return k ? { x: k.x, y: k.y, w: k.w, h: k.h, lane: k.lane, scale: k.scale } : null; }
     function reveal(id) {
       var k = getCache().byId[id], sc = scale(); if (!k) return;
@@ -747,6 +764,7 @@
     return {
       setData: setData, drawNow: drawNow, resize: resize, panBy: panBy, zoomBy: zoomBy, setBand: setBand,
       selectAt: selectAt, setSelection: setSelection, setOrder: setOrder, reveal: reveal,
+      setQuestionMarks: setQuestionMarks, markRect: markRect,
       cardRect: cardRect, cardInfo: cardInfo, hitAt: hitAt, toWorld: toWorld, titleRect: titleRect,
       counts: countsText, retryThumb: retryThumb,
       setEditHooks: function (h) { edit.on = true; edit.drop = h.drop || null; edit.wire = h.wire || null; edit.rename = h.rename || null; edit.blocked = h.blocked || null; invalidate(); },
@@ -761,7 +779,7 @@
           cards: c.layout.cards.length, frames: c.layout.frames.length, wires: c.layout.wires.length, wiresByKind: c.wiresByKind,
           lanes: c.layout.lanes, selected: st.selected.slice(), drawMs: lastDrawMs, thumbsLoaded: thumbsLoaded,
           placeholders: placeholders, thumbPx: st.thumbPx, emptyBand: emptyBand(c.layout), detailCached: detailOrder.length,
-          thumbsFailed: Object.keys(bitmaps).filter(function (k) { return bitmaps[k].state === 'failed'; }).length, changedCards: Object.keys(changedNodes),
+          thumbsFailed: Object.keys(bitmaps).filter(function (k) { return bitmaps[k].state === 'failed'; }).length, changedCards: Object.keys(changedNodes), questionMarks: Object.keys(questionMarks),
           thumbsUnavailable: Object.keys(bitmaps).filter(function (k) { return bitmaps[k].state === 'unavailable'; }).length, order: st.order, visible: visibleIds.length, firstCardId: firstFullId || visibleIds[0] || null };
       },
     };

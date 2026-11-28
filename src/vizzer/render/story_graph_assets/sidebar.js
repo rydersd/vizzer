@@ -78,6 +78,51 @@
     return typeof text === 'string' && text.trim() ? [{ op: 'add_note', id: node.id, text: text }] : [];
   }
 
+  // ---------------------------------------------------------------- owner questions about nodes
+  var LINK = 'story-graph:';
+  // The node a Vizzer owner question concerns: its evidence holds "story-graph:<node id>".
+  function questionNode(q) {
+    var ev = q && Array.isArray(q.evidence) ? q.evidence : [];
+    for (var i = 0; i < ev.length; i++) if (typeof ev[i] === 'string' && ev[i].indexOf(LINK) === 0 && ev[i].length > LINK.length) return ev[i].slice(LINK.length);
+    return null;
+  }
+  // Where a question's mark is drawn: the node's own card, or, when the node hangs below an unplaced root
+  // (no card, no tray entry of its own), that root's tray entry. {id, tray} or null when the node is gone.
+  function questionTarget(graph, q) {
+    var id = questionNode(q), nodes = graph && graph.nodes;
+    if (!id || !nodes || !nodes[id]) return null;
+    var unplaced = (graph.unplaced || []), a = id, seen = {};
+    while (a != null && nodes[a] && !seen[a]) {
+      seen[a] = true;
+      if (unplaced.indexOf(a) >= 0) return { id: a, tray: true };
+      a = nodes[a].parent;
+    }
+    return { id: id, tray: false };
+  }
+  // {target id: [questions]} and which targets are tray entries, from the questions the server lists as open.
+  function questionMap(graph, questions) {
+    var out = { by: {}, tray: {} };
+    (Array.isArray(questions) ? questions : []).forEach(function (q) {
+      var t = questionTarget(graph, q);
+      if (!t) return;
+      (out.by[t.id] = out.by[t.id] || []).push(q);
+      if (t.tray) out.tray[t.id] = true;
+    });
+    return out;
+  }
+  function answerBody(q, optionId, revision) {
+    return { expectedRevision: revision, expectedFingerprint: q.fingerprint, answer: { kind: 'option', optionId: optionId } };
+  }
+  function answerUrl(q) { return '/api/questions/' + enc(q.id) + '/answer'; }
+  // One sentence for what the server says happened to the node after an answer.
+  function placementNote(placement) {
+    if (!placement) return '';
+    if (placement.status === 'placed') return placement.summary || 'Placed.';
+    if (placement.status === 'left-unplaced') return 'Left unplaced; the question is closed.';
+    if (placement.status === 'failed') return placement.error || 'The placement failed.';
+    return placement.message || '';
+  }
+
   // What the note box holds after a send: the owner's later typing is kept; only an unchanged draft is cleared, and only on success.
   function draftAfterSend(current, sent, ok) { return ok && current === sent ? '' : current; }
   // One line for a finished batch of uploads: how many went in, to which node, and which were refused and why.
@@ -108,7 +153,7 @@
   function fmtSize(n) { return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
 
   // host: {api, el, getGraph, getSummaries, getChanged, thumbPx, canEdit, apply(kind, ops, ev), post(path, body), upload(url, file),
-  //        say(text, opts), reload(), record(kind, t0)}
+  //        say(text, opts), reload(), record(kind, t0), getQuestions(id), canAnswer(), answerQuestion(question, optionId, ev)}
   function create(host) {
     var rootEl = host.el, ids = [], details = {}, drafts = {}, seq = 0, thumbs = boundedCache(200, function (k, url) { try { URL.revokeObjectURL(url); } catch (_) { /* gone already */ } }), thumbQueue = [], thumbBusy = 0, editing = {}, scheduled = false, afterAttach = [], jobs = [], activeFetches = 0, queuedFetch = {};
     var doc = rootEl.ownerDocument;
@@ -284,6 +329,41 @@
       section.appendChild(row);
     }
 
+    // ---- open owner questions about a node (or, for an unplaced root, about what hangs below it)
+    function questionBlock(q, open) {
+      var can = !!(host.canEdit() && host.canAnswer && host.canAnswer());
+      var box = el(open === null ? 'div' : 'details', 'sg-question');
+      box.dataset.k = 'q:' + q.id; box.dataset.sig = [q.fingerprint, can, open].join('|');
+      var head = open === null ? el('p', 'sg-question-prompt', q.prompt) : el('summary', 'sg-question-prompt', q.prompt);
+      if (open) box.open = true;
+      box.appendChild(head);
+      var rec = (q.recommendation || {}).optionId;
+      (q.options || []).forEach(function (o) {
+        var row = el('div', 'sg-option' + (o.id === rec ? ' sg-recommended' : ''));
+        var text = el('div', 'sg-option-text');
+        text.appendChild(el('strong', null, o.label)); if (o.id === rec) text.appendChild(el('span', 'sg-mark', 'recommended'));
+        text.appendChild(el('div', 'sg-meta', o.tradeoff));
+        row.appendChild(text);
+        var b = button('Answer', function (ev) { pending(b, host.answerQuestion(q, o.id, ev)); },
+          'Answer "' + o.label + '"');
+        b.className = 'sg-answer'; b.dataset.option = o.id; b.disabled = !can;
+        b.setAttribute('aria-label', 'Answer: ' + o.label);
+        row.appendChild(b); box.appendChild(row);
+      });
+      if (q.recommendation && q.recommendation.rationale) box.appendChild(el('p', 'sg-meta', 'Recommended because: ' + q.recommendation.rationale));
+      if (q.falsifier) box.appendChild(el('p', 'sg-meta', 'Wrong if: ' + q.falsifier));
+      return box;
+    }
+    function questionSection(id) {
+      var list = (host.getQuestions && host.getQuestions(id)) || [];
+      if (!list.length) return null;
+      var sec = el('section', 'sg-questions'); sec.dataset.k = 'questions'; sec.dataset.container = '1';
+      sec.setAttribute('aria-label', 'Open questions');
+      sec.appendChild(el('h3', null, 'Open question' + (list.length === 1 ? '' : 's') + ' (' + list.length + ')'));
+      list.forEach(function (q, i) { sec.appendChild(questionBlock(q, list.length === 1 ? null : i === 0)); });
+      return sec;
+    }
+
     // ---- one node
     function summaryBlock(id, node) {
       var view = summaryView((host.getSummaries() || {})[id]);
@@ -329,6 +409,7 @@
       var sec = el('section', 'sg-node'); sec.dataset.id = id; sec.dataset.k = id; sec.dataset.container = '1';
       var h = el('h2', null, node.title || id); h.appendChild(el('small', null, ' ' + node.level));
       sec.appendChild(h);
+      var qs = questionSection(id); if (qs) sec.appendChild(qs);
       if (host.isShown && !host.isShown(id)) {
         var nrow = el('div', 'sg-row sg-hidden-here', 'Not shown at the ' + host.bandName() + ' level ');
         nrow.appendChild(button('Show', function () { host.showNode(id); }, 'Change the level so this node is drawn, and scroll to it'));
@@ -464,7 +545,8 @@
 
   var api = { FOLDERS: FOLDERS, STATES: STATES, panelsFor: panelsFor, wikiSays: wikiSays, summaryView: summaryView,
     changedFor: changedFor, stateOps: stateOps, pickOps: pickOps, noteOps: noteOps, draftAfterSend: draftAfterSend, uploadSummary: uploadSummary, nodeUrl: nodeUrl, fileUrl: fileUrl,
-    thumbUrl: thumbUrl, uploadUrl: uploadUrl, boundedCache: boundedCache, create: create };
+    thumbUrl: thumbUrl, uploadUrl: uploadUrl, boundedCache: boundedCache, questionNode: questionNode, questionTarget: questionTarget,
+    questionMap: questionMap, answerBody: answerBody, answerUrl: answerUrl, placementNote: placementNote, create: create };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StoryGraphSidebar = api;
 })(typeof self !== 'undefined' ? self : this);

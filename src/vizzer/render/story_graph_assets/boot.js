@@ -14,6 +14,8 @@
   $('sg-title').textContent = boot.title || 'Story graph';
 
   var keyMove = false, sideRaf = 0, sideIds = null;
+  var QUESTIONS = '/api/questions', SB = window.StoryGraphSidebar, QUESTION_POLL_MS = 30000;
+  var qState = { list: [], revision: 0, token: null, map: { by: {}, tray: {} } }, qBusy = false;
   var sidebar = null, lastPayload = null, busy = false, token = null, noToken = false, selection = [], order = 'causal', timings = [], sideTimings = [], lostResponse = false, swallowEnter = false;
 
   function show(text, isError) {
@@ -79,6 +81,7 @@
     showCanvas();
     view.resize();
     view.setData(body);
+    computeMarks();
     var s = view.stats();
     bandLabel.textContent = cap(s.bandName);
     view.drawNow();
@@ -86,6 +89,67 @@
     if (sidebar) sidebar.update();
     return true;
   }
+
+  // ---------------------------------------------------------------- open owner questions about nodes
+  // They are Vizzer's own questions (GET /api/questions); a question concerns a node when its evidence holds
+  // "story-graph:<node id>". A card shows a mark; a node below an unplaced root shows it on that root's tray entry.
+  function computeMarks() {
+    var g = view.getGraph();
+    qState.map = g ? SB.questionMap(g, qState.list) : { by: {}, tray: {} };
+    var marks = {};
+    Object.keys(qState.map.by).forEach(function (id) { if (!qState.map.tray[id]) marks[id] = qState.map.by[id].length; });
+    view.setQuestionMarks(marks);
+  }
+  function applyQuestions() { computeMarks(); updateTools(); if (sidebar) sidebar.update(); }
+  // Resolves to true when the list was read. A failure keeps what is shown; the next poll tries again.
+  function loadQuestions() {
+    return fetch(QUESTIONS, { cache: 'no-store', headers: { accept: 'application/json' } }).then(function (res) {
+      return res.ok ? res.json() : null;
+    }).then(function (body) {
+      if (!body || !Array.isArray(body.questions)) return false;
+      qState.list = body.questions.filter(function (q) { return SB.questionNode(q); });
+      qState.revision = typeof body.revision === 'number' ? body.revision : 0;
+      qState.token = typeof body.csrfToken === 'string' && body.csrfToken ? body.csrfToken : null;
+      applyQuestions();
+      return true;
+    }).catch(function () { return false; });
+  }
+  function answerQuestion(q, optionId, ev) {
+    if (noToken || !qState.token) { say('The server did not provide an edit token; questions cannot be answered.', { error: true }); return Promise.resolve(false); }
+    if (qBusy) { say('Still saving the last answer'); return Promise.resolve(false); }
+    qBusy = true;
+    var t0 = ev && ev.timeStamp ? ev.timeStamp : performance.now(), tSent = performance.now();
+    say('Saving the answer…');
+    record('question-answer-feedback', t0);
+    return fetch(SB.answerUrl(q), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Vizzer-CSRF': qState.token },
+      body: JSON.stringify(SB.answerBody(q, optionId, qState.revision)) }).then(function (res) {
+      return res.text().then(function (text) {
+        var parsed = null;
+        try { parsed = JSON.parse(text); } catch (_) { /* not JSON */ }
+        return { status: res.status, body: parsed };
+      });
+    }).then(function (r) {
+      var ok = r.status === 200, placement = ok && r.body ? r.body.placement : null;
+      if (ok) {
+        var note = SB.placementNote(placement);
+        say('Answer saved.' + (note ? ' ' + note : ''), { error: !!placement && placement.status === 'failed' });
+      } else if (r.status === 409) say('That question changed or was already answered; reloaded. Nothing was recorded.', { error: true });
+      else say((r.body && r.body.error) || ('The answer could not be saved (HTTP ' + r.status + ').'), { error: true });
+      return Promise.all([load(), loadQuestions()]).then(function () { return ok; });
+    }, function () {
+      say('Lost contact with the server; your answer may or may not have been saved. Reloading…', { error: true });
+      return Promise.all([load(), loadQuestions()]).then(function () { return false; });
+    }).then(function (ok) {
+      var t1 = performance.now();
+      timings.push({ kind: 'question-answer', ok: !!ok, localMs: +(tSent - t0).toFixed(2), totalMs: +(t1 - t0).toFixed(2) });
+      qBusy = false;
+      return ok;
+    });
+  }
+  // New questions arrive without a reload: re-read when the page returns to the front and every 30 s while it is showing.
+  setInterval(function () { if (!document.hidden) loadQuestions(); }, QUESTION_POLL_MS);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) loadQuestions(); });
+  window.addEventListener('focus', function () { loadQuestions(); });
 
   // Resolves to true when the graph is showing. Safe to call again to reload (an edit does it after a 409).
   function load() {
@@ -204,6 +268,15 @@
       li.dataset.id = id;
       li.textContent = g.nodes[id].title || id;
       var tag = document.createElement('small'); tag.textContent = ' ' + g.nodes[id].level; li.appendChild(tag);
+      var asked = qState.map.by[id] || [];
+      if (asked.length) {
+        var mark = document.createElement('button');
+        mark.type = 'button'; mark.className = 'sg-qmark'; mark.dataset.id = id;
+        mark.textContent = asked.length > 1 ? '? ' + asked.length : '?';
+        mark.title = asked.length + (asked.length === 1 ? ' open question' : ' open questions') + ' about this';
+        mark.setAttribute('aria-label', mark.title);
+        li.appendChild(mark);
+      }
       trayList.appendChild(li);
     });
     tray.hidden = !un.length;
@@ -364,7 +437,12 @@
 
   // ---------------------------------------------------------------- unplaced tray: drag a node out onto the canvas
   var ghost = null;
+  trayList.addEventListener('click', function (ev) { // the mark opens the node's questions in the sidebar
+    var mark = ev.target.closest('.sg-qmark'); if (!mark || !sidebar) return;
+    sidebar.show([mark.dataset.id]);
+  });
   trayList.addEventListener('pointerdown', function (ev) {
+    if (ev.target.closest('.sg-qmark')) return; // a press on the mark is a click, never a drag
     var li = ev.target.closest('li'); if (!li || ev.button !== 0 || busy) return;
     ev.preventDefault();
     var id = li.dataset.id, x0 = ev.clientX, y0 = ev.clientY, moved = false;
@@ -418,6 +496,9 @@
     getChanged: function () { return lastPayload && lastPayload.changed; },
     thumbPx: function () { return (lastPayload && lastPayload.thumb_px) || 64; },
     canEdit: function () { return !noToken; },
+    getQuestions: function (id) { return qState.map.by[id] || []; },
+    canAnswer: function () { return !!qState.token; },
+    answerQuestion: answerQuestion,
     apply: apply, post: post, upload: upload, say: say, reload: load, record: record,
     refreshCanvas: function () { view.drawNow(); },
   });
@@ -451,6 +532,7 @@
   }, true);
 
   window.storyGraphBoot = { sidebar: function () { return sidebar; }, sideTimings: sideTimings, load: load, api: api, timings: timings,
+    loadQuestions: loadQuestions, questions: function () { return qState.list.slice(); },
     revision: function () { var g = view.getGraph(); return g ? g.revision : null; } };
-  load();
+  load().then(function () { loadQuestions(); });
 })();
