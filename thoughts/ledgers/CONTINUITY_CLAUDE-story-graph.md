@@ -173,3 +173,8 @@ installed and seeded; final report to the owner. No push, PR or merge until the 
 - Orchestrator rerun on bf3757d: node edit/layout/canvas 0 FAIL; test_render_story_graph.py 15 passed.
 - Deployed to SI: install.update + refresh; hashes identical except .DS_Store; AGENTS.md unchanged; server restarted on 59605; live screenshot shows the minimap bottom-left.
 - Open: help text omits + and minimap; minimap not tested after level change/graph reload; edit smoke ran 3x (over the 2-run cap).
+
+### 2026-11-29 — owner: "+ doesn't appear on hover", "adding failed"
+- Cause 1: hover band was inside-only (10 px); 6 px outside gave nothing. Fixed 5060bf2 (band 10 px in / 14 px out). Orchestrator rerun green; live probe now hovers 6 px outside all tested sides.
+- Cause 2 (adding failed): I stopped the server for the update; then updating the engine under a running server left it refusing every request with 409 ("package bytes changed" / "engine changed without updating RENDER_ID") until a stopped-server update + refresh + restart. Rule for SI deploys: stop server → update → refresh → check → start. Never update under a live server.
+- Open finding: GET /api/story-graph stalled >8 s twice on 2026-11-29 ~14:20 on the long-running single-threaded server (broken pipes in log); not reproduced after restart.
