@@ -53,7 +53,7 @@
 
   // ---- the + on a card's edge. r is a card's screen rectangle. The + sits PLUS_OFF px outside the edge's middle so it never
   // covers the wire handle at the right edge; the line along the edge is only drawn, the + circle is what a press hits.
-  var SIDES = ['left', 'right', 'top', 'bottom'], EDGE_NEAR = 10, PLUS_R = 9, PLUS_OFF = 14, MIN_EDGE_CARD = 48;
+  var SIDES = ['left', 'right', 'top', 'bottom'], EDGE_NEAR = 10, EDGE_OUT = 14, PLUS_R = 9, PLUS_OFF = 14, MIN_EDGE_CARD = 48;
   function plusCenter(r, side) {
     var mx = r.x + r.w / 2, my = r.y + r.h / 2;
     return side === 'left' ? { x: r.x - PLUS_OFF, y: my } : side === 'right' ? { x: r.x + r.w + PLUS_OFF, y: my }
@@ -67,18 +67,28 @@
     return y < r.y && y >= c.y - e && Math.abs(x - c.x) <= e;
   }
   function overPlus(r, side, x, y) { var c = plusCenter(r, side), dx = x - c.x, dy = y - c.y; return dx * dx + dy * dy <= (PLUS_R + 2) * (PLUS_R + 2); }
-  // The edge the pointer is at: the nearest of `sides` within EDGE_NEAR px inside the card, or `current` while the pointer is on its way out to its +.
+  // The nearest of `sides` whose band holds the point: EDGE_NEAR px inside the card to EDGE_OUT px outside it (so the band
+  // reaches the +), along the edge's own length. Returns {side, d} (d = distance from the edge line) or null.
+  function edgeNear(r, x, y, sides) {
+    var near = Math.min(EDGE_NEAR, r.w * 0.25, r.h * 0.25), best = null, bd = Infinity;
+    for (var i = 0; i < sides.length; i++) {
+      var sd = sides[i], d, along;
+      if (sd === 'left') { d = x - r.x; along = y >= r.y && y < r.y + r.h; }
+      else if (sd === 'right') { d = r.x + r.w - x; along = y >= r.y && y < r.y + r.h; }
+      else if (sd === 'top') { d = y - r.y; along = x >= r.x && x < r.x + r.w; }
+      else { d = r.y + r.h - y; along = x >= r.x && x < r.x + r.w; }
+      var a = Math.abs(d);
+      if (along && d <= near && d >= -EDGE_OUT && a < bd) { bd = a; best = sd; }
+    }
+    return best ? { side: best, d: bd } : null;
+  }
+  // The edge the pointer is at, or `current` while the pointer is on its way out to its +.
   function edgeAt(r, x, y, o) {
     o = o || {};
     var sides = o.sides || SIDES;
     if (o.current && sides.indexOf(o.current) >= 0 && inBridge(r, o.current, x, y)) return o.current;
-    if (x < r.x || x >= r.x + r.w || y < r.y || y >= r.y + r.h) return null;
-    var near = Math.min(EDGE_NEAR, r.w * 0.25, r.h * 0.25), best = null, bd = Infinity;
-    sides.forEach(function (sd) {
-      var d = sd === 'left' ? x - r.x : sd === 'right' ? r.x + r.w - x : sd === 'top' ? y - r.y : r.y + r.h - y;
-      if (d <= near && d < bd) { bd = d; best = sd; }
-    });
-    return best;
+    var e = edgeNear(r, x, y, sides);
+    return e ? e.side : null;
   }
 
   // ---- the minimap: a fixed box in the bottom left corner of the canvas (the tray is top right, the panels beside the canvas)
@@ -732,6 +742,23 @@
       if (next && t0 != null) hoverT0 = t0;
       if (st.graph && tok) drawNow(); else invalidate();
     }
+    // The card whose edge band holds the point: the card under it (only its own band), else the nearest band outside.
+    function edgeFind(sx, sy) {
+      var sc = scale(), w = toWorld(sx, sy), cards = getCache().layout.cards, m = (EDGE_OUT + 1) / sc, best = null, bd = Infinity;
+      for (var i = 0; i < cards.length; i++) {
+        var k = cards[i];
+        if (w.x < k.x - m || w.x > k.x + k.w + m || w.y < k.y - m || w.y > k.y + k.h + m) continue;
+        var r = { x: (k.x - st.cx) * sc, y: (k.y - st.cy) * sc, w: k.w * sc, h: k.h * sc };
+        if (r.w < MIN_EDGE_CARD || r.h < MIN_EDGE_CARD) continue;
+        var e = edgeNear(r, sx, sy, sidesFor(k.id));
+        if (!e) continue;
+        var inside = sx >= r.x && sx < r.x + r.w && sy >= r.y && sy < r.y + r.h;
+        if (inside) return { id: k.id, side: e.side }; // inside a card only that card's band counts
+        if (e.d < bd) { bd = e.d; best = { id: k.id, side: e.side }; }
+      }
+      if (best && L.hitTest(getCache().layout, w.x, w.y)) return null; // over another card's interior: not an edge of this one
+      return best;
+    }
     function hoverAt(sx, sy, t0) { // {id, side} of the edge under the pointer, or null; sets the hover
       var next = null;
       if (edit.on && !edit.busy && !spaceHeld && st.graph && !miniHit(sx, sy)) {
@@ -740,11 +767,7 @@
           r = cardRect(hover.id);
           if (r) { side = edgeAt(r, sx, sy, { sides: sidesFor(hover.id), current: hover.side }); if (side) id = hover.id; }
         }
-        if (!side) {
-          id = hitAt(sx, sy);
-          r = id ? cardRect(id) : null;
-          if (r && r.w >= MIN_EDGE_CARD && r.h >= MIN_EDGE_CARD) side = edgeAt(r, sx, sy, { sides: sidesFor(id) });
-        }
+        if (!side) { var f = edgeFind(sx, sy); if (f) { id = f.id; side = f.side; } }
         if (side) next = { id: id, side: side };
       }
       setHover(next, t0);

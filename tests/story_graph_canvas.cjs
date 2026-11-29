@@ -415,7 +415,7 @@ test('edge hit test picks the nearest edge of the card under the pointer', () =>
   assert.ok(plus.x > r.x + r.w && plus.y === r.y + r.h / 2, 'right + is beyond the right edge, at its middle');
   assert.strictEqual(C.edgeAt(r, plus.x, plus.y, { current: 'right' }), 'right');
   assert.strictEqual(C.edgeAt(r, r.x + r.w + 2, plus.y, { current: 'right' }), 'right', 'the gap between card and + keeps the edge');
-  assert.strictEqual(C.edgeAt(r, plus.x, plus.y, {}), null, 'but without a current edge the + alone is not a hover');
+  assert.strictEqual(C.edgeAt(r, plus.x + 8, plus.y, {}), null, 'but without a current edge, beyond the edge band, the + alone is not a hover');
   assert.ok(C.plusCenter(r, 'top').y < r.y && C.plusCenter(r, 'left').x < r.x && C.plusCenter(r, 'bottom').y > r.y + r.h);
 });
 
@@ -482,4 +482,28 @@ test('dragging the minimap rectangle pans the view with it', () => {
   assert.ok(after.x > before.x, 'dragging right moves the view right: ' + before.x + ' -> ' + after.x);
   assert.deepStrictEqual(view.stats().selected, [], 'a drag on the map selects nothing');
   assert.ok(sc > 0);
+});
+
+test('edge hover triggers just outside each edge', () => {
+  const r = { x: 100, y: 100, w: 200, h: 150 };
+  assert.strictEqual(C.edgeAt(r, 94, 175), 'left');
+  assert.strictEqual(C.edgeAt(r, 306, 175), 'right');
+  assert.strictEqual(C.edgeAt(r, 200, 94), 'top');
+  assert.strictEqual(C.edgeAt(r, 200, 256), 'bottom');
+  assert.strictEqual(C.edgeAt(r, 330, 175), null, '30 px out is nothing');
+  assert.strictEqual(C.edgeAt(r, 200, 70), null);
+  assert.strictEqual(C.edgeAt(r, 306, 80), null, 'beside the corner, past the end of the edge, is nothing');
+  global.fetch = () => new Promise(noop);
+  const { view } = mk(movements(3)); view.setEditHooks({});
+  const a = view.cardRect('m0'), b = view.cardRect('m1'), mid = a.y + a.h / 2;
+  assert.ok(b.x - (a.x + a.w) > 8, 'fixture: a gap wider than the two nudges below');
+  assert.deepStrictEqual(view.hover(a.x + a.w + 6, mid), { id: 'm0', side: 'right' }, '6 px right of a card');
+  assert.deepStrictEqual(view.hover(a.x - 6, mid), { id: 'm0', side: 'left' });
+  assert.deepStrictEqual(view.hover(a.x + a.w / 2, a.y - 6), { id: 'm0', side: 'top' });
+  assert.deepStrictEqual(view.hover(a.x + a.w / 2, a.y + a.h + 6), { id: 'm0', side: 'bottom' });
+  assert.deepStrictEqual(view.hover(a.x + a.w + 3, mid), { id: 'm0', side: 'right' }, 'between two cards, nearer the first');
+  assert.deepStrictEqual(view.hover(b.x - 3, mid), { id: 'm1', side: 'left' }, 'between two cards, nearer the second');
+  assert.strictEqual(view.hover(a.x + a.w / 2, a.y + a.h / 2), null, 'the interior of a card is not an edge');
+  const mm = view.minimap().box;
+  assert.strictEqual(view.hover(mm.x + 5, mm.y + 5), null, 'nothing over the minimap');
 });

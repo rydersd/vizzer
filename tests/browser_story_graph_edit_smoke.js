@@ -660,7 +660,8 @@ const HOSTILE = '<img src=x onerror="window.__pwned=1">&amp; "q" </script>';
       const geom = async (side) => { // client coordinates of a point just inside the edge, and of the + beyond it
         const r = await rectOf(edgeId), c = JSON.parse(await evaluate(`JSON.stringify(StoryGraphCanvas.plusCenter(window.storyGraphView.cardRect(${JSON.stringify(edgeId)}), ${JSON.stringify(side)}))`)), bx = await box();
         const edge = { right: [r.x + r.w - 3, r.y + r.h / 2], left: [r.x + 3, r.y + r.h / 2], top: [r.x + r.w / 2, r.y + 3], bottom: [r.x + r.w / 2, r.y + r.h - 3] }[side];
-        return { edge: { x: edge[0], y: edge[1] }, plus: { x: bx.x + c.x, y: bx.y + c.y } };
+        const out = { right: [r.x + r.w + 6, r.y + r.h / 2], left: [r.x - 6, r.y + r.h / 2], top: [r.x + r.w / 2, r.y - 6], bottom: [r.x + r.w / 2, r.y + r.h + 6] }[side];
+        return { edge: { x: edge[0], y: edge[1] }, out: { x: out[0], y: out[1] }, plus: { x: bx.x + c.x, y: bx.y + c.y } };
       };
       // hover: the + appears at the edge, is painted, goes when the pointer leaves
       let pt = await geom('right');
@@ -681,7 +682,11 @@ const HOSTILE = '<img src=x onerror="window.__pwned=1">&amp; "q" </script>';
       const before = await server();
       for (const side of ['right', 'left', 'bottom', 'top']) {
         pt = await geom(side);
-        await moveTo(pt.edge.x, pt.edge.y); await moveTo(pt.plus.x, pt.plus.y);
+        // right and bottom start from just OUTSIDE the border, left and top from just inside it
+        const start = side === 'right' || side === 'bottom' ? pt.out : pt.edge;
+        await moveTo(start.x - 60, start.y - 60); await moveTo(start.x, start.y);
+        check(JSON.stringify(await hoverNow()) === JSON.stringify({ id: edgeId, side }), side + ': hover from ' + (start === pt.out ? 'outside' : 'inside') + ' the border: ' + JSON.stringify(await hoverNow()));
+        await moveTo(pt.plus.x, pt.plus.y);
         check((await hoverNow()) && (await hoverNow()).side === side, side + ' + is hovered');
         n = await nTimings(); rev = (await server()).revision;
         await click(pt.plus.x, pt.plus.y);
