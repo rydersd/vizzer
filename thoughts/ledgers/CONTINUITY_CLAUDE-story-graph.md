@@ -22,6 +22,15 @@ installed and seeded; final report to the owner. No push, PR or merge until the 
 
 ## State
 
+- [x] 2026-11-30 SI moved out of iCloud: working copy is now `~/Documents/Projects.nosync/Spurious Interrupt`
+  (1480 files, sha256 identical before/after/copy). The old `~/Documents/Spurious Interrupt` is left in place until
+  the owner rules on deleting it (deleting removes it from iCloud on every device). Server runs from
+  `~/vizzer-server/serve.sh <root> 59605` (copies the project's engine first, skips iCloud ` 2` duplicates); deploys
+  now target the new root: stop server → install.update(new root) → refresh → check → serve.sh. Cause of the
+  11-30 outage: iCloud duplicate `layout 2.css` in the engine (409). Cold-load stall gone (0.13 s first load).
+- [ ] LocalCluster story `share-a-project-folder.md` proposed on branch `story/share-project-folder` (737efff,
+  worktree `~/Developer/GitHub/localCluster-project-share`); awaits owner approval + assessment before build.
+
 - [x] Worktree `~/Developer/GitHub/vizzer-story-graph-20261127` from `origin/main` c71f242; design and plan
   committed a54f948.
 - [x] Task 0 spec Stories and contract — a13adcb; refresh/check exit 0.
