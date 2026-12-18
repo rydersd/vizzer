@@ -132,7 +132,7 @@ function dismissDossier({focusCanvas=true}={}){
 }
 document.getElementById('close').onclick = ()=>dismissDossier();
 addEventListener('keydown',event=>{
-  if(event.key==='Escape'&&dossier.classList.contains('open')){
+  if(event.key==='Escape'&&!event.defaultPrevented&&dossier.classList.contains('open')){
     event.preventDefault();dismissDossier();
   }
 });

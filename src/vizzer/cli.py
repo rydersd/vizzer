@@ -53,8 +53,17 @@ from .reconcile import build_graph
 from .render import render_all
 from .render.velocity import stage_merge_ledger
 from .planning import (
-    PlanningError, StaleRevisionError, analyze_change, apply_change,
-    read_overlay, restore_overlay, undo_change, validate_state,
+    PlanningError,
+    StaleRevisionError,
+    analyze_bulk_action,
+    analyze_change,
+    apply_bulk_action,
+    apply_change,
+    rank_snapshot,
+    read_overlay,
+    restore_overlay,
+    undo_change,
+    validate_state,
 )
 from .question_answers import (
     QuestionAnswerConflict, QuestionAnswerError, QuestionNotFoundError,
@@ -598,7 +607,7 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                 self._send_json(403, {"error": "same-origin CSRF check failed"})
                 return
             try:
-                if action == "apply":
+                if action.endswith("apply"):
                     with _mutation_guard(root):
                         self._planning_post_inner(action)
                 else:
@@ -621,6 +630,35 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                     self._send_json(404, {"error": "planning is disabled"})
                     return
                 body = self._read_json_body("planning")
+                if action.startswith("bulk-"):
+                    bulk_action = body.get("action")
+                    item_ids = body.get("itemIds")
+                    analysis = analyze_bulk_action(
+                        live_graph, live_cfg, root, bulk_action, item_ids,
+                    )
+                    if action == "bulk-analyze":
+                        self._send_json(200, {"analysis": analysis})
+                        return
+                    expected = body.get("expectedRevision")
+                    if isinstance(expected, bool) or not isinstance(expected, int):
+                        raise PlanningError("expectedRevision must be an integer")
+                    previous, _ = read_overlay(live_cfg, root, live_graph)
+                    overlay, analysis = apply_bulk_action(
+                        live_graph, live_cfg, root, bulk_action, item_ids,
+                        expected_revision=expected,
+                        rationale=body.get("rationale", ""),
+                    )
+                    if _refresh(root) != 0:
+                        restore_overlay(live_cfg, root, previous)
+                        self._send_json(500, {
+                            "error": "bulk course was not accepted because derived views could not refresh",
+                            "revision": previous["revision"],
+                        })
+                        return
+                    self._send_json(200, {
+                        "overlay": overlay, "analysis": analysis, "reloadRequired": True,
+                    })
+                    return
                 state = validate_state(body.get("state"), live_graph)
                 analysis = analyze_change(live_graph, live_cfg, root, state)
                 if action == "analyze":
@@ -1013,7 +1051,8 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                 self._discussion_queue_post()
                 return
             if not parsed.query and parsed.path in {
-                "/api/plan/analyze", "/api/plan/apply"
+                "/api/plan/analyze", "/api/plan/apply",
+                "/api/plan/bulk-analyze", "/api/plan/bulk-apply",
             }:
                 self._planning_post(parsed.path.rsplit("/", 1)[1])
                 return
@@ -1199,6 +1238,7 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                     "renderId": process_render_id(),
                     "csrfToken": csrf_token,
                     "overlay": overlay,
+                    "ranks": rank_snapshot(live_graph, live_cfg, root),
                 })
                 return
             story_body_prefix = "/api/story/"

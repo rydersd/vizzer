@@ -25,6 +25,7 @@ FRONTEND_RESOURCES = (
     ("__VIZZER_TOKENS_CSS__", "tokens.css"),
     ("__VIZZER_LAYOUT_CSS__", "layout.css"),
     ("__VIZZER_VIEWS_CSS__", "views.css"),
+    ("__VIZZER_RAIL_PRIORITY_CSS__", "rail_priority.css"),
     ("__VIZZER_BOOT_JS__", "boot.js"),
     ("__VIZZER_VIEW_QUERY_JS__", "view_query.js"),
     ("__VIZZER_STATE_JS__", "state.js"),
@@ -34,6 +35,7 @@ FRONTEND_RESOURCES = (
     ("__VIZZER_STORY_READER_JS__", "story_reader.js"),
     ("__VIZZER_VIEWS_JS__", "views.js"),
     ("__VIZZER_REVIEWS_JS__", "reviews.js"),
+    ("__VIZZER_RAIL_PRIORITY_JS__", "rail_priority.js"),
     ("__VIZZER_FILTERS_JS__", "filters.js"),
     ("__VIZZER_QUESTIONS_JS__", "questions.js"),
     ("__VIZZER_PLANNING_JS__", "planning.js"),
@@ -868,6 +870,8 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     # targets, not deliverable capabilities with a fake 0/N progress bar.
 
     planning = dict(graph.priority.get("planning", {}))
+    if bool(cfg.get("planning.enabled", False)):
+        planning["enabled"] = True
     planning["baseTargets"] = graph.priority.get("base_targets", [])
     planning["effectiveTargets"] = graph.priority.get("effective_targets", [])
     foundation_tiers = {}

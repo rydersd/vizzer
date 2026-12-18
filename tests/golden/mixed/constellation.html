@@ -507,6 +507,28 @@ input::placeholder{color:var(--mut);opacity:1}
 
 .structurebody>.structuregroup{margin-left:24px}.foundationchip{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;margin-left:6px;padding:0 3px;border:1px solid currentColor;border-radius:4px;color:var(--foundation);background:var(--panel);font:700 11px/1 ui-monospace,monospace;vertical-align:middle;letter-spacing:0}.caplabel>span{overflow-wrap:anywhere}
 
+/* Left-rail priority badges, selection checkboxes and sort controls. */
+.railprio{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px;font-size:11px;color:var(--mut)}
+.railprio select,.railprio button{font:inherit;font-size:11px;color:var(--ink);background:var(--bg2);border:1px solid var(--line);border-radius:6px;padding:3px 6px;cursor:pointer}
+.railprio button:focus-visible,.railprio select:focus-visible,.railcheck:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.railrow{display:flex;align-items:flex-start;gap:5px}
+.railrow .railstory{flex:1 1 auto}
+.railrow .railcheck{flex:none;margin:4px 0 0 2px;cursor:pointer}
+.railrow.filtered{opacity:.45}
+.railrank{flex:none;min-width:2.4em;margin-top:3px;padding:1px 4px;border-radius:6px;border:1px solid var(--line);color:var(--ink);font:600 10px/1.3 ui-monospace,"SF Mono",Menlo,monospace;text-align:center;white-space:nowrap}
+.railrank.ranked{border-color:var(--accent);color:var(--accent)}
+.railrank.shipped,.railrank.deferred,.railrank.unranked{color:var(--mut);font-weight:400}
+.railgrouprank{margin-left:6px;padding:0 5px;border:1px solid var(--line);border-radius:6px;color:var(--mut);font:10px/1.5 ui-monospace,"SF Mono",Menlo,monospace;white-space:nowrap}
+.railgrouprank.ranked{border-color:var(--accent);color:var(--accent)}
+[data-bulk-action][aria-disabled="true"]{opacity:.5;cursor:not-allowed}
+[data-bulk-retry]{margin-top:6px}
+.planrejected{margin:6px 0 0;padding-left:16px;font-size:11px;color:var(--mut)}
+.bulkplan{position:fixed;z-index:40;left:50%;bottom:24px;transform:translateX(-50%);width:min(560px,calc(100vw - 32px));padding:14px;background:var(--panel);border:1px solid var(--owner-override);border-radius:12px;box-shadow:0 14px 44px #0008;color:var(--ink)}
+.bulkplan header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.bulkplan header button{min-width:32px;min-height:32px}.bulkplan textarea{box-sizing:border-box;width:100%;min-height:52px}.bulkplan .bulkactions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}.bulkplan button:focus-visible,.bulkplan textarea:focus-visible{outline:2px solid var(--owner-override);outline-offset:2px}
+.railmenu{position:fixed;z-index:60;min-width:160px;padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 30px #0008}
+.railmenu button{display:block;width:100%;min-height:32px;padding:6px 10px;border:0;border-radius:5px;background:transparent;color:var(--ink);font:inherit;font-size:12px;text-align:left;cursor:pointer}
+.railmenu button:hover,.railmenu button:focus-visible{background:var(--bg2);outline:2px solid var(--accent);outline-offset:-2px}
+
 /* Optional local reference image. It is a browser preference, never graph data. */
 #cluster-background{position:fixed;inset:0;width:100vw;height:100vh;object-fit:cover;object-position:center;opacity:.25;pointer-events:none;z-index:0}
 #cluster-background[hidden]{display:none}
@@ -594,7 +616,7 @@ mark.storycommentmark{background:color-mix(in srgb,var(--accent) 35%,transparent
 <canvas id="bgcv" aria-hidden="true"></canvas>
 <canvas id="cv" role="application" tabindex="0" aria-label="Interactive Vizzer story constellation"></canvas>
 <div id="top">
-  <div id="title"><b>project — constellation</b><small>v0.8.39</small></div>
+  <div id="title"><b>project — constellation</b><small>v0.8.40</small></div>
   <div id="sidebartype" class="seg typeseg" role="group" aria-label="Sidebar text size">
     <button type="button" data-sidebar-size="12" aria-label="12 pixel sidebar text">A</button>
     <button type="button" data-sidebar-size="14" aria-label="14 pixel sidebar text">A</button>
@@ -744,7 +766,7 @@ globalThis.VizzerViewQuery=Object.freeze({
   },
 });
 
-const DATA={"projectId":"project","projectIdConfigured":false,"storyAliases":{},"historicalQuestions":[],"warnings":[],"engineVersion":"0.8.39","renderId":"6d5e855a22316a55","nodes":[{"id":"doc:docs/design/tokens","s":"tokens","t":"Design tokens","summary":"Color tokens.","st":"shipped","g":"shipped","c":"docs/design","e":"","r":"","role":"reference","tags":["reference"],"facets":{},"group":"folder:docs/design","p":"docs/design/tokens.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/design/tokens","title":"Design tokens","summary":"Color tokens.","status":"shipped","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":["reference"],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/design/tokens.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/design/tokens.md","w":1.22,"ac":1,"am":1,"ts":1767323045,"q":"Design tokens doc:docs/design/tokens Color tokens. shipped reference reference folder:docs/design docs/design docs/design/tokens.md ","pg":{"events":[]}},{"id":"doc:docs/roadmap-notes","s":"roadmap-notes","t":"Roadmap notes","summary":"Where we're heading.","st":"unknown","g":"faint","c":"docs","e":"","r":"","role":"reference","tags":[],"facets":{},"group":"folder:docs","p":"docs/roadmap-notes.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/roadmap-notes","title":"Roadmap notes","summary":"Where we're heading.","status":"unknown","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/roadmap-notes.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/roadmap-notes.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Roadmap notes doc:docs/roadmap-notes Where we're heading. unknown reference folder:docs docs docs/roadmap-notes.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/01-phase-1-extract-widget-core","s":"01-phase-1-extract-widget-core","t":"Phase 1: Extract widget core","summary":"","st":"shipped","g":"shipped","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/01-phase-1-extract-widget-core","title":"Phase 1: Extract widget core","summary":"","status":"shipped","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 1: Extract widget core phase:widget-refactor/01-phase-1-extract-widget-core shipped evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/02-phase-2-port-call-sites","s":"02-phase-2-port-call-sites","t":"Phase 2: Port call sites","summary":"","st":"building","g":"active","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/02-phase-2-port-call-sites","title":"Phase 2: Port call sites","summary":"","status":"building","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 2: Port call sites phase:widget-refactor/02-phase-2-port-call-sites building evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","s":"03-phase-3-delete-legacy-shims","t":"Phase 3: Delete legacy shims","summary":"","st":"backlog","g":"faint","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","title":"Phase 3: Delete legacy shims","summary":"","status":"backlog","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 3: Delete legacy shims phase:widget-refactor/03-phase-3-delete-legacy-shims backlog evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"story:canvas-core","s":"canvas-core","t":"Canvas core","summary":"Core canvas surface with pan and zoom.","st":"shipped","g":"shipped","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/canvas-core.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:canvas-core","title":"Canvas core","summary":"Core canvas surface with pan and zoom.","status":"shipped","sections":{},"core":{"role":"delivery","release":"R0","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/canvas-core.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/canvas-core.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Canvas core story:canvas-core Core canvas surface with pan and zoom. shipped R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/canvas-core.md ","pg":{"events":[]}},{"id":"story:snap-to-grid","s":"snap-to-grid","t":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","st":"building","g":"active","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/snap-to-grid.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:snap-to-grid","title":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","status":"building","sections":{},"core":{"role":"delivery","release":"R0","appetite":"medium","tags":[],"flags":["debt"],"facets":{}},"relationships":{"dependsOn":["story:canvas-core"],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/snap-to-grid.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/snap-to-grid.md","w":1.4,"ac":1,"am":0,"ts":1767323045,"q":"Snap to grid story:snap-to-grid Dragging an object snaps its edges to the configured grid. building R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/snap-to-grid.md ","pg":{"events":[]}},{"id":"todo:todo/01-set-up-ci","s":"01-set-up-ci","t":"Set up CI","summary":"","st":"shipped","g":"shipped","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/01-set-up-ci","title":"Set up CI","summary":"","status":"shipped","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Set up CI todo:todo/01-set-up-ci shipped delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}},{"id":"todo:todo/02-write-install-docs","s":"02-write-install-docs","t":"Write install docs","summary":"","st":"backlog","g":"faint","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/02-write-install-docs","title":"Write install docs","summary":"","status":"backlog","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Write install docs todo:todo/02-write-install-docs backlog delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}}],"projectDocuments":[],"tagColors":{},"groups":[{"id":"capability:drawing","kind":"capability","title":"Drawing","parent":"","purpose":"# Capability: Drawing\n","p":"spec/drawing/drawing.md","h":"../../spec/drawing/drawing.md"},{"id":"epic:drawing/tools","kind":"epic","title":"Drawing tools","parent":"capability:drawing","purpose":"# Epic: Drawing tools\n","p":"spec/drawing/epics/tools/tools.md","h":"../../spec/drawing/epics/tools/tools.md"},{"id":"folder:docs","kind":"folder","title":"docs","parent":""},{"id":"folder:docs/design","kind":"folder","title":"docs/design","parent":""},{"id":"ledger:widget-refactor","kind":"ledger","title":"Widget Refactor","parent":""},{"id":"todo-file:TODO.md","kind":"folder","title":"TODO.md","parent":""}],"edges":[[5,6]],"relations":[],"work":[],"workLinks":[],"agentTrails":[],"testReviews":[],"questions":[],"decisions":[],"planning":{"baseTargets":[],"effectiveTargets":[]},"workstreams":{},"caps":{"drawing":{"total":2,"shipped":1},"TODO.md":{"total":2,"shipped":1}},"areas":[],"sourceAreas":[],"now":1767323045,"velocity":{"windowDays":28,"rollingDays":7,"anchor":null,"updatedAt":null,"currentHost":null,"window":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"recent":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"wip":[],"days":[],"hosts":[],"mergeRef":null,"logPath":"vizzer/velocity-log.jsonl","warnings":[]}};
+const DATA={"projectId":"project","projectIdConfigured":false,"storyAliases":{},"historicalQuestions":[],"warnings":[],"engineVersion":"0.8.40","renderId":"130ed636998963b1","nodes":[{"id":"doc:docs/design/tokens","s":"tokens","t":"Design tokens","summary":"Color tokens.","st":"shipped","g":"shipped","c":"docs/design","e":"","r":"","role":"reference","tags":["reference"],"facets":{},"group":"folder:docs/design","p":"docs/design/tokens.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/design/tokens","title":"Design tokens","summary":"Color tokens.","status":"shipped","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":["reference"],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/design/tokens.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/design/tokens.md","w":1.22,"ac":1,"am":1,"ts":1767323045,"q":"Design tokens doc:docs/design/tokens Color tokens. shipped reference reference folder:docs/design docs/design docs/design/tokens.md ","pg":{"events":[]}},{"id":"doc:docs/roadmap-notes","s":"roadmap-notes","t":"Roadmap notes","summary":"Where we're heading.","st":"unknown","g":"faint","c":"docs","e":"","r":"","role":"reference","tags":[],"facets":{},"group":"folder:docs","p":"docs/roadmap-notes.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/roadmap-notes","title":"Roadmap notes","summary":"Where we're heading.","status":"unknown","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/roadmap-notes.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/roadmap-notes.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Roadmap notes doc:docs/roadmap-notes Where we're heading. unknown reference folder:docs docs docs/roadmap-notes.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/01-phase-1-extract-widget-core","s":"01-phase-1-extract-widget-core","t":"Phase 1: Extract widget core","summary":"","st":"shipped","g":"shipped","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/01-phase-1-extract-widget-core","title":"Phase 1: Extract widget core","summary":"","status":"shipped","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 1: Extract widget core phase:widget-refactor/01-phase-1-extract-widget-core shipped evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/02-phase-2-port-call-sites","s":"02-phase-2-port-call-sites","t":"Phase 2: Port call sites","summary":"","st":"building","g":"active","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/02-phase-2-port-call-sites","title":"Phase 2: Port call sites","summary":"","status":"building","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 2: Port call sites phase:widget-refactor/02-phase-2-port-call-sites building evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","s":"03-phase-3-delete-legacy-shims","t":"Phase 3: Delete legacy shims","summary":"","st":"backlog","g":"faint","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","title":"Phase 3: Delete legacy shims","summary":"","status":"backlog","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 3: Delete legacy shims phase:widget-refactor/03-phase-3-delete-legacy-shims backlog evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"story:canvas-core","s":"canvas-core","t":"Canvas core","summary":"Core canvas surface with pan and zoom.","st":"shipped","g":"shipped","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/canvas-core.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:canvas-core","title":"Canvas core","summary":"Core canvas surface with pan and zoom.","status":"shipped","sections":{},"core":{"role":"delivery","release":"R0","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/canvas-core.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/canvas-core.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Canvas core story:canvas-core Core canvas surface with pan and zoom. shipped R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/canvas-core.md ","pg":{"events":[]}},{"id":"story:snap-to-grid","s":"snap-to-grid","t":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","st":"building","g":"active","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/snap-to-grid.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:snap-to-grid","title":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","status":"building","sections":{},"core":{"role":"delivery","release":"R0","appetite":"medium","tags":[],"flags":["debt"],"facets":{}},"relationships":{"dependsOn":["story:canvas-core"],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/snap-to-grid.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/snap-to-grid.md","w":1.4,"ac":1,"am":0,"ts":1767323045,"q":"Snap to grid story:snap-to-grid Dragging an object snaps its edges to the configured grid. building R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/snap-to-grid.md ","pg":{"events":[]}},{"id":"todo:todo/01-set-up-ci","s":"01-set-up-ci","t":"Set up CI","summary":"","st":"shipped","g":"shipped","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/01-set-up-ci","title":"Set up CI","summary":"","status":"shipped","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Set up CI todo:todo/01-set-up-ci shipped delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}},{"id":"todo:todo/02-write-install-docs","s":"02-write-install-docs","t":"Write install docs","summary":"","st":"backlog","g":"faint","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/02-write-install-docs","title":"Write install docs","summary":"","status":"backlog","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Write install docs todo:todo/02-write-install-docs backlog delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}}],"projectDocuments":[],"tagColors":{},"groups":[{"id":"capability:drawing","kind":"capability","title":"Drawing","parent":"","purpose":"# Capability: Drawing\n","p":"spec/drawing/drawing.md","h":"../../spec/drawing/drawing.md"},{"id":"epic:drawing/tools","kind":"epic","title":"Drawing tools","parent":"capability:drawing","purpose":"# Epic: Drawing tools\n","p":"spec/drawing/epics/tools/tools.md","h":"../../spec/drawing/epics/tools/tools.md"},{"id":"folder:docs","kind":"folder","title":"docs","parent":""},{"id":"folder:docs/design","kind":"folder","title":"docs/design","parent":""},{"id":"ledger:widget-refactor","kind":"ledger","title":"Widget Refactor","parent":""},{"id":"todo-file:TODO.md","kind":"folder","title":"TODO.md","parent":""}],"edges":[[5,6]],"relations":[],"work":[],"workLinks":[],"agentTrails":[],"testReviews":[],"questions":[],"decisions":[],"planning":{"baseTargets":[],"effectiveTargets":[]},"workstreams":{},"caps":{"drawing":{"total":2,"shipped":1},"TODO.md":{"total":2,"shipped":1}},"areas":[],"sourceAreas":[],"now":1767323045,"velocity":{"windowDays":28,"rollingDays":7,"anchor":null,"updatedAt":null,"currentHost":null,"window":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"recent":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"wip":[],"days":[],"hosts":[],"mergeRef":null,"logPath":"vizzer/velocity-log.jsonl","warnings":[]}};
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon = (name,fill=false) => `<svg class="symbol${fill?' fill':''}" aria-hidden="true"><use href="#sym-${name}"/></svg>`;
 
@@ -2297,6 +2319,287 @@ function bindReviewView(){
   });
 }
 
+// ---- left rail: priority, multi-select and right-click promote ----
+//
+// This file owns NO planning state. Ranks are the engine's (node.pr, from the
+// planning overlay applied over the target-reach score); selection is the same
+// `bulkSelection` the bulk bar uses; promote/defer go through the same
+// /api/plan/bulk-analyze -> bulk-apply flow with the same revision check.
+// It loads BEFORE filters.js, so at load time it only declares functions and
+// constants; filters.js calls the hooks below while it builds the rail.
+var railPrio = {sort: null, anchor: null, info: new Map(), hasRanks: null, ready: false};
+const RAIL_EPIC_RANK_RULE = 'Epic and capability rank = the best (lowest) rank among its '
+  + 'not-yet-shipped stories; the count is how many of them are ranked. A group whose '
+  + 'stories are all shipped has no rank.';
+
+// Checkboxes and the menu need a served page and an enabled planning overlay.
+function railCanPlan() { return SERVED && ACCEPTED_PLAN.enabled === true; }
+function railPrioHasRanks() {
+  if (railPrio.hasRanks === null) railPrio.hasRanks = DATA.nodes.some(node => Number.isInteger(node.pr));
+  return railPrio.hasRanks;
+}
+// Only an explicit choice is kept, so ranks that arrive later still sort the rail.
+function railSortMode() { return railPrio.sort || (railPrioHasRanks() ? 'priority' : 'default'); }
+function railPrioActive() { return railSortMode() === 'priority'; }
+
+// kind: ranked | shipped | deferred | unranked. Shipped wins over a stale rank.
+function railRankInfo(node) {
+  const deferred = (ACCEPTED_PLAN.defer || []).includes(node.id);
+  if (node.g === 'shipped') return {kind: 'shipped', rank: null, label: 'shipped'};
+  if (Number.isInteger(node.pr)) return {kind: 'ranked', rank: node.pr, label: '#' + node.pr};
+  return {kind: deferred ? 'deferred' : 'unranked', rank: null, label: deferred ? 'deferred' : 'unranked'};
+}
+// One line: where the overlay put it versus what the engine score says.
+function railWhyRank(node) {
+  const info = railRankInfo(node);
+  if (info.kind === 'shipped') return 'Shipped: not in the planning order.';
+  if (info.kind !== 'ranked') return node.pw ? `Not ranked: ${node.pw}` : 'Not ranked by the planning engine.';
+  const order = (ACCEPTED_PLAN.order || []).indexOf(node.id);
+  const course = order >= 0 ? `owner order position ${order + 1}`
+    : (ACCEPTED_PLAN.promote || []).includes(node.id) ? 'promoted by the owner without an order position'
+      : 'no owner order position';
+  const score = node.ps == null ? 'no engine score' : `engine score ${node.ps}`;
+  return `Rank #${node.pr}: ${course}; ${score}. Owner order is applied first, then score.`;
+}
+// Epic/capability rank by the stated rule (RAIL_EPIC_RANK_RULE).
+function railGroupRankInfo(nodes) {
+  const open = nodes.filter(node => node.g !== 'shipped');
+  if (!open.length) return {kind: 'shipped', best: null, ranked: 0, open: 0, label: 'shipped'};
+  const ranks = open.filter(node => Number.isInteger(node.pr)).map(node => node.pr);
+  if (!ranks.length) return {kind: 'unranked', best: null, ranked: 0, open: open.length, label: 'unranked'};
+  const best = Math.min(...ranks);
+  return {kind: 'ranked', best, ranked: ranks.length, open: open.length,
+    label: `#${best} · ${ranks.length} ${ranks.length === 1 ? 'story' : 'stories'} ranked`};
+}
+function railCompareStories(a, b) {
+  const order = node => node.g === 'shipped' ? 2 : Number.isInteger(node.pr) ? 0 : 1;
+  return order(a) - order(b)
+    || (Number.isInteger(a.pr) && Number.isInteger(b.pr) ? a.pr - b.pr : 0)
+    || a.t.localeCompare(b.t);
+}
+function railSortStories(nodes) {
+  return railPrioActive() ? nodes.slice().sort(railCompareStories) : nodes;
+}
+// Ranked groups by best rank, then unranked, then fully shipped.
+function railCompareGroupInfo(a, b) {
+  const order = info => info.kind === 'ranked' ? 0 : info.kind === 'unranked' ? 1 : 2;
+  return order(a) - order(b) || (a.best ?? 0) - (b.best ?? 0);
+}
+// Computed once per rail render (railPriorityBeforeRender clears the Map), so
+// sort comparators and chips never re-scan the stories.
+function railCachedInfo(key, matches) {
+  if (!railPrio.info.has(key)) railPrio.info.set(key, railGroupRankInfo(deliveryNodes.filter(matches)));
+  return railPrio.info.get(key);
+}
+function railGroupInfoFor(group) {
+  return railCachedInfo('group:' + group.id, node => nodeBelongsToGroup(node, group.id));
+}
+function railCapabilityInfo(capability) {
+  return railCachedInfo('capability:' + capability, node => node.c === capability);
+}
+function railPriorityBeforeRender() { railPrio.info.clear(); railPrio.hasRanks = null; }
+// Sibling groups: priority order, the rail's own order on ties.
+function railGroupCompare(fallback) {
+  if (!railPrioActive()) return fallback;
+  return (a, b) => railCompareGroupInfo(railGroupInfoFor(a), railGroupInfoFor(b)) || fallback(a, b);
+}
+function railCapabilityOrder(capabilities, fallback) {
+  if (!railPrioActive()) return capabilities;
+  return capabilities.slice().sort((a, b) =>
+    railCompareGroupInfo(railCapabilityInfo(a), railCapabilityInfo(b)) || fallback(a, b));
+}
+// Inclusive slice between two ids in row order (shift-click range select).
+function railRangeIds(ids, anchorId, targetId) {
+  const from = ids.indexOf(anchorId), to = ids.indexOf(targetId);
+  if (to < 0) return [];
+  if (from < 0) return [targetId];
+  return ids.slice(Math.min(from, to), Math.max(from, to) + 1);
+}
+// Does this story pass the shared lifecycle/release/field filters and the search?
+function railStoryPasses(index) {
+  const node = DATA.nodes[index];
+  return Boolean(node) && !node.foundation && visible(node) && Boolean(searchMatches[index]);
+}
+// THE definition of a visible rail row, used by Select all visible AND by
+// shift-click range: the row is displayed (its accordions are open) and its
+// story passes the filters and the search. `rows` is [{id, shown}] in rail order.
+function railVisibleIds(rows, passes) {
+  return rows.filter(row => row.shown && passes(nodeById.get(row.id))).map(row => row.id);
+}
+function railVisibleRowIds() {
+  return railVisibleIds([...rail.querySelectorAll('.railrow')]
+    .map(row => ({id: row.dataset.storyId, shown: row.offsetParent !== null})), railStoryPasses);
+}
+// Filters or search changed (or the rail was rebuilt): mark rows that no longer
+// pass, and drop them from the selection so a hidden story is never promoted.
+function railAfterViewState() {
+  // Filters report their state while the page is still loading; planning.js
+  // calls this once when the rail and the selection both exist.
+  if (!railPrio.ready) return;
+  rail.querySelectorAll('.railrow').forEach(row => {
+    const passes = railStoryPasses(nodeById.get(row.dataset.storyId));
+    row.classList.toggle('filtered', !passes);
+    const box = row.querySelector('.railcheck');
+    if (box) box.disabled = !passes;
+  });
+  pruneBulkSelection(railStoryPasses);
+}
+// Re-render the rail without losing the person's place: scroll position and
+// the focused row survive (accordions are restored by the saved disclosure).
+function railRerender(focusId = null) {
+  const top = rail.scrollTop;
+  const focused = document.activeElement?.closest?.('.railrow')?.dataset.storyId || focusId;
+  const wasBox = Boolean(document.activeElement?.classList?.contains('railcheck'));
+  renderRail();
+  rail.scrollTop = top;
+  if (!focused) return;
+  const row = [...rail.querySelectorAll('.railrow')].find(value => value.dataset.storyId === focused);
+  (wasBox ? row?.querySelector('.railcheck') : row?.querySelector('.railstory'))?.focus?.({preventScroll: true});
+}
+
+// Called by filters.js instead of appending the story button directly.
+function railMountStory(container, button, node) {
+  if (!railPrioHasRanks() && !railCanPlan()) { container.appendChild(button); return; }
+  const row = document.createElement('div');
+  row.className = 'railrow'; row.dataset.storyId = node.id;
+  const info = railRankInfo(node);
+  if (railCanPlan() && !node.foundation) {
+    const box = document.createElement('input');
+    box.type = 'checkbox'; box.className = 'railcheck';
+    box.setAttribute('aria-label', `Select story: ${node.t}`);
+    box.addEventListener('click', event => railCheckClick(event, node.id));
+    row.appendChild(box);
+  }
+  if (railPrioHasRanks()) {
+    const badge = document.createElement('span');
+    badge.className = 'railrank ' + info.kind; badge.textContent = info.label;
+    badge.title = railWhyRank(node);
+    badge.setAttribute('aria-label', info.kind === 'ranked' ? `priority rank ${info.rank}` : info.label);
+    row.appendChild(badge);
+  }
+  row.appendChild(button);
+  container.appendChild(row);
+}
+function railCheckClick(event, id) {
+  const index = nodeById.get(id);
+  if (index === undefined) return;
+  if (event.shiftKey && railPrio.anchor && railPrio.anchor !== id) {
+    addBulkSelection(railRangeIds(railVisibleRowIds(), railPrio.anchor, id).map(value => nodeById.get(value)));
+  } else if (event.currentTarget.checked !== bulkSelection.has(index)) {
+    toggleBulkSelection(index);
+  }
+  railPrio.anchor = id; railPrio.acted = id;
+}
+function railSyncChecks() {
+  if (!railPrio.ready) return;
+  rail.querySelectorAll('.railcheck').forEach(box => {
+    const id = box.closest('.railrow')?.dataset.storyId;
+    box.checked = bulkSelection.has(nodeById.get(id));
+  });
+}
+
+// Rank chip on every capability / epic summary or leaf, after the rail is built.
+function railDecorateGroups() {
+  const chip = (target, info) => {
+    const label = target?.querySelector('.caplabel');
+    if (!label) return;
+    const span = document.createElement('span');
+    span.className = 'railgrouprank ' + info.kind; span.textContent = info.label;
+    span.title = RAIL_EPIC_RANK_RULE;
+    label.appendChild(span);
+  };
+  railCapabilityDetails.forEach((details, capability) =>
+    chip(details.querySelector('summary'), railCapabilityInfo(capability)));
+  railGroupRows.forEach((button, id) => {
+    const group = (DATA.groups || []).find(value => value.id === id);
+    if (group) chip(button, railGroupInfoFor(group));
+  });
+}
+function railControls() {
+  const bar = document.createElement('div');
+  bar.className = 'railprio';
+  const mode = railSortMode();
+  bar.innerHTML = (railPrioHasRanks() ? `<label>Sort <select class="railsort" aria-label="Sort the story list" title="${esc(RAIL_EPIC_RANK_RULE)}">`
+    + `<option value="priority"${mode === 'priority' ? ' selected' : ''}>Priority</option>`
+    + `<option value="default"${mode === 'default' ? ' selected' : ''}>Default order</option></select></label>` : '')
+    + (railCanPlan() ? '<button type="button" class="railselectall">Select all visible</button>' : '');
+  bar.querySelector('.railsort')?.addEventListener('change', event => {
+    railPrio.sort = event.currentTarget.value; railRerender();
+    rail.querySelector('.railsort')?.focus?.();
+  });
+  bar.querySelector('.railselectall')?.addEventListener('click', () =>
+    addBulkSelection(railVisibleRowIds().map(id => nodeById.get(id))));
+  return bar;
+}
+// Called by renderRail() once the capability tree exists.
+function railPriorityAfterRender() {
+  if (railPrioHasRanks()) railDecorateGroups();
+  if (railPrioHasRanks() || railCanPlan()) rail.insertBefore(railControls(), rail.firstChild);
+  railSyncChecks();
+  railAfterViewState();
+}
+
+// ---- right click / context-menu key on a story row ----
+function railRowFromEvent(event) {
+  const row = event.target?.closest?.('.railrow');
+  const index = row ? nodeById.get(row.dataset.storyId) : undefined;
+  if (index === undefined || DATA.nodes[index]?.foundation || !railCanPlan() || !railPrio.ready) return null;
+  return {row, index};
+}
+// The stories a menu action covers: the whole selection when the row is in it.
+function railMenuTargets(index) {
+  return bulkSelection.has(index) && bulkSelection.size > 1 ? [...bulkSelection] : [index];
+}
+let railMenu = null;
+function closeRailMenu(restoreFocus = false) {
+  if (!railMenu) return false;
+  const {host, opener} = railMenu;
+  railMenu = null; host.remove();
+  if (restoreFocus) opener?.focus?.({preventScroll: true});
+  return true;
+}
+function openRailMenu({row, index}, x, y) {
+  closeRailMenu();
+  const targets = railMenuTargets(index), node = DATA.nodes[index];
+  const host = document.createElement('div');
+  host.id = 'railmenu'; host.className = 'railmenu';
+  host.setAttribute('role', 'menu'); host.setAttribute('aria-label', `Planning actions: ${node.t}`);
+  const push = document.createElement('button');
+  push.type = 'button'; push.setAttribute('role', 'menuitem');
+  push.textContent = targets.length > 1 ? `Push ${targets.length} selected to top` : 'Push to top';
+  push.addEventListener('click', () => {
+    railPrio.acted = node.id; closeRailMenu(); startBulkPush(targets);
+  });
+  host.appendChild(push); document.body.appendChild(host);
+  railMenu = {host, opener: row.querySelector('.railstory')};
+  const inset = 8;
+  host.style.left = Math.max(inset, Math.min(x, innerWidth - host.offsetWidth - inset)) + 'px';
+  host.style.top = Math.max(inset, Math.min(y, innerHeight - host.offsetHeight - inset)) + 'px';
+  push.focus();
+}
+document.getElementById('rail').addEventListener('contextmenu', event => {
+  const hit = railRowFromEvent(event);
+  if (!hit) return;
+  event.preventDefault();
+  openRailMenu(hit, event.clientX, event.clientY);
+});
+document.getElementById('rail').addEventListener('keydown', event => {
+  if (!(event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) return;
+  const hit = railRowFromEvent(event);
+  if (!hit) return;
+  event.preventDefault();
+  const box = hit.row.getBoundingClientRect();
+  openRailMenu(hit, box.left + 24, box.bottom);
+});
+addEventListener('pointerdown', event => {
+  if (railMenu && !railMenu.host.contains(event.target)) closeRailMenu();
+}, true);
+// Capture phase: Escape closes only the menu, not the selection or a panel too.
+addEventListener('keydown', event => {
+  if (!railMenu || !(event.key === 'Escape' || event.key === 'Tab')) return;
+  event.preventDefault(); event.stopImmediatePropagation(); closeRailMenu(true);
+}, true);
+
 // ---- top bar ----
 const itemNodes = DATA.nodes.filter(n=>!n.foundation);
 const deliveryNodes = itemNodes.filter(n=>(n.role||'delivery')==='delivery');
@@ -2367,6 +2670,7 @@ function updateViewStatus(){
     :'';
   viewEmpty.classList.toggle('show',empty);
   updateVisibleCounts();
+  railAfterViewState();
   renderCurrentView();
 }
 function applyViewState(focusFallback=null){
@@ -2392,7 +2696,7 @@ searchForm.addEventListener('submit',event=>event.preventDefault());
 searchInput.addEventListener('input',updateSearch);
 searchClear.addEventListener('click',()=>{ searchInput.value=''; updateSearch(); searchInput.focus(); });
 addEventListener('keydown',event=>{
-  if(event.key==='Escape'&&searchTerms.length&&
+  if(event.key==='Escape'&&!event.defaultPrevented&&searchTerms.length&&
       !document.getElementById('dossier').classList.contains('open')){
     event.preventDefault(); searchInput.value=''; updateSearch(); searchInput.focus();
   }
@@ -2615,7 +2919,8 @@ function renderCapabilityAccordions(){
   const heading=document.createElement('h2');heading.className='railhead';heading.textContent=(DATA.groups||[]).some(group=>!group.parent&&group.kind==='platform')?'Platforms':'Capabilities';rail.appendChild(heading);
   const groups=DATA.groups||[];
   const roots=new Map(groups.filter(group=>!group.parent).map(group=>[capTail(group.id),group]));
-  const orderedCaps=[...caps].sort((a,b)=>DATA.caps[b].total-DATA.caps[a].total||a.localeCompare(b));
+  const capOrder=(a,b)=>DATA.caps[b].total-DATA.caps[a].total||a.localeCompare(b);
+  const orderedCaps=railCapabilityOrder([...caps].sort(capOrder),capOrder);
   orderedCaps.forEach((capability,index)=>{
     const root=roots.get(capability),summaryMatches=node=>node.c===capability;
     const summaryNodes=deliveryNodes.filter(summaryMatches);
@@ -2638,18 +2943,19 @@ function renderCapabilityAccordions(){
     const children=document.createElement('div');children.className='railcapabilitybody';
     const appendStoryLeaf=(container,node)=>{
       const story=document.createElement('button');story.type='button';story.className='railstory';story.setAttribute('data-story-id',node.id);story.textContent=node.t;story.title=node.t;story.setAttribute('aria-label',`Open story: ${node.t}`);
-      story.onclick=()=>{const nodeIndex=nodeById.get(node.id);if(nodeIndex!==undefined)openNode(nodeIndex);};container.appendChild(story);
-      railStoryButtons.set(node.id,story);
+      story.onclick=()=>{const nodeIndex=nodeById.get(node.id);if(nodeIndex!==undefined)openNode(nodeIndex);};
+      railMountStory(container,story,node);railStoryButtons.set(node.id,story);
     };
     meterButton(`all:${capability}`,'All work',summaryMatches,summaryNodes.length,summaryShipped,summaryBugs,
       button=>selectHierarchy(button,capability),children,'capability');
     const kindOrder={platform:0,capability:1,epic:2,tool:3,subcapability:4,utility:5,assistance:6};
+    const byKindThenTitle=(a,b)=>(kindOrder[a.kind]??9)-(kindOrder[b.kind]??9)||structuralTitle(a).localeCompare(structuralTitle(b));
     const childrenByParent=new Map();
     for(const group of groups){const siblings=childrenByParent.get(group.parent)||[];siblings.push(group);childrenByParent.set(group.parent,siblings);}
     const renderGroup=(group,container,depth)=>{
       const matches=node=>nodeBelongsToGroup(node,group.id),nodes=deliveryNodes.filter(matches);
       if(!nodes.length)return;
-      const childGroups=(childrenByParent.get(group.id)||[]).sort((a,b)=>(kindOrder[a.kind]??9)-(kindOrder[b.kind]??9)||structuralTitle(a).localeCompare(structuralTitle(b)));
+      const childGroups=(childrenByParent.get(group.id)||[]).slice().sort(railGroupCompare(byKindThenTitle));
       const direct=deliveryNodes.filter(node=>node.group===group.id);
       const hasChildren=childGroups.length>0||direct.length>0;
       if(!hasChildren){
@@ -2674,11 +2980,11 @@ function renderCapabilityAccordions(){
       detailsGroup.appendChild(body);
       if(groupFocus===group.id){selected.classList.add('on');selected.setAttribute('aria-pressed','true');}
       for(const child of childGroups)renderGroup(child,body,depth+1);
-      for(const node of direct)appendStoryLeaf(body,node);
+      for(const node of railSortStories(direct))appendStoryLeaf(body,node);
       container.appendChild(detailsGroup);
     };
-    for(const node of deliveryNodes.filter(node=>node.group===root?.id||(node.c===capability&&!node.group)))appendStoryLeaf(children,node);
-    (childrenByParent.get(root?.id)||[]).sort((a,b)=>(kindOrder[a.kind]??9)-(kindOrder[b.kind]??9)||structuralTitle(a).localeCompare(structuralTitle(b))).forEach(group=>renderGroup(group,children,1));
+    for(const node of railSortStories(deliveryNodes.filter(node=>node.group===root?.id||(node.c===capability&&!node.group))))appendStoryLeaf(children,node);
+    (childrenByParent.get(root?.id)||[]).slice().sort(railGroupCompare(byKindThenTitle)).forEach(group=>renderGroup(group,children,1));
     details.appendChild(children);rail.appendChild(details);
   });
 }
@@ -2722,6 +3028,7 @@ function revealNodeInRail(node,{scroll=true}={}){
 }
 function renderRail(){
   if(SERVED)setTimeout(()=>renderPlanningAreaLinks(),0);
+  railPriorityBeforeRender();
   rail.replaceChildren();capabilityMeters.clear();
   railCapabilityDetails.clear();railGroupDetails.clear();railGroupRows.clear();railStoryButtons.clear();
   if(hasAreaFacets){
@@ -2748,6 +3055,7 @@ function renderRail(){
     return;
   }
   renderCapabilityAccordions();
+  railPriorityAfterRender();
   if(sel>=0)revealNodeInRail(DATA.nodes[sel],{scroll:false});
 }
 renderRail();
@@ -3428,6 +3736,208 @@ async function mountMarkdownSurface(panel,text){
 }
 
 let planContext=null, planDraft=null, planAnalysis=null, planError='', planRationale='';
+const bulkSelection=new Set();
+let bulkAnalysis=null,bulkAction='promote',bulkError='';
+// bulkOverride: the stories one menu action covers when the right-clicked row is
+// NOT part of the selection; the selection itself is left exactly as it was.
+// bulkBusy: '' | 'analyze' | 'apply' while a request is in flight.
+// bulkApplied: set once an apply succeeded and the rank refresh is still owed.
+let bulkOverride=null,bulkBusy='',bulkApplied=null,bulkRationale='',bulkRationaleEdited=false;
+function bulkActiveIndexes(){return bulkOverride?bulkOverride.slice():[...bulkSelection];}
+function bulkSelectionIds(){return bulkActiveIndexes().map(i=>DATA.nodes[i]?.id).filter(Boolean);}
+function resetBulkAnalysis(){bulkAnalysis=null;bulkError='';bulkApplied=null;}
+function clearBulkSelection(){
+  if(!bulkActiveIndexes().length&&!document.getElementById('bulkplan'))return;
+  // Closing a one-off menu action returns to the selection; otherwise clear it.
+  if(bulkOverride)bulkOverride=null;else bulkSelection.clear();
+  resetBulkAnalysis();renderBulkPopover();draw();scheduleBulkAnalyze();
+}
+function toggleBulkSelection(i){
+  const n=DATA.nodes[i];if(!n?.id||n.foundation)return;
+  if(bulkSelection.has(i))bulkSelection.delete(i);else bulkSelection.add(i);
+  bulkOverride=null;resetBulkAnalysis();renderBulkPopover();draw();scheduleBulkAnalyze();
+}
+// The selection changed: re-analyze once it settles, so Apply always reflects
+// exactly the stories that are selected.
+let bulkAnalyzeTimer=null;
+function scheduleBulkAnalyze(){
+  clearTimeout(bulkAnalyzeTimer);bulkAnalyzeSeq++;
+  if(bulkBusy==='analyze')bulkBusy='';
+  if(SERVED&&bulkActiveIndexes().length)bulkAnalyzeTimer=setTimeout(()=>runBulkAnalyze(),250);
+}
+// Selection from the rail's checkboxes (range / select-all) adds to the same set.
+function addBulkSelection(indexes){
+  for(const i of indexes){const n=DATA.nodes[i];if(n?.id&&!n.foundation)bulkSelection.add(i);}
+  bulkOverride=null;resetBulkAnalysis();renderBulkPopover();draw();scheduleBulkAnalyze();
+}
+// Filters or search changed: a story the person can no longer see must not be
+// promoted. Returns how many were dropped. Collapsing an accordion is not a
+// filter: it deliberately keeps the selection (the stories are still shown on
+// expand), so callers pass filter/search visibility only.
+function pruneBulkSelection(isVisible){
+  const before=bulkSelection.size+(bulkOverride?bulkOverride.length:0);
+  for(const i of [...bulkSelection])if(!isVisible(i))bulkSelection.delete(i);
+  if(bulkOverride){bulkOverride=bulkOverride.filter(isVisible);if(!bulkOverride.length)bulkOverride=null;}
+  const dropped=before-bulkSelection.size-(bulkOverride?bulkOverride.length:0);
+  if(dropped){resetBulkAnalysis();renderBulkPopover();draw();scheduleBulkAnalyze();}
+  return dropped;
+}
+// The rail's right-click "Push to top". When the stories are the selection it
+// acts on the selection; otherwise it acts on those stories only and keeps the
+// selection untouched.
+function startBulkPush(indexes){
+  const valid=indexes.filter(i=>{const n=DATA.nodes[i];return n?.id&&!n.foundation;});
+  const isSelection=valid.length===bulkSelection.size&&valid.every(i=>bulkSelection.has(i));
+  bulkOverride=isSelection?null:valid;
+  bulkAction='promote';resetBulkAnalysis();renderBulkPopover();draw();
+  runBulkAnalyze(true);
+}
+const BULK_DEFAULT_RATIONALE={promote:'Pushed to the top of the planning order from the story list.',
+  defer:'Deferred from the story list.',release:'Released from backlog from the story list.'};
+const BULK_LABELS={promote:'Push to top',defer:'Defer',release:'Release from backlog'};
+function bulkRationaleText(){return bulkRationaleEdited?bulkRationale:BULK_DEFAULT_RATIONALE[bulkAction];}
+function bulkResultMarkup(){
+  const readOnly=SERVED?'':'<div class="planresult">Read-only file. Run <b>vizzer serve</b> to change the planning order.</div>';
+  if(bulkError)return `${readOnly}<div class="planresult" role="alert">${esc(bulkError)}</div>${bulkApplied?'<button type="button" data-bulk-retry>Retry rank refresh</button>':''}`;
+  if(bulkBusy)return `${readOnly}<div class="planresult" aria-live="polite">${bulkBusy==='apply'?'Applying…':'Analyzing…'}</div>`;
+  const bulk=bulkAnalysis?.bulk;if(!bulk)return readOnly;
+  const title=id=>{const i=nodeById.get(id);return i===undefined?id:DATA.nodes[i].t;};
+  const rejected=bulk.rejected.map(r=>`<li>${esc(title(r.item))}: ${esc(r.reason)}</li>`).join('');
+  return `${readOnly}<div class="planresult" aria-live="polite">eligible ${bulk.counts.eligible} · unchanged ${bulk.counts.unchanged} · rejected ${bulk.counts.rejected}</div>${rejected?`<ul class="planrejected">${rejected}</ul>`:''}`;
+}
+const bulkHeaders=()=>({'Content-Type':'application/json','X-Vizzer-CSRF':planContext?.csrfToken||''});
+let bulkAnalyzeSeq=0;
+async function runBulkAnalyze(focusApply=false){
+  if(!SERVED||!bulkActiveIndexes().length||bulkBusy==='apply')return;
+  // Analyses answer in any order; only the newest request may write the result.
+  const seq=++bulkAnalyzeSeq;
+  bulkBusy='analyze';bulkAnalysis=null;renderBulkPopover();
+  try{
+    const response=await fetch('/api/plan/bulk-analyze',{method:'POST',headers:bulkHeaders(),body:JSON.stringify({action:bulkAction,itemIds:bulkSelectionIds()})});
+    const body=await response.json();if(seq!==bulkAnalyzeSeq)return;
+    if(!response.ok)throw new Error(body.error||'bulk analysis failed');
+    bulkAnalysis=body.analysis;bulkError='';
+  }catch(error){if(seq!==bulkAnalyzeSeq)return;bulkError=error.message||String(error);bulkAnalysis=null;}
+  bulkBusy='';renderBulkPopover();
+  if(focusApply)document.querySelector('#bulkplan [data-bulk-apply]')?.focus?.();
+}
+// Pull the served engine's overlay and ranks and re-render the rail in place
+// (no page reload). Not refreshed here: the plan's base targets and the map's
+// punt links, which only a rebuilt page carries.
+async function refreshPlanRanks(){
+  const response=await fetch('/api/plan');
+  const body=await response.json();if(!response.ok)throw new Error(body.error||'planning refresh failed');
+  planContext=body;planDraft=JSON.parse(JSON.stringify(body.overlay.state));planAnalysis=null;
+  for(const key of ['promote','defer','order'])ACCEPTED_PLAN[key]=[...(body.overlay.state[key]||[])];
+  for(const key of ['revision','author','updatedAt','rationale'])ACCEPTED_PLAN[key]=body.overlay[key];
+  for(const node of DATA.nodes){
+    // A story the engine no longer reports must not keep a stale rank.
+    const r=(body.ranks||{})[node.id];
+    node.pr=r?r.rank:null;node.ps=r?r.score:null;node.pw=r?r.why:'';node.pu=r?r.targetDependents:0;
+  }
+  ownerPromoted.clear();ownerDeferred.clear();ownerOrdered.clear();
+  for(const id of ACCEPTED_PLAN.promote){const i=nodeById.get(id);if(i!==undefined)ownerPromoted.add(i);}
+  for(const id of ACCEPTED_PLAN.defer){const i=nodeById.get(id);if(i!==undefined)ownerDeferred.add(i);}
+  ACCEPTED_PLAN.order.forEach((id,rank)=>{const i=nodeById.get(id);if(i!==undefined)ownerOrdered.set(i,rank+1);});
+  if(typeof railRerender==='function')railRerender(railPrio.acted||null);else renderRail();
+  if(typeof refreshDossier==='function'&&sel>=0)refreshDossier();
+}
+async function runBulkApply(){
+  if(bulkBusy||!bulkAnalysis?.bulk?.counts?.eligible)return;
+  const rationale=bulkRationaleText().trim();
+  if(!rationale){document.querySelector('#bulkplan #bulkreason')?.focus?.();return;}
+  const ids=bulkSelectionIds();
+  // Snapshot what is submitted: checkboxes stay active during the request.
+  const submitted={ids:new Set(bulkActiveIndexes()),override:bulkOverride};
+  bulkBusy='apply';bulkError='';renderBulkPopover();
+  let response,body;
+  try{
+    response=await fetch('/api/plan/bulk-apply',{method:'POST',headers:bulkHeaders(),body:JSON.stringify({action:bulkAction,itemIds:ids,expectedRevision:planContext?.overlay?.revision,rationale})});
+    body=await response.json();
+  }catch(error){bulkBusy='';bulkError=error.message||String(error);renderBulkPopover();return;}
+  if(response.status===409){
+    // Someone else changed the plan: take their revision and ranks, keep the
+    // selection, and ask for a fresh analysis instead of a reload.
+    bulkAnalysis=null;
+    try{await refreshPlanRanks();bulkError='The plan changed elsewhere; re-analyze.';}
+    catch(error){bulkError='The plan changed elsewhere and could not be re-read: '+(error.message||String(error));}
+    bulkBusy='';renderBulkPopover();return;
+  }
+  if(!response.ok){bulkBusy='';bulkError=body.error||'bulk apply failed';renderBulkPopover();return;}
+  // Applied. Record the new revision now so a failed refresh cannot leave a
+  // stale one behind; the selection stays until the ranks are really shown.
+  if(planContext)planContext.overlay=body.overlay;
+  bulkAnalysis=null;bulkApplied={revision:body.overlay.revision,ids:submitted.ids,override:submitted.override};
+  await finishBulkApply();
+}
+async function finishBulkApply(){
+  if(!bulkApplied)return;
+  // Selection edits during the refresh reset bulkApplied; keep our own copy.
+  const applied=bulkApplied,revision=applied.revision;
+  bulkBusy='apply';bulkError='';renderBulkPopover();
+  try{await refreshPlanRanks();}
+  catch(error){
+    bulkBusy='';bulkApplied=applied;
+    bulkError=`Applied as revision ${revision}, but the ranks shown could not be refreshed: ${error.message||String(error)}`;
+    renderBulkPopover();return;
+  }
+  // Remove only the stories that were submitted; ones picked since stay selected
+  // and need a fresh analysis before they can be applied.
+  bulkBusy='';bulkApplied=null;bulkAnalysis=null;bulkRationale='';bulkRationaleEdited=false;
+  // A one-off menu action never touched the selection, so it leaves it alone and
+  // closes only its own override, not a different one opened since.
+  if(applied.override){if(bulkOverride===applied.override)bulkOverride=null;}
+  else{for(const i of applied.ids)bulkSelection.delete(i);}
+  renderBulkPopover();draw();scheduleBulkAnalyze();
+}
+// The bar's skeleton is built once; later calls only update counts, button
+// states and the result region, so focus and the rationale caret survive an
+// analysis result arriving.
+function renderBulkPopover(){
+  let host=document.getElementById('bulkplan');
+  if(typeof railSyncChecks==='function')railSyncChecks();
+  const count=bulkActiveIndexes().length;
+  if(!count){if(host){delete host.dataset.built;host.remove();}return;}
+  if(!host){host=document.createElement('section');host.id='bulkplan';host.className='bulkplan';host.setAttribute('role','dialog');host.setAttribute('aria-modal','false');document.body.appendChild(host);}
+  if(!host.dataset.built){
+    host.innerHTML=`<header><strong data-bulk-count></strong><button type="button" data-bulk-close aria-label="Clear bulk selection">Clear</button></header>
+    <div class="planbuttons" role="group" aria-label="Bulk planning action">
+      ${Object.keys(BULK_LABELS).map(action=>`<button type="button" data-bulk-action="${action}">${BULK_LABELS[action]}</button>`).join('')}
+    </div>
+    <label for="bulkreason">Rationale</label><textarea id="bulkreason"></textarea>
+    <div class="bulkactions"><button type="button" class="primary" data-bulk-apply></button></div><div data-bulk-result></div>`;
+    host.dataset.built='1';
+    host.querySelector('[data-bulk-close]')?.addEventListener('click',clearBulkSelection);
+    host.querySelectorAll('[data-bulk-action]').forEach(button=>button.addEventListener('click',()=>{
+      if(bulkBusy)return;
+      bulkAction=button.dataset.bulkAction;resetBulkAnalysis();renderBulkPopover();runBulkAnalyze();
+    }));
+    host.querySelector('#bulkreason')?.addEventListener('input',event=>{bulkRationale=event.currentTarget.value;bulkRationaleEdited=true;});
+    host.querySelector('[data-bulk-apply]')?.addEventListener('click',runBulkApply);
+    host.querySelector('[data-bulk-result]')?.addEventListener('click',event=>{if(event.target?.closest?.('[data-bulk-retry]'))finishBulkApply();});
+  }
+  const noun=count===1?'Story':'Stories';
+  host.setAttribute('aria-label',`${count} selected stories planning actions`);
+  host.setAttribute('aria-busy',String(Boolean(bulkBusy)));
+  const title=host.querySelector('[data-bulk-count]');
+  if(title)title.textContent=bulkOverride?`${count} ${noun} from the menu · selection of ${bulkSelection.size} kept`:`${count} selected ${noun}`;
+  host.querySelectorAll('[data-bulk-action]').forEach(button=>{
+    const on=button.dataset.bulkAction===bulkAction;
+    button.classList.toggle('on',on);button.setAttribute('aria-pressed',String(on));
+    // aria-disabled, not disabled: a disabled button would drop keyboard focus.
+    button.setAttribute('aria-disabled',String(Boolean(bulkBusy)||!SERVED));
+  });
+  const reason=host.querySelector('#bulkreason');
+  if(reason&&document.activeElement!==reason&&reason.value!==bulkRationaleText())reason.value=bulkRationaleText();
+  const apply=host.querySelector('[data-bulk-apply]');
+  if(apply){apply.textContent=`Apply: ${BULK_LABELS[bulkAction]}`;apply.disabled=Boolean(bulkBusy)||!bulkAnalysis?.bulk?.counts?.eligible;}
+  const result=host.querySelector('[data-bulk-result]');
+  if(result)result.innerHTML=bulkResultMarkup();
+}
+document.addEventListener?.('keydown',event=>{if(event.key==='Escape'&&!event.defaultPrevented&&bulkActiveIndexes().length){event.preventDefault();clearBulkSelection();}});
+// The rail is first built before this file loads; now that the selection exists
+// it can mark filtered rows and prune hidden stories from the selection.
+railPrio.ready=true;railAfterViewState();
 function planSection(n){
   if(!n.id||n.foundation) return '';
   const i=nodeById.get(n.id), acceptedCourse=ownerCourseText(i), impact=ownerImpactText(i);
@@ -3456,7 +3966,7 @@ function planSection(n){
   return `<div class="plancard"><h3>Planning · accepted r${planContext.overlay.revision}</h3>${acceptedSummary}
     <div class="planbuttons">
       <button type="button" data-plan="promote" class="${promoted?'on':''}">promote</button>
-      <button type="button" data-plan="defer" class="${deferred?'on':''}">defer</button>
+      <button type="button" data-plan="defer" class="${deferred?'on':''}">${deferred?'release from backlog':'defer'}</button>
       <button type="button" data-plan="first" class="${first?'on':''}">take first</button>
     </div>
     <label for="planreason">Rationale</label><textarea id="planreason" placeholder="Why change course? What evidence changed?">${esc(planRationale)}</textarea>
@@ -3638,7 +4148,7 @@ function dismissDossier({focusCanvas=true}={}){
 }
 document.getElementById('close').onclick = ()=>dismissDossier();
 addEventListener('keydown',event=>{
-  if(event.key==='Escape'&&dossier.classList.contains('open')){
+  if(event.key==='Escape'&&!event.defaultPrevented&&dossier.classList.contains('open')){
     event.preventDefault();dismissDossier();
   }
 });
@@ -4993,6 +5503,10 @@ function draw(){
     if(i===sel){
       ctx.globalAlpha=1; ctx.strokeStyle=C.shipped; ctx.lineWidth=1.5;
       ctx.beginPath(); ctx.arc(p.x,p.y,rr*1.58,0,7); ctx.stroke();
+    }
+    if(railPrio.ready&&bulkSelection.has(i)){
+      ctx.globalAlpha=.96;ctx.strokeStyle=C.owner;ctx.lineWidth=2;
+      ctx.setLineDash([5,2]);ctx.beginPath();ctx.arc(p.x,p.y,rr*2.18,0,7);ctx.stroke();ctx.setLineDash([]);
     }
     if (rec){ // recommended-next: bright ring over its background glow
       ctx.globalAlpha = 1;
