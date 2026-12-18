@@ -49,19 +49,24 @@ def _sealed(value: str) -> str:
     return value.replace("<!-- vizzer:", "&lt;!-- vizzer:")
 
 
+_CORRECTION_EVENT = re.compile(
+    r"^<!-- vizzer:evolution-correction:([0-9a-f]{64}):r([1-9][0-9]*):begin -->\n"
+    r"## Evolution event — owner decision corrected .*?"
+    r"^<!-- vizzer:evolution-correction:\1:r\2:end -->$",
+    re.MULTILINE | re.DOTALL,
+)
+
+
 def _correction_is_recorded(text: str, decision: OwnerDecision) -> bool:
     """True when a complete correction event stands on its own lines.
 
-    Text inside an answer's event is that answer's content, never a correction.
+    Text inside another event, answer or correction, is that event's content.
     """
     for _fingerprint, _event, (start, stop) in reversed(_evolution_events(text)):
         text = text[:start] + text[stop:]
-    return re.search(
-        "^" + re.escape(correction_marker(decision))
-        + r"\n## Evolution event — owner decision corrected .*?^"
-        + re.escape(correction_marker(decision, end=True)) + "$",
-        text, re.MULTILINE | re.DOTALL,
-    ) is not None
+    return (decision.fingerprint, str(decision.revision)) in [
+        match.groups() for match in _CORRECTION_EVENT.finditer(text)
+    ]
 
 
 def _end_marker(decision: OwnerDecision) -> str:

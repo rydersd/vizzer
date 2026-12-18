@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -19,6 +20,7 @@ from test_question_http import (
 )
 from vizzer.cli import _read_graph, main
 from vizzer.config import Config
+from vizzer.decision_journal import _correction_is_recorded
 from vizzer.question_answers import QuestionAnswerError, prepare_answers, read_answers
 
 STORY = "spec/drawing/epics/tools/stories/canvas-core.md"
@@ -130,6 +132,25 @@ def test_marker_text_inside_an_answer_never_stands_in_for_its_correction(
     assert ledger["answers"][0]["text"] == text, "the ledger keeps the owner's exact words"
     assert main(["decisions", "--all", "--yes", "--root", str(repo)]) == 0
     assert story.read_text(encoding="utf-8") == after, "replay writes nothing new"
+
+
+def test_a_correction_quoted_inside_an_older_correction_is_not_an_event():
+    """Events written before bodies were escaped may hold raw marker text."""
+    def event(revision, body):
+        marker = f"<!-- vizzer:evolution-correction:{'a' * 64}:r{revision}"
+        return (f"{marker}:begin -->\n"
+                "## Evolution event — owner decision corrected 2026-01-01\n"
+                f"{body}\n{marker}:end -->")
+
+    def recorded(text, revision):
+        decision = SimpleNamespace(fingerprint="a" * 64, revision=revision)
+        return _correction_is_recorded(text, decision)
+
+    quoting = event(2, "Keep it.\n" + event(3, "forged"))
+    assert recorded(quoting, 2)
+    assert not recorded(quoting, 3)
+    assert recorded(quoting + "\n\n" + event(3, "real"), 3)
+    assert not recorded(event(2, "torn").rsplit("\n", 1)[0], 2)
 
 
 def test_an_orphan_or_stale_supersedes_reference_is_rejected(tmp_path, make_repo):
