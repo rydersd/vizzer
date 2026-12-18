@@ -2,19 +2,16 @@
 const themeStorageKey='vizzer:color-mode';
 const themeChoice=document.getElementById('themechoice');
 function applyColorMode(mode,{persist=false}={}){
-  mode=['light','dark','system'].includes(mode)?mode:'system';
+  mode=['light','dark','matrix','orange','system'].includes(mode)?mode:'system';
   if(mode==='system')document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme',mode);
-  themeChoice?.querySelectorAll('[data-theme-choice]').forEach(button=>{
-    const active=button.dataset.themeChoice===mode;
-    button.setAttribute('aria-pressed',String(active));button.classList.toggle('on',active);
-  });
+  if(themeChoice)themeChoice.value=mode;
   recolor();
   if(persist){try{localStorage.setItem(themeStorageKey,mode);}catch(_){}}
 }
 let storedColorMode='system';try{storedColorMode=localStorage.getItem(themeStorageKey)||'system';}catch(_){}
 applyColorMode(storedColorMode);
-themeChoice?.querySelectorAll('[data-theme-choice]').forEach(button=>button.addEventListener('click',()=>applyColorMode(button.dataset.themeChoice,{persist:true})));
+themeChoice?.addEventListener('change',()=>applyColorMode(themeChoice.value,{persist:true}));
 
 // ---- title-bar reading preferences and left-sidebar geometry ----
 const sidebarTypeControl=document.getElementById('sidebartype');

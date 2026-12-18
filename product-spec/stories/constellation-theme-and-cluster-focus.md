@@ -76,3 +76,6 @@ Owner correction 2026-09-13: halve the visible chevron from 16px to 8px, retaini
 Owner correction 2026-09-13: restore the visible chevron to 16px in Vizzer and the IllTool port; retain the light stroke and centered rotation. This supersedes the half-size adjustment above.
 
 Owner correction 2026-09-13: use a 12px visible chevron, midway between the 8px and 16px treatments, keeping its centered rotation and click target.
+
+The sun, moon and computer buttons were later replaced by one selector; see
+[Named constellation themes](constellation-named-themes.md).

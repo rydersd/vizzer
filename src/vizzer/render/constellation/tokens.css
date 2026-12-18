@@ -104,3 +104,78 @@
 }
 :root[data-theme="light"]{color-scheme:light}
 @media(prefers-color-scheme:light){:root:not([data-theme="dark"]){color-scheme:light}}
+/* Named dark themes. Each block defines every palette token, so nothing falls
+   back, and comes last so it also wins over the light-appearance media query.
+   Ordinary states use the theme's own ramp; bug gaps, conflicts and owner
+   overrides keep a hue outside it. tests/test_constellation_appearance.py pins
+   completeness, contrast and colour distance. */
+:root[data-theme="matrix"]{
+  color-scheme:dark;
+  --bg:#000000;
+  --bg2:#020a05;
+  --panel:#041208;
+  --ink:#00ff41;
+  --mut:#35c760;
+  --line:#1f7a38;
+  --shipped:#d2ffdc;
+  --progress-track:#0b3a1a;
+  --progress-fill:#00ff41;
+  --active:#00ff41;
+  --ready:#7cff5b;
+  --buggap:#ff6b6b;
+  --specced:#4fc46e;
+  --faint:#52a868;
+  --parked:#7a9a82;
+  --foundation:#00ffc8;
+  --accent:#c8ff2e;
+  --owner-override:#ff3df5;
+  --conflict:#ffd21f;
+  --lens-low:#52a868;
+  --lens-mid:#c8ff2e;
+  --lens-high:#ff6b6b;
+  --sky-top:#000000;
+  --sky-mid:#001a08;
+  --sky-bottom:#003312;
+  --agent-trail-1:#00ff41;
+  --agent-trail-2:#7cff5b;
+  --agent-trail-3:#00ffc8;
+  --agent-trail-4:#c8ff2e;
+  --agent-trail-5:#3fd97a;
+  --agent-trail-6:#a0ffd0;
+  --sky-gradient:linear-gradient(180deg,var(--sky-top) 0%,var(--sky-mid) 89%,var(--sky-bottom) 100%);
+}
+:root[data-theme="orange"]{
+  color-scheme:dark;
+  --bg:#1b1b1d;
+  --bg2:#232326;
+  --panel:#2a2a2e;
+  --ink:#ededef;
+  --mut:#b4b4ba;
+  --line:#7c7c88;
+  --shipped:#ff9f2e;
+  --progress-track:#3c3c42;
+  --progress-fill:#ff7a00;
+  --active:#ffd9a0;
+  --ready:#cfcfd6;
+  --buggap:#ff8592;
+  --specced:#d9825a;
+  --faint:#a0a0a8;
+  --parked:#b09a86;
+  --foundation:#ff8124;
+  --accent:#ffb347;
+  --owner-override:#d49bff;
+  --conflict:#ff78b8;
+  --lens-low:#a0a0a8;
+  --lens-mid:#ffb347;
+  --lens-high:#ff8592;
+  --sky-top:#1b1b1d;
+  --sky-mid:#26221e;
+  --sky-bottom:#3a2008;
+  --agent-trail-1:#ffb347;
+  --agent-trail-2:#ff7a00;
+  --agent-trail-3:#ffd9a0;
+  --agent-trail-4:#d9825a;
+  --agent-trail-5:#b4b4ba;
+  --agent-trail-6:#a0a0a8;
+  --sky-gradient:linear-gradient(180deg,var(--sky-top) 0%,var(--sky-mid) 89%,var(--sky-bottom) 100%);
+}
