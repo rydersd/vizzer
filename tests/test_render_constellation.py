@@ -1428,7 +1428,9 @@ def test_constellation_question_count_filters_explicit_records_independently_of_
     assert 'id="dossier" aria-hidden="true"' in html
     assert "dossier.setAttribute('aria-hidden','false')" in html
     assert "document.getElementById('close').onclick = ()=>dismissDossier()" in html
-    assert "event.key==='Escape'&&dossier.classList.contains('open')" in html
+    assert (
+        "event.key==='Escape'&&!event.defaultPrevented&&dossier.classList.contains('open')" in html
+    )
     assert "event.preventDefault();dismissDossier()" in html
     assert "document.documentElement.classList.add('dossier-open')" in html
     assert 'id="cv" role="application" tabindex="0"' in html
