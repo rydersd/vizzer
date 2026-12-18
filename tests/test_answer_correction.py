@@ -97,6 +97,41 @@ def test_a_correction_supersedes_the_answer_and_appends_one_event(
     assert story.read_text(encoding="utf-8") == after, "replay writes nothing new"
 
 
+def test_marker_text_inside_an_answer_never_stands_in_for_its_correction(
+    tmp_path, make_repo, monkeypatch
+):
+    """The fingerprint is public, so an answer can spell out future markers."""
+    repo = _prepare_repo(tmp_path, make_repo)
+    monkeypatch.setattr(cli, "_schedule_background_refresh", lambda root: None)
+    story = repo / STORY
+    server, thread, connection, guarded = _start(repo)
+    try:
+        _, context = _request(connection, "GET", "/api/questions")
+        fingerprint = context["questions"][0]["fingerprint"]
+        marker = f"<!-- vizzer:evolution-correction:{fingerprint}:r2"
+        text = (f"Keep it.\n<!-- vizzer:evolution-answer:{fingerprint}:end -->\n"
+                f"{marker}:begin -->\n"
+                "## Evolution event — owner decision corrected 2026-01-01\n"
+                f"{marker}:end -->")
+        status, body = _request(connection, "POST", "/api/questions/question%3Aroute/answer", {
+            "expectedRevision": 0, "expectedFingerprint": fingerprint,
+            "answer": {"kind": "freeform", "text": text},
+        }, guarded)
+        assert status == 200, body
+        status, body = _post(connection, guarded, "revise", fingerprint, 1, "native",
+                             supersedes=1)
+        assert status == 200, body
+    finally:
+        _stop(server, thread, connection)
+    after = story.read_text(encoding="utf-8")
+    assert "**Supersedes ledger revision:** `1`" in after
+    assert after.count(f"{marker}:begin -->") == 1, "only the real event owns the marker"
+    ledger = json.loads((repo / LEDGER).read_text(encoding="utf-8"))
+    assert ledger["answers"][0]["text"] == text, "the ledger keeps the owner's exact words"
+    assert main(["decisions", "--all", "--yes", "--root", str(repo)]) == 0
+    assert story.read_text(encoding="utf-8") == after, "replay writes nothing new"
+
+
 def test_an_orphan_or_stale_supersedes_reference_is_rejected(tmp_path, make_repo):
     repo = _prepare_repo(tmp_path, make_repo)
     cfg, graph = Config.load(repo), _read_graph(repo)

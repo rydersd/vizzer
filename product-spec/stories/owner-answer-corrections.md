@@ -18,6 +18,7 @@ IllTool 52fb8eaec, fb18d93b9, 7dab24045, 9593634e2, 0304eb9f1, 5d821558d.
   highest revision for a question fingerprint is operative; earlier entries stay
   verbatim and the card lists them behind a count.
 - The source story gains one correction event. Its original event is unchanged.
+  Marker text typed into an answer never counts as an event.
 - A correction of an unanswered question, or of a revision that is no longer
   operative, is refused and writes nothing.
 - Every accepted answer is current, historical (its question left the feed or was
@@ -43,6 +44,7 @@ answer that contains long Markdown.
 ## Named tests
 
 - `tests/test_answer_correction.py::test_a_correction_supersedes_the_answer_and_appends_one_event`
+- `tests/test_answer_correction.py::test_marker_text_inside_an_answer_never_stands_in_for_its_correction`
 - `tests/test_answer_correction.py::test_an_answer_whose_question_left_the_feed_stays_in_the_journal`
 - `tests/test_answer_correction.py::test_the_card_corrects_an_answer_and_keeps_an_unsent_draft`
 - `tests/test_decision_journal.py::test_replay_identity_is_question_fingerprint_not_mutable_ledger_position`

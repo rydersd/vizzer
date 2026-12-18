@@ -484,7 +484,8 @@ Priority controls appear under `vizzer serve`; writes require same-origin loopba
 requests plus a per-server CSRF token. The endpoint accepts graph item IDs, never
 paths, and validates every ID against the current graph.
 
-In the served constellation's left list, pick stories by checkbox, shift-click range
+With `priority.enabled` and `planning.enabled` both on, use the served
+constellation's left list: pick stories by checkbox, shift-click range
 or **Select all visible**, then push them to the top, defer them or release them
 from backlog as one audited revision. Right-click a story to push just that one.
 The list shows each story's rank and sorts by it; **Default order** turns that off.

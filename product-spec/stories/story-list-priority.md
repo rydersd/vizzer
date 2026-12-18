@@ -15,8 +15,8 @@ IllTool e711e7f3d, 0ccf9b55a, 81ab092bd, c4b417dda.
   planning rank, or that it is unranked, deferred or shipped. Capabilities and
   groups show the best rank among their unshipped Stories and how many are
   ranked. The list sorts by priority until the reader picks Default order.
-- With planning enabled on the served page, Stories can be picked by checkbox,
-  shift-click range or Select all visible. One bar analyzes the selection, then
+- With priority and planning both enabled on the served page, Stories can be
+  picked by checkbox, shift-click range or Select all visible. One bar analyzes the selection, then
   pushes it to the top, defers it or releases it from backlog, with a rationale.
 - Push to top keeps the selected Stories in their current relative order and
   moves them ahead of everything else, including Stories pushed earlier.
@@ -29,7 +29,8 @@ IllTool e711e7f3d, 0ccf9b55a, 81ab092bd, c4b417dda.
   whose views cannot be rebuilt is rolled back.
 - Stories hidden by a filter or search leave the selection. Edits made while a
   request is running never drop a Story that was not submitted.
-- With priority and planning both off, the list is unchanged.
+- With priority off, the list is unchanged and a bulk change is refused, because
+  there is no order to change.
 
 ## Not included
 

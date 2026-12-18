@@ -113,7 +113,7 @@ def test_a_stale_bulk_apply_leaves_the_overlay_untouched(tmp_path):
 def test_bulk_routes_need_csrf_and_the_current_revision(tmp_path, make_repo):
     repo = make_repo(tmp_path, "mixed_proj")
     config = repo / "vizzer/vizzer.toml"
-    config.write_text(config.read_text() + "\n[planning]\nenabled = true\n")
+    config.write_text(config.read_text() + "\n[priority]\nenabled = true\n\n[planning]\nenabled = true\n")
     assert main(["refresh", "--root", str(repo)]) == 0
     server = _make_serve_server(
         repo, _read_graph(repo), repo / "vizzer/views", 0, csrf_token="test-token")
@@ -153,10 +153,18 @@ def test_bulk_routes_need_csrf_and_the_current_revision(tmp_path, make_repo):
         thread.join(timeout=2)
 
 
+def test_bulk_planning_is_refused_when_priority_is_off(tmp_path):
+    """Without ranks a push would record a revision that reorders nothing."""
+    cfg = _config(priority=False)
+    with pytest.raises(PlanningError, match="priority"):
+        _push(tmp_path, cfg, ["story:a"])
+    assert not (tmp_path / "vizzer/planning-overlay.json").exists()
+
+
 def test_a_failed_view_refresh_restores_the_previous_plan(tmp_path, make_repo, monkeypatch):
     repo = make_repo(tmp_path, "mixed_proj")
     config = repo / "vizzer/vizzer.toml"
-    config.write_text(config.read_text() + "\n[planning]\nenabled = true\n")
+    config.write_text(config.read_text() + "\n[priority]\nenabled = true\n\n[planning]\nenabled = true\n")
     assert main(["refresh", "--root", str(repo)]) == 0
     server = _make_serve_server(
         repo, _read_graph(repo), repo / "vizzer/views", 0, csrf_token="test-token")
@@ -440,6 +448,7 @@ RAIL_DRIVER = r"""
   ACCEPTED_PLAN.enabled=false;DATA.nodes.forEach(node=>{node.pr=null;});railPriorityBeforeRender();
   out.disabled={canPlan:railCanPlan(),mode:railSortMode(),plain:servedRow()[0]==='BUTTON'};
   ACCEPTED_PLAN.enabled=true;DATA.nodes.forEach((node,i)=>{node.pr=savedRanks[i];});railPriorityBeforeRender();
+  ACCEPTED_PLAN.ranked=false;out.unranked={canPlan:railCanPlan(),plain:servedRow()[0]==='BUTTON'};ACCEPTED_PLAN.ranked=true;
   out.modeWhenRanksReturn=railSortMode();
 
   // rank info is computed once per rail render
@@ -575,6 +584,7 @@ class TestStoryListPage(unittest.TestCase):
     def test_a_disabled_plan_shows_no_ranks_boxes_or_sort(self):
         self.assertTrue(self.out["canPlan"])
         self.assertTrue(self.out["mounted"])
+        self.assertFalse(self.out["unranked"]["canPlan"], "planning alone has no order to change")
         self.assertEqual(self.out["disabled"],
                          {"canPlan": False, "mode": "default", "plain": True})
         self.assertEqual(self.out["modeWhenRanksReturn"], "priority")

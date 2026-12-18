@@ -327,6 +327,9 @@ def analyze_bulk_action(graph: Graph, cfg, root: Path, action: str,
     """Analyze one revision-bound, all-or-nothing bulk planning action."""
     if not isinstance(action, str) or action not in BULK_ACTIONS:
         raise PlanningError(f"unknown bulk planning action: {action}")
+    if not bool(cfg.get("priority.enabled", False)):
+        raise PlanningError("bulk planning needs priority.enabled: without ranks "
+                            "there is no order to change")
     ordered_ids = _validate_ids(item_ids, "bulk item ids", set(graph.item_map()))
     if not ordered_ids:
         raise PlanningError("bulk planning requires at least one item id")

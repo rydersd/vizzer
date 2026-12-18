@@ -872,6 +872,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     planning = dict(graph.priority.get("planning", {}))
     if bool(cfg.get("planning.enabled", False)):
         planning["enabled"] = True
+        planning["ranked"] = bool(cfg.get("priority.enabled", False))
     planning["baseTargets"] = graph.priority.get("base_targets", [])
     planning["effectiveTargets"] = graph.priority.get("effective_targets", [])
     foundation_tiers = {}

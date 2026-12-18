@@ -39,6 +39,31 @@ def correction_marker(decision: OwnerDecision, *, end: bool = False) -> str:
             f"r{decision.revision}:{boundary} -->")
 
 
+def _sealed(value: str) -> str:
+    """Event text whose quoted content cannot pass for one of this file's markers.
+
+    Answers and questions are free text and fingerprints are public, so a body
+    can spell out any boundary. Markdown shows the escaped form unchanged; the
+    ledger keeps the exact words.
+    """
+    return value.replace("<!-- vizzer:", "&lt;!-- vizzer:")
+
+
+def _correction_is_recorded(text: str, decision: OwnerDecision) -> bool:
+    """True when a complete correction event stands on its own lines.
+
+    Text inside an answer's event is that answer's content, never a correction.
+    """
+    for _fingerprint, _event, (start, stop) in reversed(_evolution_events(text)):
+        text = text[:start] + text[stop:]
+    return re.search(
+        "^" + re.escape(correction_marker(decision))
+        + r"\n## Evolution event — owner decision corrected .*?^"
+        + re.escape(correction_marker(decision, end=True)) + "$",
+        text, re.MULTILINE | re.DOTALL,
+    ) is not None
+
+
 def _end_marker(decision: OwnerDecision) -> str:
     return f"<!-- vizzer:evolution-answer:{decision.fingerprint}:end -->"
 
@@ -224,7 +249,7 @@ def _is_other_attempt(event: str, decision: OwnerDecision) -> bool:
         return True
     selected, detail = _selected_answer(decision)
     expected = f"**{selected}** — {detail}".split("\n", 1)[0]
-    return answer is not None and answer != expected
+    return answer is not None and _sealed(answer) != _sealed(expected)
 
 
 def render_not_recorded_event(fingerprint: str, event: str) -> str:
@@ -377,8 +402,7 @@ def render_evolution_event(decision: OwnerDecision) -> str:
         for option in question.options
     )
     evidence = "\n".join(f"- `{value}`" for value in question.evidence)
-    return "\n".join([
-        decision_marker(decision),
+    body = "\n".join([
         f"## Evolution event — owner decision {decision.answered_at[:10]}",
         "",
         f"- **Question ID:** `{question.id}`",
@@ -419,8 +443,8 @@ def render_evolution_event(decision: OwnerDecision) -> str:
         "This event records why the task evolved. It does not silently rewrite "
         "earlier requirements; the implementation pass must append how scope, "
         "acceptance, dependencies, or follow-up stories changed.",
-        _end_marker(decision),
     ])
+    return "\n".join([decision_marker(decision), _sealed(body), _end_marker(decision)])
 
 
 def render_correction_event(decision: OwnerDecision) -> str:
@@ -430,8 +454,7 @@ def render_correction_event(decision: OwnerDecision) -> str:
     replaced = next(
         (value for value in decision.superseded or []
          if value["revision"] == decision.supersedes), None)
-    return "\n".join([
-        correction_marker(decision),
+    body = "\n".join([
         f"## Evolution event — owner decision corrected {decision.answered_at[:10]}",
         "",
         f"- **Question ID:** `{question.id}`",
@@ -461,7 +484,9 @@ def render_correction_event(decision: OwnerDecision) -> str:
         "not rewrite earlier events or requirements; the implementation pass "
         "must append how scope, acceptance, dependencies, or follow-up stories "
         "changed.",
-        correction_marker(decision, end=True),
+    ])
+    return "\n".join([
+        correction_marker(decision), _sealed(body), correction_marker(decision, end=True),
     ])
 
 
@@ -519,8 +544,7 @@ def decision_is_journaled(
     except (OSError, UnicodeError, DecisionJournalError):
         return False
     if decision.supersedes is not None:
-        return (correction_marker(decision) in text
-                and correction_marker(decision, end=True) in text)
+        return _correction_is_recorded(text, decision)
     return any(
         fingerprint == decision.fingerprint and not _is_other_attempt(event, decision)
         for fingerprint, event, _span in operative_evolution_events(text)
@@ -593,8 +617,7 @@ def append_evolution_events(
         text = working[path]
         if decision.supersedes is not None:
             # A correction is its own event; the replaced one is never touched.
-            if ((correction_marker(decision) in text
-                    and correction_marker(decision, end=True) in text)
+            if (_correction_is_recorded(text, decision)
                     or any(correction_marker(decision) in value
                            for value in additions.get(path, []))):
                 continue

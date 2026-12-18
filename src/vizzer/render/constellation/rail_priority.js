@@ -11,8 +11,11 @@ const RAIL_EPIC_RANK_RULE = 'Epic and capability rank = the best (lowest) rank a
   + 'not-yet-shipped stories; the count is how many of them are ranked. A group whose '
   + 'stories are all shipped has no rank.';
 
-// Checkboxes and the menu need a served page and an enabled planning overlay.
-function railCanPlan() { return SERVED && ACCEPTED_PLAN.enabled === true; }
+// Checkboxes and the menu need a served page, an enabled planning overlay and
+// the priority engine: without ranks a push has no order to change.
+function railCanPlan() {
+  return SERVED && ACCEPTED_PLAN.enabled === true && ACCEPTED_PLAN.ranked === true;
+}
 function railPrioHasRanks() {
   if (railPrio.hasRanks === null) railPrio.hasRanks = DATA.nodes.some(node => Number.isInteger(node.pr));
   return railPrio.hasRanks;
