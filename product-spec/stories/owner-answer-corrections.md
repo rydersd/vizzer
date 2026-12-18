@@ -1,6 +1,6 @@
 # Owner answers can be corrected and stay reachable
 
-> Status: in review
+> Status: shipped
 > Deps: [illtool-intake-2026-10](illtool-intake-2026-10.md)
 > Release: R1
 > Tags: upstream, questions, decisions

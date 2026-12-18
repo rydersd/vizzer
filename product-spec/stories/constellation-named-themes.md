@@ -1,6 +1,6 @@
 # Named constellation themes
 
-> Status: in review
+> Status: shipped
 > Deps: [constellation-theme-and-cluster-focus](constellation-theme-and-cluster-focus.md), [illtool-intake-2026-10](illtool-intake-2026-10.md)
 > Release: R1
 > Tags: upstream, constellation, appearance, accessibility
