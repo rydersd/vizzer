@@ -8,6 +8,7 @@ decision changed scope, acceptance, dependencies, or code.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -23,6 +24,49 @@ class DecisionJournalError(ValueError):
 def decision_marker(decision: OwnerDecision) -> str:
     """Stable marker for one immutable accepted-question snapshot."""
     return f"<!-- vizzer:evolution-answer:{decision.fingerprint}:begin -->"
+
+
+def correction_marker(decision: OwnerDecision, *, end: bool = False) -> str:
+    """Boundary of the event recording a correction (a superseding answer).
+
+    Keyed by fingerprint AND ledger revision: the original answer's event is
+    keyed by fingerprint alone, so a correction must not share its marker (the
+    original is never rewritten, and replay would otherwise read it as a
+    different attempt at the same answer).
+    """
+    boundary = "end" if end else "begin"
+    return (f"<!-- vizzer:evolution-correction:{decision.fingerprint}:"
+            f"r{decision.revision}:{boundary} -->")
+
+
+def _sealed(value: str) -> str:
+    """Event text whose quoted content cannot pass for one of this file's markers.
+
+    Answers and questions are free text and fingerprints are public, so a body
+    can spell out any boundary. Markdown shows the escaped form unchanged; the
+    ledger keeps the exact words.
+    """
+    return value.replace("<!-- vizzer:", "&lt;!-- vizzer:")
+
+
+_CORRECTION_EVENT = re.compile(
+    r"^<!-- vizzer:evolution-correction:([0-9a-f]{64}):r([1-9][0-9]*):begin -->\n"
+    r"## Evolution event — owner decision corrected .*?"
+    r"^<!-- vizzer:evolution-correction:\1:r\2:end -->$",
+    re.MULTILINE | re.DOTALL,
+)
+
+
+def _correction_is_recorded(text: str, decision: OwnerDecision) -> bool:
+    """True when a complete correction event stands on its own lines.
+
+    Text inside another event, answer or correction, is that event's content.
+    """
+    for _fingerprint, _event, (start, stop) in reversed(_evolution_events(text)):
+        text = text[:start] + text[stop:]
+    return (decision.fingerprint, str(decision.revision)) in [
+        match.groups() for match in _CORRECTION_EVENT.finditer(text)
+    ]
 
 
 def _end_marker(decision: OwnerDecision) -> str:
@@ -43,7 +87,12 @@ def _evolution_end_marker(fingerprint: str, revision: str | None) -> str:
 
 
 def _evolution_events(text: str) -> list[tuple[str, str, tuple[int, int]]]:
-    """Return complete canonical or revision-bearing legacy evolution events."""
+    """Return complete canonical or revision-bearing legacy evolution events.
+
+    An old marker's revision is intentionally accepted here as audit-era syntax,
+    not as an identity. Incomplete blocks never count as journaled; replay may
+    then append a recoverable complete record rather than blessing torn text.
+    """
     events = []
     position = 0
     while match := _EVOLUTION_BEGIN.search(text, position):
@@ -60,38 +109,118 @@ def _evolution_events(text: str) -> list[tuple[str, str, tuple[int, int]]]:
 
 
 def _replay_comparison_key(event: str) -> str:
-    """Ignore mutable ledger position while comparing complete projections."""
-    stable = _EVOLUTION_BEGIN.sub(
+    """Ignore mutable replay metadata while comparing complete projections."""
+    stable_markers = _EVOLUTION_BEGIN.sub(
         r"<!-- vizzer:evolution-answer:\1:begin -->", event,
     )
-    stable = re.sub(
+    stable_markers = re.sub(
         r"<!-- vizzer:evolution-answer:([0-9a-f]{64})(?::r[1-9][0-9]*)?:end -->",
         r"<!-- vizzer:evolution-answer:\1:end -->",
-        stable,
+        stable_markers,
     )
     return _ANSWER_REVISION_LINE.sub(
-        "- **Answer ledger revision:** `<ledger revision>`", stable,
+        "- **Answer ledger revision:** `<ledger revision>`", stable_markers,
     )
 
 
-def _remove_replayed_events(text: str, fingerprints: set[str]) -> str:
-    """Drop later byte-equivalent projections while preserving the first."""
-    seen: dict[str, set[str]] = {}
-    removals: list[tuple[int, int]] = []
-    for fingerprint, event, span in _evolution_events(text):
-        if fingerprint not in fingerprints:
+_RECONCILED_BEGIN = re.compile(
+    r"^<!-- vizzer:evolution-reconciled:([0-9a-f]{64}):([0-9a-f]{64}):"
+    r"([1-9][0-9]*):begin -->$",
+    re.MULTILINE,
+)
+
+
+def _event_identity(fingerprint: str, event: str, ordinal: dict) -> tuple[str, str, int]:
+    """(fingerprint, sha256 of the exact block, nth identical block).
+
+    Content-addressed, so removing or rewriting an earlier block never shifts
+    the identity of a later one.
+    """
+    digest = hashlib.sha256(event.encode("utf-8")).hexdigest()
+    key = (fingerprint, digest)
+    ordinal[key] = ordinal.get(key, 0) + 1
+    return fingerprint, digest, ordinal[key]
+
+
+def _reconciled_identities(text: str) -> set[tuple[str, str, int]]:
+    """Identities retired by COMPLETE reconciliation records only.
+
+    A record counts as a begin line at the start of a line followed by its own
+    matching end marker. A lone begin, a torn record or the marker quoted in
+    prose retires nothing.
+    """
+    retired = set()
+    for match in _RECONCILED_BEGIN.finditer(text):
+        fingerprint, digest, occurrence = match.groups()
+        end = (f"<!-- vizzer:evolution-reconciled:{fingerprint}:{digest}:"
+               f"{occurrence}:end -->")
+        if re.search("^" + re.escape(end) + "$", text[match.end():], re.MULTILINE):
+            retired.add((fingerprint, digest, int(occurrence)))
+    return retired
+
+
+def operative_evolution_events(text: str) -> list[tuple[str, str, tuple[int, int]]]:
+    """Complete evolution events minus the ones a reconciliation record retired.
+
+    A replayed duplicate stays in the story byte-for-byte (append-only); an
+    appended ``evolution-reconciled`` record marks it non-operative. Every
+    reader and counter of operative events goes through here.
+    """
+    retired = _reconciled_identities(text)
+    ordinal: dict = {}
+    return [
+        (fingerprint, event, span)
+        for fingerprint, event, span in _evolution_events(text)
+        if _event_identity(fingerprint, event, ordinal) not in retired
+    ]
+
+
+def render_reconciliation_record(
+    fingerprint: str, duplicate: tuple[str, str, int], kept: tuple[str, str, int],
+    event: str,
+) -> str:
+    """Appended record marking one replayed event a non-operative duplicate."""
+    _fp, digest, occurrence = duplicate
+    shown = re.search(r"^- \*\*Answer ledger revision:\*\* `([^`]+)`$", event, re.MULTILINE)
+    revision = shown.group(1) if shown else "unknown"
+    question = _QUESTION_ID_LINE.search(event)
+    boundary = f"vizzer:evolution-reconciled:{fingerprint}:{digest}:{occurrence}"
+    return "\n".join([
+        f"<!-- {boundary}:begin -->",
+        "## Evolution reconciliation — replayed duplicate",
+        "",
+        f"- **Question ID:** `{question.group(1) if question else 'unknown'}`",
+        f"- **Question fingerprint:** `{fingerprint}`",
+        f"- **Operative event:** block sha256 `{kept[1]}`, occurrence {kept[2]}",
+        f"- **Non-operative duplicate:** ledger revision `{revision}`, "
+        f"block sha256 `{digest}`, occurrence {occurrence}",
+        "",
+        "The duplicate evolution event above is byte-equivalent to the operative "
+        "one apart from its ledger revision (a replay of the stamping pass). "
+        "Both blocks are retained verbatim; readers count only the operative "
+        "event. The answer ledger is unchanged.",
+        f"<!-- {boundary}:end -->",
+    ])
+
+
+def _replayed_duplicates(
+    text: str, fingerprints: set[str],
+) -> list[tuple[tuple[str, str, int], tuple[str, str, int], str]]:
+    """Later byte-equivalent operative events as (duplicate, kept, event)."""
+    seen: dict[tuple[str, str], tuple[str, str, int]] = {}
+    found = []
+    retired = _reconciled_identities(text)
+    ordinal: dict = {}
+    for fingerprint, event, _span in _evolution_events(text):
+        identity = _event_identity(fingerprint, event, ordinal)
+        if fingerprint not in fingerprints or identity in retired:
             continue
-        key = _replay_comparison_key(event)
-        prior = seen.setdefault(fingerprint, set())
-        if key in prior:
-            removals.append(span)
+        key = (fingerprint, _replay_comparison_key(event))
+        if key in seen:
+            found.append((identity, seen[key], event))
         else:
-            prior.add(key)
-    for start, end in reversed(removals):
-        text = text[:start] + text[end:]
-    if removals:
-        text = text.rstrip("\n") + "\n"
-    return text
+            seen[key] = identity
+    return found
 
 
 _ACCEPTED_AT_LINE = re.compile(
@@ -125,7 +254,7 @@ def _is_other_attempt(event: str, decision: OwnerDecision) -> bool:
         return True
     selected, detail = _selected_answer(decision)
     expected = f"**{selected}** — {detail}".split("\n", 1)[0]
-    return answer is not None and answer != expected
+    return answer is not None and _sealed(answer) != _sealed(expected)
 
 
 def render_not_recorded_event(fingerprint: str, event: str) -> str:
@@ -171,7 +300,7 @@ def unrecorded_story_notes(graph: Graph, root: Path, answers: list[dict]) -> lis
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeError):
             continue
-        for fingerprint, event, _span in _evolution_events(text):
+        for fingerprint, event, _span in operative_evolution_events(text):
             at, _answer = _event_attempt(event)
             times = recorded.get(fingerprint)
             if times is not None and (at is None or at in times):
@@ -278,8 +407,7 @@ def render_evolution_event(decision: OwnerDecision) -> str:
         for option in question.options
     )
     evidence = "\n".join(f"- `{value}`" for value in question.evidence)
-    return "\n".join([
-        decision_marker(decision),
+    body = "\n".join([
         f"## Evolution event — owner decision {decision.answered_at[:10]}",
         "",
         f"- **Question ID:** `{question.id}`",
@@ -320,7 +448,50 @@ def render_evolution_event(decision: OwnerDecision) -> str:
         "This event records why the task evolved. It does not silently rewrite "
         "earlier requirements; the implementation pass must append how scope, "
         "acceptance, dependencies, or follow-up stories changed.",
-        _end_marker(decision),
+    ])
+    return "\n".join([decision_marker(decision), _sealed(body), _end_marker(decision)])
+
+
+def render_correction_event(decision: OwnerDecision) -> str:
+    """Append-only event for a corrected answer; marks the replaced event superseded."""
+    question = decision.question
+    selected, selected_detail = _selected_answer(decision)
+    replaced = next(
+        (value for value in decision.superseded or []
+         if value["revision"] == decision.supersedes), None)
+    body = "\n".join([
+        f"## Evolution event — owner decision corrected {decision.answered_at[:10]}",
+        "",
+        f"- **Question ID:** `{question.id}`",
+        f"- **Answer ledger revision:** `{decision.revision}`",
+        f"- **Supersedes ledger revision:** `{decision.supersedes}`",
+        f"- **Question fingerprint:** `{decision.fingerprint}`",
+        f"- **Corrected by:** {decision.answered_by} at `{decision.answered_at}`",
+        "- **Application state:** accepted; normative story/test integration pending",
+        "",
+        "### Superseded answer",
+        "",
+        f"Ledger revision `{decision.supersedes}`"
+        + (f" (**{replaced['choice']}**, accepted at `{replaced['answeredAt']}`)"
+           if replaced else "")
+        + " is superseded by this correction. Its evolution event above is kept "
+        "verbatim as history and is no longer the operative answer.",
+        "",
+        "### Operative owner answer",
+        "",
+        f"**{selected}** — {selected_detail}",
+        "",
+        "### Deviation from recommendation",
+        "",
+        _recommendation_deviation(decision),
+        "",
+        "This event records that the owner corrected an earlier answer. It does "
+        "not rewrite earlier events or requirements; the implementation pass "
+        "must append how scope, acceptance, dependencies, or follow-up stories "
+        "changed.",
+    ])
+    return "\n".join([
+        correction_marker(decision), _sealed(body), correction_marker(decision, end=True),
     ])
 
 
@@ -377,9 +548,11 @@ def decision_is_journaled(
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeError, DecisionJournalError):
         return False
+    if decision.supersedes is not None:
+        return _correction_is_recorded(text, decision)
     return any(
         fingerprint == decision.fingerprint and not _is_other_attempt(event, decision)
-        for fingerprint, event, _span in _evolution_events(text)
+        for fingerprint, event, _span in operative_evolution_events(text)
     )
 
 
@@ -441,18 +614,22 @@ def append_evolution_events(
     for decision in decisions:
         path = _story_path(graph, root, decision)
         fingerprints_by_path.setdefault(path, set()).add(decision.fingerprint)
-    working = {
-        path: _remove_replayed_events(
-            snapshot.decode("utf-8"), fingerprints_by_path.get(path, set()),
-        )
-        for path, snapshot in snapshots.items()
-    }
+
+    working = {path: snapshot.decode("utf-8") for path, snapshot in snapshots.items()}
     additions: dict[Path, list[str]] = {}
     for decision in decisions:
         path = _story_path(graph, root, decision)
         text = working[path]
+        if decision.supersedes is not None:
+            # A correction is its own event; the replaced one is never touched.
+            if (_correction_is_recorded(text, decision)
+                    or any(correction_marker(decision) in value
+                           for value in additions.get(path, []))):
+                continue
+            additions.setdefault(path, []).append(render_correction_event(decision))
+            continue
         same = [
-            (event, span) for fingerprint, event, span in _evolution_events(text)
+            (event, span) for fingerprint, event, span in operative_evolution_events(text)
             if fingerprint == decision.fingerprint
         ]
         if any(not _is_other_attempt(event, decision) for event, _span in same) or any(
@@ -475,6 +652,20 @@ def append_evolution_events(
             working[path] = (
                 working[path].rstrip("\n") + "\n\n" + "\n\n".join(events) + "\n"
             )
+        # Replayed duplicates are reconciled by an appended record; both
+        # original blocks stay byte-identical. The record keys on fingerprint
+        # plus event identity, never on the ledger revision, so a second run
+        # finds the duplicate already retired and appends nothing.
+        for path, text in list(working.items()):
+            records = [
+                render_reconciliation_record(duplicate[0], duplicate, kept, event)
+                for duplicate, kept, event in _replayed_duplicates(
+                    text, fingerprints_by_path.get(path, set()))
+            ]
+            if records:
+                working[path] = (
+                    text.rstrip("\n") + "\n\n" + "\n\n".join(records) + "\n"
+                )
         for path, body in working.items():
             if body == snapshots[path].decode("utf-8"):
                 continue

@@ -11,3 +11,9 @@ No accepted owner decisions.
 ## Open questions
 
 No open owner questions.
+
+## Historical decisions
+
+Accepted answers whose exact question is no longer current. They stay reachable here, are not awaiting the owner, and create no pending application obligation.
+
+No historical owner decisions.

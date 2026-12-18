@@ -116,6 +116,10 @@ class OwnerDecision:
     kind: str
     option_id: str | None = None
     text: str | None = None
+    # A correction names the operative revision it replaces; ``superseded``
+    # lists the earlier answers it replaced (kept in the ledger verbatim).
+    supersedes: int | None = None
+    superseded: list[dict] | None = None
 
 
 @dataclass
@@ -397,7 +401,7 @@ def owner_decision_from_dict(data: dict) -> OwnerDecision:
             "question", "fingerprint", "revision", "answered_at", "answered_by",
             "kind", "option_id", "text",
         }
-        if set(data) != allowed:
+        if set(data) - {"supersedes", "superseded"} != allowed:
             raise TypeError
         decision = OwnerDecision(
             question=owner_question_from_dict(data["question"]),
@@ -408,6 +412,8 @@ def owner_decision_from_dict(data: dict) -> OwnerDecision:
             kind=data["kind"],
             option_id=data["option_id"],
             text=data["text"],
+            supersedes=data.get("supersedes"),
+            superseded=data.get("superseded"),
         )
     except (KeyError, TypeError) as exc:
         raise ValueError("graph owner decision has unknown or missing fields") from exc
@@ -455,6 +461,9 @@ class Graph:
     owner_questions: list[OwnerQuestion] = field(default_factory=list)
     # Accepted answers are separate from open questions and remain auditable.
     owner_decisions: list[OwnerDecision] = field(default_factory=list)
+    # Accepted answers whose exact question is no longer current (its question
+    # left the feed, or was reworded). Reachable and auditable, never pending.
+    historical_decisions: list[OwnerDecision] = field(default_factory=list)
     activity: dict = field(default_factory=dict)
     # Versioned workstream intent plus leased local sessions/collision analysis.
     workstreams: dict = field(default_factory=dict)
@@ -527,6 +536,13 @@ class Graph:
                     key=lambda decision: (decision.question.id, decision.revision),
                 )
             ]
+        if self.historical_decisions:
+            result["historical_decisions"] = [
+                asdict(decision) for decision in sorted(
+                    self.historical_decisions,
+                    key=lambda decision: (decision.question.id, decision.revision),
+                )
+            ]
         if self.activity:
             result["activity"] = self.activity
         if self.workstreams:
@@ -564,6 +580,7 @@ class Graph:
         active_work = d.get("active_work", [])
         owner_questions = d.get("owner_questions", [])
         owner_decisions = d.get("owner_decisions", [])
+        historical_decisions = d.get("historical_decisions", [])
         activity = d.get("activity", {})
         workstreams = d.get("workstreams", {})
         if not isinstance(conflicts, list) or not all(
@@ -618,6 +635,10 @@ class Graph:
                             for question in owner_questions]
         parsed_decisions = [owner_decision_from_dict(decision)
                             for decision in owner_decisions]
+        if not isinstance(historical_decisions, list):
+            raise ValueError("graph historical_decisions must be a list of objects")
+        parsed_historical = [owner_decision_from_dict(decision)
+                             for decision in historical_decisions]
         question_ids = [question.id for question in parsed_questions]
         if len(question_ids) != len(set(question_ids)):
             raise ValueError("graph owner question ids must be unique")
@@ -635,6 +656,9 @@ class Graph:
                             if decision.question.story_id not in item_ids]
         if orphan_decisions:
             raise ValueError("graph owner decisions must reference existing items")
+        if any(decision.question.story_id not in item_ids
+               for decision in parsed_historical):
+            raise ValueError("graph historical decisions must reference existing items")
         _validate_group_parents(parsed_groups)
 
         return cls(
@@ -649,6 +673,7 @@ class Graph:
             active_work=parsed_work,
             owner_questions=parsed_questions,
             owner_decisions=parsed_decisions,
+            historical_decisions=parsed_historical,
             activity=dict(activity),
             workstreams=dict(workstreams),
         )

@@ -19,6 +19,7 @@ SCHEMA = 1
 # codex-sequence-2026-08-08: planning is an audited overlay, never spec write-back.
 MAX_ITEMS = 500
 MAX_HISTORY = 100
+BULK_ACTIONS = {"promote", "defer", "release"}
 
 
 class PlanningError(ValueError):
@@ -281,6 +282,142 @@ def analyze_change(graph: Graph, cfg, root: Path, proposed_state: dict) -> dict:
     }
 
 
+def _effective_order(graph: Graph, cfg, root: Path, state: dict) -> list[str]:
+    """Return every item in deterministic current-queue order."""
+    from .priority import apply_priorities
+
+    ranked = copy.deepcopy(graph)
+    apply_priorities(ranked, cfg, root, overlay_state=state)
+    return [
+        item.id for item in sorted(
+            ranked.items,
+            key=lambda item: (
+                item.priority.get("rank") is None,
+                item.priority.get("rank", 10 ** 9),
+                item.id,
+            ),
+        )
+    ]
+
+
+def rank_snapshot(graph: Graph, cfg, root: Path) -> dict:
+    """Effective rank per item under the accepted overlay.
+
+    The served story list re-badges from this after an apply, so it needs the
+    same numbers a rebuilt page would carry: ``rank`` (None when the item is not
+    eligible), the engine ``score`` and the ``why`` sentence naming the reason.
+    """
+    from .priority import apply_priorities
+
+    ranked = copy.deepcopy(graph)
+    apply_priorities(ranked, cfg, root)
+    return {
+        item.id: {
+            "rank": item.priority.get("rank"),
+            "score": item.priority.get("score"),
+            "why": item.priority.get("rationale", ""),
+            "targetDependents": item.priority.get("components", {}).get("target_dependents", 0),
+        }
+        for item in ranked.items if item.priority
+    }
+
+
+def analyze_bulk_action(graph: Graph, cfg, root: Path, action: str,
+                        item_ids: list[str]) -> dict:
+    """Analyze one revision-bound, all-or-nothing bulk planning action."""
+    if not isinstance(action, str) or action not in BULK_ACTIONS:
+        raise PlanningError(f"unknown bulk planning action: {action}")
+    if not bool(cfg.get("priority.enabled", False)):
+        raise PlanningError("bulk planning needs priority.enabled: without ranks "
+                            "there is no order to change")
+    ordered_ids = _validate_ids(item_ids, "bulk item ids", set(graph.item_map()))
+    if not ordered_ids:
+        raise PlanningError("bulk planning requires at least one item id")
+
+    current, _ = read_overlay(cfg, root, graph)
+    state = {field: list(current["state"][field]) for field in ("promote", "defer", "order")}
+    by_id = graph.item_map()
+    done = cfg.done_statuses()
+    rejected = []
+    candidates = []
+    unchanged = []
+    for item_id in ordered_ids:
+        if by_id[item_id].status in done:
+            rejected.append({"item": item_id, "reason": "already done"})
+            continue
+        # Promote is judged for the whole selection below: a story already in
+        # the order still moves when it is pushed to the front again.
+        changes = action == "promote" or (
+            action == "defer" and (
+                item_id not in state["defer"] or item_id in state["promote"]
+                or item_id in state["order"]
+            )
+        ) or (action == "release" and item_id in state["defer"])
+        (candidates if changes else unchanged).append(item_id)
+
+    if action == "promote":
+        current_order = _effective_order(graph, cfg, root, current["state"])
+        position = {item_id: index for index, item_id in enumerate(current_order)}
+        candidates.sort(key=lambda item_id: (position.get(item_id, 10 ** 9), item_id))
+        for item_id in candidates:
+            if item_id not in state["promote"]:
+                state["promote"].append(item_id)
+        selected = set(candidates)
+        state["defer"] = [item_id for item_id in state["defer"] if item_id not in selected]
+        state["order"] = candidates + [
+            item_id for item_id in state["order"] if item_id not in selected
+        ]
+        # Unchanged only when nothing would move: the selection is already the
+        # promoted front of the order, in this order.
+        if state == current["state"]:
+            unchanged, candidates = candidates, []
+    elif action == "defer":
+        selected = set(candidates)
+        state["promote"] = [item_id for item_id in state["promote"] if item_id not in selected]
+        state["order"] = [item_id for item_id in state["order"] if item_id not in selected]
+        state["defer"].extend(
+            item_id for item_id in candidates if item_id not in state["defer"]
+        )
+    else:
+        selected = set(candidates)
+        state["defer"] = [item_id for item_id in state["defer"] if item_id not in selected]
+
+    analysis = analyze_change(graph, cfg, root, state)
+    analysis["bulk"] = {
+        "action": action,
+        "orderedItemIds": ordered_ids,
+        "eligible": candidates,
+        "unchanged": unchanged,
+        "rejected": rejected,
+        "counts": {
+            "eligible": len(candidates),
+            "unchanged": len(unchanged),
+            "rejected": len(rejected),
+        },
+    }
+    analysis["proposal"] = state
+    return analysis
+
+
+def apply_bulk_action(graph: Graph, cfg, root: Path, action: str,
+                      item_ids: list[str], *, expected_revision: int,
+                      rationale: str) -> tuple[dict, dict]:
+    current, _ = read_overlay(cfg, root, graph)
+    if expected_revision != current["revision"]:
+        raise StaleRevisionError(
+            f"stale planning revision {expected_revision}; current is {current['revision']}"
+        )
+    analysis = analyze_bulk_action(graph, cfg, root, action, item_ids)
+    overlay = apply_change(
+        graph, cfg, root, analysis["proposal"], expected_revision=expected_revision,
+        rationale=rationale, analysis=analysis,
+        event={"action": action, "itemIds": list(item_ids),
+               "priorRevision": expected_revision,
+               "resultingRevision": expected_revision + 1},
+    )
+    return overlay, analysis
+
+
 def _write_overlay(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
@@ -304,7 +441,8 @@ def restore_overlay(cfg, root: Path, overlay: dict) -> None:
 
 
 def apply_change(graph: Graph, cfg, root: Path, state: dict, *, expected_revision: int,
-                 rationale: str, analysis: dict | None = None) -> dict:
+                 rationale: str, analysis: dict | None = None,
+                 event: dict | None = None) -> dict:
     if not isinstance(rationale, str) or not rationale.strip():
         raise PlanningError("applying a course change requires a rationale")
     current, _ = read_overlay(cfg, root, graph)
@@ -327,6 +465,8 @@ def apply_change(graph: Graph, cfg, root: Path, state: dict, *, expected_revisio
         "state": normalized,
         "analysis": analysis,
     }
+    if event is not None:
+        entry["event"] = dict(event)
     history = list(current.get("history", []))
     if not history:
         history.append({

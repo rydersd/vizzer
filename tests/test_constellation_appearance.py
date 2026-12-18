@@ -1,4 +1,5 @@
 """Check rendered palettes and execute production appearance functions."""
+import itertools
 import json
 import re
 import shutil
@@ -8,11 +9,20 @@ from pathlib import Path
 ROOT = Path(__file__).parents[1] / 'src/vizzer/render/constellation'
 
 
+THEMES = ('matrix', 'orange')
+
+
+def theme(name):
+    css = (ROOT / 'tokens.css').read_text()
+    body = css.split(':root[data-theme="%s"]{' % name, 1)[1].split('}', 1)[0]
+    return dict(re.findall(r'--([\w-]+):\s*([^;]+);', body))
+
+
 def palettes():
     css = (ROOT / 'tokens.css').read_text()
     blocks = re.findall(r'\{([^{}]+)\}', css)
     return [dict(re.findall(r'--([\w-]+):(#\w{6});', block)) for block in blocks
-            if '--sky-top:' in block][:2]
+            if '--sky-top:' in block][:2] + [theme(name) for name in THEMES]
 
 
 def rgb(h):
@@ -61,17 +71,57 @@ process.stdout.write(JSON.stringify(out));
         assert min(ratio(row['color'], bg) for bg in row['sky']) >= row['target']
 
 
-def test_theme_buttons_persist_and_system_removes_override():
+def lab(h):
+    lin = [v/255/12.92 if v/255 <= .04045 else ((v/255+.055)/1.055)**2.4 for v in rgb(h)]
+    xyz = [(.4124*lin[0]+.3576*lin[1]+.1805*lin[2])/.95047,
+           .2126*lin[0]+.7152*lin[1]+.0722*lin[2],
+           (.0193*lin[0]+.1192*lin[1]+.9505*lin[2])/1.08883]
+    f = [t**(1/3) if t > 216/24389 else (24389/27*t+16)/116 for t in xyz]
+    return 116*f[1]-16, 500*(f[0]-f[1]), 200*(f[1]-f[2])
+
+
+def distance(a, b):
+    """CIE76: 8 separates two states at a glance, 25 is clearly another hue."""
+    return sum((p-q)**2 for p, q in zip(lab(a), lab(b)))**.5
+
+
+def test_named_themes_are_complete_and_keep_problems_outside_the_ramp():
+    css = (ROOT/'tokens.css').read_text()
+    reviewed = next(block for block in re.findall(r':root\{([^{}]+)\}', css) if '--sky-top:' in block)
+    tokens = set(re.findall(r'--([\w-]+):', reviewed))
+    ordinary = ['shipped', 'active', 'ready', 'specced', 'faint', 'parked', 'foundation', 'accent']
+    problem = ['buggap', 'conflict', 'owner-override']
+    trails = [f'agent-trail-{i}' for i in range(1, 7)]
+    for name in THEMES:
+        # Equal specificity with the light-appearance block: order decides.
+        assert css.index(':root[data-theme="%s"]' % name) > css.rindex('prefers-color-scheme')
+        palette = theme(name)
+        assert tokens - set(palette) == set(), name
+        for group in (ordinary, problem):
+            for a, b in itertools.combinations(group, 2):
+                assert distance(palette[a], palette[b]) >= 8, (name, a, b)
+        for a, b in itertools.product(problem, ordinary+trails):
+            assert distance(palette[a], palette[b]) >= 25, (name, a, b)
+
+
+def test_theme_choice_persists_and_system_removes_override():
+    options = re.findall(r'<option value="([^"]+)"', (ROOT/'shell.html').read_text()
+                         .split('<select id="themechoice"', 1)[1].split('</select>', 1)[0])
+    assert options == ['system', 'light', 'dark', 'matrix', 'orange']
     source = (ROOT/'preferences.js').read_text().split('// ---- title-bar',1)[0]
     script = '''
-const assert=require('assert');const attrs={},store={},buttons=['light','dark','system'].map(mode=>({dataset:{themeChoice:mode},setAttribute(k,v){this[k]=v},classList:{toggle(){}},addEventListener(k,f){this.click=f}}));
-const document={documentElement:{setAttribute(k,v){attrs[k]=v},removeAttribute(k){delete attrs[k]}},getElementById(){return {querySelectorAll(){return buttons}}}};
+const assert=require('assert');const attrs={},store={};let change;
+const select={value:'',addEventListener(k,f){if(k==='change')change=f;}};
+const document={documentElement:{setAttribute(k,v){attrs[k]=v},removeAttribute(k){delete attrs[k]}},getElementById(){return select}};
 const localStorage={getItem:k=>store[k],setItem(k,v){store[k]=v}};let recolors=0;const recolor=()=>recolors++;
 ''' + source + '''
-buttons[0].click();assert.equal(attrs['data-theme'],'light');assert.equal(buttons[0]['aria-pressed'],'true');
-buttons[1].click();assert.equal(attrs['data-theme'],'dark');assert.equal(store['vizzer:color-mode'],'dark');
-buttons[2].click();assert.equal(attrs['data-theme'],undefined);assert.equal(store['vizzer:color-mode'],'system');assert.equal(buttons[1]['aria-pressed'],'false');
-assert.equal(recolors,4);
+const pick=mode=>{select.value=mode;change();};
+assert.equal(select.value,'system');
+for(const mode of ''' + json.dumps(options[1:]) + '''){
+  pick(mode);assert.equal(attrs['data-theme'],mode);assert.equal(store['vizzer:color-mode'],mode);}
+pick('system');assert.equal(attrs['data-theme'],undefined);assert.equal(store['vizzer:color-mode'],'system');
+assert.equal(recolors,6);
+applyColorMode('retired-theme');assert.equal(attrs['data-theme'],undefined);assert.equal(select.value,'system');
 '''
     subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
                    text=True, check=True, timeout=5)

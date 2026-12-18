@@ -203,9 +203,8 @@ html.dossier-open #viewpanel{right:var(--dossier-width)}
 /* Keep segmented controls intact when the self-hosted app runs in a narrow panel. */
 #chips>*{flex-shrink:0}
 
-#themechoice{box-sizing:border-box;height:var(--toolbar-control-height);gap:0;background:var(--panel);border:1px solid var(--line);border-radius:6px}
-#top #themechoice button{display:grid;place-items:center;width:28px;min-width:28px;min-height:0;padding:0;color:var(--ink);font-size:14px;line-height:1}#themechoice svg{width:14px;height:14px}
-#top #themechoice button.on{background:var(--ink);color:var(--panel)}
+#themechoice{box-sizing:border-box;height:var(--toolbar-control-height);background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--ink);font:11px/1.2 var(--font-mono);padding:0 6px;cursor:pointer}
+#themechoice option{background:var(--panel);color:var(--ink)}
 :where(button,a,input,select,summary):focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 input::placeholder{color:var(--mut);opacity:1}
-@media(max-width:760px){#top{grid-template-columns:minmax(0,1fr) repeat(2,max-content);grid-template-rows:32px 28px 28px auto;column-gap:6px}#title{grid-row:1;grid-column:1;letter-spacing:0}#viewmenu{grid-row:1;grid-column:2}#exportmenu{grid-row:1;grid-column:3}#sidebartype{grid-row:3;grid-column:1;justify-self:start}#themechoice{grid-row:3;grid-column:2 / -1;justify-self:end}#chips{grid-row:4;flex-wrap:nowrap;max-height:36px}#runners{grid-row:5;justify-self:start;justify-content:flex-start}#top #themechoice button{min-width:28px}}
+@media(max-width:760px){#top{grid-template-columns:minmax(0,1fr) repeat(2,max-content);grid-template-rows:32px 28px 28px auto;column-gap:6px}#title{grid-row:1;grid-column:1;letter-spacing:0}#viewmenu{grid-row:1;grid-column:2}#exportmenu{grid-row:1;grid-column:3}#sidebartype{grid-row:3;grid-column:1;justify-self:start}#themechoice{grid-row:3;grid-column:2 / -1;justify-self:end}#chips{grid-row:4;flex-wrap:nowrap;max-height:36px}#runners{grid-row:5;justify-self:start;justify-content:flex-start}}

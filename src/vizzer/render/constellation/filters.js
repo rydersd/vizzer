@@ -68,6 +68,7 @@ function updateViewStatus(){
     :'';
   viewEmpty.classList.toggle('show',empty);
   updateVisibleCounts();
+  railAfterViewState();
   renderCurrentView();
 }
 function applyViewState(focusFallback=null){
@@ -93,7 +94,7 @@ searchForm.addEventListener('submit',event=>event.preventDefault());
 searchInput.addEventListener('input',updateSearch);
 searchClear.addEventListener('click',()=>{ searchInput.value=''; updateSearch(); searchInput.focus(); });
 addEventListener('keydown',event=>{
-  if(event.key==='Escape'&&searchTerms.length&&
+  if(event.key==='Escape'&&!event.defaultPrevented&&searchTerms.length&&
       !document.getElementById('dossier').classList.contains('open')){
     event.preventDefault(); searchInput.value=''; updateSearch(); searchInput.focus();
   }
@@ -316,7 +317,8 @@ function renderCapabilityAccordions(){
   const heading=document.createElement('h2');heading.className='railhead';heading.textContent=(DATA.groups||[]).some(group=>!group.parent&&group.kind==='platform')?'Platforms':'Capabilities';rail.appendChild(heading);
   const groups=DATA.groups||[];
   const roots=new Map(groups.filter(group=>!group.parent).map(group=>[capTail(group.id),group]));
-  const orderedCaps=[...caps].sort((a,b)=>DATA.caps[b].total-DATA.caps[a].total||a.localeCompare(b));
+  const capOrder=(a,b)=>DATA.caps[b].total-DATA.caps[a].total||a.localeCompare(b);
+  const orderedCaps=railCapabilityOrder([...caps].sort(capOrder),capOrder);
   orderedCaps.forEach((capability,index)=>{
     const root=roots.get(capability),summaryMatches=node=>node.c===capability;
     const summaryNodes=deliveryNodes.filter(summaryMatches);
@@ -339,18 +341,19 @@ function renderCapabilityAccordions(){
     const children=document.createElement('div');children.className='railcapabilitybody';
     const appendStoryLeaf=(container,node)=>{
       const story=document.createElement('button');story.type='button';story.className='railstory';story.setAttribute('data-story-id',node.id);story.textContent=node.t;story.title=node.t;story.setAttribute('aria-label',`Open story: ${node.t}`);
-      story.onclick=()=>{const nodeIndex=nodeById.get(node.id);if(nodeIndex!==undefined)openNode(nodeIndex);};container.appendChild(story);
-      railStoryButtons.set(node.id,story);
+      story.onclick=()=>{const nodeIndex=nodeById.get(node.id);if(nodeIndex!==undefined)openNode(nodeIndex);};
+      railMountStory(container,story,node);railStoryButtons.set(node.id,story);
     };
     meterButton(`all:${capability}`,'All work',summaryMatches,summaryNodes.length,summaryShipped,summaryBugs,
       button=>selectHierarchy(button,capability),children,'capability');
     const kindOrder={platform:0,capability:1,epic:2,tool:3,subcapability:4,utility:5,assistance:6};
+    const byKindThenTitle=(a,b)=>(kindOrder[a.kind]??9)-(kindOrder[b.kind]??9)||structuralTitle(a).localeCompare(structuralTitle(b));
     const childrenByParent=new Map();
     for(const group of groups){const siblings=childrenByParent.get(group.parent)||[];siblings.push(group);childrenByParent.set(group.parent,siblings);}
     const renderGroup=(group,container,depth)=>{
       const matches=node=>nodeBelongsToGroup(node,group.id),nodes=deliveryNodes.filter(matches);
       if(!nodes.length)return;
-      const childGroups=(childrenByParent.get(group.id)||[]).sort((a,b)=>(kindOrder[a.kind]??9)-(kindOrder[b.kind]??9)||structuralTitle(a).localeCompare(structuralTitle(b)));
+      const childGroups=(childrenByParent.get(group.id)||[]).slice().sort(railGroupCompare(byKindThenTitle));
       const direct=deliveryNodes.filter(node=>node.group===group.id);
       const hasChildren=childGroups.length>0||direct.length>0;
       if(!hasChildren){
@@ -375,11 +378,11 @@ function renderCapabilityAccordions(){
       detailsGroup.appendChild(body);
       if(groupFocus===group.id){selected.classList.add('on');selected.setAttribute('aria-pressed','true');}
       for(const child of childGroups)renderGroup(child,body,depth+1);
-      for(const node of direct)appendStoryLeaf(body,node);
+      for(const node of railSortStories(direct))appendStoryLeaf(body,node);
       container.appendChild(detailsGroup);
     };
-    for(const node of deliveryNodes.filter(node=>node.group===root?.id||(node.c===capability&&!node.group)))appendStoryLeaf(children,node);
-    (childrenByParent.get(root?.id)||[]).sort((a,b)=>(kindOrder[a.kind]??9)-(kindOrder[b.kind]??9)||structuralTitle(a).localeCompare(structuralTitle(b))).forEach(group=>renderGroup(group,children,1));
+    for(const node of railSortStories(deliveryNodes.filter(node=>node.group===root?.id||(node.c===capability&&!node.group))))appendStoryLeaf(children,node);
+    (childrenByParent.get(root?.id)||[]).slice().sort(railGroupCompare(byKindThenTitle)).forEach(group=>renderGroup(group,children,1));
     details.appendChild(children);rail.appendChild(details);
   });
 }
@@ -423,6 +426,7 @@ function revealNodeInRail(node,{scroll=true}={}){
 }
 function renderRail(){
   if(SERVED)setTimeout(()=>renderPlanningAreaLinks(),0);
+  railPriorityBeforeRender();
   rail.replaceChildren();capabilityMeters.clear();
   railCapabilityDetails.clear();railGroupDetails.clear();railGroupRows.clear();railStoryButtons.clear();
   if(hasAreaFacets){
@@ -449,6 +453,7 @@ function renderRail(){
     return;
   }
   renderCapabilityAccordions();
+  railPriorityAfterRender();
   if(sel>=0)revealNodeInRail(DATA.nodes[sel],{scroll:false});
 }
 renderRail();

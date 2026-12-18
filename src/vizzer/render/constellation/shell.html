@@ -5,6 +5,7 @@
 __VIZZER_TOKENS_CSS__
 __VIZZER_LAYOUT_CSS__
 __VIZZER_VIEWS_CSS__
+__VIZZER_RAIL_PRIORITY_CSS__
 __VIZZER_BACKGROUND_CSS__
 __VIZZER_SESSION_HISTORY_CSS__
 __VIZZER_STORY_READER_CSS__
@@ -24,11 +25,13 @@ __VIZZER_STORY_READER_CSS__
     <button type="button" data-sidebar-size="14" aria-label="14 pixel sidebar text">A</button>
     <button type="button" data-sidebar-size="16" aria-label="16 pixel sidebar text">A</button>
   </div>
-  <div id="themechoice" class="seg" role="group" aria-label="Color mode">
-    <button type="button" data-theme-choice="light" aria-label="Light mode" title="Light mode">☀</button>
-    <button type="button" data-theme-choice="dark" aria-label="Dark mode" title="Dark mode">☾</button>
-    <button type="button" data-theme-choice="system" aria-label="System mode" title="Follow computer appearance"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="3" width="16" height="11" rx="1.5"/><path d="M10 14v3m-4 0h8"/></svg></button>
-  </div>
+  <select id="themechoice" aria-label="Theme" title="Theme">
+    <option value="system">System</option>
+    <option value="light">Light</option>
+    <option value="dark">Dark</option>
+    <option value="matrix">Matrix</option>
+    <option value="orange">Orange</option>
+  </select>
   <button id="background-open" type="button" aria-expanded="false" aria-controls="background-panel">Background</button>
   <button id="restart-service" type="button" hidden>Restart Vizzer</button>
   <span id="restart-service-status" role="status" aria-live="polite"></span>
@@ -121,6 +124,7 @@ __VIZZER_MARKDOWN_JS__
 __VIZZER_STORY_READER_JS__
 __VIZZER_VIEWS_JS__
 __VIZZER_REVIEWS_JS__
+__VIZZER_RAIL_PRIORITY_JS__
 __VIZZER_FILTERS_JS__
 __VIZZER_QUESTIONS_JS__
 __VIZZER_PLANNING_JS__

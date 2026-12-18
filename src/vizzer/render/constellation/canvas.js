@@ -635,6 +635,10 @@ function draw(){
       ctx.globalAlpha=1; ctx.strokeStyle=C.shipped; ctx.lineWidth=1.5;
       ctx.beginPath(); ctx.arc(p.x,p.y,rr*1.58,0,7); ctx.stroke();
     }
+    if(railPrio.ready&&bulkSelection.has(i)){
+      ctx.globalAlpha=.96;ctx.strokeStyle=C.owner;ctx.lineWidth=2;
+      ctx.setLineDash([5,2]);ctx.beginPath();ctx.arc(p.x,p.y,rr*2.18,0,7);ctx.stroke();ctx.setLineDash([]);
+    }
     if (rec){ // recommended-next: bright ring over its background glow
       ctx.globalAlpha = 1;
       ctx.strokeStyle = rgbCss(mixA(rgb,RGB.ink,.7)); ctx.lineWidth = 1;

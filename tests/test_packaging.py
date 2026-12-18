@@ -18,6 +18,8 @@ FRONTEND_RESOURCES = {
     "vizzer/render/constellation/view_query.js",
     "vizzer/render/constellation/chrome_layout.js",
     "vizzer/render/constellation/filters.js",
+    "vizzer/render/constellation/rail_priority.css",
+    "vizzer/render/constellation/rail_priority.js",
     "vizzer/render/constellation/views.js",
     "vizzer/render/constellation/dossier.js",
     "vizzer/render/constellation/questions.js",

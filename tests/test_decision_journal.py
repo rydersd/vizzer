@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -6,7 +7,8 @@ import vizzer.decision_journal as journal
 from vizzer.decision_journal import (
     DecisionJournalError, append_application_event, append_evolution_events,
     decision_application_is_recorded, decision_application_marker,
-    decision_is_journaled, decision_marker, render_application_event,
+    decision_is_journaled, decision_marker, operative_evolution_events,
+    render_application_event,
     render_evolution_event, restore_story_snapshots, story_snapshots,
 )
 from vizzer.model import (
@@ -100,14 +102,35 @@ def test_replay_identity_is_question_fingerprint_not_mutable_ledger_position(tmp
         + _legacy_event(replay) + "\n",
         encoding="utf-8",
     )
+    original = story.read_text(encoding="utf-8")
 
     assert append_evolution_events(graph, tmp_path, [replay]) == [story.resolve()]
     repaired = story.read_bytes()
-    assert repaired.decode().count(f"evolution-answer:{first.fingerprint}") == 2
+    text = repaired.decode()
+    # Both recorded events stay byte-identical; one appended record retires
+    # the duplicate, so exactly one event is operative.
+    assert text.startswith(original.rstrip("\n"))
+    assert text.count("<!-- vizzer:evolution-reconciled:") == 2  # begin + end
+    assert [fp for fp, _event, _span in operative_evolution_events(text)] == [
+        first.fingerprint]
     assert not repaired.endswith(b"\n\n")
 
     assert append_evolution_events(graph, tmp_path, [replay]) == []
     assert story.read_bytes() == repaired
+
+
+def test_a_torn_or_quoted_reconciliation_record_retires_nothing():
+    event = _legacy_event(_decision(revision=1))
+    duplicate = _legacy_event(_decision(revision=2))
+    fingerprint = _decision().fingerprint
+    digest = hashlib.sha256(duplicate.encode("utf-8")).hexdigest()
+    begin = f"<!-- vizzer:evolution-reconciled:{fingerprint}:{digest}:1:begin -->"
+    end = f"<!-- vizzer:evolution-reconciled:{fingerprint}:{digest}:1:end -->"
+    base = f"# Canvas core\n\n{event}\n\n{duplicate}\n\n"
+
+    assert len(operative_evolution_events(base + begin + "\n")) == 2
+    assert len(operative_evolution_events(base + f"See `{begin}` … `{end}`\n")) == 2
+    assert len(operative_evolution_events(base + f"{begin}\nbody\n{end}\n")) == 1
 
 
 def test_incomplete_evolution_marker_never_counts_as_journaled(tmp_path):

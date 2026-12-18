@@ -41,7 +41,7 @@ const vm=require('vm');
 globalThis.document={getElementById:()=>null,querySelector:()=>null,querySelectorAll:()=>[]};
 globalThis.sessionStorage={getItem:()=>null,setItem(){},removeItem(){}};globalThis.localStorage=globalThis.sessionStorage;
 globalThis.addEventListener=()=>{};globalThis.location={hash:'',search:'',protocol:'http:'};
-globalThis.RENDER_ID='render-1';globalThis.sel=-1;
+globalThis.RENDER_ID='render-1';globalThis.SERVED=true;globalThis.sel=-1;
 globalThis.esc=value=>String(value??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 globalThis.updateViewStatus=()=>{};globalThis.refreshDossier=()=>{};globalThis.openNode=()=>{};
 const option=(id,label)=>({id,label,tradeoff:''});

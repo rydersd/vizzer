@@ -484,6 +484,12 @@ Priority controls appear under `vizzer serve`; writes require same-origin loopba
 requests plus a per-server CSRF token. The endpoint accepts graph item IDs, never
 paths, and validates every ID against the current graph.
 
+With `priority.enabled` and `planning.enabled` both on, use the served
+constellation's left list: pick stories by checkbox, shift-click range
+or **Select all visible**, then push them to the top, defer them or release them
+from backlog as one audited revision. Right-click a story to push just that one.
+The list shows each story's rank and sorts by it; **Default order** turns that off.
+
 Accepted owner overrides use a theme-aware magenta planning channel: a solid halo
 marks promoted or explicitly ordered work, a dashed halo and slash mark a punt, and
 quieter dotted halos mark stories downstream of a punt. The connecting magenta paths traverse only
@@ -579,6 +585,13 @@ nothing to project authority. Direct ledger authors must then run
 accepted answer missing from its story. The command is idempotent and appends only
 an evolution event—it does not claim the story's normative scope or acceptance has
 already been reconciled.
+
+To change a recorded answer, use **revise answer** on its card in the served
+constellation. It posts to `POST /api/questions/<encoded-id>/revise` with the
+answer fields plus `"supersedes": <revision>`, the revision being corrected. The
+correction is appended as a new entry with that `supersedes` value; the original
+entry is never edited or removed, and the highest revision for a question
+fingerprint is the operative answer.
 
 When implementation or specification follow-through actually lands, record that
 separate state instead of leaving the accepted answer permanently labeled pending:

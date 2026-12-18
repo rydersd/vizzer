@@ -144,15 +144,107 @@ function questionCard(q){
     <small>falsifier · ${esc(q.falsifier)}<br>evidence<br>${evidence}</small>
     <div class="questionstatus${ready?' ready':''}" aria-live="polite">${status}</div></fieldset></form>`;
 }
+// A corrected answer shows only the operative answer; the superseded ones sit
+// behind a disclosure whose summary carries their count.
+function supersededAnswersMarkup(decision){
+  const earlier=decision.superseded||[];
+  if(!earlier.length)return '';
+  return `<details class="supersededanswers"><summary>superseded answers · ${earlier.length}</summary>${earlier.map(value=>
+    `<div class="supersededanswer">r${esc(value.revision)} · ${esc(value.choice||'')} <small>recorded ${esc(value.answeredAt||'')} · ${esc(value.answeredBy||'owner')}</small></div>`).join('')}</details>`;
+}
+// An unsent correction survives the dossier rebuild a background authority
+// re-read causes; it is dropped once the correction is recorded.
+const reviseDrafts=new Map();
+// The revise control: the same option / "suggest something else" choice as an
+// original answer, posted to the served revise route (same CSRF + revision CAS).
+function reviseControlMarkup(decision,q){
+  if(!SERVED)return '';
+  const draft=reviseDrafts.get(q.id),shown=draft||decision;
+  const token=`revise-${String(q.id).replace(/[^a-z0-9]+/gi,'-')}`;
+  const options=(q.options||[]).map(option=>`<label><input type="radio" name="${token}" value="${esc(option.id)}"${shown.kind==='option'&&shown.optionId===option.id?' checked':''}> ${esc(option.label)}</label>`).join('<br>');
+  return `<details class="reviseanswer" data-revise-question="${esc(q.id)}" data-revise-revision="${esc(decision.revision||1)}" data-revise-fingerprint="${esc(decision.fingerprint||'')}"${draft?' open':''}>
+    <summary>revise answer${(decision.superseded||[]).length?` · ${decision.superseded.length} superseded`:''}</summary>
+    <div>${options}<br><label><input type="radio" name="${token}" value="__freeform"${shown.kind==='freeform'?' checked':''}> Suggest something else</label>
+    <textarea maxlength="2000" data-revise-text aria-label="Your corrected suggestion">${esc(draft?draft.text:decision.kind==='freeform'?decision.text||'':'')}</textarea>
+    <button type="button" data-revise-submit>Record correction</button> <span class="revisestatus" aria-live="polite"></span></div></details>`;
+}
 function decisionCard(decision){
   const q=decision.question||decision;
   const chosen=decision.kind==='option'
     ?q.options?.find(option=>option.id===decision.optionId)?.label||decision.optionId
     :decision.text;
-  return `<div class="questioncard answered"><strong>answered · ${esc(decision.answeredBy||q.owner||'owner')}</strong><h3>${esc(q.prompt)}</h3>
+  return `<div class="questioncard answered"><strong>answered · ${esc(decision.answeredBy||q.owner||'owner')}${decision.supersedes?' · corrected':''}</strong><h3>${esc(q.prompt)}</h3>
     <div class="acceptedanswer">${decision.kind==='option'?'accepted option · '+esc(chosen||''):'<div class="storymarkdown">'+renderStoryMarkdown(chosen||'')+'</div>'}</div>
+    ${supersededAnswersMarkup(decision)}
     ${questionNoteMarkup(q.id)}
-    <small>recorded ${esc(decision.answeredAt||'')} · decision r${esc(decision.revision||1)} · fingerprint <code>${esc((decision.fingerprint||'').slice(0,12))}</code></small></div>`;
+    <small>recorded ${esc(decision.answeredAt||'')} · decision r${esc(decision.revision||1)} · fingerprint <code>${esc((decision.fingerprint||'').slice(0,12))}</code></small>
+    ${reviseControlMarkup(decision,q)}</div>`;
+}
+// Replace a rendered decision with a later correction of the same question
+// snapshot: this tab's own, or one the ledger holds that the map predates.
+function adoptCorrectedDecisions(decisions){
+  for(const decision of decisions||[]){
+    if(!decision.supersedes)continue;
+    const same=value=>(value.question?.id||value.id)===decision.question?.id&&value.fingerprint===decision.fingerprint;
+    const shown=(DATA.decisions||[]).find(same);
+    if(shown&&shown.revision<decision.revision)Object.assign(shown,{revision:decision.revision,
+      answeredAt:decision.answeredAt,answeredBy:decision.answeredBy,kind:decision.kind,
+      optionId:decision.optionId,text:decision.text,supersedes:decision.supersedes,
+      superseded:decision.superseded||[]});
+    const held=questionContext?.decisions;
+    const index=(held||[]).findIndex(same);
+    if(index>=0&&held[index].revision<decision.revision)held[index]=decision;
+  }
+}
+// Submit a correction for an answered question. The revision and fingerprint
+// are the ones the card was rendered with; the server refuses a stale pair.
+async function submitRevision(details){
+  const status=details.querySelector('.revisestatus');
+  const say=text=>{if(status)status.textContent=text;};
+  const picked=details.querySelector('input[type=radio]:checked');
+  if(!picked)return say('Choose an answer first.');
+  const freeform=picked.value==='__freeform';
+  const text=details.querySelector('[data-revise-text]')?.value||'';
+  if(freeform&&!text.trim())return say('Write your suggestion first.');
+  if(!questionContext)return say('Answer authority is still loading.');
+  const id=details.dataset.reviseQuestion;
+  say('Recording correction…');
+  try{
+    const response=await fetch(`/api/questions/${encodeURIComponent(id)}/revise`,{method:'POST',
+      headers:{'Content-Type':'application/json','X-Vizzer-CSRF':questionContext.csrfToken},
+      body:JSON.stringify({expectedRevision:questionContext.revision,
+        expectedFingerprint:details.dataset.reviseFingerprint,
+        supersedes:Number(details.dataset.reviseRevision),
+        answer:freeform?{kind:'freeform',text:text.trim()}:{kind:'option',optionId:picked.value}})});
+    const body=await response.json();
+    if(!response.ok)return say(body.error||'The correction was not recorded.');
+    questionContext.revision=body.revision;
+    reviseDrafts.delete(id);
+    adoptCorrectedDecisions([body.decision]);
+    const card=details.closest('.questioncard');
+    if(card)card.outerHTML=decisionCard(body.decision);
+  }catch(error){say(String(error.message||error));}
+}
+function keepRevisionDraft(details){
+  const picked=details.querySelector('input[type=radio]:checked')?.value||'';
+  reviseDrafts.set(details.dataset.reviseQuestion,{kind:picked==='__freeform'?'freeform':picked?'option':'',
+    optionId:picked==='__freeform'?'':picked,text:details.querySelector('[data-revise-text]')?.value||''});
+}
+if(typeof document!=='undefined'&&typeof document.addEventListener==='function'){
+  document.addEventListener('click',event=>{
+    const button=event.target?.closest?.('[data-revise-submit]');
+    if(button)submitRevision(button.closest('[data-revise-question]'));
+  });
+  document.addEventListener('input',event=>{
+    const details=event.target?.closest?.('[data-revise-question]');
+    if(!details)return;
+    // Typing a suggestion chooses it, as it does on an open question.
+    if(event.target.matches('[data-revise-text]')){
+      const freeform=details.querySelector('input[value="__freeform"]');
+      if(freeform)freeform.checked=true;
+    }
+    keepRevisionDraft(details);
+  });
 }
 async function preflightQuestionAuthority(forms){
   const response=await fetch('/api/questions',{cache:'no-store'});
@@ -410,6 +502,7 @@ function recordedAnswerResult(answers,expectedRevision,body){
 // without moving the owner's place.
 function adoptQuestionAuthority(body,{now=Date.now()}={}){
   questionContext=body;
+  adoptCorrectedDecisions(body.decisions);
   const keyOf=decision=>`${decision.question?.id}@${decision.fingerprint}`;
   const known=new Set((DATA.decisions||[]).map(decision=>`${decision.id}@${decision.fingerprint}`));
   const missing=(body.decisions||[]).filter(decision=>{
@@ -475,7 +568,8 @@ function reconcileAcceptedDecisions(decisions,revision,{showFromTop=false,notes=
     node.oq=(node.oq||[]).filter(value=>value!==questionIndex);
     const accepted={...q,fingerprint:decision.fingerprint,revision:decision.revision,
       answeredAt:decision.answeredAt,answeredBy:decision.answeredBy,kind:decision.kind,
-      optionId:decision.optionId,text:decision.text};
+      optionId:decision.optionId,text:decision.text,
+      ...(decision.supersedes?{supersedes:decision.supersedes,superseded:decision.superseded||[]}:{})};
     const decisionIndex=DATA.decisions.push(accepted)-1;
     node.od=[...(node.od||[]),decisionIndex];
     const questionLane=DATA.assessment?.portfolio?.questions;

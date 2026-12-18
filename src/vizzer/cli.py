@@ -53,8 +53,17 @@ from .reconcile import build_graph
 from .render import render_all
 from .render.velocity import stage_merge_ledger
 from .planning import (
-    PlanningError, StaleRevisionError, analyze_change, apply_change,
-    read_overlay, restore_overlay, undo_change, validate_state,
+    PlanningError,
+    StaleRevisionError,
+    analyze_bulk_action,
+    analyze_change,
+    apply_bulk_action,
+    apply_change,
+    rank_snapshot,
+    read_overlay,
+    restore_overlay,
+    undo_change,
+    validate_state,
 )
 from .question_answers import (
     QuestionAnswerConflict, QuestionAnswerError, QuestionNotFoundError,
@@ -598,7 +607,7 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                 self._send_json(403, {"error": "same-origin CSRF check failed"})
                 return
             try:
-                if action == "apply":
+                if action.endswith("apply"):
                     with _mutation_guard(root):
                         self._planning_post_inner(action)
                 else:
@@ -621,6 +630,35 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                     self._send_json(404, {"error": "planning is disabled"})
                     return
                 body = self._read_json_body("planning")
+                if action.startswith("bulk-"):
+                    bulk_action = body.get("action")
+                    item_ids = body.get("itemIds")
+                    analysis = analyze_bulk_action(
+                        live_graph, live_cfg, root, bulk_action, item_ids,
+                    )
+                    if action == "bulk-analyze":
+                        self._send_json(200, {"analysis": analysis})
+                        return
+                    expected = body.get("expectedRevision")
+                    if isinstance(expected, bool) or not isinstance(expected, int):
+                        raise PlanningError("expectedRevision must be an integer")
+                    previous, _ = read_overlay(live_cfg, root, live_graph)
+                    overlay, analysis = apply_bulk_action(
+                        live_graph, live_cfg, root, bulk_action, item_ids,
+                        expected_revision=expected,
+                        rationale=body.get("rationale", ""),
+                    )
+                    if _refresh(root) != 0:
+                        restore_overlay(live_cfg, root, previous)
+                        self._send_json(500, {
+                            "error": "bulk course was not accepted because derived views could not refresh",
+                            "revision": previous["revision"],
+                        })
+                        return
+                    self._send_json(200, {
+                        "overlay": overlay, "analysis": analysis, "reloadRequired": True,
+                    })
+                    return
                 state = validate_state(body.get("state"), live_graph)
                 analysis = analyze_change(live_graph, live_cfg, root, state)
                 if action == "analyze":
@@ -699,7 +737,7 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
             except OSError as exc:
                 self._send_json(500, {"error": f"could not persist discussion queue: {exc}"})
 
-        def _question_post(self, question_id: str) -> None:
+        def _question_post(self, question_id: str, *, revise: bool = False) -> None:
             if not self._require_current_engine():
                 return
             if not self._same_origin():
@@ -708,6 +746,9 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
             try:
                 body = self._read_json_body("question answer")
                 required = {"expectedRevision", "expectedFingerprint", "answer"}
+                if revise:
+                    # A correction names the operative revision it replaces.
+                    required = required | {"supersedes"}
                 allowed = required
                 missing = sorted(required - set(body))
                 unknown = sorted(set(body) - allowed)
@@ -715,6 +756,10 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                     field = (missing or unknown)[0]
                     raise QuestionAnswerError(
                         f"question answer has unknown or missing field: {field}"
+                    )
+                if revise and body["supersedes"] is None:
+                    raise QuestionAnswerError(
+                        "supersedes must be the revision being corrected"
                     )
                 answer = body["answer"]
                 if not isinstance(answer, dict):
@@ -744,6 +789,8 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                                 "kind": answer["kind"],
                                 "optionId": answer.get("optionId"),
                                 "text": answer.get("text"),
+                                **({"supersedes": body["supersedes"]}
+                                   if revise else {}),
                             }], body["expectedRevision"],
                         )
                     except _AnswerNotRecorded as exc:
@@ -1004,7 +1051,8 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                 self._discussion_queue_post()
                 return
             if not parsed.query and parsed.path in {
-                "/api/plan/analyze", "/api/plan/apply"
+                "/api/plan/analyze", "/api/plan/apply",
+                "/api/plan/bulk-analyze", "/api/plan/bulk-apply",
             }:
                 self._planning_post(parsed.path.rsplit("/", 1)[1])
                 return
@@ -1012,16 +1060,16 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                 self._question_batch_post()
                 return
             question_prefix = "/api/questions/"
-            question_suffix = "/answer"
-            if (not parsed.query and parsed.path.startswith(question_prefix)
-                    and parsed.path.endswith(question_suffix)):
-                encoded = parsed.path[
-                    len(question_prefix):-len(question_suffix)
-                ].rstrip("/")
-                question_id = unquote(encoded)
-                if question_id:
-                    self._question_post(question_id)
-                    return
+            for question_suffix, revise in (("/answer", False), ("/revise", True)):
+                if (not parsed.query and parsed.path.startswith(question_prefix)
+                        and parsed.path.endswith(question_suffix)):
+                    encoded = parsed.path[
+                        len(question_prefix):-len(question_suffix)
+                    ].rstrip("/")
+                    question_id = unquote(encoded)
+                    if question_id:
+                        self._question_post(question_id, revise=revise)
+                        return
             prefix = "/api/open/"
             if parsed.query or not parsed.path.startswith(prefix):
                 self._send_json(404, {"error": "not found"})
@@ -1190,6 +1238,7 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                     "renderId": process_render_id(),
                     "csrfToken": csrf_token,
                     "overlay": overlay,
+                    "ranks": rank_snapshot(live_graph, live_cfg, root),
                 })
                 return
             story_body_prefix = "/api/story/"

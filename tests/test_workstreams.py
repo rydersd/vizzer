@@ -6,7 +6,10 @@ import pytest
 
 from vizzer.config import Config, DEFAULTS
 from vizzer.cli import main
-from vizzer.model import Graph, Item, OwnerQuestion, OwnerQuestionOption, OwnerQuestionRecommendation
+from vizzer.model import (
+    Graph, Item, OwnerDecision, OwnerQuestion, OwnerQuestionOption,
+    OwnerQuestionRecommendation, owner_question_fingerprint,
+)
 from vizzer.workstreams import (
     WorkstreamConflict, WorkstreamError, append_discussion, apply_workstreams,
     empty_runtime, empty_workstreams, heartbeat_session, load_workstream_overlay,
@@ -183,6 +186,36 @@ def test_peer_decision_is_limited_to_reversible_implementation_scope(tmp_path):
         owner_question_id="question:policy",
     )
     assert updated["state"]["discussions"][0]["ownerQuestionId"] == "question:policy"
+
+
+def test_an_answered_escalation_stays_readable_and_cannot_be_raised_again(tmp_path):
+    cfg, graph = _cfg(tmp_path), _graph()
+    apply_workstreams(cfg, tmp_path, graph, _state(), expected_revision=0,
+                      actor="owner", rationale="Initial split")
+    question = graph.owner_questions[0]
+    raised = append_discussion(
+        cfg, tmp_path, graph, expected_revision=1, workstream_id="tokens",
+        discussion_id="raise", author="agent", kind="escalation",
+        scope="product", body="The owner must choose.", owner_question_id=question.id,
+    )
+    graph.owner_questions = []
+    graph.owner_decisions = [OwnerDecision(
+        question, owner_question_fingerprint(question), 1,
+        "2026-08-10T21:00:00Z", "owner", "option", "one")]
+
+    assert read_workstreams(cfg, tmp_path, graph)[0] == raised
+    replied = append_discussion(
+        cfg, tmp_path, graph, expected_revision=2, workstream_id="tokens",
+        discussion_id="reply", author="agent", kind="response",
+        scope="implementation", body="Applying the answer.", reply_to="raise",
+    )
+    assert replied["state"]["discussions"][0] == raised["state"]["discussions"][0]
+    with pytest.raises(WorkstreamError, match="open owner question"):
+        append_discussion(
+            cfg, tmp_path, graph, expected_revision=3, workstream_id="tokens",
+            discussion_id="again", author="agent", kind="escalation",
+            scope="product", body="Choose again.", owner_question_id=question.id,
+        )
 
 
 def test_session_heartbeat_and_stop_preserve_audit_record(tmp_path):
