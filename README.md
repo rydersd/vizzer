@@ -580,6 +580,13 @@ accepted answer missing from its story. The command is idempotent and appends on
 an evolution event—it does not claim the story's normative scope or acceptance has
 already been reconciled.
 
+To change a recorded answer, use **revise answer** on its card in the served
+constellation. It posts to `POST /api/questions/<encoded-id>/revise` with the
+answer fields plus `"supersedes": <revision>`, the revision being corrected. The
+correction is appended as a new entry with that `supersedes` value; the original
+entry is never edited or removed, and the highest revision for a question
+fingerprint is the operative answer.
+
 When implementation or specification follow-through actually lands, record that
 separate state instead of leaving the accepted answer permanently labeled pending:
 

@@ -213,6 +213,7 @@ def _validate_state(value: object, graph: Graph) -> dict:
     discussions = []
     discussion_ids: set[str] = set()
     question_ids = {question.id for question in graph.owner_questions}
+    question_ids.update(decision.question.id for decision in graph.owner_decisions)
     for index, raw in enumerate(raw_discussions, 1):
         if not isinstance(raw, dict):
             raise WorkstreamError(f"discussion #{index} must be an object")
@@ -240,7 +241,7 @@ def _validate_state(value: object, graph: Graph) -> dict:
         if kind == "escalation":
             if owner_question not in question_ids:
                 raise WorkstreamError(
-                    f"discussion {discussion_id} escalation must name an open owner question"
+                    f"discussion {discussion_id} escalation must name a known owner question"
                 )
         elif owner_question is not None:
             raise WorkstreamError(
@@ -356,6 +357,12 @@ def apply_workstreams(cfg, root: Path, graph: Graph, state: dict, *,
         )
     aliases, _, _, _ = load_story_aliases(root, cfg, set(graph.item_map()))
     normalized = _validate_state(_resolve_story_aliases(state, aliases), graph)
+    open_questions = {question.id for question in graph.owner_questions}
+    previous_discussions = {entry["id"]: entry for entry in current["state"]["discussions"]}
+    for entry in normalized["discussions"]:
+        if (entry["kind"] == "escalation" and entry["ownerQuestionId"] not in open_questions
+                and entry != previous_discussions.get(entry["id"])):
+            raise WorkstreamError("a new or edited escalation must name an open owner question")
     timestamp, _ = _now(now)
     revision = current["revision"] + 1
     actor = _text(actor, "workstream actor")

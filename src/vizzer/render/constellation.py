@@ -840,6 +840,8 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
             "kind": entry.kind,
             "optionId": entry.option_id,
             "text": entry.text,
+            **({"supersedes": entry.supersedes} if entry.supersedes is not None else {}),
+            **({"superseded": entry.superseded} if entry.superseded else {}),
         })
         decisions.append(serialized)
         nodes[node_index].setdefault("od", []).append(decision_index)

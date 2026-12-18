@@ -699,7 +699,7 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
             except OSError as exc:
                 self._send_json(500, {"error": f"could not persist discussion queue: {exc}"})
 
-        def _question_post(self, question_id: str) -> None:
+        def _question_post(self, question_id: str, *, revise: bool = False) -> None:
             if not self._require_current_engine():
                 return
             if not self._same_origin():
@@ -708,6 +708,9 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
             try:
                 body = self._read_json_body("question answer")
                 required = {"expectedRevision", "expectedFingerprint", "answer"}
+                if revise:
+                    # A correction names the operative revision it replaces.
+                    required = required | {"supersedes"}
                 allowed = required
                 missing = sorted(required - set(body))
                 unknown = sorted(set(body) - allowed)
@@ -715,6 +718,10 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                     field = (missing or unknown)[0]
                     raise QuestionAnswerError(
                         f"question answer has unknown or missing field: {field}"
+                    )
+                if revise and body["supersedes"] is None:
+                    raise QuestionAnswerError(
+                        "supersedes must be the revision being corrected"
                     )
                 answer = body["answer"]
                 if not isinstance(answer, dict):
@@ -744,6 +751,8 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                                 "kind": answer["kind"],
                                 "optionId": answer.get("optionId"),
                                 "text": answer.get("text"),
+                                **({"supersedes": body["supersedes"]}
+                                   if revise else {}),
                             }], body["expectedRevision"],
                         )
                     except _AnswerNotRecorded as exc:
@@ -1012,16 +1021,16 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                 self._question_batch_post()
                 return
             question_prefix = "/api/questions/"
-            question_suffix = "/answer"
-            if (not parsed.query and parsed.path.startswith(question_prefix)
-                    and parsed.path.endswith(question_suffix)):
-                encoded = parsed.path[
-                    len(question_prefix):-len(question_suffix)
-                ].rstrip("/")
-                question_id = unquote(encoded)
-                if question_id:
-                    self._question_post(question_id)
-                    return
+            for question_suffix, revise in (("/answer", False), ("/revise", True)):
+                if (not parsed.query and parsed.path.startswith(question_prefix)
+                        and parsed.path.endswith(question_suffix)):
+                    encoded = parsed.path[
+                        len(question_prefix):-len(question_suffix)
+                    ].rstrip("/")
+                    question_id = unquote(encoded)
+                    if question_id:
+                        self._question_post(question_id, revise=revise)
+                        return
             prefix = "/api/open/"
             if parsed.query or not parsed.path.startswith(prefix):
                 self._send_json(404, {"error": "not found"})

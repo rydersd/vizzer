@@ -76,14 +76,14 @@ def empty_ledger() -> dict:
 
 
 def _validate_answer(entry: object, previous_revision: int,
-                     seen: set[tuple[str, str]]) -> dict:
+                     seen: dict[tuple[str, str], int]) -> dict:
     if not isinstance(entry, dict):
         raise QuestionAnswerError("question answer entries must be objects")
     allowed = {
         "revision", "questionId", "question", "fingerprint", "answeredAt",
         "answeredBy", "kind", "optionId", "text",
     }
-    unknown = sorted(set(entry) - allowed)
+    unknown = sorted(set(entry) - allowed - {"supersedes"})
     missing = sorted(allowed - set(entry))
     if unknown or missing:
         field = (unknown or missing)[0]
@@ -120,9 +120,24 @@ def _validate_answer(entry: object, previous_revision: int,
             "question answer fingerprint must match its question snapshot"
         )
     identity = (question_id, fingerprint)
-    if identity in seen:
+    supersedes = entry.get("supersedes")
+    if "supersedes" in entry and (
+            isinstance(supersedes, bool) or not isinstance(supersedes, int)):
+        raise QuestionAnswerError("question answer supersedes must be a revision number")
+    if supersedes is None:
+        if identity in seen:
+            raise QuestionAnswerError(
+                f"question {question_id} already has an answer for this fingerprint"
+            )
+    elif identity not in seen:
         raise QuestionAnswerError(
-            f"question {question_id} already has an answer for this fingerprint"
+            f"question {question_id} supersedes revision {supersedes} but has "
+            "no prior answer for this fingerprint"
+        )
+    elif seen[identity] != supersedes:
+        raise QuestionAnswerError(
+            f"question {question_id} supersedes revision {supersedes}, but the "
+            f"operative answer is revision {seen[identity]}"
         )
     for field in ("answeredAt", "answeredBy", "kind"):
         if not isinstance(entry[field], str) or not entry[field]:
@@ -149,7 +164,7 @@ def _validate_answer(entry: object, previous_revision: int,
             )
     else:
         raise QuestionAnswerError("question answer kind must be option or freeform")
-    seen.add(identity)
+    seen[identity] = revision
     return dict(entry)
 
 
@@ -173,7 +188,7 @@ def _validate_ledger(data: object) -> dict:
             f"question answers must be an array of at most {MAX_ANSWERS} entries"
         )
     answers = []
-    seen: set[tuple[str, str]] = set()
+    seen: dict[tuple[str, str], int] = {}
     previous = 0
     for raw in raw_answers:
         answer = _validate_answer(raw, previous, seen)
@@ -206,7 +221,33 @@ def read_answers(cfg, root: Path, *, strict: bool = True) -> tuple[dict | None, 
         return None, [f"question answers ignored: {error}"]
 
 
-def _decision(answer: dict) -> OwnerDecision:
+def _operative_answers(answers: list[dict]) -> tuple[dict, dict]:
+    """``(operative, earlier)`` keyed by (question id, fingerprint).
+
+    A correction is an appended entry carrying ``supersedes``; the highest
+    revision for an identity is operative and every lower one is retained as
+    its superseded history. Nothing is dropped from the ledger itself.
+    """
+    operative: dict = {}
+    earlier: dict = {}
+    for answer in answers:
+        identity = (answer["questionId"], answer["fingerprint"])
+        if identity in operative:
+            earlier.setdefault(identity, []).append(operative[identity])
+        operative[identity] = answer
+    return operative, earlier
+
+
+def _decision(answer: dict, earlier: list[dict] | None = None) -> OwnerDecision:
+    superseded = [
+        {
+            "revision": prior["revision"],
+            "answeredAt": prior["answeredAt"],
+            "answeredBy": prior["answeredBy"],
+            "choice": answer_choice_text(_decision(prior)),
+        }
+        for prior in earlier or []
+    ]
     return OwnerDecision(
         question=owner_question_from_dict(answer["question"]),
         fingerprint=answer["fingerprint"],
@@ -216,6 +257,8 @@ def _decision(answer: dict) -> OwnerDecision:
         kind=answer["kind"],
         option_id=answer["optionId"],
         text=answer["text"],
+        supersedes=answer.get("supersedes"),
+        superseded=superseded or None,
     )
 
 
@@ -223,27 +266,47 @@ def reconcile_answers(graph: Graph, cfg, root: Path) -> list[str]:
     """Partition current questions into open questions and accepted decisions.
 
     Historical answers whose fingerprint is no longer current remain in the
-    append-only ledger but do not suppress the revised question.
+    append-only ledger but do not suppress the revised question. They are
+    projected into ``graph.historical_decisions`` so no ledger identity is
+    dropped; an answer naming an unknown story gets a warning instead.
     """
     ledger, warnings = read_answers(cfg, root, strict=False)
     graph.owner_decisions = []
+    graph.historical_decisions = []
     if ledger is None:
         return warnings
     # Before partitioning, while every question (open or answered) is listed.
     warnings.extend(unrecorded_story_notes(graph, root, ledger["answers"]))
-    by_identity = {
-        (answer["questionId"], answer["fingerprint"]): answer
-        for answer in ledger["answers"]
-    }
+    by_identity, earlier = _operative_answers(ledger["answers"])
     open_questions = []
     decisions = []
+    current_identities = set()
     for question in graph.owner_questions:
         fingerprint = owner_question_fingerprint(question)
         answer = by_identity.get((question.id, fingerprint))
         if answer is None:
             open_questions.append(question)
             continue
-        decisions.append(_decision(answer))
+        current_identities.add((question.id, fingerprint))
+        decisions.append(_decision(answer, earlier.get((question.id, fingerprint))))
+    # Every other ledger identity is superseded (its question was reworded) or
+    # historical (its question left the feed): reachable, never an obligation.
+    known_stories = {item.id for item in graph.items}
+    historical = []
+    for identity, answer in by_identity.items():
+        if identity in current_identities:
+            continue
+        story_id = answer["question"].get("story_id")
+        if story_id not in known_stories:
+            warnings.append(
+                f"accepted answer {answer['questionId']} revision "
+                f"{answer['revision']} references unknown story {story_id}; "
+                "it cannot be rendered"
+            )
+            continue
+        historical.append(_decision(answer, earlier.get(identity)))
+    graph.historical_decisions = sorted(
+        historical, key=lambda value: (value.question.id, value.revision))
     graph.owner_questions = sorted(open_questions, key=lambda value: value.id)
     graph.owner_decisions = sorted(decisions, key=lambda value: value.question.id)
     for decision in graph.owner_decisions:
@@ -264,18 +327,23 @@ def current_questions_and_decisions(graph: Graph, ledger: dict) -> tuple[list, l
     match ``reconcile_answers`` uses keeps ``GET /api/questions`` truthful in
     that window, so a page that lost its POST reply can see the answer landed.
     """
-    by_identity = {
-        (answer["questionId"], answer["fingerprint"]): answer
-        for answer in ledger["answers"]
-    }
+    by_identity, earlier = _operative_answers(ledger["answers"])
     open_questions = []
-    decisions = list(graph.owner_decisions)
+    # A correction can land before the stored graph catches up: the ledger's
+    # operative answer wins over the stored decision for the same identity.
+    decisions = [
+        _decision(by_identity[(value.question.id, value.fingerprint)],
+                  earlier.get((value.question.id, value.fingerprint)))
+        if (value.question.id, value.fingerprint) in by_identity else value
+        for value in graph.owner_decisions
+    ]
     for question in graph.owner_questions:
-        answer = by_identity.get((question.id, owner_question_fingerprint(question)))
+        identity = (question.id, owner_question_fingerprint(question))
+        answer = by_identity.get(identity)
         if answer is None:
             open_questions.append(question)
         else:
-            decisions.append(_decision(answer))
+            decisions.append(_decision(answer, earlier.get(identity)))
     return open_questions, sorted(decisions, key=lambda value: value.question.id)
 
 
@@ -350,6 +418,9 @@ def decision_to_api(decision: OwnerDecision) -> dict:
         "kind": decision.kind,
         "optionId": decision.option_id,
         "text": decision.text,
+        **({"supersedes": decision.supersedes}
+           if decision.supersedes is not None else {}),
+        **({"superseded": decision.superseded} if decision.superseded else {}),
     }
 
 
@@ -445,7 +516,7 @@ def prepare_answers(graph: Graph, cfg, root: Path, answers: list[dict], *,
         if not isinstance(answer, dict):
             raise QuestionAnswerError("each answer must be a JSON object")
         required = {"questionId", "expectedFingerprint", "kind"}
-        allowed = required | {"optionId", "text"}
+        allowed = required | {"optionId", "text", "supersedes"}
         missing = sorted(required - set(answer))
         unknown = sorted(set(answer) - allowed)
         if missing or unknown:
@@ -466,7 +537,28 @@ def prepare_answers(graph: Graph, cfg, root: Path, answers: list[dict], *,
                 "expectedFingerprint must be lowercase SHA-256"
             )
         question = open_by_id.get(question_id)
-        if question is None:
+        supersedes = answer.get("supersedes")
+        if supersedes is not None:
+            # A correction rides the same validation as an answer; it only
+            # changes which question it targets: one that already has an
+            # operative answer, named by that answer's revision.
+            prior = prior_by_id.get(question_id)
+            if (isinstance(supersedes, bool) or not isinstance(supersedes, int)
+                    or question is not None or prior is None):
+                raise QuestionAnswerError(
+                    f"cannot supersede {question_id}: it has no prior answer"
+                )
+            if prior.revision != supersedes:
+                raise QuestionAnswerConflict(
+                    f"stale supersedes revision {supersedes} for {question_id}; "
+                    f"the operative answer is revision {prior.revision}"
+                )
+            if prior.fingerprint != expected_fingerprint:
+                raise QuestionAnswerConflict(
+                    f"stale question fingerprint for {question_id}; reload required"
+                )
+            question = prior.question
+        elif question is None:
             prior = prior_by_id.get(question_id)
             if prior is not None:
                 raise QuestionAnswerConflict(
@@ -507,6 +599,7 @@ def prepare_answers(graph: Graph, cfg, root: Path, answers: list[dict], *,
             "kind": kind,
             "optionId": option_id,
             "text": text,
+            **({"supersedes": supersedes} if supersedes is not None else {}),
         })
     revision = ledger["revision"] + len(new_entries)
     updated = {
@@ -515,7 +608,11 @@ def prepare_answers(graph: Graph, cfg, root: Path, answers: list[dict], *,
         "answers": [*ledger["answers"], *new_entries],
     }
     normalized = _validate_ledger(updated)
-    return normalized, [_decision(entry) for entry in new_entries]
+    _operative, earlier = _operative_answers(normalized["answers"])
+    return normalized, [
+        _decision(entry, earlier.get((entry["questionId"], entry["fingerprint"])))
+        for entry in new_entries
+    ]
 
 
 def append_answer(graph: Graph, cfg, root: Path, question_id: str, *,
