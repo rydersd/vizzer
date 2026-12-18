@@ -40,7 +40,8 @@ function addBulkSelection(indexes){
 function pruneBulkSelection(isVisible){
   const before=bulkSelection.size+(bulkOverride?bulkOverride.length:0);
   for(const i of [...bulkSelection])if(!isVisible(i))bulkSelection.delete(i);
-  if(bulkOverride){bulkOverride=bulkOverride.filter(isVisible);if(!bulkOverride.length)bulkOverride=null;}
+  // In place: an apply in flight recognises its own override by identity.
+  if(bulkOverride){bulkOverride.splice(0,bulkOverride.length,...bulkOverride.filter(i=>isVisible(i)));if(!bulkOverride.length)bulkOverride=null;}
   const dropped=before-bulkSelection.size-(bulkOverride?bulkOverride.length:0);
   if(dropped){resetBulkAnalysis();renderBulkPopover();draw();scheduleBulkAnalyze();}
   return dropped;
@@ -179,11 +180,14 @@ function renderBulkPopover(){
     host.querySelector('[data-bulk-apply]')?.addEventListener('click',runBulkApply);
     host.querySelector('[data-bulk-result]')?.addEventListener('click',event=>{if(event.target?.closest?.('[data-bulk-retry]'))finishBulkApply();});
   }
+  // Sit above the session history strip, when it is shown, instead of over it.
+  const dock=document.getElementById('historydock')?.getBoundingClientRect?.();
+  if(host.style)host.style.bottom=dock?.height?`${Math.round(innerHeight-dock.top+12)}px`:'';
   const noun=count===1?'Story':'Stories';
   host.setAttribute('aria-label',`${count} selected stories planning actions`);
   host.setAttribute('aria-busy',String(Boolean(bulkBusy)));
   const title=host.querySelector('[data-bulk-count]');
-  if(title)title.textContent=bulkOverride?`${count} ${noun} from the menu · selection of ${bulkSelection.size} kept`:`${count} selected ${noun}`;
+  if(title)title.textContent=bulkOverride?`${count} ${noun} from the menu${bulkSelection.size?` · selection of ${bulkSelection.size} kept`:''}`:`${count} selected ${noun}`;
   host.querySelectorAll('[data-bulk-action]').forEach(button=>{
     const on=button.dataset.bulkAction===bulkAction;
     button.classList.toggle('on',on);button.setAttribute('aria-pressed',String(on));

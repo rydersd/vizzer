@@ -424,6 +424,14 @@ RAIL_DRIVER = r"""
   postGate.resolve(applyBody); await pending; clearTimeout(bulkAnalyzeTimer);
   out.otherOverride={targets:bulkSelectionIds(),isC:bulkOverride&&bulkOverride.length===1&&bulkOverride[0]===c,selection:bulkSelection.size};
 
+  // an applied menu action closes its own bar, even though the rank refresh
+  // re-runs the visibility filter over it
+  clearBulkSelection(); clearBulkSelection(); startBulkPush([b]);
+  await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); clearTimeout(bulkAnalyzeTimer);
+  next.apply=async()=>applyBody; next.plan=async()=>{applyViewState();return reply(200,planBody(8));};
+  await runBulkApply(); clearTimeout(bulkAnalyzeTimer);
+  out.menuCloses=bulkActiveIndexes().length;
+
   // what each served state lets the page show
   const servedRow=()=>{const kids=[];railMountStory({appendChild:x=>kids.push(x)},'BUTTON',DATA.nodes[a]);return kids;};
   out.canPlan=railCanPlan();
@@ -557,6 +565,9 @@ class TestStoryListPage(unittest.TestCase):
         self.assertEqual((len(override["targets"]), override["selection"]), (1, 2))
         self.assertEqual(override["afterClose"], {"targets": 2, "selection": 2})
         self.assertTrue(override["selectionRowUsesSelection"])
+
+    def test_an_applied_menu_action_closes_its_bar(self):
+        self.assertEqual(self.out["menuCloses"], 0)
 
     def test_group_rank_info_is_computed_once_per_render(self):
         self.assertEqual(self.out["cache"], {"reused": True, "clearedPerRender": True})

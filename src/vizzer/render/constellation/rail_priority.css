@@ -2,20 +2,21 @@
 .railprio{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px;font-size:11px;color:var(--mut)}
 .railprio select,.railprio button{font:inherit;font-size:11px;color:var(--ink);background:var(--bg2);border:1px solid var(--line);border-radius:6px;padding:3px 6px;cursor:pointer}
 .railprio button:focus-visible,.railprio select:focus-visible,.railcheck:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.railrow{display:flex;align-items:flex-start;gap:5px}
-.railrow .railstory{flex:1 1 auto}
+/* In a narrow list the title drops below its checkbox and badge, at full width. */
+.railrow{display:flex;flex-wrap:wrap;align-items:flex-start;gap:0 5px}
+.railrow .railstory{flex:1 1 130px}
 .railrow .railcheck{flex:none;margin:4px 0 0 2px;cursor:pointer}
 .railrow.filtered{opacity:.45}
 .railrank{flex:none;min-width:2.4em;margin-top:3px;padding:1px 4px;border-radius:6px;border:1px solid var(--line);color:var(--ink);font:600 10px/1.3 ui-monospace,"SF Mono",Menlo,monospace;text-align:center;white-space:nowrap}
 .railrank.ranked{border-color:var(--accent);color:var(--accent)}
 .railrank.shipped,.railrank.deferred,.railrank.unranked{color:var(--mut);font-weight:400}
-.railgrouprank{margin-left:6px;padding:0 5px;border:1px solid var(--line);border-radius:6px;color:var(--mut);font:10px/1.5 ui-monospace,"SF Mono",Menlo,monospace;white-space:nowrap}
+.railgrouprank{display:inline-block;max-width:100%;box-sizing:border-box;margin-left:6px;padding:0 5px;border:1px solid var(--line);border-radius:6px;color:var(--mut);font:10px/1.5 ui-monospace,"SF Mono",Menlo,monospace;overflow-wrap:anywhere}
 .railgrouprank.ranked{border-color:var(--accent);color:var(--accent)}
 [data-bulk-action][aria-disabled="true"]{opacity:.5;cursor:not-allowed}
 [data-bulk-retry]{margin-top:6px}
 .planrejected{margin:6px 0 0;padding-left:16px;font-size:11px;color:var(--mut)}
 .bulkplan{position:fixed;z-index:40;left:50%;bottom:24px;transform:translateX(-50%);width:min(560px,calc(100vw - 32px));padding:14px;background:var(--panel);border:1px solid var(--owner-override);border-radius:12px;box-shadow:0 14px 44px #0008;color:var(--ink)}
-.bulkplan header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.bulkplan header button{min-width:32px;min-height:32px}.bulkplan textarea{box-sizing:border-box;width:100%;min-height:52px}.bulkplan .bulkactions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}.bulkplan button:focus-visible,.bulkplan textarea:focus-visible{outline:2px solid var(--owner-override);outline-offset:2px}
+.bulkplan header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.bulkplan header button{min-width:32px;min-height:32px;padding:4px 8px;font:inherit;color:var(--ink);background:var(--bg2);border:1px solid var(--line);border-radius:6px;cursor:pointer}.bulkplan textarea{box-sizing:border-box;width:100%;min-height:52px}.bulkplan .bulkactions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}.bulkplan .bulkactions button{min-height:32px;padding:4px 12px;font:inherit;color:var(--ink);background:var(--bg2);border:1px solid var(--owner-override);border-radius:6px;cursor:pointer}.bulkplan .bulkactions button:disabled{opacity:.5;cursor:not-allowed}.bulkplan button:focus-visible,.bulkplan textarea:focus-visible{outline:2px solid var(--owner-override);outline-offset:2px}
 .railmenu{position:fixed;z-index:60;min-width:160px;padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 30px #0008}
 .railmenu button{display:block;width:100%;min-height:32px;padding:6px 10px;border:0;border-radius:5px;background:transparent;color:var(--ink);font:inherit;font-size:12px;text-align:left;cursor:pointer}
 .railmenu button:hover,.railmenu button:focus-visible{background:var(--bg2);outline:2px solid var(--accent);outline-offset:-2px}
