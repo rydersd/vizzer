@@ -488,6 +488,8 @@ With `priority.enabled` and `planning.enabled` both on, use the served
 constellation's left list: pick stories by checkbox, shift-click range
 or **Select all visible**, then push them to the top, defer them or release them
 from backlog as one audited revision. Right-click a story to push just that one.
+Right-clicking a story on the map offers the same push, plus zooming to it or its group
+and showing everything it depends on.
 The list shows each story's rank and sorts by it; **Default order** turns that off.
 
 Accepted owner overrides use a theme-aware magenta planning channel: a solid halo
