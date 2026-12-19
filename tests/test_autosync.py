@@ -6,10 +6,12 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
+import time
 
 import pytest
 
-from vizzer import cli
+from vizzer import autosync as autosync_module, cli
 from vizzer.autosync import _overlap
 from vizzer.config import Config, DEFAULTS
 from vizzer.model import (
@@ -92,6 +94,11 @@ def test_safe_change_merges_rebuilds_and_keeps_local_edits(checkouts, capsys):
     served, other = checkouts
     publish(other, "new.md", "new\n")
     (served / "notes.md").write_text("my unsaved edit\n")
+    # A hook that refreshes would wait for the lock the merge holds.
+    hook = served / ".git/hooks/post-merge"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\ntouch hook-ran\n")
+    hook.chmod(0o755)
     before = git(served, "rev-parse", "HEAD")
 
     assert sync(served, "--dry-run") == 0
@@ -102,6 +109,85 @@ def test_safe_change_merges_rebuilds_and_keeps_local_edits(checkouts, capsys):
     assert (served / "notes.md").read_text() == "my unsaved edit\n"
     assert (served / "vizzer/views/constellation.html").is_file()
     assert not (served / ".git/vizzer-autosync.refresh").exists()
+    assert not (served / "hook-ran").exists()
+
+
+def test_project_in_a_subdirectory_keeps_its_ignored_file(checkouts, capsys):
+    served, other = checkouts
+    for name in ("engine", "vizzer.toml"):
+        publish(other, f"app/vizzer/{name}", (other / "vizzer" / name).read_text())
+    assert sync(served) == 0
+    publish(other, "app/new.md", "new\n")
+    assert sync(served / "app") == 0, capsys.readouterr().out
+    assert (served / "app/vizzer/views/constellation.html").is_file()
+
+    publish(other, "app/secret.txt", "theirs\n", force=True)
+    (served / "app/secret.txt").write_text("mine\n")
+    assert sync(served / "app") == 1
+    assert "app/secret.txt" in capsys.readouterr().out
+    assert (served / "app/secret.txt").read_text() == "mine\n"
+
+
+def test_an_answer_saved_by_the_server_during_a_run_is_kept(checkouts):
+    served, other = checkouts
+    answer(other, "theirs")
+    publish(other, LEDGER, (other / LEDGER).read_text())
+    target, status = git(other, "rev-parse", "HEAD"), []
+    with cli._mutation_guard(served):
+        run = threading.Thread(target=lambda: status.append(sync(served)))
+        run.start()
+        deadline = time.monotonic() + 30
+        while git(served, "rev-parse", "-q", "--verify", "refs/vizzer/autosync", ok=False) != target:
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        run.join(1)  # Long enough to merge, were it not waiting for this lock.
+        answer(served, "mine")
+    run.join(60)
+    assert status == [1]
+    assert "question:mine" in (served / LEDGER).read_text()
+
+
+def test_a_branch_switched_during_the_fetch_is_not_merged(checkouts, capsys):
+    served, other = checkouts
+    publish(other, "new.md", "new\n")
+    wrapper = served.parent / "upload-pack"
+    wrapper.write_text(f"#!/bin/sh\ngit -C '{served}' symbolic-ref HEAD refs/heads/main\n"
+                       "exec git-upload-pack \"$@\"\n")
+    wrapper.chmod(0o755)
+    git(served, "config", "remote.origin.uploadpack", str(wrapper))
+    assert sync(served) == 1
+    assert "not live" in capsys.readouterr().out
+    assert not (served / "new.md").exists()
+
+
+@pytest.mark.parametrize("value", ['"false"', "1"])
+def test_only_a_real_true_enables_it(checkouts, capsys, value):
+    served, other = checkouts
+    publish(other, "new.md", "new\n")
+    config = served / "vizzer/vizzer.toml"
+    config.write_text(config.read_text().replace("enabled = true", f"enabled = {value}"))
+    assert sync(served) == 2
+    assert "must be true or false" in capsys.readouterr().out
+    assert not (served / "new.md").exists()
+
+
+def test_a_platform_without_file_locks_is_refused(checkouts, monkeypatch, capsys):
+    served, other = checkouts
+    publish(other, "new.md", "new\n")
+    monkeypatch.setattr(autosync_module, "fcntl", None)
+    assert sync(served) == 2
+    assert "file lock" in capsys.readouterr().out
+    assert not (served / "new.md").exists()
+
+
+def test_install_merge_refuses_the_attributes_file_as_ledger(checkouts):
+    served, _ = checkouts
+    text = (served / LEDGER).read_text()
+    (served / ".gitattributes").write_text(text)
+    with open(served / "vizzer/vizzer.toml", "a") as config:
+        config.write('[questions]\nanswers_path = ".gitattributes"\n')
+    assert cli.main(["answers", "install-merge", "--root", str(served)]) != 0
+    assert (served / ".gitattributes").read_text() == text
 
 
 @pytest.mark.parametrize("case", ["dirty", "ignored", "conflict", "branch", "staged"])
@@ -165,12 +251,16 @@ def test_answers_from_two_branches_merge_and_a_disagreement_stops(checkouts, cap
     # Upstream then uses revision 3 for something else: only the owner can settle it.
     answer(other, "rival")
     publish(other, LEDGER, (other / LEDGER).read_text())
-    before = (served / LEDGER).read_text()
+    before, target = (served / LEDGER).read_text(), git(other, "rev-parse", "HEAD")
+    capsys.readouterr()
+    # A clone that does not track this branch has only the commit to go by.
+    git(served, "config", "--unset-all", "remote.origin.fetch")
     assert sync(served) == 1
     assert (served / LEDGER).read_text() == before
+    assert f"git merge {target[:12]}" in capsys.readouterr().out
 
     # By hand, the refusal leaves both sides marked, never a quietly glued file.
-    git(served, "merge", "origin/main", ok=False)
+    git(served, "merge", target[:12], ok=False)
     conflicted = (served / LEDGER).read_text()
     assert conflicted.startswith("<<<<<<< ours\n") and "question:rival" in conflicted
     assert LEDGER in git(served, "diff", "--name-only", "--diff-filter=U")

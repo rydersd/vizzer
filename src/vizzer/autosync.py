@@ -108,9 +108,11 @@ def _settings(cfg) -> tuple[str, str, str]:
 
 def _merge(git: _Checkout, remote: str, branch: str, target: str, old: str) -> None:
     # A configured autostash would move local edits aside, so it is refused here.
+    # Hooks are skipped: one that runs Vizzer would wait for the lock held now.
     try:
         failure = None
-        result = git.run("-c", "merge.autoStash=false", "merge", "--no-edit",
+        result = git.run("-c", "merge.autoStash=false", "-c", f"core.hooksPath={os.devnull}",
+                         "merge", "--no-edit",
                          "-m", f"Merge {remote}/{branch}", target, timeout=300)
         if result.returncode:
             failure = _reason(result)
@@ -122,7 +124,7 @@ def _merge(git: _Checkout, remote: str, branch: str, target: str, old: str) -> N
         git.run("merge", "--abort")
     if git.git_path("MERGE_HEAD").exists() or git.line("rev-parse", "HEAD") != old:
         raise Blocked(f"merge failed and could not be undone; finish it by hand: {failure}")
-    raise Blocked(f"merge failed and was undone: {failure}")
+    raise Blocked(f"merge failed and was undone: {failure}{_by_hand(target)}")
 
 
 def _refresh(root: Path) -> None:
@@ -137,8 +139,7 @@ def _refresh(root: Path) -> None:
         raise Blocked(f"merged, but the views were not rebuilt: {_reason(result)}")
 
 
-def _synchronize(git: _Checkout, cfg, refresh_owed: Path, dry_run: bool) -> str:
-    remote, branch, expected = _settings(cfg)
+def _check_idle(git: _Checkout, expected: str) -> None:
     head = git.run("symbolic-ref", "--short", "-q", "HEAD")
     current = os.fsdecode(head.stdout).strip()
     if current != expected:
@@ -146,66 +147,92 @@ def _synchronize(git: _Checkout, cfg, refresh_owed: Path, dry_run: bool) -> str:
     for marker in _IN_PROGRESS:
         if git.git_path(marker).exists():
             raise Blocked(f"a Git operation is in progress ({marker})")
+
+
+def _by_hand(target: str) -> str:
+    return f"; to settle it by hand: git merge {target[:12]}"
+
+
+def _synchronize(git: _Checkout, cfg, root: Path, guard, refresh_owed: Path, dry_run: bool) -> str:
+    remote, branch, expected = _settings(cfg)
+    _check_idle(git, expected)
     fetched = git.run("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60",
                       "fetch", "-q", "--no-tags", remote,
                       f"+refs/heads/{branch}:{_FETCHED}", timeout=300)
     if fetched.returncode:
         raise Blocked(f"fetch of {remote}/{branch} failed: {_reason(fetched)}")
     # One commit for every check below and the merge itself.
-    target, old = git.line("rev-parse", _FETCHED), git.line("rev-parse", "HEAD")
-    if git.run("merge-base", "--is-ancestor", target, old).returncode == 0:
-        if refresh_owed.exists() and not dry_run:
-            _refresh(git.root)
-            refresh_owed.unlink()
-            return f"up to date at {old[:9]}; views rebuilt"
+    target = git.line("rev-parse", _FETCHED)
+    # No answer or edit can be saved by Vizzer between the checks and the merge.
+    with guard():
+        _check_idle(git, expected)  # Again: the fetch can take minutes.
+        old = git.line("rev-parse", "HEAD")
+        current = git.run("merge-base", "--is-ancestor", target, old).returncode == 0
+        if not current:
+            _check_local_work(git, old, target)
+            if dry_run:
+                return f"would merge {remote}/{branch} {target[:9]} into {expected} at {old[:9]}"
+            # Written first: a run killed after the merge still leaves the rebuild owed.
+            already_owed = refresh_owed.exists()
+            refresh_owed.touch()
+            try:
+                _merge(git, remote, branch, target, old)
+            except Blocked:
+                if not already_owed:
+                    refresh_owed.unlink()
+                raise
+    if current and (dry_run or not refresh_owed.exists()):
         return f"up to date at {old[:9]}"
+    _refresh(root)  # Takes the guard itself.
+    refresh_owed.unlink()
+    if current:
+        return f"up to date at {old[:9]}; views rebuilt"
+    return f"merged {remote}/{branch}: {old[:9]} to {git.line('rev-parse', 'HEAD')[:9]}"
+
+
+def _check_local_work(git: _Checkout, old: str, target: str) -> None:
     if git.read("diff", "--cached", "--name-only", "-z"):
-        raise Blocked("the index has staged changes")
+        raise Blocked("the index has staged changes" + _by_hand(target))
     incoming = _paths(git.read("diff", "-z", "--no-renames", "--name-only", f"{old}...{target}"))
     fold = os.fsdecode(git.run("config", "--type=bool", "core.ignorecase").stdout).strip() == "true"
     overlap = _overlap(_local_paths(git), incoming, fold)
     if overlap:
         more = f" and {len(overlap) - 10} more" if len(overlap) > 10 else ""
-        raise Blocked("these local files also changed upstream: " + ", ".join(overlap[:10]) + more)
-    if dry_run:
-        return f"would merge {remote}/{branch} {target[:9]} into {expected} at {old[:9]}"
-    # Written first: a run killed after the merge still leaves the rebuild owed.
-    already_owed = refresh_owed.exists()
-    refresh_owed.touch()
-    try:
-        _merge(git, remote, branch, target, old)
-    except Blocked:
-        if not already_owed:
-            refresh_owed.unlink()
-        raise
-    _refresh(git.root)
-    refresh_owed.unlink()
-    return f"merged {remote}/{branch}: {old[:9]} to {git.line('rev-parse', 'HEAD')[:9]}"
+        raise Blocked("these local files also changed upstream: " + ", ".join(overlap[:10]) + more
+                      + _by_hand(target))
 
 
 @contextlib.contextmanager
 def _exclusive(path: Path):
     """The kernel drops this lock with the process, so it cannot go stale."""
     with open(path, "a", encoding="utf-8") as handle:
-        if fcntl is not None:
-            try:
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                yield False
-                return
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
         yield True
 
 
-def autosync(cfg, root: Path, *, dry_run: bool = False) -> tuple[int, str]:
+def autosync(cfg, root: Path, guard, *, dry_run: bool = False) -> tuple[int, str]:
     """Run once. Returns an exit status and one line saying what happened.
 
+    ``guard()`` is the lock every Vizzer writer of this project holds.
     Status 1 means a person is needed. The reason stays in
     ``vizzer-autosync.blocked`` in the Git directory until a run succeeds.
     """
-    if not cfg.get("autosync.enabled", False):
+    enabled = cfg.get("autosync.enabled", False)
+    if not isinstance(enabled, bool):
+        return 2, "autosync.enabled must be true or false"
+    if not enabled:
         return 2, "off; set autosync.enabled in vizzer/vizzer.toml"
-    git = _Checkout(root.resolve())
+    if fcntl is None:
+        return 2, "needs a platform with Unix file locks"
+    root = root.resolve()
     try:
+        # Git lists some paths from the top of the work tree and others from
+        # where it runs, so it always runs at the top.
+        git = _Checkout(Path(_Checkout(root).line("rev-parse", "--show-toplevel")))
         blocked = git.git_path("vizzer-autosync.blocked")
         owed = git.git_path("vizzer-autosync.refresh")
         lock = git.git_path("vizzer-autosync.lock")
@@ -215,7 +242,7 @@ def autosync(cfg, root: Path, *, dry_run: bool = False) -> tuple[int, str]:
         if not held:
             return 0, "skipped: another run is in progress"
         try:
-            message = _synchronize(git, cfg, owed, dry_run)
+            message = _synchronize(git, cfg, root, guard, owed, dry_run)
         except Blocked as exc:
             if not dry_run:
                 blocked.write_text(f"{exc}\n", encoding="utf-8")

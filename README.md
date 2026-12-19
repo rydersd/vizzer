@@ -748,11 +748,13 @@ python3 vizzer/engine autosync             # add --dry-run to fetch and check on
 It merges and refreshes the views, or changes nothing and says why. It stops when
 the checkout is on another branch, has staged changes or a Git operation under
 way, or holds a modified, untracked or ignored file that upstream also changed. A
-conflicting merge is undone. It never stashes, resets or pushes. The merge may
-run the repository's Git hooks.
+conflicting merge is undone. It never stashes, resets or pushes. `serve` waits to
+save an answer until the merge is done. The repository's Git hooks do not run for
+this merge, because one that runs Vizzer would wait for it forever.
 
 Exit status is `0` when current or merged, `1` when a person is needed and `2`
-when it is off or misconfigured. The reason for a `1` stays in
+when it is off, misconfigured or on a system without Unix file locks (Windows).
+The reason for a `1`, with the commit to merge by hand, stays in
 `vizzer-autosync.blocked` in the Git directory until a run succeeds. A project
 that commits files Vizzer also writes locally will stop whenever upstream changes
 them. Autosync does not restart `serve`; restart it after an engine update.

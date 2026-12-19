@@ -22,7 +22,11 @@ scheduler, machine paths or service restart.
 - A conflicting merge is undone. Nothing is ever stashed, reset or pushed.
 - A refresh that failed after a merge is retried on the next run.
 - The reason for stopping stays readable until a run succeeds. Two runs never
-  overlap.
+  overlap, and where that cannot be guaranteed the command refuses to run.
+- An answer or edit saved through Vizzer waits for the checks and the merge, so
+  neither can replace it. Git hooks are skipped for this merge for the same lock.
+- Only the value `true` enables it. A project in a subdirectory of its repository
+  gets the same protection.
 
 ## Not included
 
@@ -39,3 +43,8 @@ update and a network outage.
 - `tests/test_autosync.py::test_safe_change_merges_rebuilds_and_keeps_local_edits`
 - `tests/test_autosync.py::test_local_work_at_risk_stops_the_merge_and_says_why`
 - `tests/test_autosync.py::test_overlap_sees_a_file_where_the_merge_needs_a_folder`
+- `tests/test_autosync.py::test_project_in_a_subdirectory_keeps_its_ignored_file`
+- `tests/test_autosync.py::test_an_answer_saved_by_the_server_during_a_run_is_kept`
+- `tests/test_autosync.py::test_only_a_real_true_enables_it`
+- `tests/test_autosync.py::test_a_platform_without_file_locks_is_refused`
+- `tests/test_autosync.py::test_a_branch_switched_during_the_fetch_is_not_merged`

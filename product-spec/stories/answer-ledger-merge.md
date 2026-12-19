@@ -32,3 +32,4 @@ Merge two branches with answers in an installed project on each supported Git.
 ## Named tests
 
 - `tests/test_autosync.py::test_answers_from_two_branches_merge_and_a_disagreement_stops`
+- `tests/test_autosync.py::test_install_merge_refuses_the_attributes_file_as_ledger`

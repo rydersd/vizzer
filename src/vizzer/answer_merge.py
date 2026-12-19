@@ -84,6 +84,8 @@ def install_merge(cfg, root: Path) -> str:
     """
     root = root.resolve()
     ledger = answers_path(cfg, root).resolve().relative_to(root).as_posix()
+    if Path(ledger).name.casefold() == ".gitattributes":
+        raise QuestionAnswerError("questions.answers_path names Git's attributes file")
     if not (root / "vizzer/engine").exists():
         raise QuestionAnswerError("vizzer/engine is missing; run vizzer install first")
     if any(character in ledger for character in ' "\\*?[]!#\t\n'):

@@ -2622,7 +2622,7 @@ def _autosync(root: Path, dry_run: bool) -> int:
     cfg = _load_config(root, "autosync")
     if cfg is None:
         return 2
-    status, message = autosync(cfg, root, dry_run=dry_run)
+    status, message = autosync(cfg, root, lambda: _mutation_guard(root), dry_run=dry_run)
     print(f"autosync: {message}")
     return status
 
