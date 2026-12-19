@@ -398,13 +398,9 @@ class Config:
             raise ConfigError("sources.spec_tree.product_tags must be non-empty strings")
         levels = self.get("sources.spec_tree.levels", [])
         cluster_level = self.get("sources.spec_tree.cluster_level", "")
-        if not isinstance(levels, list) or not all(
-            isinstance(level, str) and level for level in levels
-        ):
-            raise ConfigError("sources.spec_tree.levels must be non-empty strings")
         if not isinstance(cluster_level, str):
             raise ConfigError("sources.spec_tree.cluster_level must be a string")
-        if cluster_level and cluster_level not in levels:
+        if cluster_level and (not isinstance(levels, list) or cluster_level not in levels):
             raise ConfigError(
                 f"sources.spec_tree.cluster_level {cluster_level!r} is not declared; "
                 f"declared levels: {', '.join(levels) or '(none)'}"

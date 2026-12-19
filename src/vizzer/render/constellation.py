@@ -292,13 +292,18 @@ def _cluster_group(graph: Graph, group_id: str | None, cluster_level: str) -> tu
     return "", ""
 
 
-def _epic_group(graph: Graph, group_id: str | None) -> tuple[str, str]:
+def _epic_group(graph: Graph, group_id: str | None, cluster_level: str) -> tuple[str, str]:
+    """The Story's epic: its nearest ``epic`` group, else its own group when
+    that group sits below the cluster level (projects without an epic level)."""
     by_id = {group.id: group for group in graph.groups}
-    current = by_id.get(group_id or "")
-    while current is not None:
+    immediate = by_id.get(group_id or "")
+    current = immediate
+    while current is not None and current.kind != cluster_level:
         if current.kind == "epic":
             return current.id, current.title
         current = by_id.get(current.parent or "")
+    if immediate is not None and current is not None and immediate is not current:
+        return immediate.id, immediate.title
     return "", ""
 
 
@@ -597,7 +602,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
         if cluster_level:
             cap_tail, cluster_title = _cluster_group(graph, it.group, cluster_level)
             cluster_titles.setdefault(cap_tail, cluster_title)
-            epic_key, epic_title = _epic_group(graph, it.group)
+            epic_key, epic_title = _epic_group(graph, it.group, cluster_level)
         raw_assessment = assessment_items.get(it.id, {}) \
             if isinstance(assessment_items, dict) else {}
         assessment = _assessment_profile(raw_assessment)
@@ -1015,6 +1020,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     }
     if cluster_level:
         data["clusterTitles"] = cluster_titles
+        data["clusterLevel"] = cluster_level
     if cfg.get("radar.enabled", False):
         from .radar import summary
         data["radar"] = summary(root)

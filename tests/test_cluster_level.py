@@ -123,3 +123,30 @@ def test_merged_cluster_layout_keeps_same_named_epics_apart(tmp_path):
     assert sorted(result["anchors"]) == [
         "painting/epic:ipad/painting/wet", "painting/epic:shared/painting/wet"]
     assert result["apart"], "same-named epics on two platforms get separate anchors"
+
+
+def test_merged_cluster_rail_lists_each_platform_and_its_stories(tmp_path):
+    """The rail under a merged cluster shows a row per platform and every Story,
+    instead of an empty section (no parentless group carries the cluster slug)."""
+    import shutil
+    import subprocess
+
+    from test_render_constellation import _CONSTELLATION_COUNT_DOM_SHIM
+
+    node = shutil.which("node")
+    assert node is not None, "Node is required to execute the rendered constellation"
+    cfg, graph = _graph(tmp_path, "capability")
+    html = render_all(graph, cfg, tmp_path, only={"constellation"})["constellation.html"]
+    prefix = _CONSTELLATION_COUNT_DOM_SHIM.split("const dispatchWindow=", 1)[0]
+    driver = prefix + (
+        "const headings=desc(ids.get('rail')).filter(e=>e.className==='railhead').map(e=>e.textContent);"
+        "process.stdout.write(JSON.stringify({headings,...ev(`(()=>({"
+        "groups:[...railGroupRows.keys()].sort(),stories:[...railStoryButtons.keys()].sort()}))()`)}));"
+    )
+    run = subprocess.run([node, "-e", driver], input=html, text=True,
+                         capture_output=True, timeout=10, check=False)
+    assert run.returncode == 0, run.stdout + run.stderr
+    result = json.loads(run.stdout)
+    assert result["headings"] == ["Areas", "Capabilities"], "platform filter, then the hierarchy"
+    assert {"capability:ipad/painting", "capability:shared/painting"} <= set(result["groups"])
+    assert result["stories"] == ["story:ipad-paint", "story:mac-shell", "story:shared-paint"]
