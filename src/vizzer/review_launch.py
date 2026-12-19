@@ -17,6 +17,7 @@ import secrets
 import shutil
 import stat
 import subprocess
+import threading
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -42,8 +43,11 @@ _MAX_FIXTURE_FILES = 20_000
 _MAX_FIXTURE_BYTES = 1024 * 1024 * 1024
 _START_GRACE_SECONDS = 1.0
 _LIVENESS_SECONDS = 10
-# Programs started by this process; polled so a closed app is not left a zombie.
-_STARTED: dict[int, subprocess.Popen] = {}
+
+
+def _collect_when_closed(process: subprocess.Popen) -> None:
+    """Reap the app as soon as it exits; until then every process sees it as alive."""
+    threading.Thread(target=process.wait, daemon=True, name="vizzer-review-app").start()
 
 
 def _now() -> str:
@@ -272,9 +276,6 @@ def prune(cfg: Config, root: Path, *, release: str = "") -> dict:
     """Remove copies nobody holds. ``release`` names one whose state is unknown."""
     if cfg.get("reviews.run_operations", False) is not True:
         raise ReviewOperationError("reviews.run_operations is off in vizzer.toml")
-    for pid, process in list(_STARTED.items()):
-        if process.poll() is not None:
-            del _STARTED[pid]
     staging = staging_root(cfg, root)
     result: dict = {"removed": [], "kept": []}
     if release and not (_LAUNCH_ID_RE.fullmatch(release) and (staging / release).is_dir()):
@@ -360,10 +361,10 @@ def launch(cfg: Config, root: Path, *, plan_id: object, row_id: object, step_id:
             if process is None or (process.poll() is not None and not group_alive(process.pid)):
                 shutil.rmtree(folder, ignore_errors=True)
             elif process.returncode is None:
-                _STARTED[process.pid] = process
+                _collect_when_closed(process)
             raise
     if process.returncode is None:
-        _STARTED[process.pid] = process
+        _collect_when_closed(process)
     result = {"launchId": record["launchId"], "state": record["state"],
               "startedAt": record["startedAt"]}
     if fixture is not None:

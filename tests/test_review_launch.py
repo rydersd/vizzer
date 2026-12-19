@@ -19,7 +19,7 @@ from vizzer.cli import _make_serve_server, _read_graph, main
 from vizzer.config import Config, ConfigError
 from vizzer.review_contract import plan_fingerprint
 from vizzer.review_launch import launch, prune
-from vizzer.review_operations import ReviewOperationError
+from vizzer.review_operations import ReviewOperationError, group_alive
 
 
 APP = '''
@@ -138,6 +138,16 @@ def test_prune_skips_a_copy_with_a_live_holder(tmp_path, make_repo):
         Path(str(seen) + ".close").touch()
     _wait(lambda: prune(cfg, repo)["removed"] == [launch_id])
     assert _staged(repo) == []
+
+
+def test_a_closed_app_is_seen_as_closed_by_another_process(tmp_path, make_repo):
+    """The server that opened the app must not leave it looking alive to the CLI."""
+    repo, plan, _, seen = _project(tmp_path, make_repo)
+    opened = _launch(repo, plan)
+    group = json.loads((_staged(repo)[0] / "launch.json").read_text())["processGroups"][0]
+    assert opened["state"] == "open" and group_alive(group)
+    Path(f"{seen}.close").touch()
+    _wait(lambda: not group_alive(group))
 
 
 def test_a_handed_off_copy_stays_until_it_is_released(tmp_path, make_repo):
