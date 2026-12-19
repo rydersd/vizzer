@@ -27,6 +27,7 @@ history; downstream changes enter here only after comparison.
 | Owner answers from two branches merge by revision (from illtool-standalone) | [PR #47](https://github.com/rydersd/vizzer/pull/47) | [Story](stories/answer-ledger-merge.md) |
 | Opt-in autosync for a served checkout (from illtool-standalone) | [PR #47](https://github.com/rydersd/vizzer/pull/47) | [Story](stories/served-checkout-autosync.md) |
 | Right-click menu on the map, with the whole dependency chain (from illtool-standalone) | [PR #46](https://github.com/rydersd/vizzer/pull/46) | [Story](stories/map-node-menu.md) |
+| Testing plans on owner questions, as a checklist recorded with the answer (from illtool-standalone) | [PR #48](https://github.com/rydersd/vizzer/pull/48) | [Story](stories/intake-question-navigation.md) |
 
 ## Next work
 

@@ -8,7 +8,6 @@ the canonical question fingerprint so a stale page cannot answer revised prose.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from dataclasses import asdict
 import json
 import os
 from pathlib import Path
@@ -17,7 +16,7 @@ import tempfile
 
 from .model import (
     Graph, OwnerDecision, OwnerQuestion, owner_question_fingerprint,
-    owner_question_from_dict,
+    owner_question_from_dict, owner_question_to_dict, validate_plan_selection,
 )
 from .decision_journal import decision_is_journaled, unrecorded_story_notes
 
@@ -83,7 +82,7 @@ def _validate_answer(entry: object, previous_revision: int,
         "revision", "questionId", "question", "fingerprint", "answeredAt",
         "answeredBy", "kind", "optionId", "text",
     }
-    unknown = sorted(set(entry) - allowed - {"supersedes"})
+    unknown = sorted(set(entry) - allowed - {"supersedes", "includedCaseIds"})
     missing = sorted(allowed - set(entry))
     if unknown or missing:
         field = (unknown or missing)[0]
@@ -164,6 +163,10 @@ def _validate_answer(entry: object, previous_revision: int,
             )
     else:
         raise QuestionAnswerError("question answer kind must be option or freeform")
+    try:
+        validate_plan_selection(question, entry.get("includedCaseIds"))
+    except ValueError as exc:
+        raise QuestionAnswerError(str(exc)) from exc
     seen[identity] = revision
     return dict(entry)
 
@@ -244,7 +247,9 @@ def _decision(answer: dict, earlier: list[dict] | None = None) -> OwnerDecision:
             "revision": prior["revision"],
             "answeredAt": prior["answeredAt"],
             "answeredBy": prior["answeredBy"],
-            "choice": answer_choice_text(_decision(prior)),
+            "choice": answer_choice_text(_decision(prior)) + (
+                f" · cases: {', '.join(prior['includedCaseIds']) or 'none'}"
+                if "includedCaseIds" in prior else ""),
         }
         for prior in earlier or []
     ]
@@ -259,6 +264,7 @@ def _decision(answer: dict, earlier: list[dict] | None = None) -> OwnerDecision:
         text=answer["text"],
         supersedes=answer.get("supersedes"),
         superseded=superseded or None,
+        included_case_ids=answer.get("includedCaseIds"),
     )
 
 
@@ -404,6 +410,7 @@ def question_to_api(question: OwnerQuestion) -> dict:
         },
         "falsifier": question.falsifier,
         "evidence": list(question.evidence),
+        **({"testingPlan": question.testing_plan} if question.testing_plan else {}),
         "fingerprint": owner_question_fingerprint(question),
     }
 
@@ -421,6 +428,8 @@ def decision_to_api(decision: OwnerDecision) -> dict:
         **({"supersedes": decision.supersedes}
            if decision.supersedes is not None else {}),
         **({"superseded": decision.superseded} if decision.superseded else {}),
+        **({"includedCaseIds": decision.included_case_ids}
+           if decision.question.testing_plan else {}),
     }
 
 
@@ -516,7 +525,7 @@ def prepare_answers(graph: Graph, cfg, root: Path, answers: list[dict], *,
         if not isinstance(answer, dict):
             raise QuestionAnswerError("each answer must be a JSON object")
         required = {"questionId", "expectedFingerprint", "kind"}
-        allowed = required | {"optionId", "text", "supersedes"}
+        allowed = required | {"optionId", "text", "supersedes", "includedCaseIds"}
         missing = sorted(required - set(answer))
         unknown = sorted(set(answer) - allowed)
         if missing or unknown:
@@ -589,10 +598,15 @@ def prepare_answers(graph: Graph, cfg, root: Path, answers: list[dict], *,
             text = text.strip()
         else:
             raise QuestionAnswerError("answer kind must be option or freeform")
+        selected = answer.get("includedCaseIds")
+        try:
+            validate_plan_selection(question, selected)
+        except ValueError as exc:
+            raise QuestionAnswerError(str(exc)) from exc
         new_entries.append({
             "revision": ledger["revision"] + offset,
             "questionId": question.id,
-            "question": asdict(question),
+            "question": owner_question_to_dict(question),
             "fingerprint": fingerprint,
             "answeredAt": answered_at,
             "answeredBy": "owner",
@@ -600,6 +614,7 @@ def prepare_answers(graph: Graph, cfg, root: Path, answers: list[dict], *,
             "optionId": option_id,
             "text": text,
             **({"supersedes": supersedes} if supersedes is not None else {}),
+            **({"includedCaseIds": selected} if question.testing_plan else {}),
         })
     revision = ledger["revision"] + len(new_entries)
     updated = {
@@ -618,7 +633,9 @@ def prepare_answers(graph: Graph, cfg, root: Path, answers: list[dict], *,
 def append_answer(graph: Graph, cfg, root: Path, question_id: str, *,
                   expected_revision: int, expected_fingerprint: str,
                   kind: str, option_id: str | None = None,
-                  text: str | None = None) -> tuple[dict, OwnerDecision]:
+                  text: str | None = None,
+                  included_case_ids: list[str] | None = None,
+                  ) -> tuple[dict, OwnerDecision]:
     """Compatibility wrapper for one-answer callers."""
     ledger, decisions = append_answers(
         graph, cfg, root, [{
@@ -627,6 +644,7 @@ def append_answer(graph: Graph, cfg, root: Path, question_id: str, *,
             "kind": kind,
             "optionId": option_id,
             "text": text,
+            "includedCaseIds": included_case_ids,
         }], expected_revision=expected_revision,
     )
     return ledger, decisions[0]

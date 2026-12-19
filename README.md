@@ -522,6 +522,24 @@ complete records remain inspectable but do not pulse. `prefers-reduced-motion` i
 honored. Delivery, Activity, Structure, and Progress are independently switchable
 lenses.
 
+A question may also propose what to test. Its optional `testingPlan` is an ordered
+list of at most 100 cases, each with exactly `id`, `action` and `expected`, each a
+single line of text:
+
+```json
+"testingPlan": [
+  {"id": "multi-join", "action": "Join three selected paths.",
+   "expected": "One path remains; one Undo restores all three."}
+]
+```
+
+The served card shows the plan as a checklist, with every case checked at first.
+The owner unchecks what the plan should leave out, then answers as usual; the
+answer carries the checked ids as `includedCaseIds` (an empty list means none).
+Checking a case never chooses an answer, and it never records that a test ran or
+passed. Revising the plan clears an unsent choice while keeping any text the owner
+wrote; rewording the question around the same plan keeps the checked cases too.
+
 Question discovery is a repository-review responsibility, not a keyword heuristic:
 scan specs, plans, active work, and implementation evidence; read the surrounding
 contracts; distinguish decisions from operational blockers; research options before
