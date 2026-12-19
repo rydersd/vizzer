@@ -9,8 +9,8 @@ function openQuestionEditor(id,returnTarget){
   if(questionEditor)return;
   const q=(DATA.questions||[]).find(value=>value.id===id);
   if(!q||!questionContext)return;
-  const draft=questionDrafts.get(id)||{kind:'freeform',optionId:'',text:''};
-  draft.kind='freeform';draft.optionId='';questionDrafts.set(id,draft);
+  const draft=testingPlanDraft(q);
+  draft.kind='freeform';draft.optionId='';draft.planChanged=false;questionDrafts.set(id,draft);
   const panel=document.createElement('section');questionEditor=panel;
   panel.className='questioneditor';panel.setAttribute('aria-label','Edit owner direction');
   panel.innerHTML=`<header><button type="button" data-editor-back>← Back</button><h2>${esc(q.prompt)}</h2></header><div class="questioneditorbody"><label for="question-editor-text">Your suggestion · Markdown supported</label><textarea id="question-editor-text" maxlength="2000" spellcheck="true"></textarea><details><summary>Markdown preview</summary><div class="storymarkdown" data-editor-preview></div></details></div><footer><p class="editorhint" data-editor-status>Draft saved in this browser. Submit saves the complete question and answer to the project.</p><span data-editor-count></span><button type="button" data-editor-submit>Submit answer</button></footer>`;
@@ -30,7 +30,7 @@ function openQuestionEditor(id,returnTarget){
     sync();submitting=true;submit.disabled=true;back.disabled=true;text.readOnly=true;status.textContent='Saving answer…';
     try{
       const accepted=await recordQuestionAnswers([{dataset:{questionId:id}}],
-        [{questionId:id,expectedFingerprint:q.fingerprint,answer:{kind:'freeform',text:text.value.trim()}}],
+        [{questionId:id,expectedFingerprint:q.fingerprint,answer:draftAnswer(q,{...draft,text:text.value})}],
         {failure:'Answer could not be saved'});
       resize.disconnect();uncover();panel._markdownDispose?.();panel.remove();questionEditor=null;reconcileAcceptedDecisions(accepted.decisions,accepted.revision,{showFromTop:true,notes:accepted.notes});
     }catch(error){status.textContent=error.message||String(error);status.setAttribute('role','alert');submitting=false;back.disabled=false;text.readOnly=false;sync();text.focus();}
@@ -62,18 +62,28 @@ const questionNoteMarkup=id=>questionNotes.has(id)
 // a server restart. Drafts mirror to localStorage on every edit and clear only
 // when the answer is ACCEPTED by the server. Parked drafts persist the same
 // way (they rehydrate as live drafts, which restores the half-written thought).
+// Edited coverage, or words whose consent a changed plan withdrew, are owner
+// work even while no answer is chosen.
+const keepsDraft=d=>Boolean(d&&typeof d==='object'&&(d.kind||d.planEdited||d.planChanged));
+function hydrateQuestionDraft(d){
+  const draft={kind:String(d.kind||''),optionId:String(d.optionId||''),text:String(d.text||'')};
+  if(d.planFingerprint)Object.assign(draft,{planFingerprint:String(d.planFingerprint),
+    includedCaseIds:d.includedCaseIds,planEdited:Boolean(d.planEdited)});
+  if(d.planChanged)draft.planChanged=true;
+  return draft;
+}
 const QUESTION_DRAFT_STORE='vizzer-question-drafts:'+(DATA.root||location.origin);
 try{
   const stored=JSON.parse(localStorage.getItem(QUESTION_DRAFT_STORE)||'{}');
   for(const [id,d] of Object.entries(stored)){
-    if(d&&typeof d==='object'&&d.kind)questionDrafts.set(id,{kind:d.kind||'',optionId:d.optionId||'',text:d.text||''});
+    if(keepsDraft(d))questionDrafts.set(id,hydrateQuestionDraft(d));
   }
 }catch(e){/* storage unavailable: drafts stay in-tab only */}
 function persistQuestionDrafts(){
   try{
     const obj={};
-    for(const [id,d] of questionDrafts)if(d&&d.kind)obj[id]=d;
-    if(typeof parkedDrafts!=='undefined')for(const [id,d] of parkedDrafts)if(d&&d.kind&&!obj[id])obj[id]=d;
+    for(const [id,d] of questionDrafts)if(keepsDraft(d))obj[id]=d;
+    if(typeof parkedDrafts!=='undefined')for(const [id,d] of parkedDrafts)if(keepsDraft(d)&&!obj[id])obj[id]=d;
     localStorage.setItem(QUESTION_DRAFT_STORE,JSON.stringify(obj));
   }catch(e){}
 }
@@ -123,8 +133,37 @@ function storyDiscussionActions(n,questions){
     </div></div></div>`;
 }
 const questionToken=q=>'question-'+Math.max(0,(DATA.questions||[]).indexOf(q));
+// The draft for a question, matched to the plan on screen. A plan that was
+// added, revised or removed since the draft was made withdraws the chosen
+// answer (it approved other coverage) and keeps the owner's words.
+function testingPlanDraft(q){
+  const draft=questionDrafts.get(q.id)||{kind:'',optionId:'',text:''};
+  const cases=q.testingPlan||[], ids=draft.includedCaseIds;
+  const current=cases.length
+    ?draft.planFingerprint===q.fingerprint&&Array.isArray(ids)&&new Set(ids).size===ids.length&&ids.every(id=>cases.some(c=>c.id===id))
+    :!draft.planFingerprint;
+  if(current)return draft;
+  if(draft.kind||draft.planEdited||draft.text){draft.kind='';draft.optionId='';draft.planChanged=true;}
+  draft.planEdited=false;delete draft.includedCaseIds;delete draft.planFingerprint;
+  if(cases.length){draft.includedCaseIds=cases.map(c=>c.id);draft.planFingerprint=q.fingerprint;}
+  return draft;
+}
+// The answer a draft records, with the included cases when there is a plan.
+function draftAnswer(q,draft){
+  return {...(draft.kind==='option'?{kind:'option',optionId:draft.optionId}:{kind:'freeform',text:draft.text.trim()}),
+    ...(q.testingPlan?.length?{includedCaseIds:[...draft.includedCaseIds]}:{})};
+}
+// The cases ticked inside a card; nothing at all when it shows no plan.
+const checkedPlanCases=root=>root.querySelector('[data-plan-case]')
+  ?{includedCaseIds:[...root.querySelectorAll('[data-plan-case]')].filter(input=>input.checked).map(input=>input.value)}:{};
+function testingPlanMarkup(q,selected,disabled=true){
+  if(!q.testingPlan?.length)return '';
+  return `<section class="testingplan" aria-label="Testing plan"><strong>Testing plan</strong>
+    <p>Checked cases are included in the plan. This does not record that a test ran or passed.</p>
+    ${q.testingPlan.map(c=>`<label><input type="checkbox" data-plan-case value="${esc(c.id)}"${(selected||[]).includes(c.id)?' checked':''}${disabled?' disabled':''}><span>${esc(c.action)}<small>Expected: ${esc(c.expected)}</small></span></label>`).join('')}</section>`;
+}
 function questionCard(q){
-  const token=questionToken(q), draft=questionDrafts.get(q.id)||{kind:'',optionId:'',text:''};
+  const token=questionToken(q), draft=testingPlanDraft(q);
   const writable=Boolean(SERVED&&questionContext&&!questionError);
   const controlsDisabled=writable?'':' disabled';
   const options=q.options.map((option,index)=>{
@@ -137,6 +176,7 @@ function questionCard(q){
   const ready=(draft.kind==='option'&&draft.optionId)||(custom&&draft.text.trim());
   const status=!SERVED?'Read-only file · run vizzer serve to answer':questionError?esc(questionError):!questionContext?'Loading answer authority…':ready?'Selected · ready to answer':'Not answered';
   return `<form class="questioncard" data-question-id="${esc(q.id)}">${typeof questionStoryLinkMarkup==='function'?questionStoryLinkMarkup(q):''}<fieldset${controlsDisabled}><legend><strong>decision required · ${esc(q.owner)}</strong><h3>${esc(q.prompt)}</h3></legend>${questionNoteMarkup(q.id)}
+    ${draft.planChanged?'<p class="questionnote" role="alert">The testing plan changed. Review the current cases and choose your answer again.</p>':''}${testingPlanMarkup(q,draft.includedCaseIds,!writable)}
     <div class="questionoptions">${options}<div><input class="questionradio" type="radio" id="${customId}" name="${token}-answer" value="__freeform" data-question-custom ${custom?'checked':''}${controlsDisabled}>
       <label class="questionoption" for="${customId}"><b>Suggest something else</b><span>Record a different owner direction in your own words.</span></label></div></div>
     <div class="questioncustom" ${custom?'':'hidden'}><button type="button" data-question-edit>Edit in Markdown panel</button><label for="${token}-text">Your suggestion · Markdown supported</label><textarea id="${token}-text" maxlength="2000" data-question-text ${custom&&writable?'':'disabled'}>${esc(draft.text)}</textarea></div>
@@ -165,6 +205,7 @@ function reviseControlMarkup(decision,q){
   return `<details class="reviseanswer" data-revise-question="${esc(q.id)}" data-revise-revision="${esc(decision.revision||1)}" data-revise-fingerprint="${esc(decision.fingerprint||'')}"${draft?' open':''}>
     <summary>revise answer${(decision.superseded||[]).length?` · ${decision.superseded.length} superseded`:''}</summary>
     <div>${options}<br><label><input type="radio" name="${token}" value="__freeform"${shown.kind==='freeform'?' checked':''}> Suggest something else</label>
+    ${testingPlanMarkup(q,shown.includedCaseIds,false)}
     <textarea maxlength="2000" data-revise-text aria-label="Your corrected suggestion">${esc(draft?draft.text:decision.kind==='freeform'?decision.text||'':'')}</textarea>
     <button type="button" data-revise-submit>Record correction</button> <span class="revisestatus" aria-live="polite"></span></div></details>`;
 }
@@ -177,6 +218,7 @@ function decisionCard(decision){
     <div class="acceptedanswer">${decision.kind==='option'?'accepted option · '+esc(chosen||''):'<div class="storymarkdown">'+renderStoryMarkdown(chosen||'')+'</div>'}</div>
     ${supersededAnswersMarkup(decision)}
     ${questionNoteMarkup(q.id)}
+    ${testingPlanMarkup(q,decision.includedCaseIds)}
     <small>recorded ${esc(decision.answeredAt||'')} · decision r${esc(decision.revision||1)} · fingerprint <code>${esc((decision.fingerprint||'').slice(0,12))}</code></small>
     ${reviseControlMarkup(decision,q)}</div>`;
 }
@@ -189,7 +231,7 @@ function adoptCorrectedDecisions(decisions){
     const shown=(DATA.decisions||[]).find(same);
     if(shown&&shown.revision<decision.revision)Object.assign(shown,{revision:decision.revision,
       answeredAt:decision.answeredAt,answeredBy:decision.answeredBy,kind:decision.kind,
-      optionId:decision.optionId,text:decision.text,supersedes:decision.supersedes,
+      optionId:decision.optionId,text:decision.text,includedCaseIds:decision.includedCaseIds,supersedes:decision.supersedes,
       superseded:decision.superseded||[]});
     const held=questionContext?.decisions;
     const index=(held||[]).findIndex(same);
@@ -215,7 +257,8 @@ async function submitRevision(details){
       body:JSON.stringify({expectedRevision:questionContext.revision,
         expectedFingerprint:details.dataset.reviseFingerprint,
         supersedes:Number(details.dataset.reviseRevision),
-        answer:freeform?{kind:'freeform',text:text.trim()}:{kind:'option',optionId:picked.value}})});
+        answer:{...(freeform?{kind:'freeform',text:text.trim()}:{kind:'option',optionId:picked.value}),
+          ...checkedPlanCases(details)}})});
     const body=await response.json();
     if(!response.ok)return say(body.error||'The correction was not recorded.');
     questionContext.revision=body.revision;
@@ -228,7 +271,8 @@ async function submitRevision(details){
 function keepRevisionDraft(details){
   const picked=details.querySelector('input[type=radio]:checked')?.value||'';
   reviseDrafts.set(details.dataset.reviseQuestion,{kind:picked==='__freeform'?'freeform':picked?'option':'',
-    optionId:picked==='__freeform'?'':picked,text:details.querySelector('[data-revise-text]')?.value||''});
+    optionId:picked==='__freeform'?'':picked,text:details.querySelector('[data-revise-text]')?.value||'',
+    ...checkedPlanCases(details)});
 }
 if(typeof document!=='undefined'&&typeof document.addEventListener==='function'){
   document.addEventListener('click',event=>{
@@ -315,8 +359,9 @@ function bindQuestionControls(n){
   bindDiscussionControls(n,dossierFooter.querySelector('[data-story-actions]'));
   if(!forms.length||!queue)return;
   const draftFor=id=>{
-    if(!questionDrafts.has(id))questionDrafts.set(id,{kind:'',optionId:'',text:''});
-    return questionDrafts.get(id);
+    const draft=testingPlanDraft((DATA.questions||[]).find(value=>value.id===id)||{id});
+    questionDrafts.set(id,draft);
+    return draft;
   };
   const ready=draft=>(draft.kind==='option'&&Boolean(draft.optionId))||
     (draft.kind==='freeform'&&Boolean(draft.text.trim()));
@@ -336,18 +381,22 @@ function bindQuestionControls(n){
       syncQueue();
     };
     form.querySelectorAll('[data-question-option]').forEach(input=>input.addEventListener('change',()=>{
-      if(!input.checked)return;questionSubmissionError='';const draft=draftFor(id);draft.kind='option';draft.optionId=input.value;sync();
+      if(!input.checked)return;questionSubmissionError='';const draft=draftFor(id);draft.kind='option';draft.optionId=input.value;draft.planChanged=false;sync();
+    }));
+    // Coverage only: ticking a case never chooses the answer.
+    form.querySelectorAll('[data-plan-case]').forEach(input=>input.addEventListener('change',()=>{
+      questionSubmissionError='';const draft=draftFor(id);Object.assign(draft,checkedPlanCases(form));draft.planEdited=true;sync();
     }));
     form.querySelector('[data-question-custom]')?.addEventListener('change',event=>{
-      if(!event.currentTarget.checked)return;questionSubmissionError='';const draft=draftFor(id);draft.kind='freeform';draft.optionId='';sync();openQuestionEditor(id,form.querySelector('[data-question-text]').id);
+      if(!event.currentTarget.checked)return;questionSubmissionError='';const draft=draftFor(id);draft.kind='freeform';draft.optionId='';draft.planChanged=false;sync();openQuestionEditor(id,form.querySelector('[data-question-text]').id);
     });
     const text=form.querySelector('[data-question-text]');
     form.querySelector('[data-question-edit]')?.addEventListener('click',()=>openQuestionEditor(id,text.id));
     text?.addEventListener('click',()=>openQuestionEditor(id,text.id));
     text?.addEventListener('focus',()=>{
-      const custom=form.querySelector('[data-question-custom]');if(custom&&!custom.checked){questionSubmissionError='';custom.checked=true;const draft=draftFor(id);draft.kind='freeform';draft.optionId='';sync();}
+      const custom=form.querySelector('[data-question-custom]');if(custom&&!custom.checked){questionSubmissionError='';custom.checked=true;const draft=draftFor(id);draft.kind='freeform';draft.optionId='';draft.planChanged=false;sync();}
     });
-    text?.addEventListener('input',event=>{questionSubmissionError='';const draft=draftFor(id);draft.kind='freeform';draft.optionId='';draft.text=event.currentTarget.value;sync();});
+    text?.addEventListener('input',event=>{questionSubmissionError='';const draft=draftFor(id);draft.kind='freeform';draft.optionId='';draft.planChanged=false;draft.text=event.currentTarget.value;sync();});
     form.addEventListener('submit',event=>event.preventDefault());
     sync();
   });
@@ -373,9 +422,7 @@ function bindQuestionControls(n){
       const id=form.dataset.questionId;
       const q=(DATA.questions||[]).find(value=>value.id===id);
       const draft=draftFor(id);
-      return {questionId:id,expectedFingerprint:q.fingerprint,answer:draft.kind==='option'
-        ?{kind:'option',optionId:draft.optionId}
-        :{kind:'freeform',text:draft.text.trim()}};
+      return {questionId:id,expectedFingerprint:q.fingerprint,answer:draftAnswer(q,draft)};
     });
     if(answers.length!==forms.length||forms.some(form=>!ready(draftFor(form.dataset.questionId))))return;
     questionSubmissionPending=true;
@@ -461,9 +508,10 @@ async function readQuestionAuthority(){
 }
 const answerChoiceText=(questionId,answer)=>{
   const q=(DATA.questions||[]).find(value=>value.id===questionId);
-  return answer.kind==='option'
+  const choice=answer.kind==='option'
     ?q?.options?.find(option=>option.id===answer.optionId)?.label||answer.optionId||''
     :(answer.text||'').trim();
+  return q?.testingPlan?.length?`${choice} · cases: ${(answer.includedCaseIds||[]).join(', ')||'none'}`:choice;
 };
 // Pure: split the authority's decisions for the submitted answers. Only a
 // decision recorded AFTER expectedRevision counts (an older decision for the
@@ -488,7 +536,8 @@ function recordedAnswerResult(answers,expectedRevision,body){
     const submitted=answer.answer;
     const same=decision.fingerprint===answer.expectedFingerprint&&decision.kind===submitted.kind&&
       (submitted.kind==='option'?decision.optionId===submitted.optionId
-        :(decision.text||'').trim()===(submitted.text||'').trim());
+        :(decision.text||'').trim()===(submitted.text||'').trim())&&
+      JSON.stringify(decision.includedCaseIds||[])===JSON.stringify(submitted.includedCaseIds||[]);
     if(!same)notes.set(answer.questionId,
       `Answered in another window as “${answerChoiceText(answer.questionId,decision)}”. Your choice “${answerChoiceText(answer.questionId,submitted)}” was not recorded.`);
   }
@@ -568,7 +617,7 @@ function reconcileAcceptedDecisions(decisions,revision,{showFromTop=false,notes=
     node.oq=(node.oq||[]).filter(value=>value!==questionIndex);
     const accepted={...q,fingerprint:decision.fingerprint,revision:decision.revision,
       answeredAt:decision.answeredAt,answeredBy:decision.answeredBy,kind:decision.kind,
-      optionId:decision.optionId,text:decision.text,
+      optionId:decision.optionId,text:decision.text,includedCaseIds:decision.includedCaseIds,
       ...(decision.supersedes?{supersedes:decision.supersedes,superseded:decision.superseded||[]}:{})};
     const decisionIndex=DATA.decisions.push(accepted)-1;
     node.od=[...(node.od||[]),decisionIndex];
