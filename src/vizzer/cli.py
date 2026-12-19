@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from datetime import datetime, timezone
 import hashlib
 import http.server
@@ -1770,8 +1770,12 @@ def _prepare_developer_store(cfg: Config, graph: Graph, root: Path) -> None:
         print(f"refresh: warning: developer query cache unavailable: {exc}")
 
 
-def _refresh(root: Path) -> int:
+def _refresh(root: Path, guard=nullcontext) -> int:
     """Synchronize then render the graph built in this invocation.
+
+    Callers inside this process already hold the mutation lock. The command
+    line does not, so it passes ``guard`` for the one step that rewrites a
+    story: an answer being saved there must not be overwritten.
 
     Deliberately do not call ``_render``: it reads the last on-disk graph, so a
     failed sync could otherwise render stale state and falsely look current.
@@ -1780,7 +1784,9 @@ def _refresh(root: Path) -> int:
     if result is None:
         return 2
     cfg, graph, progress = result
-    if _journal_superseded_answers(cfg, graph, root):
+    with guard():
+        noted = _journal_superseded_answers(cfg, graph, root)
+    if noted:
         # A story gained a note: build again so the graph includes it.
         result = _build_fresh_graph(root, "refresh")
         if result is None:
@@ -2590,6 +2596,43 @@ def _configure(root: Path, args: argparse.Namespace) -> int:
         return 2
 
 
+def _install_answer_merge(root: Path) -> int:
+    from .answer_merge import install_merge
+    cfg = _load_config(root, "answers")
+    if cfg is None:
+        return 2
+    try:
+        line = install_merge(cfg, root)
+    except (QuestionAnswerError, OSError, UnicodeError,
+            ValueError, subprocess.SubprocessError) as exc:
+        print(f"answers: {exc}")
+        return 1
+    print(f"answers: Git merges the ledger by revision in this clone; commit .gitattributes ({line})")
+    return 0
+
+
+def _merge_answers(ours: Path, theirs: Path) -> int:
+    from .answer_merge import merge_files
+    try:
+        refused = merge_files(ours, theirs)
+    except OSError as exc:
+        refused = str(exc)
+    if refused:
+        print(f"answers: not merged: {refused}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _autosync(root: Path, dry_run: bool) -> int:
+    from .autosync import autosync
+    cfg = _load_config(root, "autosync")
+    if cfg is None:
+        return 2
+    status, message = autosync(cfg, root, lambda: _mutation_guard(root), dry_run=dry_run)
+    print(f"autosync: {message}")
+    return status
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="vizzer")
     subparsers = parser.add_subparsers(dest="command")
@@ -2633,12 +2676,30 @@ def _parser() -> argparse.ArgumentParser:
         help="re-read sources and regenerate all views from the newly built graph",
     )
     refresh.add_argument("--root", default=".")
-    refresh.set_defaults(handler=lambda args: _refresh(Path(args.root)))
+    refresh.set_defaults(handler=lambda args: _refresh(
+        Path(args.root), lambda: _mutation_guard(Path(args.root))))
 
     open_parser = subparsers.add_parser("open", help="open an item's canonical source file")
     open_parser.add_argument("item_id")
     open_parser.add_argument("--root", default=".")
     open_parser.set_defaults(handler=lambda args: _open_item(Path(args.root), args.item_id))
+
+    answers = subparsers.add_parser("answers", help="merge owner answers recorded on two branches")
+    answer_commands = answers.add_subparsers(dest="answers_command", required=True)
+    answers_install = answer_commands.add_parser(
+        "install-merge", help="have Git merge the answer ledger by revision in this clone")
+    answers_install.add_argument("--root", default=".")
+    answers_install.set_defaults(handler=lambda args: _install_answer_merge(Path(args.root)))
+    answers_merge = answer_commands.add_parser("merge", help="Git merge driver: write the union over OURS")
+    answers_merge.add_argument("ours", type=Path)
+    answers_merge.add_argument("theirs", type=Path)
+    answers_merge.set_defaults(handler=lambda args: _merge_answers(args.ours, args.theirs))
+
+    autosync_parser = subparsers.add_parser(
+        "autosync", help="merge the configured upstream branch into this checkout when it is safe")
+    autosync_parser.add_argument("--root", default=".")
+    autosync_parser.add_argument("--dry-run", action="store_true", help="fetch and check, but do not merge")
+    autosync_parser.set_defaults(handler=lambda args: _autosync(Path(args.root), args.dry_run))
 
     serve = subparsers.add_parser("serve", help="serve views on loopback with safe source opening")
     serve.add_argument("--root", default=".")
