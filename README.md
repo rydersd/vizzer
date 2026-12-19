@@ -252,6 +252,7 @@ The one file you edit. Keys and defaults:
 | `server.port` | `0` | Default loopback port for `serve`; set a distinct nonzero value per project for a bookmarkable URL. `--port` overrides it. |
 | `sources.spec_tree.glob` | `""` | Story-file glob; each `*` directory is a hierarchy level. |
 | `sources.spec_tree.levels` | `[]` | Names for those levels, e.g. `["capability", "epic"]`. |
+| `sources.spec_tree.cluster_level` | `""` | Level that forms the map's clusters, e.g. `"capability"` when a platform level sits above it. Same-named groups merge into one cluster; levels above it become filters. Empty clusters by the top level. |
 | `sources.spec_tree.item_kind` | `"story"` | Id prefix for items. |
 | `sources.spec_tree.dag_import` | `""` | Optional legacy DAG JSON to merge. |
 | `sources.spec_tree.foundation_index` | `""` | Optional Markdown index whose `Required foundation specs` table creates source-backed structural foundation contracts without turning support docs into delivery items. |

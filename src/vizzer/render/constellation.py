@@ -274,6 +274,39 @@ def _top_group(graph: Graph, group_id: str | None) -> tuple[str, str]:
     return top_tail, (imm.title if imm and (imm is not cur or imm.kind == "epic") else "")
 
 
+def _cluster_group(graph: Graph, group_id: str | None, cluster_level: str) -> tuple[str, str]:
+    """Return the configured cluster slug and its deterministic display title."""
+    if not cluster_level:
+        return _top_group(graph, group_id)[0], ""
+    by_id = {group.id: group for group in graph.groups}
+    current = by_id.get(group_id or "")
+    while current is not None:
+        if current.kind == cluster_level:
+            slug = current.id.rsplit("/", 1)[-1]
+            title = next(
+                group.title for group in sorted(graph.groups, key=lambda group: group.id)
+                if group.kind == cluster_level and group.id.rsplit("/", 1)[-1] == slug
+            )
+            return slug, title
+        current = by_id.get(current.parent or "")
+    return "", ""
+
+
+def _epic_group(graph: Graph, group_id: str | None, cluster_level: str) -> tuple[str, str]:
+    """The Story's epic: its nearest ``epic`` group, else its own group when
+    that group sits below the cluster level (projects without an epic level)."""
+    by_id = {group.id: group for group in graph.groups}
+    immediate = by_id.get(group_id or "")
+    current = immediate
+    while current is not None and current.kind != cluster_level:
+        if current.kind == "epic":
+            return current.id, current.title
+        current = by_id.get(current.parent or "")
+    if immediate is not None and current is not None and immediate is not current:
+        return immediate.id, immediate.title
+    return "", ""
+
+
 def _group_search_text(graph: Graph, group_id: str | None) -> str:
     """Return every authored id/title in an item's group ancestry."""
     by_id = {group.id: group for group in graph.groups}
@@ -554,6 +587,8 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
             for item_id in portfolio.get(lane, []):
                 portfolio_lane.setdefault(item_id, lane)
     nodes, idx = [], {}
+    cluster_level = cfg.get("sources.spec_tree.cluster_level", "")
+    cluster_titles: dict[str, str] = {}
     items = sorted(graph.items, key=lambda i: i.id)
     story_aliases, historical_question_ids, historical_questions, alias_warnings = \
         load_story_aliases(root, cfg, {item.id for item in items})
@@ -563,6 +598,11 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
             continue
         idx[it.id] = len(nodes)
         cap_tail, epic_title = _top_group(graph, it.group)
+        epic_key = ""
+        if cluster_level:
+            cap_tail, cluster_title = _cluster_group(graph, it.group, cluster_level)
+            cluster_titles.setdefault(cap_tail, cluster_title)
+            epic_key, epic_title = _epic_group(graph, it.group, cluster_level)
         raw_assessment = assessment_items.get(it.id, {}) \
             if isinstance(assessment_items, dict) else {}
         assessment = _assessment_profile(raw_assessment)
@@ -584,6 +624,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
             "g": _visual_group(cfg, it.status),
             "c": cap_tail,
             "e": epic_title[:40],
+            **({"ek": epic_key} if cluster_level else {}),
             "r": it.release or "",
             "role": it.role,
             "tags": list(it.tags),
@@ -872,7 +913,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     caps: dict[str, dict] = {}
     done = cfg.done_statuses()
     for it in (item for item in items if item.role == "delivery"):
-        cap_tail, _ = _top_group(graph, it.group)
+        cap_tail, _ = _cluster_group(graph, it.group, cluster_level)
         caps.setdefault(cap_tail, {"total": 0, "shipped": 0})
         caps[cap_tail]["total"] += 1
         if it.status in done:
@@ -966,12 +1007,20 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
         "planning": planning,
         "workstreams": graph.workstreams,
         "caps": caps,
-        "areas": cfg.areas(),
+        "areas": cfg.areas() or ([
+            {"id": level, "title": level.replace("-", " ").title(), "facet": level,
+             "values": sorted({value for item in items for value in item.facets.get(level, [])})}
+            for level in cfg.get("sources.spec_tree.levels", [])
+            [:cfg.get("sources.spec_tree.levels", []).index(cluster_level)]
+        ] if cluster_level else []),
         "sourceAreas": cfg.source_areas(),
         # deterministic "now": the newest activity in the graph, never wall clock
         "now": max((n["ts"] for n in nodes), default=0),
         "velocity": velocity_payload(velocity_summary(graph, cfg, root)),
     }
+    if cluster_level:
+        data["clusterTitles"] = cluster_titles
+        data["clusterLevel"] = cluster_level
     if cfg.get("radar.enabled", False):
         from .radar import summary
         data["radar"] = summary(root)

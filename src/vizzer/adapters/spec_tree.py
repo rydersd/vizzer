@@ -435,7 +435,7 @@ def _foundation_index_groups(root: Path, relpath: str,
 
 
 def _scan_file(path: Path, root: Path, pattern: str, levels: list[str],
-               item_kind: str, groups: dict[str, Group],
+               cluster_level: str, item_kind: str, groups: dict[str, Group],
                warnings: list[str], product_tags: set[str]) -> Item | None:
     rel = path.relative_to(root)
     relpath = rel.as_posix()
@@ -449,6 +449,17 @@ def _scan_file(path: Path, root: Path, pattern: str, levels: list[str],
     stem = path.stem
     title = _display_title(body) or stem
     group = _group_chain(root, rel, pattern, levels, groups, warnings)
+
+    cluster_facets = {}
+    if cluster_level:
+        pattern_parts = Path(pattern).as_posix().split("/")
+        rel_parts = rel.as_posix().split("/")
+        captures = [rel_parts[index] for index, part in enumerate(pattern_parts[:-1])
+                    if part == "*" and index < len(rel_parts) - 1]
+        cluster_index = levels.index(cluster_level)
+        cluster_facets = {
+            level: [slug] for level, slug in zip(levels[:cluster_index], captures)
+        }
 
     status = front.get("status")
     if not isinstance(status, str) or not status:
@@ -509,12 +520,14 @@ def _scan_file(path: Path, root: Path, pattern: str, levels: list[str],
         appetite=appetite,
         role="delivery",
         tags=tags,
+        # Level facets add to product facets of the same name, never replace them.
         facets={
             key: values for key, values in (
-                ("product", products),
-                ("capability", product_capabilities),
+                (name, list(own) + [value for value in cluster_facets.get(name, []) if value not in own])
+                for name, own in (("product", products), ("capability", product_capabilities))
             ) if values
-        },
+        } | {name: values for name, values in cluster_facets.items()
+             if name not in ("product", "capability")},
         flags=flags,
         source=source,
         completion=completion,
@@ -840,6 +853,7 @@ def scan(cfg, root: Path) -> ScanResult:
     root = Path(root)
     pattern = cfg.get("sources.spec_tree.glob", "")
     levels = list(cfg.get("sources.spec_tree.levels", []))
+    cluster_level = cfg.get("sources.spec_tree.cluster_level", "")
     item_kind = cfg.get("sources.spec_tree.item_kind", "story")
     product_tags = set(cfg.get("sources.spec_tree.product_tags", []))
     warnings = []
@@ -861,7 +875,7 @@ def scan(cfg, root: Path) -> ScanResult:
         for path in paths:
             if path.name.startswith("_") or not path.is_file():
                 continue
-            item = _scan_file(path, root, pattern, levels, item_kind,
+            item = _scan_file(path, root, pattern, levels, cluster_level, item_kind,
                               groups, warnings, product_tags)
             if item is not None:
                 items.append(item)

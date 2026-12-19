@@ -313,14 +313,20 @@ addEventListener('keydown',event=>{
   if(event.key!=='Escape'||event.defaultPrevented||document.getElementById('dossier').classList.contains('open'))return;
   if(exitClusterFocus()){event.preventDefault();syncFocusExitControl();}
 });
+// With a configured cluster level, a cluster is every group of that kind with
+// the cluster's slug (ipad/painting and shared/painting are both `painting`).
+const groupSlug=group=>group.id.split(':').pop().split('/').pop();
+const clusterLevelHeading=level=>{const t=level.replace(/-/g,' ');const p=/y$/.test(t)?t.slice(0,-1)+'ies':t+'s';return p.charAt(0).toUpperCase()+p.slice(1);};
 function renderCapabilityAccordions(){
-  const heading=document.createElement('h2');heading.className='railhead';heading.textContent=(DATA.groups||[]).some(group=>!group.parent&&group.kind==='platform')?'Platforms':'Capabilities';rail.appendChild(heading);
+  const heading=document.createElement('h2');heading.className='railhead';heading.textContent=DATA.clusterLevel?clusterLevelHeading(DATA.clusterLevel):(DATA.groups||[]).some(group=>!group.parent&&group.kind==='platform')?'Platforms':'Capabilities';rail.appendChild(heading);
   const groups=DATA.groups||[];
   const roots=new Map(groups.filter(group=>!group.parent).map(group=>[capTail(group.id),group]));
   const capOrder=(a,b)=>DATA.caps[b].total-DATA.caps[a].total||a.localeCompare(b);
   const orderedCaps=railCapabilityOrder([...caps].sort(capOrder),capOrder);
   orderedCaps.forEach((capability,index)=>{
-    const root=roots.get(capability),summaryMatches=node=>node.c===capability;
+    const clusterGroups=DATA.clusterLevel?groups.filter(group=>group.kind===DATA.clusterLevel&&groupSlug(group)===capability).sort((a,b)=>a.id.localeCompare(b.id)):[];
+    const root=DATA.clusterLevel?(clusterGroups.length===1?clusterGroups[0]:null):roots.get(capability),summaryMatches=node=>node.c===capability;
+    const clusterGroupIds=new Set(clusterGroups.map(group=>group.id));
     const summaryNodes=deliveryNodes.filter(summaryMatches);
     const summaryShipped=summaryNodes.filter(node=>node.g==='shipped').length;
     const summaryBugs=summaryNodes.filter(node=>node.st==='bug-gap').length;
@@ -328,7 +334,8 @@ function renderCapabilityAccordions(){
     details.open=capFocus===capability||railDisclosureOpen(`root:${root?.id||capability}`,!capFocus&&index===0);
     details.setAttribute('data-rail-id',`root:${root?.id||capability}`);
     railCapabilityDetails.set(capability,details);
-    const summary=document.createElement('summary');summary.innerHTML=meterMarkup(root?.title||capability.replace(/-/g,' ')||'Project',summaryNodes.length,summaryShipped,summaryBugs,'',foundationalGroup(root,summaryNodes),summaryNodes);
+    const clusterTitle=DATA.clusterTitles?.[capability]||root?.title||capability.replace(/-/g,' ')||'Project';
+    const summary=document.createElement('summary');summary.innerHTML=meterMarkup(clusterTitle,summaryNodes.length,summaryShipped,summaryBugs,'',foundationalGroup(root,summaryNodes),summaryNodes);
     summary.addEventListener('click',event=>{
       if(typeof questionEditor!=='undefined'&&questionEditor){event.preventDefault();return;}
       const area=planningAreaFor(capability);
@@ -336,7 +343,7 @@ function renderCapabilityAccordions(){
       else{enterClusterFocus(capability);if(root)openHierarchyDetails(root.id);}
     });
     details.appendChild(summary);
-    registerMeter(`capability:${capability}`,summary,root?.title||capability||'Project',summaryMatches,foundationalGroup(root,summaryNodes));
+    registerMeter(`capability:${capability}`,summary,clusterTitle,summaryMatches,foundationalGroup(root,summaryNodes));
     details.addEventListener('toggle',()=>saveRailDisclosure(details.getAttribute('data-rail-id'),details.open));
     const children=document.createElement('div');children.className='railcapabilitybody';
     const appendStoryLeaf=(container,node)=>{
@@ -350,7 +357,10 @@ function renderCapabilityAccordions(){
     const byKindThenTitle=(a,b)=>(kindOrder[a.kind]??9)-(kindOrder[b.kind]??9)||structuralTitle(a).localeCompare(structuralTitle(b));
     const childrenByParent=new Map();
     for(const group of groups){const siblings=childrenByParent.get(group.parent)||[];siblings.push(group);childrenByParent.set(group.parent,siblings);}
-    const renderGroup=(group,container,depth)=>{
+    // `label` names a cluster group by its parent when one cluster spans several
+    // parents, so two `Painting` rows read as `Shared` and `iPad`.
+    const renderGroup=(group,container,depth,label='')=>{
+      const title=label||structuralTitle(group);
       const matches=node=>nodeBelongsToGroup(node,group.id),nodes=deliveryNodes.filter(matches);
       if(!nodes.length)return;
       const childGroups=(childrenByParent.get(group.id)||[]).slice().sort(railGroupCompare(byKindThenTitle));
@@ -358,7 +368,7 @@ function renderCapabilityAccordions(){
       const hasChildren=childGroups.length>0||direct.length>0;
       if(!hasChildren){
         const shipped=nodes.filter(node=>node.g==='shipped').length,bugs=nodes.filter(node=>node.st==='bug-gap').length;
-        const button=meterButton(group.id,structuralTitle(group),matches,nodes.length,shipped,bugs,
+        const button=meterButton(group.id,title,matches,nodes.length,shipped,bugs,
           selected=>selectHierarchy(selected,capability,group.id),container,group.kind);
         button.classList.add('railgroup-leaf');railGroupRows.set(group.id,button);
         if(groupFocus===group.id){button.classList.add('on');button.setAttribute('aria-pressed','true');}
@@ -366,8 +376,8 @@ function renderCapabilityAccordions(){
       }
       const detailsGroup=document.createElement('details');detailsGroup.className='railgroup';detailsGroup.setAttribute('data-rail-id',`group:${group.id}`);
       detailsGroup.open=groupFocus===group.id||railDisclosureOpen(detailsGroup.getAttribute('data-rail-id'),false);
-      const summaryGroup=document.createElement('summary');summaryGroup.innerHTML=meterMarkup(structuralTitle(group),nodes.length,nodes.filter(node=>node.g==='shipped').length,nodes.filter(node=>node.st==='bug-gap').length,group.kind,foundationalGroup(group,nodes),nodes);
-      registerMeter(`group-summary:${group.id}`,summaryGroup,structuralTitle(group),matches,foundationalGroup(group,nodes));
+      const summaryGroup=document.createElement('summary');summaryGroup.innerHTML=meterMarkup(title,nodes.length,nodes.filter(node=>node.g==='shipped').length,nodes.filter(node=>node.st==='bug-gap').length,group.kind,foundationalGroup(group,nodes),nodes);
+      registerMeter(`group-summary:${group.id}`,summaryGroup,title,matches,foundationalGroup(group,nodes));
       summaryGroup.addEventListener('click',event=>{if(typeof questionEditor!=='undefined'&&questionEditor)event.preventDefault();else{enterClusterFocus(capability);openHierarchyDetails(group.id);}});
       detailsGroup.appendChild(summaryGroup);
       railGroupDetails.set(group.id,detailsGroup);railGroupRows.set(group.id,summaryGroup);
@@ -382,7 +392,10 @@ function renderCapabilityAccordions(){
       container.appendChild(detailsGroup);
     };
     for(const node of railSortStories(deliveryNodes.filter(node=>node.group===root?.id||(node.c===capability&&!node.group))))appendStoryLeaf(children,node);
-    (childrenByParent.get(root?.id)||[]).slice().sort(railGroupCompare(byKindThenTitle)).forEach(group=>renderGroup(group,children,1));
+    if(clusterGroups.length>1){
+      const byId=new Map(groups.map(group=>[group.id,group]));
+      for(const group of clusterGroups)renderGroup(group,children,1,structuralTitle(byId.get(group.parent)||group));
+    }else (childrenByParent.get(root?.id)||[]).slice().sort(railGroupCompare(byKindThenTitle)).forEach(group=>renderGroup(group,children,1));
     details.appendChild(children);rail.appendChild(details);
   });
 }
@@ -450,7 +463,9 @@ function renderRail(){
         applyViewState(d);
       });
     }
-    return;
+    // A configured cluster level turns the levels above it into areas; the
+    // cluster hierarchy still follows them rather than being replaced.
+    if(!DATA.clusterLevel)return;
   }
   renderCapabilityAccordions();
   railPriorityAfterRender();

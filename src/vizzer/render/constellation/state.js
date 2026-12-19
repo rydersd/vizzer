@@ -68,13 +68,13 @@ let sizeMode = 'time';
 // Lifecycle is the base; progress has its own durable-evidence lens.
 const lens = {delivery:true, activity:true, structure:true, progress:true};
 const reducedMotion = mediaQuery('(prefers-reduced-motion: reduce)').matches;
-const epicKey = n => n.c+'/'+(n.e||'');
-const layoutEpics = {};            // capability -> ordered epic names (non-empty only)
+const epicKey = n => n.c+'/'+(n.ek||n.e||'');
+const layoutEpics = {};            // capability -> ordered epic keys (epicKey; non-empty only)
 const layoutEpicTotals = {};       // epicKey -> story count
 for (const n of DATA.nodes){
   if(!n.e) continue;
   const key=epicKey(n);
-  if(!layoutEpicTotals[key]){ layoutEpicTotals[key]=0; (layoutEpics[n.c]=layoutEpics[n.c]||[]).push(n.e); }
+  if(!layoutEpicTotals[key]){ layoutEpicTotals[key]=0; (layoutEpics[n.c]=layoutEpics[n.c]||[]).push(key); }
   layoutEpicTotals[key]++;
 }
 for (const c in layoutEpics) layoutEpics[c].sort();
@@ -122,7 +122,7 @@ const LINKED_EPIC_ROOM=1/(1-EDGE_PULL/(EDGE_PULL+EPIC_PULL));
 const linkedEpicPairs=new Set();
 for (const [a,b] of DATA.edges){
   const na=DATA.nodes[a], nb=DATA.nodes[b];
-  if(na.c!==nb.c||!na.e||!nb.e||na.e===nb.e) continue;
+  if(na.c!==nb.c||!na.e||!nb.e||epicKey(na)===epicKey(nb)) continue;
   linkedEpicPairs.add(epicKey(na)+'|'+epicKey(nb)); linkedEpicPairs.add(epicKey(nb)+'|'+epicKey(na));
 }
 // Slot each capability's epics on its fibonacci sphere largest-first, each
@@ -130,7 +130,7 @@ for (const [a,b] of DATA.edges){
 // to the epics already placed, then take the smallest radius at which every
 // pair is EPIC_GAP mean-spreads apart. Deterministic: ties break on name.
 function sizeEpicSphere(c,spread,sigma){
-  const epics=(layoutEpics[c]||[]).slice().sort((a,b)=>spread[c+'/'+b]-spread[c+'/'+a]||a.localeCompare(b));
+  const epics=(layoutEpics[c]||[]).slice().sort((a,b)=>spread[b]-spread[a]||a.localeCompare(b));
   const count=epics.length, slotOf=new Map(), used=new Set();
   if(count<2){ epics.forEach((e,i)=>slotOf.set(e,i)); return {radius:0,slotOf}; }
   const unit=epics.map((_,i)=>fibonacciPoint(i,count,1));
@@ -139,17 +139,17 @@ function sizeEpicSphere(c,spread,sigma){
     let best=-1,bestScore=-1;
     for (let slot=0; slot<count; slot++){ if(used.has(slot)) continue;
       let score=Infinity;
-      for (const [other,otherSlot] of slotOf){ const ratio=chord(unit[slot],unit[otherSlot])/(spread[c+'/'+e]+spread[c+'/'+other]); if(ratio<score) score=ratio; }
+      for (const [other,otherSlot] of slotOf){ const ratio=chord(unit[slot],unit[otherSlot])/(spread[e]+spread[other]); if(ratio<score) score=ratio; }
       if(score>bestScore){ bestScore=score; best=slot; }
     }
     slotOf.set(e,best); used.add(best);
   }
   let radius=0;
   for (let a=0; a<count; a++) for (let b=a+1; b<count; b++){
-    const linked=linkedEpicPairs.has(c+'/'+epics[a]+'|'+c+'/'+epics[b]);
+    const linked=linkedEpicPairs.has(epics[a]+'|'+epics[b]);
     // A pair of tiny epics still gets the capability's typical spread of
     // room, so breathing space inside one capability reads as uniform.
-    const need=EPIC_GAP*Math.max(sigma,(spread[c+'/'+epics[a]]+spread[c+'/'+epics[b]])/2)*(linked?LINKED_EPIC_ROOM:1);
+    const need=EPIC_GAP*Math.max(sigma,(spread[epics[a]]+spread[epics[b]])/2)*(linked?LINKED_EPIC_ROOM:1);
     radius=Math.max(radius, need/chord(unit[slotOf.get(epics[a])],unit[slotOf.get(epics[b])]));
   }
   return {radius,slotOf};
@@ -220,7 +220,7 @@ function placeEpicAnchors(sized){
     const epics=layoutEpics[c]||[], {radius,slotOf}=sized[c];
     for (const e of epics){
       const q=fibonacciPoint(slotOf.get(e),epics.length,radius), cp=capPos[c];
-      epicAnchor[c+'/'+e]=[cp[0]+q[0],cp[1]+q[1],cp[2]+q[2]];
+      epicAnchor[e]=[cp[0]+q[0],cp[1]+q[1],cp[2]+q[2]];
     }
   }
 }

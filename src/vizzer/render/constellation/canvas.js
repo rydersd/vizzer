@@ -128,6 +128,7 @@ function hslRgb(h,s=.62,l=.57){
 
 const capabilityColor = c => hslRgb(((capColorIndex.get(c)??0)*137.508)%360);
 function capabilityTitle(c){
+  if(DATA.clusterTitles?.[c])return DATA.clusterTitles[c];
   const root=(DATA.groups||[]).find(group=>!group.parent&&group.id.split(':').pop()===c);
   return root?.title||String(c).replace(/-/g,' ');
 }

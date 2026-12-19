@@ -57,7 +57,7 @@ DEFAULTS = {
     "server": {"port": 0},
     "sources": {
         "spec_tree": {"enabled": False, "glob": "", "levels": [],
-                      "item_kind": "story", "dag_import": "",
+                      "item_kind": "story", "cluster_level": "", "dag_import": "",
                       "foundation_index": "",
                       "product_tags": []},
         "ledgers": {"enabled": False, "glob": "thoughts/ledgers/CONTINUITY_*.md"},
@@ -396,6 +396,15 @@ class Config:
             isinstance(value, str) and value for value in product_tags
         ):
             raise ConfigError("sources.spec_tree.product_tags must be non-empty strings")
+        levels = self.get("sources.spec_tree.levels", [])
+        cluster_level = self.get("sources.spec_tree.cluster_level", "")
+        if not isinstance(cluster_level, str):
+            raise ConfigError("sources.spec_tree.cluster_level must be a string")
+        if cluster_level and (not isinstance(levels, list) or cluster_level not in levels):
+            raise ConfigError(
+                f"sources.spec_tree.cluster_level {cluster_level!r} is not declared; "
+                f"declared levels: {', '.join(levels) or '(none)'}"
+            )
         conflict_path = self.get("sources.conflicts.path")
         if not isinstance(conflict_path, str) or not conflict_path.strip():
             raise ConfigError("sources.conflicts.path must be a non-empty string")
