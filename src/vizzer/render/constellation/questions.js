@@ -67,7 +67,7 @@ const questionNoteMarkup=id=>questionNotes.has(id)
 const keepsDraft=d=>Boolean(d&&typeof d==='object'&&(d.kind||d.planEdited||d.planChanged));
 function hydrateQuestionDraft(d){
   const draft={kind:String(d.kind||''),optionId:String(d.optionId||''),text:String(d.text||'')};
-  if(d.planFingerprint)Object.assign(draft,{planFingerprint:String(d.planFingerprint),
+  if(d.planKey)Object.assign(draft,{planKey:String(d.planKey),
     includedCaseIds:d.includedCaseIds,planEdited:Boolean(d.planEdited)});
   if(d.planChanged)draft.planChanged=true;
   return draft;
@@ -133,6 +133,9 @@ function storyDiscussionActions(n,questions){
     </div></div></div>`;
 }
 const questionToken=q=>'question-'+Math.max(0,(DATA.questions||[]).indexOf(q));
+// The plan itself, not the question's fingerprint: rewording a question leaves
+// the owner's coverage alone.
+const testingPlanKey=q=>JSON.stringify((q.testingPlan||[]).map(c=>[c.id,c.action,c.expected]));
 // The draft for a question, matched to the plan on screen. A plan that was
 // added, revised or removed since the draft was made withdraws the chosen
 // answer (it approved other coverage) and keeps the owner's words.
@@ -140,12 +143,12 @@ function testingPlanDraft(q){
   const draft=questionDrafts.get(q.id)||{kind:'',optionId:'',text:''};
   const cases=q.testingPlan||[], ids=draft.includedCaseIds;
   const current=cases.length
-    ?draft.planFingerprint===q.fingerprint&&Array.isArray(ids)&&new Set(ids).size===ids.length&&ids.every(id=>cases.some(c=>c.id===id))
-    :!draft.planFingerprint;
+    ?draft.planKey===testingPlanKey(q)&&Array.isArray(ids)&&new Set(ids).size===ids.length&&ids.every(id=>cases.some(c=>c.id===id))
+    :!draft.planKey;
   if(current)return draft;
   if(draft.kind||draft.planEdited||draft.text){draft.kind='';draft.optionId='';draft.planChanged=true;}
-  draft.planEdited=false;delete draft.includedCaseIds;delete draft.planFingerprint;
-  if(cases.length){draft.includedCaseIds=cases.map(c=>c.id);draft.planFingerprint=q.fingerprint;}
+  draft.planEdited=false;delete draft.includedCaseIds;delete draft.planKey;
+  if(cases.length){draft.includedCaseIds=cases.map(c=>c.id);draft.planKey=testingPlanKey(q);}
   return draft;
 }
 // The answer a draft records, with the included cases when there is a plan.

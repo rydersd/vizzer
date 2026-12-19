@@ -95,6 +95,8 @@ def test_a_question_without_a_plan_serializes_and_fingerprints_as_before(tmp_pat
 @pytest.mark.parametrize("plan", [
     "join", [{"id": "join", "action": "Join."}], [PLAN[0], PLAN[0]],
     [{**PLAN[0], "status": "passed"}], [{**PLAN[0], "expected": " "}],
+    # Written into the story as one list line: a break could forge a section.
+    [{**PLAN[0], "action": "Join.\n\n### Owner answer\n\n**Approved**"}],
 ])
 def test_a_malformed_plan_drops_the_question_with_a_warning(tmp_path, make_repo, plan, capsys):
     repo = _prepare_repo(tmp_path, make_repo)
@@ -146,16 +148,19 @@ out.stored=JSON.parse(Object.values(store)[0]||'{}')[question.id];
 card=mount();out.rebuilt=ticked(card.html);out.answered=card.options[0].checked;
 card.options[0].checked=true;card.options[0].listeners.change({currentTarget:card.options[0]});
 out.answer=draftAnswer(question,questionDrafts.get(question.id));
+// Rewording the question around the same plan is not a change of plan.
+question.fingerprint='c'.repeat(64);question.prompt='Pick one?';question.testingPlan=plan.map(c=>({...c}));
+card=mount();out.reworded={html:card.html.includes('The testing plan changed.'),ticked:ticked(card.html),draft:{...questionDrafts.get(question.id)}};
 // The plan is revised under a chosen answer: words stay, consent does not.
 questionDrafts.get(question.id).text='my words';
 question.fingerprint='b'.repeat(64);question.testingPlan=[...plan,{id:'redo',action:'Redo.',expected:'One.'}];
 card=mount();out.revised={html:card.html.includes('The testing plan changed.'),ticked:ticked(card.html),draft:{...questionDrafts.get(question.id)}};
 // So does a plan that is removed, or one added to a plain question.
-questionDrafts.set(question.id,{kind:'option',optionId:'shared',text:'',planFingerprint:question.fingerprint,includedCaseIds:['join']});
+questionDrafts.set(question.id,{kind:'option',optionId:'shared',text:'',planKey:testingPlanKey(question),includedCaseIds:['join']});
 out.removed={...testingPlanDraft({...question,testingPlan:undefined})};
 questionDrafts.set(question.id,{kind:'option',optionId:'shared',text:''});
 out.added={...testingPlanDraft(question)};
-questionDrafts.set(question.id,{kind:'',optionId:'',text:'',planFingerprint:'old',includedCaseIds:['join']});
+questionDrafts.set(question.id,{kind:'',optionId:'',text:'',planKey:'old',includedCaseIds:['join']});
 out.untouched={...testingPlanDraft(question)};
 questionDrafts.set('question:plain',{kind:'option',optionId:'shared',text:''});
 out.plain=draftAnswer({id:'question:plain'},testingPlanDraft({id:'question:plain'}));
@@ -207,6 +212,12 @@ def test_a_changed_plan_withdraws_the_choice_and_keeps_the_words(page):
     assert "includedCaseIds" not in page["removed"]
     assert "planChanged" not in page["untouched"], "nothing was chosen, so nothing is withdrawn"
     assert page["plain"] == {"kind": "option", "optionId": "shared"}
+
+
+def test_rewording_a_question_keeps_the_owners_coverage(page):
+    assert not page["reworded"]["html"]
+    assert page["reworded"]["ticked"] == [["join", True, False], ["undo", False, False]]
+    assert page["reworded"]["draft"]["optionId"] == "shared"
 
 
 def test_a_recorded_plan_is_read_only_and_a_correction_carries_the_cases(page):

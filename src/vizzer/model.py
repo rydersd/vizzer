@@ -435,6 +435,9 @@ def owner_question_from_dict(data: dict) -> OwnerQuestion:
         if not all(isinstance(v, str) and v.strip() and len(v) <= 2000
                    for v in case.values()):
             raise ValueError("testing plan case text must contain 1..2000 characters")
+        # Each case is written into the story as one Markdown list line.
+        if not all(v.splitlines() == [v] for v in case.values()):
+            raise ValueError("testing plan case text must be a single line")
         if case["id"] in case_ids:
             raise ValueError("testing plan case ids must be unique")
         case_ids.add(case["id"])
