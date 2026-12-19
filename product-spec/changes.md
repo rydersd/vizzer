@@ -24,7 +24,7 @@ history; downstream changes enter here only after comparison.
 | Owner answers can be corrected, and answers to retired questions stay in the journal (from illtool-standalone) | [PR #45](https://github.com/rydersd/vizzer/pull/45) | [Story](stories/owner-answer-corrections.md) |
 | One Theme selector with Matrix and Orange themes (from illtool-standalone) | [PR #45](https://github.com/rydersd/vizzer/pull/45) | [Story](stories/constellation-named-themes.md) |
 | Story list ranks, multi-select and push to top (from illtool-standalone) | [PR #45](https://github.com/rydersd/vizzer/pull/45) | [Story](stories/story-list-priority.md) |
-| Right-click menu on the map, with the whole dependency chain (from illtool-standalone) | [PR #PRNUM](https://github.com/rydersd/vizzer/pull/PRNUM) | [Story](stories/map-node-menu.md) |
+| Right-click menu on the map, with the whole dependency chain (from illtool-standalone) | [PR #46](https://github.com/rydersd/vizzer/pull/46) | [Story](stories/map-node-menu.md) |
 
 ## Next work
 
