@@ -1,6 +1,6 @@
 # Project chooses its cluster level
 
-> Status: specced
+> Status: shipped
 > Deps: []
 > Release: R1
 > Tags: constellation, configuration, layout
@@ -40,7 +40,18 @@ release-expectations concept still being shaped.
 
 ## Named tests
 
-- (planned) `tests/test_cluster_level.py::test_default_clusters_by_top_level_unchanged`
-- (planned) `tests/test_cluster_level.py::test_capability_level_merges_same_name_across_platforms`
-- (planned) `tests/test_cluster_level.py::test_levels_above_cluster_become_a_filterable_facet`
-- (planned) `tests/test_cluster_level.py::test_undeclared_cluster_level_is_refused_with_named_level`
+- `tests/test_cluster_level.py::test_default_clusters_by_top_level_unchanged`
+- `tests/test_cluster_level.py::test_capability_level_merges_same_name_across_platforms`
+- `tests/test_cluster_level.py::test_levels_above_cluster_become_a_filterable_facet`
+- `tests/test_cluster_level.py::test_undeclared_cluster_level_is_refused_with_named_level`
+- `tests/test_cluster_level.py::test_merged_cluster_layout_keeps_same_named_epics_apart`
+- `tests/test_cluster_level.py::test_merged_cluster_rail_lists_each_platform_and_its_stories`
+
+## Validation — 2026-12-19
+
+All six pass; the first four were committed first and three failed against
+main (the unchanged-default one passes there by design). The layout and rail
+tests run the rendered page in Node and each failed on a real defect before
+its fix. illdraw's spec rendered with `cluster_level = "capability"` gives 12
+clusters and a Platform area. To use it, illdraw needs this engine version
+plus `cluster_level = "capability"` under `[sources.spec_tree]`.
