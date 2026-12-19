@@ -18,6 +18,16 @@ SOURCE_AREA_ROLES = {"delivery", "knowledge", "planning", "evidence", "operation
 SOURCE_AREA_ADAPTERS = {
     "spec_tree", "loose_docs", "ledgers", "todos", "conflicts", "none",
 }
+REVIEW_OPERATION_ACTIONS = {"launch", "check"}
+REVIEW_OPERATION_FIELDS = {
+    "adapter", "operation", "action", "argv", "fixture_input", "liveness",
+    "build_identity", "timeout_seconds",
+}
+_REVIEW_ID_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,79}")
+_REVIEW_INPUT_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,79}")
+_REVIEW_PLACEHOLDER_RE = re.compile(
+    r"\{(?:fixture|brief|launch|inputs\.([A-Za-z][A-Za-z0-9_-]{0,79}))\}"
+)
 
 
 class ConfigError(Exception):
@@ -141,7 +151,13 @@ DEFAULTS = {
         "runs_dir": "vizzer/reviews/runs",
         "evidence_dir": "vizzer/reviews/evidence",
         "adapters_path": "vizzer/reviews/adapters.json",
+        # Off: Vizzer never starts a program for a review. On: it may start the
+        # programs declared in [[review_operation]], and nothing else.
+        "run_operations": False,
+        "staging_dir": "vizzer/reviews/staging",
+        "build_branches": [],
     },
+    "review_operation": [],
     "perspectives": {
         "enabled": False,
         "register_path": "",
@@ -235,6 +251,10 @@ def _strip_comment(line: str) -> str:
     return "".join(out)
 
 
+# A quoted string; a backslash keeps the quote after it inside the string.
+_QUOTED = r'"(?:\\.|[^"\\])*"'
+
+
 def _parse_value(raw: str, n: int):
     raw = raw.strip()
     if raw in ("true", "false"):
@@ -250,8 +270,10 @@ def _parse_value(raw: str, n: int):
         if not inner:
             return []
         out = []
-        for part in (p.strip() for p in inner.split(",") if p.strip()):
-            if not (part.startswith('"') and part.endswith('"')):
+        # A comma inside quotes belongs to the string (a command argument may hold one).
+        parts = re.findall(rf'(?:{_QUOTED}|[^,])+', inner)
+        for part in (p.strip() for p in parts if p.strip()):
+            if not re.fullmatch(_QUOTED, part):
                 raise ConfigError(f"line {n}: arrays may contain only strings")
             out.append(part[1:-1])
         return out
@@ -501,7 +523,7 @@ class Config:
         if not isinstance(self.get("reviews.enabled"), bool):
             raise ConfigError("reviews.enabled must be true or false")
         review_paths = []
-        for field in ("plans_dir", "runs_dir", "evidence_dir"):
+        for field in ("plans_dir", "runs_dir", "evidence_dir", "staging_dir"):
             value = self.get(f"reviews.{field}")
             if not isinstance(value, str) or not value.strip():
                 raise ConfigError(f"reviews.{field} must be a non-empty string")
@@ -514,7 +536,7 @@ class Config:
             for second in review_paths[index + 1:]:
                 if first == second or first in second.parents or second in first.parents:
                     raise ConfigError(
-                        "review plan, run, and evidence directories must not overlap"
+                        "review plan, run, evidence, and staging directories must not overlap"
                     )
         adapters_path = self.get("reviews.adapters_path")
         if not isinstance(adapters_path, str):
@@ -524,6 +546,7 @@ class Config:
             if (relative == Path(".") or relative.is_absolute()
                     or ".." in relative.parts):
                 raise ConfigError("reviews.adapters_path must stay inside the project")
+        self._validate_review_operations()
         if not isinstance(self.get("perspectives.enabled"), bool):
             raise ConfigError("perspectives.enabled must be true or false")
         for section, field in (
@@ -603,6 +626,86 @@ class Config:
         if not isinstance(groups, list):
             return []
         return [dict(group) for group in groups if isinstance(group, dict)]
+
+    def _validate_review_operations(self) -> None:
+        """Check the programs a project allows Vizzer to start for a review."""
+        if not isinstance(self.get("reviews.run_operations"), bool):
+            raise ConfigError("reviews.run_operations must be true or false")
+        branches = self.get("reviews.build_branches")
+        if not isinstance(branches, list) or not all(
+            isinstance(value, str) and value.strip() for value in branches
+        ):
+            raise ConfigError("reviews.build_branches must be an array of branch names")
+        seen: set[tuple[str, str]] = set()
+        for index, declared in enumerate(self.data.get("review_operation", []), 1):
+            subject = f"review operation #{index}"
+            if not isinstance(declared, dict):
+                raise ConfigError(f"{subject} must be a table")
+            unknown = sorted(set(declared) - REVIEW_OPERATION_FIELDS)
+            if unknown:
+                raise ConfigError(f"{subject} has an unknown field: {unknown[0]}")
+            for field in ("adapter", "operation"):
+                value = declared.get(field)
+                if not isinstance(value, str) or not _REVIEW_ID_RE.fullmatch(value):
+                    raise ConfigError(f"{subject} {field} must be a safe lowercase id")
+            key = (declared["adapter"], declared["operation"])
+            if key in seen:
+                raise ConfigError(f"duplicate review operation {key[0]}/{key[1]}")
+            seen.add(key)
+            if declared.get("action") not in REVIEW_OPERATION_ACTIONS:
+                raise ConfigError(
+                    f"{subject} action must be one of {sorted(REVIEW_OPERATION_ACTIONS)}"
+                )
+            fixture_input = declared.get("fixture_input", "")
+            if not isinstance(fixture_input, str) or (
+                fixture_input and not _REVIEW_INPUT_RE.fullmatch(fixture_input)
+            ):
+                raise ConfigError(f"{subject} fixture_input must be an input name")
+            for field in ("argv", "liveness", "build_identity"):
+                argv = declared.get(field, [])
+                if not isinstance(argv, list) or not all(
+                    isinstance(value, str) and value and "\0" not in value for value in argv
+                ):
+                    raise ConfigError(f"{subject} {field} must be an array of arguments")
+                if field == "argv" and not argv:
+                    raise ConfigError(f"{subject} argv must name a program")
+                if argv and "{" in argv[0]:
+                    raise ConfigError(f"{subject} {field} must start with a fixed program")
+                for value in argv:
+                    match = _REVIEW_PLACEHOLDER_RE.fullmatch(value)
+                    if match is None:
+                        if "{" in value or "}" in value:
+                            raise ConfigError(
+                                f"{subject} {field} argument {value!r} is not a "
+                                "supported whole-argument placeholder"
+                            )
+                        continue
+                    if field == "build_identity":
+                        raise ConfigError(f"{subject} build_identity takes no placeholders")
+                    if value == "{fixture}" and not fixture_input:
+                        raise ConfigError(f"{subject} uses {{fixture}} without fixture_input")
+                    if fixture_input and match.group(1) == fixture_input:
+                        raise ConfigError(
+                            f"{subject} may not pass the original fixture; use {{fixture}}"
+                        )
+            timeout = declared.get("timeout_seconds", 120)
+            if (isinstance(timeout, bool) or not isinstance(timeout, int)
+                    or not 1 <= timeout <= 3600):
+                raise ConfigError(f"{subject} timeout_seconds must be from 1 through 3600")
+            if (branches and declared["action"] == "launch"
+                    and not declared.get("build_identity")):
+                raise ConfigError(
+                    f"{subject} needs build_identity because reviews.build_branches is set"
+                )
+
+    def review_operations(self) -> dict[tuple[str, str], dict]:
+        """Declared programs by (adapter, operation); empty while switched off."""
+        if self.get("reviews.run_operations", False) is not True:
+            return {}
+        return {
+            (declared["adapter"], declared["operation"]): declared
+            for declared in self.data.get("review_operation", [])
+        }
 
     def areas(self) -> list[dict]:
         return [

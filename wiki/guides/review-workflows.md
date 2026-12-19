@@ -108,8 +108,98 @@ Core validates contracts and preserves records. Optional adapters own side effec
 When the review service loads a plan with adapter operations, it also loads the schema-1 registry
 at `reviews.adapters_path`. The registry declares adapter ids, supported modes, operation ids, and
 required/optional JSON input names. It deliberately cannot contain `argv`, shell, credentials, or
-an executable implementation. The actual browser/local/HTTP harness remains a host integration;
-the registry prevents a plan from quietly inventing operations or smuggling extra inputs into it.
+an executable implementation. The registry prevents a plan from quietly inventing operations or
+smuggling extra inputs into it. What actually runs is either your own harness or a program declared
+in `vizzer.toml`, described next.
+
+## Opening the app and checking first
+
+Vizzer starts no program for a review unless the project turns that on and lists the programs:
+
+```toml
+[reviews]
+enabled = true
+run_operations = true
+staging_dir = "vizzer/reviews/staging"
+build_branches = ["main"]
+
+[[review_operation]]
+adapter = "desktop"
+operation = "open-document"
+action = "launch"
+argv = ["tools/open-for-review", "{fixture}", "{brief}"]
+fixture_input = "document"
+liveness = ["tools/is-open", "{fixture}"]
+build_identity = ["tools/build-identity"]
+
+[[review_operation]]
+adapter = "desktop"
+operation = "check-document"
+action = "check"
+argv = ["tools/check-document"]
+fixture_input = "document"
+timeout_seconds = 120
+```
+
+**Trust.** The programs run as you, from the project root, with no shell. Turning on
+`run_operations` means trusting this checkout's `vizzer.toml` as much as you trust its code. A plan
+can only name a declared operation and fill a whole argument reserved as `{inputs.<name>}`. Values
+that start with `-` are refused. The other placeholders are `{fixture}`, `{brief}` and `{launch}`.
+
+**Opening a step.** A step whose operation has a `launch` program shows **Open for review** in the
+served Reviews view. Vizzer copies the fixture named by `fixture_input` into a new folder under
+`staging_dir`, writes `brief.json` beside it (title, setup, Definition of Done, steps and build),
+and starts the program. The original is only read. The button reports **Opened** while the program is running. If the
+program finishes at once, as one that hands the document to a running app does, it says **Sent to
+the app**, because Vizzer cannot see what that app did. Otherwise it says why nothing opened.
+
+Name every document a step uses with `fixture_input`. Other inputs reach the program as plain values.
+Vizzer refuses one that names the row's original fixture or a project folder holding it, but it cannot tell what else a value means
+to your program.
+
+**Which build.** `build_identity` prints `{"id": …, "branch": …, "reason": …}`; `reason` is optional.
+With `build_branches` set, a build from another branch opens only if it records a reason. A
+pre-check records its evidence whatever the branch.
+
+**When a copy is removed.** Vizzer clears old copies before each launch and check, or when you run
+`python3 vizzer/engine review prune`. It keeps a copy while the program it started is running, or
+while `liveness` says the copy is open (exit 0 is open, 1 is closed, anything else is unknown). If
+a program hands the copy to an app that was already running and there is no `liveness`, Vizzer cannot
+see it close. The copy then stays until you run `review prune --release <launch id>`. Vizzer never
+closes the app. If the computer reuses a closed program's process number, the copy looks held even
+to `--release`; delete that folder by hand.
+
+**Checking first.** An agent can run a row's `check` programs before the owner looks:
+
+```console
+python3 vizzer/engine review preverify --plan account-review --row save-name
+```
+
+Each program receives one JSON object on standard input: `instruction`, `expected`, `inputs` (with
+the fixture input pointing at the copy), `evidenceDir` and `evidenceRequirements`, plus ids. It
+prints one JSON object:
+
+```json
+{
+  "schema": 1,
+  "outcome": "pass",
+  "observation": "The saved name is still there.",
+  "evidence": [{
+    "requirementId": "done-state",
+    "file": "done.png",
+    "caption": "Account settings after reload",
+    "redaction": "not-needed"
+  }]
+}
+```
+
+`outcome` is `pass`, `fail` or `blocked`. Steps run in order on the same copy and stop at the first
+one that does not pass. A step with no check program is recorded as skipped, and missing required
+evidence blocks the run, so a gap never becomes a pass. The result is an ordinary agent run; the
+owner still repeats the steps and records their own verdict. The command exits 0 for a pass, 1 for
+any other verdict, 2 when refused and 3 when the ledger changed meanwhile.
+
+These features need macOS or Linux.
 
 ## Project service and owner loop
 
@@ -154,5 +244,5 @@ prose and the dossier/layer detail text but leaves chips and pills fixed. The le
 keyboard- and pointer-resizable separator; both preferences are session-scoped per project view.
 
 The IllTool fork's `.illtool` packages, Application Support paths, LaunchServices commands, Preview
-annotation flow, XCUITest selectors, and screenshot queue remain host adapters. They are useful
-evidence for the interface, not defaults in upstream Vizzer.
+annotation flow, XCUITest selectors, and screenshot queue are not upstream defaults. A project with
+needs like these declares its own programs in `[[review_operation]]`.

@@ -16,6 +16,7 @@ from pathlib import Path, PurePosixPath
 
 from .config import Config
 from .review_adapters import load_adapter_registry, validate_plan_adapters
+from .review_operations import declared_operation
 from .review_contract import (
     ReviewContractError,
     append_run,
@@ -291,8 +292,14 @@ def review_state(cfg: Config, root: Path) -> dict:
                 item["id"]: item["kind"] for item in row["evidenceRequirements"]
             }
             latest = _latest_by_actor(ledger["events"], row["id"])
+            launchable = []
+            for step in row["steps"]:
+                declared = declared_operation(cfg, step)
+                if declared is not None and declared["action"] == "launch":
+                    launchable.append(step["id"])
             rows.append({
                 **row,
+                **({"launchSteps": launchable} if launchable else {}),
                 "latest": {
                     kind: _event_to_api(
                         plan["id"], event, requirements, root, paths,

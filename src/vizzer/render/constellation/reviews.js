@@ -1,6 +1,6 @@
 // ---- repeatable agent-to-owner acceptance ----
 let reviewContext=null,reviewError='';
-const reviewDrafts=new Map();
+const reviewDrafts=new Map(),reviewReceipts=new Map();
 const reviewKey=(planId,rowId)=>`${planId}/${rowId}`;
 const reviewStatus=event=>event?`${event.verdict} · ${event.actor.kind} · ${event.recordedAt}`:'not run';
 function reviewEvidence(event){
@@ -31,8 +31,25 @@ function reviewOwnerForm(plan,row){
     <p>Repeat the authored steps. This records a separate owner event; it does not edit or replace the agent run.</p>
     <div class="reviewsteps">${row.steps.map((step,index)=>reviewOutcomeSelect(plan,row,step,index)).join('')}</div>
     <label class="reviewnotefield"><span>Review note (optional)</span><textarea maxlength="2000" rows="2" placeholder="What differed, failed, or convinced you?">${esc(draft.note||'')}</textarea></label>
-    <div class="reviewactions"><button type="submit">Record owner validation</button><output aria-live="polite"></output></div>
+    <div class="reviewactions"><button type="submit">Record owner validation</button><output aria-live="polite"${reviewReceipts.has(reviewKey(plan.id,row.id))?' class="saved"':''}>${esc(reviewReceipts.get(reviewKey(plan.id,row.id))||'')}</output></div>
   </form>`;
+}
+function reviewLaunch(plan,row,step){
+  if(!SERVED||!row.launchSteps?.includes(step.id))return '';
+  return `<span class="reviewlaunch"><button type="button" data-launch-plan="${esc(plan.id)}" data-launch-row="${esc(row.id)}" data-launch-step="${esc(step.id)}">Open for review</button><output aria-live="polite"></output></span>`;
+}
+async function openForReview(button){
+  const plan=reviewContext?.plans?.find(item=>item.id===button.dataset.launchPlan),output=button.nextElementSibling;
+  if(!plan)return;
+  button.disabled=true;output.className='';output.textContent='Opening a copy…';
+  try{
+    const response=await fetch('/api/reviews/launch',{method:'POST',headers:{'Content-Type':'application/json','X-Vizzer-CSRF':reviewContext.csrfToken},body:JSON.stringify({planId:plan.id,rowId:button.dataset.launchRow,stepId:button.dataset.launchStep,planFingerprint:plan.fingerprint})});
+    const body=await response.json();
+    if(!response.ok)throw new Error(body.error||'the app did not open');
+    output.className='saved';
+    output.textContent=`${body.state==='open'?'Opened':'Sent to the app'}${body.copy?`${body.state==='open'?' a copy':''}: ${body.copy}`:''}${body.build?` · build ${body.build.id} from ${body.build.branch}${body.build.reason?` (${body.build.reason})`:''}`:''}`;
+  }catch(error){output.textContent=`Not opened: ${error.message||String(error)}`;}
+  finally{button.disabled=false;}
 }
 function reviewRow(plan,row){
   const agent=row.latest?.agent,owner=row.latest?.owner;
@@ -42,7 +59,7 @@ function reviewRow(plan,row){
   return `<details class="reviewrow" open><summary><span><b>${esc(row.title)}</b><small>${esc(row.source.itemId)} · ${row.runCount} recorded run${row.runCount===1?'':'s'}</small></span><span class="reviewverdict ${esc(summaryVerdict)}">${esc(summary)}</span></summary>
     ${row.description?`<p>${esc(row.description)}</p>`:''}${row.setup?`<p><b>Setup ·</b> ${esc(row.setup)}</p>`:''}
     <section class="reviewdod"><h4>Definition of Done</h4><ul>${row.definitionOfDone.map(value=>`<li>${esc(value)}</li>`).join('')}</ul></section>
-    <section class="reviewinstructions"><h4>Repeatable steps</h4><ol>${row.steps.map(step=>`<li><b>${esc(step.instruction)}</b><small>Expected · ${esc(step.expected)}</small><em>${esc(step.mode)}</em></li>`).join('')}</ol></section>
+    <section class="reviewinstructions"><h4>Repeatable steps</h4><ol>${row.steps.map(step=>`<li><b>${esc(step.instruction)}</b><small>Expected · ${esc(step.expected)}</small><em>${esc(step.mode)}</em>${reviewLaunch(plan,row,step)}</li>`).join('')}</ol></section>
     <div class="reviewruns">${reviewRun(agent,'Agent run')}${reviewRun(owner,'Latest owner run')}</div>
     ${SERVED?(agent?reviewOwnerForm(plan,row):'<p class="reviewawaiting">Owner validation opens after an agent records this row.</p>'):''}
   </details>`;
@@ -73,6 +90,7 @@ function reviewVerdict(outcomes){
   return 'pass';
 }
 function bindReviewView(){
+  viewPanel.querySelectorAll('[data-launch-step]').forEach(button=>button.onclick=()=>openForReview(button));
   viewPanel.querySelectorAll('.reviewowner').forEach(form=>{
     const plan=reviewContext?.plans?.find(item=>item.id===form.dataset.reviewPlan);
     const row=plan?.rows?.find(item=>item.id===form.dataset.reviewRow);
@@ -84,6 +102,7 @@ function bindReviewView(){
     form.onsubmit=async event=>{
       event.preventDefault();
       const output=form.querySelector('output');
+      reviewReceipts.delete(key);output.className='';
       const outcomes=row.steps.map(step=>draft.outcomes[step.id]||'');
       if(outcomes.some(value=>!value)){output.textContent='Choose an outcome for every step.';return;}
       const now=new Date(),eventId=`owner-${now.getTime().toString(36)}-${Math.random().toString(36).slice(2,10)}`;
@@ -95,8 +114,8 @@ function bindReviewView(){
         const response=await fetch('/api/reviews/runs',{method:'POST',headers:{'Content-Type':'application/json','X-Vizzer-CSRF':reviewContext.csrfToken},body:JSON.stringify({expectedRevision:plan.revision,event:reviewEvent})});
         const body=await response.json();
         if(!response.ok)throw new Error(body.error||'owner validation failed');
-        reviewDrafts.delete(key);await loadReviewContext();
-      }catch(error){output.textContent=error.message||String(error);}
+        reviewDrafts.delete(key);reviewReceipts.set(key,`Recorded as revision ${body.revision}`);await loadReviewContext();
+      }catch(error){output.textContent=`Not saved: ${error.message||String(error)}`;}
     };
   });
 }

@@ -73,6 +73,8 @@ from .question_answers import (
 )
 from .question_aging import overdue_warning_lines, question_ages
 from .review_contract import ReviewContractError
+from .review_launch import prune
+from .review_preverify import preverify
 from .review_service import (
     ReviewServiceError, append_review_event, load_review_plans, review_state,
 )
@@ -2530,6 +2532,16 @@ def _reviews(root: Path, args: argparse.Namespace) -> int:
         if args.review_action == "show":
             print(json.dumps(review_state(cfg, root), indent=2))
             return 0
+        if args.review_action == "prune":
+            print(json.dumps(prune(cfg, root, release=args.release), indent=2))
+            return 0
+        if args.review_action == "preverify":
+            recorded = preverify(
+                cfg, root, plan_id=args.plan, row_id=args.row, actor_id=args.agent,
+                guard=lambda: _mutation_guard(root),
+            )
+            print(json.dumps(recorded, indent=2))
+            return 0 if recorded["event"]["verdict"] == "pass" else 1
         event = _read_request_file(args.file, "review event")
         actor = event.get("actor")
         if not isinstance(actor, dict) or actor.get("kind") != "agent":
@@ -2867,6 +2879,24 @@ def _parser() -> argparse.ArgumentParser:
     review_record.add_argument("--file", required=True)
     review_record.add_argument("--expected-revision", type=int, required=True)
     review_record.set_defaults(handler=lambda args: _reviews(Path(args.root), args))
+
+    review_preverify = review_subparsers.add_parser(
+        "preverify", help="run a row's declared check programs and record an agent run"
+    )
+    review_preverify.add_argument("--root", default=".")
+    review_preverify.add_argument("--plan", required=True)
+    review_preverify.add_argument("--row", required=True)
+    review_preverify.add_argument("--agent", default="preverify", help="agent name to record")
+    review_preverify.set_defaults(handler=lambda args: _reviews(Path(args.root), args))
+    review_prune = review_subparsers.add_parser(
+        "prune", help="remove staged review copies that nothing is using"
+    )
+    review_prune.add_argument("--root", default=".")
+    review_prune.add_argument(
+        "--release", default="", metavar="LAUNCH_ID",
+        help="also remove this copy, which you know is closed",
+    )
+    review_prune.set_defaults(handler=lambda args: _reviews(Path(args.root), args))
 
     configure = subparsers.add_parser(
         "configure", help="grill project source roles and write vizzer.toml"

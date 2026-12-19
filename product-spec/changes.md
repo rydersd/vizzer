@@ -28,6 +28,7 @@ history; downstream changes enter here only after comparison.
 | Opt-in autosync for a served checkout (from illtool-standalone) | [PR #47](https://github.com/rydersd/vizzer/pull/47) | [Story](stories/served-checkout-autosync.md) |
 | Right-click menu on the map, with the whole dependency chain (from illtool-standalone) | [PR #46](https://github.com/rydersd/vizzer/pull/46) | [Story](stories/map-node-menu.md) |
 | Testing plans on owner questions, as a checklist recorded with the answer (from illtool-standalone) | [PR #48](https://github.com/rydersd/vizzer/pull/48) | [Story](stories/intake-question-navigation.md) |
+| Open a review step in the project's app, and check it first, through declared programs (from illtool-standalone) | [PR #49](https://github.com/rydersd/vizzer/pull/49) | [Story](stories/intake-review-launch.md) |
 
 ## Next work
 

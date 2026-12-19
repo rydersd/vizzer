@@ -23,6 +23,7 @@ from .developer_views import (
 )
 from .model import Graph
 from .review_contract import ReviewContractError
+from .review_launch import launch
 from .review_service import (
     ReviewServiceError, append_review_event, resolve_evidence, review_state,
 )
@@ -88,8 +89,30 @@ class ReviewHttpExtension:
             ctx.send_bytes(200, payload, media_type)
         return True
 
+    def _launch(self, ctx: ServeRequestContext) -> None:
+        """Open the declared app for one authored step, on a staged copy."""
+        try:
+            body = ctx.read_json("review launch")
+            required = {"planId", "rowId", "stepId", "planFingerprint"}
+            wrong = sorted(required ^ set(body))
+            if wrong:
+                raise ReviewServiceError(
+                    f"review launch request has unknown or missing field: {wrong[0]}"
+                )
+            opened = launch(
+                ctx.cfg, ctx.root, plan_id=body["planId"], row_id=body["rowId"],
+                step_id=body["stepId"], fingerprint=body["planFingerprint"],
+            )
+        except (ReviewContractError, ValueError) as exc:
+            status = 409 if "reload the page" in str(exc) else 400
+            ctx.send_json(status, {"error": str(exc)})
+        except OSError as exc:
+            ctx.send_json(500, {"error": f"could not open the review copy: {exc}"})
+        else:
+            ctx.send_json(200, opened)
+
     def post(self, ctx: ServeRequestContext, parsed: SplitResult) -> bool:
-        if parsed.path != "/api/reviews/runs" or parsed.query:
+        if parsed.path not in {"/api/reviews/runs", "/api/reviews/launch"} or parsed.query:
             return False
         if not ctx.current_engine():
             return True
@@ -98,6 +121,9 @@ class ReviewHttpExtension:
             return True
         if not ctx.cfg.get("reviews.enabled", False):
             ctx.send_json(404, {"error": "reviews are disabled"})
+            return True
+        if parsed.path == "/api/reviews/launch":
+            self._launch(ctx)
             return True
         try:
             body = ctx.read_json("review run")

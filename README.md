@@ -315,6 +315,9 @@ The one file you edit. Keys and defaults:
 | `reviews.runs_dir` | `"vizzer/reviews/runs"` | Append-only CAS ledger per plan fingerprint; revised plans start a new epoch without rewriting history. |
 | `reviews.evidence_dir` | `"vizzer/reviews/evidence"` | Required containment root for evidence attached through the review service. |
 | `reviews.adapters_path` | `"vizzer/reviews/adapters.json"` | Optional trusted declaration of symbolic adapter modes, operations, and exact JSON input names. |
+| `reviews.run_operations` | `false` | Let Vizzer start the programs declared in `[[review_operation]]` tables to open or check a review step. Enabling it trusts this checkout's `vizzer.toml`. |
+| `reviews.staging_dir` | `"vizzer/reviews/staging"` | Where each launch or check gets its own copy of a fixture; ignored by Git. |
+| `reviews.build_branches` | `[]` | When set, an app opens for review only if its build came from one of these branches or records a reason. |
 | `developer_flow.enabled` | `false` | Generate the optional precompiled 2D developer-object graph. No Node, React, CDN, or extra Python dependency is required at runtime. |
 | `developer_flow.materialization_cap` | `1200` | Maximum rich cards returned/mounted for one focused slice (100–5000); larger graphs use bounded served queries and disclose omissions. |
 | `developer_flow.direction` | `"RIGHT"` | Initial deterministic ELK layout direction: `RIGHT` or `DOWN`. |
@@ -673,6 +676,11 @@ captured evidence, and owner repetition as separate claims. Agents append only a
 the agent's pass. Visual rows require structurally valid screenshot evidence, but Vizzer does not
 pretend that a screenshot proves acceptance. See [Repeatable review workflows](wiki/guides/review-workflows.md)
 for plan, adapter-registry, evidence, CLI, and security contracts.
+
+A project can also declare the programs that open its app or check a step. The owner then gets an
+**Open for review** button that opens a copy of the fixture, never the original, and an agent can run
+`vizzer review preverify` first. Both are off by default; the
+[same guide](wiki/guides/review-workflows.md#opening-the-app-and-checking-first) shows the configuration.
 
 The title bar's 14/18/22-point A control changes sidebar and dossier reading text without inflating
 chips. The left rail is pointer- and keyboard-resizable. Both settings are session-scoped so a
