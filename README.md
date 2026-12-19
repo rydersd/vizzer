@@ -754,6 +754,12 @@ conflicting merge is undone. It never stashes, resets or pushes. `serve` waits t
 save an answer until the merge is done. The repository's Git hooks do not run for
 this merge, because one that runs Vizzer would wait for it forever.
 
+Give it a checkout that only Vizzer and your scheduler change. Git offers no way
+to hold the branch or the files still between the checks and the merge. If another
+program switches branches in that instant, autosync reports it and prints the
+command that undoes the merge. If one creates an ignored file that upstream also
+adds in that instant, Git can overwrite it.
+
 Exit status is `0` when current or merged, `1` when a person is needed and `2`
 when it is off, misconfigured or on a system without Unix file locks (Windows).
 The reason for a `1`, with the commit to merge by hand, stays in

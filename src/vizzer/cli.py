@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from datetime import datetime, timezone
 import hashlib
 import http.server
@@ -1770,8 +1770,12 @@ def _prepare_developer_store(cfg: Config, graph: Graph, root: Path) -> None:
         print(f"refresh: warning: developer query cache unavailable: {exc}")
 
 
-def _refresh(root: Path) -> int:
+def _refresh(root: Path, guard=nullcontext) -> int:
     """Synchronize then render the graph built in this invocation.
+
+    Callers inside this process already hold the mutation lock. The command
+    line does not, so it passes ``guard`` for the one step that rewrites a
+    story: an answer being saved there must not be overwritten.
 
     Deliberately do not call ``_render``: it reads the last on-disk graph, so a
     failed sync could otherwise render stale state and falsely look current.
@@ -1780,7 +1784,9 @@ def _refresh(root: Path) -> int:
     if result is None:
         return 2
     cfg, graph, progress = result
-    if _journal_superseded_answers(cfg, graph, root):
+    with guard():
+        noted = _journal_superseded_answers(cfg, graph, root)
+    if noted:
         # A story gained a note: build again so the graph includes it.
         result = _build_fresh_graph(root, "refresh")
         if result is None:
@@ -2670,7 +2676,8 @@ def _parser() -> argparse.ArgumentParser:
         help="re-read sources and regenerate all views from the newly built graph",
     )
     refresh.add_argument("--root", default=".")
-    refresh.set_defaults(handler=lambda args: _refresh(Path(args.root)))
+    refresh.set_defaults(handler=lambda args: _refresh(
+        Path(args.root), lambda: _mutation_guard(Path(args.root))))
 
     open_parser = subparsers.add_parser("open", help="open an item's canonical source file")
     open_parser.add_argument("item_id")

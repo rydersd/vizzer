@@ -28,6 +28,10 @@ class Blocked(Exception):
     """This run stopped before changing the checkout, or undid what it began."""
 
 
+class Misconfigured(Exception):
+    """A setting is wrong; no amount of merging by hand would help."""
+
+
 class _Checkout:
     def __init__(self, root: Path):
         self.root = root
@@ -102,23 +106,31 @@ def _settings(cfg) -> tuple[str, str, str]:
     values = tuple(cfg.get(f"autosync.{name}", "") for name in ("remote", "branch", "checkout_branch"))
     for name, value in zip(("remote", "branch", "checkout_branch"), values):
         if not isinstance(value, str) or not _NAME.match(value):
-            raise Blocked(f"autosync.{name} must name a Git {'remote' if name == 'remote' else 'branch'}")
+            raise Misconfigured(f"autosync.{name} must name a Git {'remote' if name == 'remote' else 'branch'}")
     return values
 
 
-def _merge(git: _Checkout, remote: str, branch: str, target: str, old: str) -> None:
+def _merge(git: _Checkout, remote: str, branch: str, target: str, old: str, expected: str) -> None:
     # A configured autostash would move local edits aside, so it is refused here.
     # Hooks are skipped: one that runs Vizzer would wait for the lock held now.
+    # Git honours --no-overwrite-ignore only when it fast-forwards.
     try:
         failure = None
         result = git.run("-c", "merge.autoStash=false", "-c", f"core.hooksPath={os.devnull}",
-                         "merge", "--no-edit",
+                         "merge", "--no-edit", "--no-overwrite-ignore",
                          "-m", f"Merge {remote}/{branch}", target, timeout=300)
         if result.returncode:
             failure = _reason(result)
     except Blocked as exc:
         failure = str(exc)
     if failure is None:
+        # Git cannot be told which branch to merge into, and another program may
+        # switch branches at any moment. Say so rather than report success.
+        current = _branch(git)
+        if current != expected:
+            raise Blocked(f"the checkout switched to {current or 'a detached HEAD'} during the merge, "
+                          f"so {target[:12]} may have been merged there and not into {expected}; "
+                          f"if it was, undo it there with: git reset --keep {old[:12]}")
         return
     if git.git_path("MERGE_HEAD").exists():
         git.run("merge", "--abort")
@@ -139,9 +151,13 @@ def _refresh(root: Path) -> None:
         raise Blocked(f"merged, but the views were not rebuilt: {_reason(result)}")
 
 
+def _branch(git: _Checkout) -> str:
+    """The branch checked out now; empty on a detached HEAD."""
+    return os.fsdecode(git.run("symbolic-ref", "--short", "-q", "HEAD").stdout).strip()
+
+
 def _check_idle(git: _Checkout, expected: str) -> None:
-    head = git.run("symbolic-ref", "--short", "-q", "HEAD")
-    current = os.fsdecode(head.stdout).strip()
+    current = _branch(git)
     if current != expected:
         raise Blocked(f"the checkout is on {current or 'a detached HEAD'}, not {expected}")
     for marker in _IN_PROGRESS:
@@ -153,8 +169,9 @@ def _by_hand(target: str) -> str:
     return f"; to settle it by hand: git merge {target[:12]}"
 
 
-def _synchronize(git: _Checkout, cfg, root: Path, guard, refresh_owed: Path, dry_run: bool) -> str:
-    remote, branch, expected = _settings(cfg)
+def _synchronize(git: _Checkout, settings: tuple[str, str, str], root: Path, guard,
+                 refresh_owed: Path, dry_run: bool) -> str:
+    remote, branch, expected = settings
     _check_idle(git, expected)
     fetched = git.run("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60",
                       "fetch", "-q", "--no-tags", remote,
@@ -176,14 +193,14 @@ def _synchronize(git: _Checkout, cfg, root: Path, guard, refresh_owed: Path, dry
             already_owed = refresh_owed.exists()
             refresh_owed.touch()
             try:
-                _merge(git, remote, branch, target, old)
+                _merge(git, remote, branch, target, old, expected)
             except Blocked:
                 if not already_owed:
                     refresh_owed.unlink()
                 raise
     if current and (dry_run or not refresh_owed.exists()):
         return f"up to date at {old[:9]}"
-    _refresh(root)  # Takes the guard itself.
+    _refresh(root)  # Takes the guard itself while it writes to a story.
     refresh_owed.unlink()
     if current:
         return f"up to date at {old[:9]}; views rebuilt"
@@ -228,6 +245,10 @@ def autosync(cfg, root: Path, guard, *, dry_run: bool = False) -> tuple[int, str
         return 2, "off; set autosync.enabled in vizzer/vizzer.toml"
     if fcntl is None:
         return 2, "needs a platform with Unix file locks"
+    try:
+        settings = _settings(cfg)
+    except Misconfigured as exc:
+        return 2, str(exc)
     root = root.resolve()
     try:
         # Git lists some paths from the top of the work tree and others from
@@ -242,7 +263,7 @@ def autosync(cfg, root: Path, guard, *, dry_run: bool = False) -> tuple[int, str
         if not held:
             return 0, "skipped: another run is in progress"
         try:
-            message = _synchronize(git, cfg, root, guard, owed, dry_run)
+            message = _synchronize(git, settings, root, guard, owed, dry_run)
         except Blocked as exc:
             if not dry_run:
                 blocked.write_text(f"{exc}\n", encoding="utf-8")

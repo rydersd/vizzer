@@ -160,6 +160,54 @@ def test_a_branch_switched_during_the_fetch_is_not_merged(checkouts, capsys):
     assert not (served / "new.md").exists()
 
 
+def test_a_branch_switched_after_the_checks_is_reported(checkouts, monkeypatch, capsys):
+    served, other = checkouts
+    publish(other, "new.md", "new\n")
+    git(served, "branch", "elsewhere")
+    check = autosync_module._check_local_work
+
+    def check_then_switch(*args):
+        check(*args)
+        git(served, "symbolic-ref", "HEAD", "refs/heads/elsewhere")
+
+    monkeypatch.setattr(autosync_module, "_check_local_work", check_then_switch)
+    before = git(served, "rev-parse", "live")
+    assert sync(served) == 1
+    said = capsys.readouterr().out
+    assert "elsewhere" in said and f"git reset --keep {before[:12]}" in said
+    assert "elsewhere" in (served / ".git/vizzer-autosync.blocked").read_text()
+
+
+def test_a_command_line_refresh_writes_story_notes_under_the_lock(checkouts, monkeypatch):
+    served, _ = checkouts
+    entered = []
+
+    def note(*_args):
+        def other_writer():
+            with cli._mutation_guard(served):
+                entered.append("writer")
+        writer = threading.Thread(target=other_writer, daemon=True)
+        writer.start()
+        writer.join(0.5)
+        entered.append("note")
+        return []
+
+    monkeypatch.setattr(cli, "_journal_superseded_answers", note)
+    assert cli.main(["refresh", "--root", str(served)]) == 0
+    assert entered[0] == "note", "an answer could be saved while a story was rewritten"
+
+
+@pytest.mark.parametrize("setting", ['remote = "--upload-pack=x"', 'branch = ""', 'checkout_branch = ""'])
+def test_a_wrong_setting_is_a_configuration_error_not_a_blocked_merge(checkouts, capsys, setting):
+    served, _ = checkouts
+    (served / "vizzer/vizzer.toml").write_text(
+        "[autosync]\nenabled = true\n" + ("" if "checkout" in setting else 'checkout_branch = "live"\n')
+        + setting + "\n")
+    assert sync(served) == 2
+    assert f"autosync.{setting.split()[0]}" in capsys.readouterr().out
+    assert not (served / ".git/vizzer-autosync.blocked").exists()
+
+
 @pytest.mark.parametrize("value", ['"false"', "1"])
 def test_only_a_real_true_enables_it(checkouts, capsys, value):
     served, other = checkouts
