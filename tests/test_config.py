@@ -55,6 +55,13 @@ def test_hash_inside_string_is_not_comment():
     assert parse_toml_subset('k = "a#b"')["k"] == "a#b"
 
 
+def test_comma_inside_an_array_string_is_kept():
+    parsed = parse_toml_subset('k = ["-c", "import os, sys", "a,b",]')
+    assert parsed["k"] == ["-c", "import os, sys", "a,b"]
+    with pytest.raises(ConfigError):
+        parse_toml_subset('k = ["a", b]')
+
+
 def test_deep_merge():
     out = deep_merge({"a": {"x": 1, "y": 1}, "l": [1]}, {"a": {"y": 2}, "l": [2]})
     assert out == {"a": {"x": 1, "y": 2}, "l": [2]}

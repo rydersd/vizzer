@@ -522,6 +522,9 @@ plans_dir = "vizzer/reviews/plans"
 runs_dir = "vizzer/reviews/runs"
 evidence_dir = "vizzer/reviews/evidence"
 adapters_path = "vizzer/reviews/adapters.json"
+# Let Vizzer start the programs declared in [[review_operation]] tables.
+run_operations = false
+staging_dir = "vizzer/reviews/staging"
 
 [perspectives]
 # Read-only lane, risk, capability, decision-aging, and awaiting-owner views.
