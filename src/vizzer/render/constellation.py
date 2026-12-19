@@ -344,6 +344,7 @@ def _question_payload(entry, node_index: int) -> dict:
         },
         "falsifier": entry.falsifier,
         "evidence": list(entry.evidence),
+        **({"testingPlan": entry.testing_plan} if entry.testing_plan else {}),
     }
 
 
@@ -358,6 +359,7 @@ def _question_search_text(entry) -> str:
         entry.recommendation.rationale,
         entry.falsifier,
         *entry.evidence,
+        *(value for case in entry.testing_plan for value in case.values()),
     ))
 def _test_review_packets(workstreams: object, node_indexes: dict[str, int]) -> list[dict]:
     """Project explicit test-review discussions onto their owning Stories.
@@ -846,6 +848,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
             "text": entry.text,
             **({"supersedes": entry.supersedes} if entry.supersedes is not None else {}),
             **({"superseded": entry.superseded} if entry.superseded else {}),
+            **({"includedCaseIds": entry.included_case_ids} if question.testing_plan else {}),
         })
         decisions.append(serialized)
         nodes[node_index].setdefault("od", []).append(decision_index)

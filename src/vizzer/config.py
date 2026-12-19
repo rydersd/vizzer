@@ -124,6 +124,10 @@ DEFAULTS = {
         "age_budget_hours": 72,
         "age_budget_hard_fail": False,
     },
+    # One explicit `autosync` run merges remote/branch into this checkout, and
+    # only while it sits on checkout_branch. The host schedules the runs.
+    "autosync": {"enabled": False, "remote": "origin", "branch": "main",
+                 "checkout_branch": ""},
     # Provider lanes select which future agent session should discuss a Story.
     "discussions": {"queue_path": "vizzer/discussion-queue.json"},
     # codex-sequence-2026-08-08: optional live-work lens, isolated from priority.

@@ -431,6 +431,7 @@ def load_active_work(graph: Graph, cfg: Config, root: Path) -> list[str]:
                 },
                 "falsifier": raw.get("falsifier"),
                 "evidence": raw.get("evidence"),
+                "testing_plan": raw.get("testingPlan", []),
             })
         except ValueError as exc:
             warnings.append(f"{label} {exc} (question dropped)")

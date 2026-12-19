@@ -497,6 +497,14 @@ answers_path = "vizzer/question-answers.json"
 age_budget_hours = 72
 age_budget_hard_fail = false
 
+# `vizzer autosync` merges remote/branch into this checkout while it is on
+# checkout_branch and nothing local is at risk. A host scheduler runs it.
+[autosync]
+enabled = false
+remote = "origin"
+branch = "main"
+checkout_branch = ""
+
 # Provider-specific Story queues for future question-discussion sessions.
 [discussions]
 queue_path = "vizzer/discussion-queue.json"

@@ -293,6 +293,9 @@ The one file you edit. Keys and defaults:
 | `activity.stale_after_minutes` | `120` | Age after which work stays visible but stops animating. |
 | `activity.trail_rounds` | `5` | Recent explicit checkpoints retained per agent for straight-line traversal trails (2–8). |
 | `questions.answers_path` | `"vizzer/question-answers.json"` | Repo-local, model-neutral authority for accepted owner answers. |
+| `autosync.enabled` | `false` | Allow `vizzer autosync` to merge the upstream branch into this checkout. See [Keeping a served checkout current](#keeping-a-served-checkout-current). |
+| `autosync.remote` / `autosync.branch` | `"origin"` / `"main"` | What to merge. |
+| `autosync.checkout_branch` | `""` | Required. The only branch autosync may change; on any other it stops. |
 | `discussions.queue_path` | `"vizzer/discussion-queue.json"` | Audited provider lanes behind the dossier's `Chat` split action and generated discussion queue Markdown. |
 | `progress.history_path` | `""` | Optional generated semantic-history ledger; never hand-edit it. |
 | `progress.hot_window_days` | `7` | Brightness window for recent progress trails. |
@@ -519,6 +522,24 @@ complete records remain inspectable but do not pulse. `prefers-reduced-motion` i
 honored. Delivery, Activity, Structure, and Progress are independently switchable
 lenses.
 
+A question may also propose what to test. Its optional `testingPlan` is an ordered
+list of at most 100 cases, each with exactly `id`, `action` and `expected`, each a
+single line of text:
+
+```json
+"testingPlan": [
+  {"id": "multi-join", "action": "Join three selected paths.",
+   "expected": "One path remains; one Undo restores all three."}
+]
+```
+
+The served card shows the plan as a checklist, with every case checked at first.
+The owner unchecks what the plan should leave out, then answers as usual; the
+answer carries the checked ids as `includedCaseIds` (an empty list means none).
+Checking a case never chooses an answer, and it never records that a test ran or
+passed. Revising the plan clears an unsent choice while keeping any text the owner
+wrote; rewording the question around the same plan keeps the checked cases too.
+
 Question discovery is a repository-review responsibility, not a keyword heuristic:
 scan specs, plans, active work, and implementation evidence; read the surrounding
 contracts; distinguish decisions from operational blockers; research options before
@@ -718,6 +739,51 @@ than silently downgrading the completed story. <!-- codex-sequence-2026-08-08 --
 Config is parsed by a small built-in TOML subset (sections, table-arrays,
 strings/bools/ints/string-arrays) so the engine stays stdlib-only on
 Python ≥ 3.9.
+
+### Merging answers recorded on two branches
+
+The answer ledger only grows, in revision order. When two branches each add
+answers, a text merge conflicts, and settling it line by line can glue two
+answers together. Run this once in each clone, then commit `.gitattributes`:
+
+```bash
+python3 vizzer/engine answers install-merge
+```
+
+Git then keeps every answer from both sides by revision. If one revision holds a
+different answer on each side, the merge stops with both whole files between
+conflict markers, because only the owner can settle it. Hosted merge buttons do
+not run local merge drivers, so merge such a branch in a clone that has it.
+
+### Keeping a served checkout current
+
+A checkout that runs `vizzer serve` falls behind unless something merges the
+upstream branch. Set `autosync.enabled` and `autosync.checkout_branch`, then have
+your scheduler run this every few minutes:
+
+```bash
+python3 vizzer/engine autosync             # add --dry-run to fetch and check only
+```
+
+It merges and refreshes the views, or changes nothing and says why. It stops when
+the checkout is on another branch, has staged changes or a Git operation under
+way, or holds a modified, untracked or ignored file that upstream also changed. A
+conflicting merge is undone. It never stashes, resets or pushes. `serve` waits to
+save an answer until the merge is done. The repository's Git hooks do not run for
+this merge, because one that runs Vizzer would wait for it forever.
+
+Give it a checkout that only Vizzer and your scheduler change. Git offers no way
+to hold the branch or the files still between the checks and the merge. If another
+program switches branches in that instant, autosync reports it and prints the
+command that undoes the merge. If one creates an ignored file that upstream also
+adds in that instant, Git can overwrite it.
+
+Exit status is `0` when current or merged, `1` when a person is needed and `2`
+when it is off, misconfigured or on a system without Unix file locks (Windows).
+The reason for a `1`, with the commit to merge by hand, stays in
+`vizzer-autosync.blocked` in the Git directory until a run succeeds. A project
+that commits files Vizzer also writes locally will stop whenever upstream changes
+them. Autosync does not restart `serve`; restart it after an engine update.
 
 ## Archiving (opt-in, off by default)
 

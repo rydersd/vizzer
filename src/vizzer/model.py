@@ -87,6 +87,16 @@ class OwnerQuestion:
     recommendation: OwnerQuestionRecommendation
     falsifier: str
     evidence: list[str]
+    testing_plan: list[dict] = field(default_factory=list)
+
+
+def owner_question_to_dict(question: OwnerQuestion) -> dict:
+    """Serialize a question. One without a testing plan reads, and so
+    fingerprints, as it did before plans existed: recorded answers stay valid."""
+    payload = asdict(question)
+    if not question.testing_plan:
+        payload.pop("testing_plan")
+    return payload
 
 
 def owner_question_fingerprint(question: OwnerQuestion) -> str:
@@ -98,7 +108,7 @@ def owner_question_fingerprint(question: OwnerQuestion) -> str:
     order is not.
     """
     canonical = json.dumps(
-        asdict(question), sort_keys=True, separators=(",", ":"),
+        owner_question_to_dict(question), sort_keys=True, separators=(",", ":"),
         ensure_ascii=False,
     ).encode("utf-8")
     return hashlib.sha256(canonical).hexdigest()
@@ -120,6 +130,29 @@ class OwnerDecision:
     # lists the earlier answers it replaced (kept in the ledger verbatim).
     supersedes: int | None = None
     superseded: list[dict] | None = None
+    # Testing-plan cases the owner included; None when the question has no plan.
+    included_case_ids: list[str] | None = None
+
+
+def owner_decision_to_dict(decision: OwnerDecision) -> dict:
+    payload = {**asdict(decision), "question": owner_question_to_dict(decision.question)}
+    if decision.included_case_ids is None:
+        payload.pop("included_case_ids")
+    return payload
+
+
+def validate_plan_selection(question: OwnerQuestion, selected: object) -> None:
+    """Check which cases an answer includes. Never certifies that one ran."""
+    if not question.testing_plan:
+        if selected is not None:
+            raise ValueError("case selection requires a testing plan")
+        return
+    if not isinstance(selected, list) or not all(isinstance(v, str) for v in selected):
+        raise ValueError("testing plan answer requires includedCaseIds")
+    if len(selected) != len(set(selected)):
+        raise ValueError("includedCaseIds must be unique")
+    if set(selected) - {case["id"] for case in question.testing_plan}:
+        raise ValueError("includedCaseIds must name proposed cases")
 
 
 @dataclass
@@ -366,6 +399,7 @@ def owner_question_from_dict(data: dict) -> OwnerQuestion:
             recommendation=recommendation,
             falsifier=data["falsifier"],
             evidence=data["evidence"],
+            testing_plan=data.get("testing_plan", []),
         )
     except (KeyError, TypeError) as exc:
         raise ValueError("graph owner question has unknown or missing fields") from exc
@@ -392,6 +426,21 @@ def owner_question_from_dict(data: dict) -> OwnerQuestion:
         isinstance(value, str) and value for value in question.evidence
     ):
         raise ValueError("graph owner question evidence must be non-empty strings")
+    if not isinstance(question.testing_plan, list) or len(question.testing_plan) > 100:
+        raise ValueError("testing plan must be an array of at most 100 cases")
+    case_ids = set()
+    for case in question.testing_plan:
+        if not isinstance(case, dict) or set(case) != {"id", "action", "expected"}:
+            raise ValueError("testing plan cases require id, action and expected only")
+        if not all(isinstance(v, str) and v.strip() and len(v) <= 2000
+                   for v in case.values()):
+            raise ValueError("testing plan case text must contain 1..2000 characters")
+        # Each case is written into the story as one Markdown list line.
+        if not all(v.splitlines() == [v] for v in case.values()):
+            raise ValueError("testing plan case text must be a single line")
+        if case["id"] in case_ids:
+            raise ValueError("testing plan case ids must be unique")
+        case_ids.add(case["id"])
     return question
 
 
@@ -401,7 +450,7 @@ def owner_decision_from_dict(data: dict) -> OwnerDecision:
             "question", "fingerprint", "revision", "answered_at", "answered_by",
             "kind", "option_id", "text",
         }
-        if set(data) - {"supersedes", "superseded"} != allowed:
+        if set(data) - {"supersedes", "superseded", "included_case_ids"} != allowed:
             raise TypeError
         decision = OwnerDecision(
             question=owner_question_from_dict(data["question"]),
@@ -414,6 +463,7 @@ def owner_decision_from_dict(data: dict) -> OwnerDecision:
             text=data["text"],
             supersedes=data.get("supersedes"),
             superseded=data.get("superseded"),
+            included_case_ids=data.get("included_case_ids"),
         )
     except (KeyError, TypeError) as exc:
         raise ValueError("graph owner decision has unknown or missing fields") from exc
@@ -440,6 +490,7 @@ def owner_decision_from_dict(data: dict) -> OwnerDecision:
             raise ValueError("graph freeform decision must contain text only")
     else:
         raise ValueError("graph owner decision kind must be option or freeform")
+    validate_plan_selection(decision.question, decision.included_case_ids)
     return decision
 
 
@@ -524,21 +575,21 @@ class Graph:
                 result["active_work"].append(serialized_work)
         if self.owner_questions:
             result["owner_questions"] = [
-                asdict(question) for question in sorted(
+                owner_question_to_dict(question) for question in sorted(
                     self.owner_questions,
                     key=lambda question: question.id,
                 )
             ]
         if self.owner_decisions:
             result["owner_decisions"] = [
-                asdict(decision) for decision in sorted(
+                owner_decision_to_dict(decision) for decision in sorted(
                     self.owner_decisions,
                     key=lambda decision: (decision.question.id, decision.revision),
                 )
             ]
         if self.historical_decisions:
             result["historical_decisions"] = [
-                asdict(decision) for decision in sorted(
+                owner_decision_to_dict(decision) for decision in sorted(
                     self.historical_decisions,
                     key=lambda decision: (decision.question.id, decision.revision),
                 )
