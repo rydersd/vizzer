@@ -34,7 +34,8 @@ IllTool e711e7f3d, 0ccf9b55a, 81ab092bd, c4b417dda.
 
 ## Not included
 
-A context menu on the map itself. The list's menu offers only Push to top.
+The list's menu offers only Push to top. The map has its own menu:
+[map-node-menu](map-node-menu.md).
 
 ## Test plan (RC)
 

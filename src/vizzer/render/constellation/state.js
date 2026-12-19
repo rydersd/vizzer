@@ -465,6 +465,40 @@ function exitClusterFocus(){
 }
 const nbr = DATA.nodes.map(()=>({up:[],dn:[]}));
 DATA.edges.forEach(([a,b])=>{ nbr[b].up.push(a); nbr[a].dn.push(b); });
+// A story's whole hard-dependency chain, shown on the map even where a filter
+// hides part of it. Lists and bulk selection keep their filter.
+let dependencyFocus=null;
+const inDependencyFocus=i=>Boolean(dependencyFocus?.indices.has(i));
+function dependencyClosure(i){
+  const indices=new Set([i]),stack=[i];
+  while(stack.length)for(const parent of nbr[stack.pop()].up){
+    if(!indices.has(parent)){indices.add(parent);stack.push(parent);}
+  }
+  return indices;
+}
+function clearDependencyFocus({restoreCamera=false}={}){
+  if(!dependencyFocus)return false;
+  const {camera}=dependencyFocus;dependencyFocus=null;dependencyExit.hidden=true;
+  // A cluster opened since then owns the camera.
+  if(restoreCamera&&camera&&clusterFocus===null){({ct,zoom,panX,panY}=camera);if(reducedMotion)cc={...ct};}
+  clearPointerState();return true;
+}
+// Centre the map on these stories, in the space the story panel leaves free.
+function frameNodeIndices(indices,{minZoom=1.25,maxZoom=3.4}={}){
+  if(!indices.length)return false;
+  const points=indices.map(i=>clusterFocus===null?DATA.nodes[i]:spreadPos(DATA.nodes[i]));
+  const mean=axis=>points.reduce((sum,point)=>sum+point[axis],0)/points.length;
+  ct={x:mean('x'),y:mean('y'),z:mean('z')};
+  const radius=points.reduce((largest,point)=>
+    Math.max(largest,Math.hypot(point.x-ct.x,point.y-ct.y,point.z-ct.z)),48);
+  zoom=Math.min(maxZoom,Math.max(minZoom,190/radius));
+  const bounds=canvasInteractionBounds();
+  if(bounds.right>bounds.left){
+    panX=(bounds.left+bounds.right)/2-(W/2+40);panY=(bounds.top+bounds.bottom)/2-H/2;
+  }
+  if(reducedMotion)cc={...ct};
+  clearPointerState();return true;
+}
 // Accepted owner course is an overlay on dependency truth. A punt propagates
 // only through real hard-dependency edges; it never fabricates causal links.
 const nodeById=new Map(DATA.nodes.map((n,i)=>[n.id,i]));
@@ -577,5 +611,5 @@ function contrastNodeColor(rgb,target=4.5){
   }
   contrastColors.set(key,result);return result;
 }
-const canvasVisible=n=>passesSharedFilters(n);
-const outsideCluster=n=>Boolean(capFocus||groupFocus)&&!passesHierarchyFocus(n);
+const canvasVisible=n=>passesSharedFilters(n)||inDependencyFocus(nodeById.get(n.id));
+const outsideCluster=n=>Boolean(capFocus||groupFocus)&&!passesHierarchyFocus(n)&&!inDependencyFocus(nodeById.get(n.id));

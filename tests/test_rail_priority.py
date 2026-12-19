@@ -227,7 +227,7 @@ function element(id = '') {
     classList: new ClassList(), open: false, disabled: false, width: 0, height: 0,
     textContent: '', innerHTML: '', value: '',
     handlers: {}, addEventListener(type,handler){this.handlers[type]=handler;},
-    appendChild: noop, append: noop, remove: noop, insertBefore: noop, firstChild: null,
+    appendChild: noop, append: noop, prepend: noop, remove: noop, insertBefore: noop, firstChild: null,
     replaceChildren: noop,
     cloneNode: () => element(),
     focus: noop, setPointerCapture: noop, releasePointerCapture: noop,
