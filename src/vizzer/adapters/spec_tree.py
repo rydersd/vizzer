@@ -523,7 +523,7 @@ def _scan_file(path: Path, root: Path, pattern: str, levels: list[str],
         # Level facets add to product facets of the same name, never replace them.
         facets={
             key: values for key, values in (
-                (name, sorted(set(own) | set(cluster_facets.get(name, []))))
+                (name, list(own) + [value for value in cluster_facets.get(name, []) if value not in own])
                 for name, own in (("product", products), ("capability", product_capabilities))
             ) if values
         } | {name: values for name, values in cluster_facets.items()
