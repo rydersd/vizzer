@@ -195,7 +195,7 @@ def test_a_fixture_outside_the_rules_is_refused(tmp_path, make_repo, value, mess
 
 
 @pytest.mark.parametrize("action", ["launch", "check"])
-@pytest.mark.parametrize("value", ["fixtures/status.txt", "absolute", "hardlink.txt"])
+@pytest.mark.parametrize("value", ["fixtures/status.txt", "absolute", "hardlink.txt", "fixtures", "."])
 def test_no_other_input_may_name_the_original(tmp_path, make_repo, capsys, action, value):
     repo, plan, document, seen = _project(tmp_path, make_repo, action=action)
     os.link(document, repo / "hardlink.txt")

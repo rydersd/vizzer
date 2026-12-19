@@ -150,11 +150,15 @@ def other_inputs(cfg: Config, root: Path, row: dict, step: dict, fixture_input: 
         if name and isinstance(item["inputs"].get(name), str):
             originals.append((root / item["inputs"][name]).resolve())
     inputs = {name: value for name, value in step["inputs"].items() if name != fixture_input}
-    for text in _texts(inputs):
+    project = root.resolve()
+    for text in filter(None, _texts(inputs)):
         try:
             named = (root / text).resolve()
             leads_back = any(
                 named == original or original in named.parents
+                # A folder of this project that holds the original. Folders above
+                # the project stay allowed: "/" is also an ordinary web route.
+                or (named in original.parents and (named == project or project in named.parents))
                 or (named.exists() and original.exists() and named.samefile(original))
                 for original in originals
             )
@@ -162,7 +166,7 @@ def other_inputs(cfg: Config, root: Path, row: dict, step: dict, fixture_input: 
             continue  # Not a path this system can name.
         if leads_back:
             raise ReviewOperationError(
-                "an input names the original fixture; only the copy may be passed on"
+                "an input names the original fixture or its folder; only the copy may be passed on"
             )
     return inputs
 

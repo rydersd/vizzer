@@ -58,8 +58,10 @@ def test_hash_inside_string_is_not_comment():
 def test_comma_inside_an_array_string_is_kept():
     parsed = parse_toml_subset('k = ["-c", "import os, sys", "a,b",]')
     assert parsed["k"] == ["-c", "import os, sys", "a,b"]
-    with pytest.raises(ConfigError):
-        parse_toml_subset('k = ["a", b]')
+    assert parse_toml_subset(r'k = ["a\"b,c", "d"]')["k"] == [r'a\"b,c', "d"]
+    for malformed in ('["a", b]', '["a" "b"]', '["a", "b]'):
+        with pytest.raises(ConfigError):
+            parse_toml_subset(f"k = {malformed}")
 
 
 def test_deep_merge():

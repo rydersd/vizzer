@@ -154,7 +154,7 @@ program finishes at once, as one that hands the document to a running app does, 
 the app**, because Vizzer cannot see what that app did. Otherwise it says why nothing opened.
 
 Name every document a step uses with `fixture_input`. Other inputs reach the program as plain values.
-Vizzer refuses one that names the row's original fixture, but it cannot tell what else a value means
+Vizzer refuses one that names the row's original fixture or a project folder holding it, but it cannot tell what else a value means
 to your program.
 
 **Which build.** `build_identity` prints `{"id": …, "branch": …, "reason": …}`; `reason` is optional.

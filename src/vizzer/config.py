@@ -251,6 +251,10 @@ def _strip_comment(line: str) -> str:
     return "".join(out)
 
 
+# A quoted string; a backslash keeps the quote after it inside the string.
+_QUOTED = r'"(?:\\.|[^"\\])*"'
+
+
 def _parse_value(raw: str, n: int):
     raw = raw.strip()
     if raw in ("true", "false"):
@@ -267,9 +271,9 @@ def _parse_value(raw: str, n: int):
             return []
         out = []
         # A comma inside quotes belongs to the string (a command argument may hold one).
-        parts = re.findall(r'(?:"[^"]*"|[^,"])+', inner)
+        parts = re.findall(rf'(?:{_QUOTED}|[^,])+', inner)
         for part in (p.strip() for p in parts if p.strip()):
-            if not (part.startswith('"') and part.endswith('"')):
+            if not re.fullmatch(_QUOTED, part):
                 raise ConfigError(f"line {n}: arrays may contain only strings")
             out.append(part[1:-1])
         return out
