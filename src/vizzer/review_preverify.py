@@ -21,7 +21,8 @@ from .review_contract import (
     verify_evidence_file,
 )
 from .review_launch import (
-    find_row, launch_folder, operation_values, prune, stage_fixture, write_brief, write_record,
+    find_row, launch_folder, operation_values, other_inputs, prune, stage_fixture, write_brief,
+    write_record,
 )
 from .review_operations import (
     ReviewOperationError, build_identity, declared_operation, expand_argv, json_answer,
@@ -82,7 +83,7 @@ def _check_step(cfg: Config, root: Path, row: dict, step: dict, declared: dict, 
                 plan: dict) -> tuple[str, str, list[tuple[dict, bytes]]]:
     """Run one check program and return (outcome, observation, evidence)."""
     fixture_input = declared.get("fixture_input", "")
-    inputs = {name: value for name, value in step["inputs"].items() if name != fixture_input}
+    inputs = other_inputs(cfg, root, row, step, fixture_input)
     operation = {"adapter": step["adapter"], "operation": step["operation"], "inputs": inputs}
     request_inputs = dict(inputs)
     if fixture is not None:

@@ -47,7 +47,7 @@ async function openForReview(button){
     const body=await response.json();
     if(!response.ok)throw new Error(body.error||'the app did not open');
     output.className='saved';
-    output.textContent=`Opened${body.copy?` a copy: ${body.copy}`:''}${body.build?` · build ${body.build.id} from ${body.build.branch}${body.build.reason?` (${body.build.reason})`:''}`:''}`;
+    output.textContent=`${body.state==='open'?'Opened':'Sent to the app'}${body.copy?`${body.state==='open'?' a copy':''}: ${body.copy}`:''}${body.build?` · build ${body.build.id} from ${body.build.branch}${body.build.reason?` (${body.build.reason})`:''}`:''}`;
   }catch(error){output.textContent=`Not opened: ${error.message||String(error)}`;}
   finally{button.disabled=false;}
 }

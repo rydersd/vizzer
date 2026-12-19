@@ -26,8 +26,8 @@ from pathlib import Path, PurePosixPath
 from .config import Config
 from .review_contract import _atomic_json, _relative_path, plan_fingerprint
 from .review_operations import (
-    ReviewOperationError, build_identity, expand_argv, group_alive, require_operation,
-    run_bounded, start_group,
+    ReviewOperationError, build_identity, declared_operation, expand_argv, group_alive,
+    require_operation, run_bounded, start_group,
 )
 from .review_service import _configured_directory, _regular_json, load_review_plan, review_paths
 
@@ -128,6 +128,43 @@ def _fixture_source(cfg: Config, root: Path, value: object) -> Path:
         if cursor == storage or storage in cursor.parents or cursor in storage.parents:
             raise ReviewOperationError("a review fixture may not overlap review storage")
     return cursor
+
+
+def _texts(value: object):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _texts(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _texts(item)
+
+
+def other_inputs(cfg: Config, root: Path, row: dict, step: dict, fixture_input: str) -> dict:
+    """The inputs passed on as they are; none may lead back to a row's original fixture."""
+    originals = []
+    for item in row["steps"]:
+        declared = declared_operation(cfg, item)
+        name = (declared or {}).get("fixture_input", "")
+        if name and isinstance(item["inputs"].get(name), str):
+            originals.append((root / item["inputs"][name]).resolve())
+    inputs = {name: value for name, value in step["inputs"].items() if name != fixture_input}
+    for text in _texts(inputs):
+        try:
+            named = (root / text).resolve()
+            leads_back = any(
+                named == original or original in named.parents
+                or (named.exists() and original.exists() and named.samefile(original))
+                for original in originals
+            )
+        except (OSError, ValueError, RuntimeError):
+            continue  # Not a path this system can name.
+        if leads_back:
+            raise ReviewOperationError(
+                "an input names the original fixture; only the copy may be passed on"
+            )
+    return inputs
 
 
 def stage_fixture(cfg: Config, root: Path, value: object, folder: Path, *,
@@ -317,6 +354,7 @@ def launch(cfg: Config, root: Path, *, plan_id: object, row_id: object, step_id:
     if step is None:
         raise ReviewOperationError(f"unknown review step {step_id!r}")
     declared = require_operation(cfg, step, "launch")
+    inputs = other_inputs(cfg, root, row, step, declared.get("fixture_input", ""))
     prune(cfg, root)
     build = build_identity(cfg, root, declared, enforce=True)
     with launch_folder(cfg, root, plan, row, "staging") as (folder, record):
@@ -330,9 +368,7 @@ def launch(cfg: Config, root: Path, *, plan_id: object, row_id: object, step_id:
                     cfg, root, step["inputs"].get(fixture_input), folder
                 )
                 operation["fixture"] = fixture.relative_to(folder).as_posix()
-            operation["inputs"] = {
-                name: value for name, value in step["inputs"].items() if name != fixture_input
-            }
+            operation["inputs"] = inputs
             record["operations"] = [operation]
             if build is not None:
                 record["build"] = build

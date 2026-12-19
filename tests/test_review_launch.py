@@ -194,6 +194,33 @@ def test_a_fixture_outside_the_rules_is_refused(tmp_path, make_repo, value, mess
     assert not seen.exists() and _staged(repo) == []
 
 
+@pytest.mark.parametrize("action", ["launch", "check"])
+@pytest.mark.parametrize("value", ["fixtures/status.txt", "absolute", "hardlink.txt"])
+def test_no_other_input_may_name_the_original(tmp_path, make_repo, capsys, action, value):
+    repo, plan, document, seen = _project(tmp_path, make_repo, action=action)
+    os.link(document, repo / "hardlink.txt")
+    plan["rows"][1]["steps"][0]["inputs"]["output"] = (
+        str(document) if value == "absolute" else value
+    )
+    (repo / "vizzer/reviews/plans/status-review.json").write_text(json.dumps(plan))
+    registry = repo / "vizzer/reviews/adapters.json"
+    adapters = json.loads(registry.read_text())
+    for adapter in adapters["adapters"]:
+        for operation in adapter["operations"]:
+            if operation["id"] == "open-preview":
+                operation.setdefault("optionalInputs", []).append("output")
+    registry.write_text(json.dumps(adapters))
+    if action == "launch":
+        with pytest.raises(ReviewOperationError, match="names the original fixture"):
+            _launch(repo, plan)
+        assert not seen.exists()
+    else:
+        (repo / "answer.json").write_text(json.dumps({"schema": 1, "outcome": "pass"}))
+        code, out = _preverify(repo, capsys)
+        assert code == 1 and "names the original fixture" in out
+    assert document.read_text() == "original"
+
+
 def test_build_branch_policy_needs_the_branch_or_a_reason(tmp_path, make_repo):
     identity = [sys.executable, "-c", "print(open('build.json').read())"]
     repo, plan, _, seen = _project(

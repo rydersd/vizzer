@@ -149,7 +149,13 @@ that start with `-` are refused. The other placeholders are `{fixture}`, `{brief
 **Opening a step.** A step whose operation has a `launch` program shows **Open for review** in the
 served Reviews view. Vizzer copies the fixture named by `fixture_input` into a new folder under
 `staging_dir`, writes `brief.json` beside it (title, setup, Definition of Done, steps and build),
-and starts the program. The original is only read. The button reports what opened, or why nothing did.
+and starts the program. The original is only read. The button reports **Opened** while the program is running. If the
+program finishes at once, as one that hands the document to a running app does, it says **Sent to
+the app**, because Vizzer cannot see what that app did. Otherwise it says why nothing opened.
+
+Name every document a step uses with `fixture_input`. Other inputs reach the program as plain values.
+Vizzer refuses one that names the row's original fixture, but it cannot tell what else a value means
+to your program.
 
 **Which build.** `build_identity` prints `{"id": …, "branch": …, "reason": …}`; `reason` is optional.
 With `build_branches` set, a build from another branch opens only if it records a reason. A
