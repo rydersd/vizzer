@@ -328,7 +328,8 @@ function renderCapabilityAccordions(){
     details.open=capFocus===capability||railDisclosureOpen(`root:${root?.id||capability}`,!capFocus&&index===0);
     details.setAttribute('data-rail-id',`root:${root?.id||capability}`);
     railCapabilityDetails.set(capability,details);
-    const summary=document.createElement('summary');summary.innerHTML=meterMarkup(root?.title||capability.replace(/-/g,' ')||'Project',summaryNodes.length,summaryShipped,summaryBugs,'',foundationalGroup(root,summaryNodes),summaryNodes);
+    const clusterTitle=DATA.clusterTitles?.[capability]||root?.title||capability.replace(/-/g,' ')||'Project';
+    const summary=document.createElement('summary');summary.innerHTML=meterMarkup(clusterTitle,summaryNodes.length,summaryShipped,summaryBugs,'',foundationalGroup(root,summaryNodes),summaryNodes);
     summary.addEventListener('click',event=>{
       if(typeof questionEditor!=='undefined'&&questionEditor){event.preventDefault();return;}
       const area=planningAreaFor(capability);
@@ -336,7 +337,7 @@ function renderCapabilityAccordions(){
       else{enterClusterFocus(capability);if(root)openHierarchyDetails(root.id);}
     });
     details.appendChild(summary);
-    registerMeter(`capability:${capability}`,summary,root?.title||capability||'Project',summaryMatches,foundationalGroup(root,summaryNodes));
+    registerMeter(`capability:${capability}`,summary,clusterTitle,summaryMatches,foundationalGroup(root,summaryNodes));
     details.addEventListener('toggle',()=>saveRailDisclosure(details.getAttribute('data-rail-id'),details.open));
     const children=document.createElement('div');children.className='railcapabilitybody';
     const appendStoryLeaf=(container,node)=>{
