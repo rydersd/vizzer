@@ -412,6 +412,22 @@ def testing_plan_lines(question, selected=None) -> list[str]:
     return [*lines, "", "No test run or pass is certified by this decision."]
 
 
+def owner_comment_lines(decision: OwnerDecision,
+                        heading: str = "### Owner comments") -> list[str]:
+    """Render optional owner feedback without inventing it when absent."""
+    if not decision.comment and not decision.option_comments:
+        return []
+    labels = {option.id: option.label for option in decision.question.options}
+    lines = ["", heading, ""]
+    if decision.comment:
+        lines.append(f"- **On the question:** {decision.comment}")
+    for option_id, text in (decision.option_comments or {}).items():
+        lines.append(
+            f"- **On {labels.get(option_id, option_id)}** (`{option_id}`): {text}"
+        )
+    return lines
+
+
 def render_evolution_event(decision: OwnerDecision) -> str:
     """Human- and LLM-readable append-only story event."""
     question = decision.question
@@ -446,6 +462,7 @@ def render_evolution_event(decision: OwnerDecision) -> str:
         "### Owner answer",
         "",
         f"**{selected}** — {selected_detail}",
+        *owner_comment_lines(decision),
         *testing_plan_lines(question, decision.included_case_ids),
         "",
         "### Deviation from recommendation",
@@ -495,6 +512,7 @@ def render_correction_event(decision: OwnerDecision) -> str:
         "### Operative owner answer",
         "",
         f"**{selected}** — {selected_detail}",
+        *owner_comment_lines(decision),
         *testing_plan_lines(question, decision.included_case_ids),
         "",
         "### Deviation from recommendation",

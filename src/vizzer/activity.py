@@ -15,7 +15,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .config import Config
-from .model import ActiveWork, Graph, OwnerDecision, owner_question_from_dict
+from .model import (
+    NOT_PROVIDED, ActiveWork, Graph, OwnerDecision,
+    owner_question_fingerprint, owner_question_from_dict,
+)
 from .story_aliases import load_story_aliases
 
 
@@ -406,6 +409,8 @@ def load_active_work(graph: Graph, cfg: Config, root: Path) -> list[str]:
     )
     raw_questions = payload.get("questions", [])
     parsed_questions = []
+    # Owner questions that cannot attach to a story card must still be visible.
+    unlisted: list[dict] = []
     seen_question_ids: set[str] = set()
     if not isinstance(raw_questions, list):
         warnings.append("activity feed questions must be an array (questions ignored)")
@@ -413,39 +418,51 @@ def load_active_work(graph: Graph, cfg: Config, root: Path) -> list[str]:
     for index, raw in enumerate(raw_questions, 1):
         label = f"activity feed question #{index}"
         if not isinstance(raw, dict):
-            warnings.append(f"{label} must be an object (question dropped)")
+            warnings.append(f"{label} must be an object (listed as needing attention)")
+            unlisted.append(_unlisted_question(
+                index, {}, "record is not a JSON object",
+            ))
             continue
+        repaired, problems = _repair_question_fields(raw)
         try:
-            recommendation = raw.get("recommendation")
-            question = owner_question_from_dict({
-                "id": raw.get("id"),
-                "story_id": raw.get("storyId"),
-                "owner": raw.get("owner"),
-                "prompt": raw.get("prompt"),
-                "options": raw.get("options"),
-                "recommendation": {
-                    "option_id": recommendation.get("optionId")
-                    if isinstance(recommendation, dict) else None,
-                    "rationale": recommendation.get("rationale")
-                    if isinstance(recommendation, dict) else None,
-                },
-                "falsifier": raw.get("falsifier"),
-                "evidence": raw.get("evidence"),
-                "testing_plan": raw.get("testingPlan", []),
-            })
+            question = owner_question_from_dict(repaired)
         except ValueError as exc:
-            warnings.append(f"{label} {exc} (question dropped)")
+            warnings.append(
+                f"{label} {exc} (question dropped; listed as needing attention)"
+            )
+            unlisted.append(_unlisted_question(
+                index, raw, str(exc), problems,
+            ))
+            continue
+        if question.id in seen_question_ids:
+            warnings.append(f"{label} duplicates {question.id} (listed as needing attention)")
+            unlisted.append(_unlisted_question(
+                index, raw, f"duplicates question id {question.id}", problems,
+                fingerprint=owner_question_fingerprint(question),
+            ))
+            continue
+        seen_question_ids.add(question.id)
+        if question.id in historical_question_ids:
+            parsed_questions.append(question)
             continue
         if (story_aliases.get(question.story_id, question.story_id) not in item_ids
                 and question.id not in historical_question_ids):
             warnings.append(
-                f"{label} references unknown item {question.story_id} (question dropped)"
+                f"{label} references unknown item {question.story_id} "
+                "(listed as needing attention)"
             )
+            unlisted.append(_unlisted_question(
+                index, raw,
+                f"story not found in this checkout: {question.story_id} "
+                "— pull main, or fix the storyId",
+                problems, fingerprint=owner_question_fingerprint(question),
+            ))
             continue
-        if question.id in seen_question_ids:
-            warnings.append(f"{label} duplicates {question.id} (question dropped)")
-            continue
-        seen_question_ids.add(question.id)
+        if problems:
+            warnings.append(
+                f"{label} {question.id} is shown with placeholders: "
+                f"{', '.join(problems)}"
+            )
         parsed_questions.append(question)
     graph.owner_questions = sorted(parsed_questions, key=lambda question: question.id)
     graph.activity = {
@@ -456,4 +473,105 @@ def load_active_work(graph: Graph, cfg: Config, root: Path) -> list[str]:
         # selection must not change merely because refresh ran an hour later.
         "as_of": max((work.updated_at for work in graph.active_work), default=None),
     }
+    if unlisted:
+        graph.activity["unlisted_questions"] = unlisted
     return warnings
+
+
+def unlisted_questions(graph: Graph) -> list[dict]:
+    """Return open questions that could not attach to a story card."""
+    value = graph.activity.get("unlisted_questions") \
+        if isinstance(graph.activity, dict) else None
+    return [entry for entry in value if isinstance(entry, dict)] \
+        if isinstance(value, list) else []
+
+
+def question_attention_summary(graph: Graph) -> str | None:
+    repaired = sum(1 for question in graph.owner_questions if question.problems)
+    unattached = len(unlisted_questions(graph))
+    total = repaired + unattached
+    if not total:
+        return None
+    noun = "owner question needs" if total == 1 else "owner questions need"
+    return (
+        f"{total} {noun} attention: {repaired} shown with placeholder fields, "
+        f"{unattached} cannot attach to a story card (listed with the reason)"
+    )
+
+
+_OPTIONAL_TEXT = (("owner", "owner"), ("falsifier", "falsifier"))
+
+
+def _repair_question_fields(raw: dict) -> tuple[dict, list[str]]:
+    """Fill only absent supporting text; never invent the choice itself."""
+    problems: list[str] = []
+    fields = {
+        "id": raw.get("id"),
+        "story_id": raw.get("storyId"),
+        "prompt": raw.get("prompt"),
+        "options": raw.get("options"),
+        "testing_plan": raw.get("testingPlan", []),
+    }
+    for key, name in _OPTIONAL_TEXT:
+        value = raw.get(key)
+        if key not in raw:
+            problems.append(f"missing {name}")
+            value = NOT_PROVIDED
+        fields[key] = value
+    recommendation = raw.get("recommendation")
+    if "recommendation" not in raw:
+        problems.append("missing recommendation")
+        fields["recommendation"] = {
+            "option_id": NOT_PROVIDED,
+            "rationale": NOT_PROVIDED,
+        }
+    elif isinstance(recommendation, dict):
+        option_id = recommendation.get("optionId")
+        rationale = recommendation.get("rationale")
+        if "rationale" not in recommendation:
+            problems.append("missing recommendation rationale")
+            rationale = NOT_PROVIDED
+        fields["recommendation"] = {
+            "option_id": option_id,
+            "rationale": rationale,
+        }
+    else:
+        fields["recommendation"] = {"option_id": None, "rationale": None}
+    evidence = raw.get("evidence")
+    if "evidence" not in raw:
+        problems.append("missing evidence")
+        evidence = [NOT_PROVIDED]
+    fields["evidence"] = evidence
+    fields["problems"] = problems
+    return fields, problems
+
+
+def _text(value: object, limit: int = 2000) -> str:
+    return value[:limit] if isinstance(value, str) else ""
+
+
+def _unlisted_question(index: int, raw: dict, reason: str,
+                       problems: list[str] | None = None, *,
+                       fingerprint: str | None = None) -> dict:
+    options = raw.get("options") if isinstance(raw.get("options"), list) else []
+    if problems:
+        reason = f"{reason}; also {', '.join(problems)}"
+    entry = {
+        "index": index,
+        "id": _text(raw.get("id"), 300) or f"activity feed question #{index}",
+        "storyId": _text(raw.get("storyId"), 300),
+        "owner": _text(raw.get("owner"), 300),
+        "prompt": _text(raw.get("prompt")),
+        "options": [
+            {
+                "id": _text(option.get("id"), 300),
+                "label": _text(option.get("label")),
+                "tradeoff": _text(option.get("tradeoff")),
+            }
+            for option in options[:10] if isinstance(option, dict)
+        ],
+        "reason": reason,
+    }
+    if fingerprint:
+        entry["fingerprint"] = fingerprint
+    return entry

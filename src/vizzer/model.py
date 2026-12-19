@@ -88,6 +88,12 @@ class OwnerQuestion:
     falsifier: str
     evidence: list[str]
     testing_plan: list[dict] = field(default_factory=list)
+    # Presentation-only notes for supporting fields the activity feed omitted.
+    # These never participate in the question identity.
+    problems: list[str] = field(default_factory=list)
+
+
+NOT_PROVIDED = "(not provided)"
 
 
 def owner_question_to_dict(question: OwnerQuestion) -> dict:
@@ -96,6 +102,8 @@ def owner_question_to_dict(question: OwnerQuestion) -> dict:
     payload = asdict(question)
     if not question.testing_plan:
         payload.pop("testing_plan")
+    if not question.problems:
+        payload.pop("problems")
     return payload
 
 
@@ -107,8 +115,10 @@ def owner_question_fingerprint(question: OwnerQuestion) -> str:
     remains open.  List order is meaningful presentation data, while object key
     order is not.
     """
+    payload = owner_question_to_dict(question)
+    payload.pop("problems", None)
     canonical = json.dumps(
-        owner_question_to_dict(question), sort_keys=True, separators=(",", ":"),
+        payload, sort_keys=True, separators=(",", ":"),
         ensure_ascii=False,
     ).encode("utf-8")
     return hashlib.sha256(canonical).hexdigest()
@@ -132,12 +142,46 @@ class OwnerDecision:
     superseded: list[dict] | None = None
     # Testing-plan cases the owner included; None when the question has no plan.
     included_case_ids: list[str] | None = None
+    # Optional owner feedback on the question or its current options.
+    comment: str | None = None
+    option_comments: dict[str, str] | None = None
+
+
+MAX_OWNER_COMMENT_LENGTH = 2000
+
+
+def validate_owner_comments(question: "OwnerQuestion", comment: object,
+                            option_comments: object) -> None:
+    """Validate bounded feedback against the exact current question."""
+    if comment is not None and (
+            not isinstance(comment, str) or not comment.strip()
+            or len(comment) > MAX_OWNER_COMMENT_LENGTH):
+        raise ValueError(
+            f"comment must contain 1..{MAX_OWNER_COMMENT_LENGTH} characters"
+        )
+    if option_comments is None:
+        return
+    if not isinstance(option_comments, dict) or not option_comments:
+        raise ValueError("optionComments must be a non-empty object")
+    option_ids = {option.id for option in question.options}
+    for option_id, text in option_comments.items():
+        if option_id not in option_ids:
+            raise ValueError(f"optionComments names an unknown option: {option_id}")
+        if (not isinstance(text, str) or not text.strip()
+                or len(text) > MAX_OWNER_COMMENT_LENGTH):
+            raise ValueError(
+                f"option comments must contain 1..{MAX_OWNER_COMMENT_LENGTH} characters"
+            )
 
 
 def owner_decision_to_dict(decision: OwnerDecision) -> dict:
     payload = {**asdict(decision), "question": owner_question_to_dict(decision.question)}
     if decision.included_case_ids is None:
         payload.pop("included_case_ids")
+    if decision.comment is None:
+        payload.pop("comment")
+    if decision.option_comments is None:
+        payload.pop("option_comments")
     return payload
 
 
@@ -400,9 +444,18 @@ def owner_question_from_dict(data: dict) -> OwnerQuestion:
             falsifier=data["falsifier"],
             evidence=data["evidence"],
             testing_plan=data.get("testing_plan", []),
+            problems=data.get("problems", []),
         )
     except (KeyError, TypeError) as exc:
         raise ValueError("graph owner question has unknown or missing fields") from exc
+    if not isinstance(question.problems, list) or not all(
+        isinstance(value, str) and value for value in question.problems
+    ):
+        raise ValueError("graph owner question problems must be non-empty strings")
+    no_recommendation = (
+        bool(question.problems)
+        and question.recommendation.option_id == NOT_PROVIDED
+    )
     text = (question.id, question.story_id, question.owner, question.prompt,
             question.recommendation.option_id, question.recommendation.rationale,
             question.falsifier)
@@ -420,7 +473,7 @@ def owner_question_from_dict(data: dict) -> OwnerQuestion:
             option.id, option.label, option.tradeoff
         )):
             raise ValueError("graph owner question options require non-empty text")
-    if question.recommendation.option_id not in option_ids:
+    if not no_recommendation and question.recommendation.option_id not in option_ids:
         raise ValueError("graph owner question recommendation must name an option")
     if not isinstance(question.evidence, list) or not question.evidence or not all(
         isinstance(value, str) and value for value in question.evidence
@@ -450,7 +503,11 @@ def owner_decision_from_dict(data: dict) -> OwnerDecision:
             "question", "fingerprint", "revision", "answered_at", "answered_by",
             "kind", "option_id", "text",
         }
-        if set(data) - {"supersedes", "superseded", "included_case_ids"} != allowed:
+        optional = {
+            "supersedes", "superseded", "included_case_ids", "comment",
+            "option_comments",
+        }
+        if set(data) - optional != allowed:
             raise TypeError
         decision = OwnerDecision(
             question=owner_question_from_dict(data["question"]),
@@ -464,6 +521,8 @@ def owner_decision_from_dict(data: dict) -> OwnerDecision:
             supersedes=data.get("supersedes"),
             superseded=data.get("superseded"),
             included_case_ids=data.get("included_case_ids"),
+            comment=data.get("comment"),
+            option_comments=data.get("option_comments"),
         )
     except (KeyError, TypeError) as exc:
         raise ValueError("graph owner decision has unknown or missing fields") from exc
@@ -491,6 +550,9 @@ def owner_decision_from_dict(data: dict) -> OwnerDecision:
     else:
         raise ValueError("graph owner decision kind must be option or freeform")
     validate_plan_selection(decision.question, decision.included_case_ids)
+    validate_owner_comments(
+        decision.question, decision.comment, decision.option_comments,
+    )
     return decision
 
 

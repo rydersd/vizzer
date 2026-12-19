@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from .. import __version__, process_render_id, process_render_id_reason
+from ..activity import question_attention_summary, unlisted_questions
 from ..config import Config
 from ..model import Graph, owner_question_fingerprint
 from ..story_sidebar import object_detail_provider
@@ -345,6 +346,7 @@ def _question_payload(entry, node_index: int) -> dict:
         "falsifier": entry.falsifier,
         "evidence": list(entry.evidence),
         **({"testingPlan": entry.testing_plan} if entry.testing_plan else {}),
+        **({"problems": list(entry.problems)} if entry.problems else {}),
     }
 
 
@@ -849,6 +851,8 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
             **({"supersedes": entry.supersedes} if entry.supersedes is not None else {}),
             **({"superseded": entry.superseded} if entry.superseded else {}),
             **({"includedCaseIds": entry.included_case_ids} if question.testing_plan else {}),
+            **({"comment": entry.comment} if entry.comment else {}),
+            **({"optionComments": entry.option_comments} if entry.option_comments else {}),
         })
         decisions.append(serialized)
         nodes[node_index].setdefault("od", []).append(decision_index)
@@ -861,6 +865,8 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
             entry.kind,
             entry.option_id,
             entry.text,
+            entry.comment,
+            " ".join((entry.option_comments or {}).values()),
         )))
 
     caps: dict[str, dict] = {}
@@ -952,6 +958,8 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
         "agentTrails": agent_trails,
         "testReviews": test_reviews,
         "questions": questions,
+        "unlistedQuestions": unlisted_questions(graph),
+        "questionAttention": question_attention_summary(graph),
         "decisions": decisions,
         # Accepted owner planning course is inspectable in static mode. Writes
         # remain available only through the guarded loopback service.

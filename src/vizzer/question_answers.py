@@ -16,7 +16,8 @@ import tempfile
 
 from .model import (
     Graph, OwnerDecision, OwnerQuestion, owner_question_fingerprint,
-    owner_question_from_dict, owner_question_to_dict, validate_plan_selection,
+    owner_question_from_dict, owner_question_to_dict, validate_owner_comments,
+    validate_plan_selection,
 )
 from .decision_journal import decision_is_journaled, unrecorded_story_notes
 
@@ -82,7 +83,9 @@ def _validate_answer(entry: object, previous_revision: int,
         "revision", "questionId", "question", "fingerprint", "answeredAt",
         "answeredBy", "kind", "optionId", "text",
     }
-    unknown = sorted(set(entry) - allowed - {"supersedes", "includedCaseIds"})
+    unknown = sorted(set(entry) - allowed - {
+        "supersedes", "includedCaseIds", "comment", "optionComments",
+    })
     missing = sorted(allowed - set(entry))
     if unknown or missing:
         field = (unknown or missing)[0]
@@ -165,6 +168,9 @@ def _validate_answer(entry: object, previous_revision: int,
         raise QuestionAnswerError("question answer kind must be option or freeform")
     try:
         validate_plan_selection(question, entry.get("includedCaseIds"))
+        validate_owner_comments(
+            question, entry.get("comment"), entry.get("optionComments"),
+        )
     except ValueError as exc:
         raise QuestionAnswerError(str(exc)) from exc
     seen[identity] = revision
@@ -265,6 +271,8 @@ def _decision(answer: dict, earlier: list[dict] | None = None) -> OwnerDecision:
         supersedes=answer.get("supersedes"),
         superseded=superseded or None,
         included_case_ids=answer.get("includedCaseIds"),
+        comment=answer.get("comment"),
+        option_comments=answer.get("optionComments"),
     )
 
 
@@ -315,6 +323,17 @@ def reconcile_answers(graph: Graph, cfg, root: Path) -> list[str]:
         historical, key=lambda value: (value.question.id, value.revision))
     graph.owner_questions = sorted(open_questions, key=lambda value: value.id)
     graph.owner_decisions = sorted(decisions, key=lambda value: value.question.id)
+    unlisted = graph.activity.get("unlisted_questions") \
+        if isinstance(graph.activity, dict) else None
+    if isinstance(unlisted, list):
+        kept = [entry for entry in unlisted if not (
+            isinstance(entry, dict)
+            and (entry.get("id"), entry.get("fingerprint")) in by_identity
+        )]
+        if kept:
+            graph.activity["unlisted_questions"] = kept
+        else:
+            graph.activity.pop("unlisted_questions", None)
     for decision in graph.owner_decisions:
         if not decision_is_journaled(graph, root, decision):
             warnings.append(
@@ -412,6 +431,7 @@ def question_to_api(question: OwnerQuestion) -> dict:
         "evidence": list(question.evidence),
         **({"testingPlan": question.testing_plan} if question.testing_plan else {}),
         "fingerprint": owner_question_fingerprint(question),
+        **({"problems": list(question.problems)} if question.problems else {}),
     }
 
 
@@ -430,6 +450,9 @@ def decision_to_api(decision: OwnerDecision) -> dict:
         **({"superseded": decision.superseded} if decision.superseded else {}),
         **({"includedCaseIds": decision.included_case_ids}
            if decision.question.testing_plan else {}),
+        **({"comment": decision.comment} if decision.comment else {}),
+        **({"optionComments": decision.option_comments}
+           if decision.option_comments else {}),
     }
 
 
@@ -525,7 +548,10 @@ def prepare_answers(graph: Graph, cfg, root: Path, answers: list[dict], *,
         if not isinstance(answer, dict):
             raise QuestionAnswerError("each answer must be a JSON object")
         required = {"questionId", "expectedFingerprint", "kind"}
-        allowed = required | {"optionId", "text", "supersedes", "includedCaseIds"}
+        allowed = required | {
+            "optionId", "text", "supersedes", "includedCaseIds", "comment",
+            "optionComments",
+        }
         missing = sorted(required - set(answer))
         unknown = sorted(set(answer) - allowed)
         if missing or unknown:
@@ -599,8 +625,19 @@ def prepare_answers(graph: Graph, cfg, root: Path, answers: list[dict], *,
         else:
             raise QuestionAnswerError("answer kind must be option or freeform")
         selected = answer.get("includedCaseIds")
+        comment = answer.get("comment")
+        option_comments = answer.get("optionComments")
+        if isinstance(comment, str):
+            comment = comment.strip() or None
+        if isinstance(option_comments, dict):
+            option_comments = {
+                key: value.strip() if isinstance(value, str) else value
+                for key, value in option_comments.items()
+                if not (isinstance(value, str) and not value.strip())
+            } or None
         try:
             validate_plan_selection(question, selected)
+            validate_owner_comments(question, comment, option_comments)
         except ValueError as exc:
             raise QuestionAnswerError(str(exc)) from exc
         new_entries.append({
@@ -615,6 +652,8 @@ def prepare_answers(graph: Graph, cfg, root: Path, answers: list[dict], *,
             "text": text,
             **({"supersedes": supersedes} if supersedes is not None else {}),
             **({"includedCaseIds": selected} if question.testing_plan else {}),
+            **({"comment": comment} if comment else {}),
+            **({"optionComments": option_comments} if option_comments else {}),
         })
     revision = ledger["revision"] + len(new_entries)
     updated = {
@@ -635,6 +674,8 @@ def append_answer(graph: Graph, cfg, root: Path, question_id: str, *,
                   kind: str, option_id: str | None = None,
                   text: str | None = None,
                   included_case_ids: list[str] | None = None,
+                  comment: str | None = None,
+                  option_comments: dict[str, str] | None = None,
                   ) -> tuple[dict, OwnerDecision]:
     """Compatibility wrapper for one-answer callers."""
     ledger, decisions = append_answers(
@@ -645,6 +686,9 @@ def append_answer(graph: Graph, cfg, root: Path, question_id: str, *,
             "optionId": option_id,
             "text": text,
             "includedCaseIds": included_case_ids,
+            **({"comment": comment} if comment is not None else {}),
+            **({"optionComments": option_comments}
+               if option_comments is not None else {}),
         }], expected_revision=expected_revision,
     )
     return ledger, decisions[0]

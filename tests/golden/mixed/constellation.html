@@ -407,6 +407,13 @@ input::placeholder{color:var(--mut);opacity:1}
 .questionoption b{display:block}.questionoption em{display:inline-block;color:var(--owner-override);font:600 9px/1.2 ui-monospace,"SF Mono",Menlo,monospace;text-transform:uppercase;letter-spacing:.06em;margin-left:5px;font-style:normal}
 .questionoption span{display:block;color:var(--mut);line-height:1.35;margin-top:2px}.questionradio:focus-visible+.questionoption{outline:2px solid var(--owner-override);outline-offset:2px}
 .questionradio:checked+.questionoption{border:2px solid var(--owner-override);padding:7px 9px;background:var(--bg2)}
+.questionoptionrow{position:relative}.questionoptionrow .questionoption,.questionoptionrow .questionradio:checked+.questionoption{padding-right:44px}
+.questionfeedback{position:absolute;top:6px;right:6px;width:32px;height:32px;display:grid;place-items:center;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--mut);cursor:pointer;padding:0}
+.questionfeedback:hover{color:var(--ink);border-color:var(--line)}.questionfeedback:focus-visible{outline:2px solid var(--owner-override);outline-offset:1px}
+.questionfeedback.has-comment,.questionfeedback[aria-expanded="true"]{color:var(--owner-override);border-color:var(--owner-override)}.questionfeedback.has-comment path{fill:currentColor;fill-opacity:.3}
+.questiontitle{display:flex;align-items:flex-start;gap:6px}.questiontitle h3{flex:1}.questiontitle .questionfeedback{position:static;flex:none;margin-top:2px}
+.questionfeedbackpanel{margin:4px 0 6px}.questionfeedbackpanel label{display:block;color:var(--mut);margin-bottom:3px}.questionfeedbackpanel textarea{width:100%;min-height:52px;resize:vertical;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);padding:7px;font:11px/1.35 ui-monospace,"SF Mono",Menlo,monospace}
+.questionfeedbackpanel textarea:focus{outline:2px solid var(--owner-override);outline-offset:1px}.ownercomments{margin:6px 0;padding-left:16px}.ownercomments li{margin:2px 0}
 .questioncustom{margin:0 0 8px}.questioncustom label{display:block;color:var(--mut);margin-bottom:3px}.questioncustom textarea{width:100%;min-height:64px;resize:vertical;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);padding:7px;font:11px/1.35 ui-monospace,"SF Mono",Menlo,monospace}
 .questioncustom textarea:focus{outline:2px solid var(--owner-override);outline-offset:1px}.questionactions{display:flex;align-items:center;gap:8px;margin-top:8px}.questionanswer{border:1px solid var(--owner-override);border-radius:6px;background:transparent;color:var(--owner-override);padding:6px 10px;cursor:pointer;font:11px/1.2 ui-monospace,"SF Mono",Menlo,monospace}
 .questionanswer:disabled,.questioncard fieldset:disabled .questionoption{opacity:.45;cursor:not-allowed}.questionstatus{color:var(--mut)}
@@ -415,7 +422,7 @@ input::placeholder{color:var(--mut);opacity:1}
 .supersededanswers,.reviseanswer{margin-top:7px;color:var(--mut);font-size:11px;line-height:1.5}.supersededanswers summary,.reviseanswer summary{cursor:pointer}.supersededanswer{margin-top:4px;color:var(--ink)}.reviseanswer label{color:var(--ink)}.reviseanswer textarea{display:block;box-sizing:border-box;width:100%;min-height:52px;margin:6px 0;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit;padding:6px;resize:vertical}.reviseanswer button{border:1px solid var(--owner-override);border-radius:6px;background:transparent;color:var(--owner-override);padding:4px 9px;cursor:pointer}
 .questionstatus.ready{color:var(--ready);font-weight:700}.questionqueuefooter{position:sticky;bottom:0;z-index:2;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:9px;margin:10px -16px -16px;padding:11px 16px 14px;border-top:1px solid var(--owner-override);background:var(--panel);backdrop-filter:blur(10px);box-shadow:0 -8px 18px color-mix(in srgb,var(--bg) 32%,transparent)}.actionstatus{display:grid;gap:3px;width:100%;min-width:0}.questionqueuefooter span{display:block;color:var(--mut);font:10px/1.3 ui-monospace,"SF Mono",Menlo,monospace;overflow-wrap:anywhere}.dossieractions{display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:7px;position:relative;width:100%}.questionqueuefooter button{flex:none;border:1px solid var(--owner-override);border-radius:7px;background:var(--owner-override);color:var(--bg);padding:7px 11px;cursor:pointer;font:700 11px/1.2 ui-monospace,"SF Mono",Menlo,monospace}.questionqueuefooter button:disabled{opacity:.4;cursor:not-allowed}.chatsplit{display:flex;position:relative}.chatsplit>[data-chat-primary]{border-radius:7px 0 0 7px}.chatsplit>[data-chat-overflow]{border-left-color:color-mix(in srgb,var(--bg) 35%,transparent);border-radius:0 7px 7px 0;padding-inline:8px}.chatmenu{position:absolute;left:0;bottom:calc(100% + 6px);display:grid;min-width:110px;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 8px 24px #0008}.chatmenu[hidden]{display:none}.chatmenu button{border-color:transparent;border-radius:5px;background:transparent;color:var(--ink);text-align:left}.chatmenu button:hover{background:var(--bg2)}
 .questionqueuefooter{position:static;bottom:auto;margin:0}
-@media (forced-colors:active){.questionradio:checked+.questionoption{border-color:Highlight}.questionanswer{border-color:ButtonText;color:ButtonText}.questionblocker{border-color:Highlight}}
+@media (forced-colors:active){.questionfeedback.has-comment,.questionfeedback[aria-expanded="true"]{border-color:Highlight;color:Highlight}.questionradio:checked+.questionoption{border-color:Highlight}.questionanswer{border-color:ButtonText;color:ButtonText}.questionblocker{border-color:Highlight}}
 .plancard{border-top:1px solid var(--line);padding-top:12px;margin-top:8px;font-size:12px}
 .plancard h3{font:600 10px/1.2 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);margin-bottom:8px}
 .planbuttons{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px}
@@ -438,6 +445,8 @@ input::placeholder{color:var(--mut);opacity:1}
 #viewempty{position:fixed;left:50%;top:50%;z-index:3;display:none;transform:translate(-50%,-50%);max-width:320px;
   color:var(--mut);font:12px/1.45 ui-monospace,"SF Mono",Menlo,monospace;text-align:center;pointer-events:none}
 #viewempty.show{display:block}
+#questionattention{position:fixed;left:16px;bottom:16px;z-index:8;max-width:min(520px,calc(100vw - 32px));max-height:min(60vh,520px);overflow:auto;padding:9px 12px;border:1px solid var(--buggap);border-radius:9px;background:var(--panel);color:var(--ink);box-shadow:0 10px 28px #0008;font:12px/1.4 ui-monospace,"SF Mono",Menlo,monospace;overflow-wrap:anywhere}
+#questionattention[hidden]{display:none}#questionattention summary{cursor:pointer;font-weight:700}#questionattention ul{margin:8px 0 0;padding-left:16px}#questionattention li{margin:0 0 8px}#questionattention button{border:1px solid var(--line);border-radius:6px;background:var(--bg2);color:var(--ink);padding:2px 7px;cursor:pointer;font:inherit}#questionattention button:focus-visible,#questionattention summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.questionproblem{margin:6px 0;padding:6px 8px;border:1px solid var(--buggap);border-radius:6px}
 #viewpanel{position:fixed;left:var(--rail-width);right:0;top:var(--rail-top);bottom:0;z-index:3;min-height:0;overflow-x:auto;overflow-y:scroll;overscroll-behavior:contain;touch-action:pan-x pan-y;scrollbar-gutter:stable;padding:16px 28px 48px;background:linear-gradient(110deg,var(--bg) 0%,color-mix(in srgb,var(--bg2) 54%,var(--bg)) 100%)}
 #viewpanel[hidden]{display:none;pointer-events:none}
 .viewhead{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:18px}.viewhead h1{font:700 22px/1.15 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.03em}.viewhead p{max-width:620px;color:var(--mut);font-size:12px}
@@ -719,6 +728,9 @@ mark.storycommentmark{background:color-mix(in srgb,var(--accent) 35%,transparent
   <div id="historylegend" aria-label="Colors by latest recorded session model" title="Latest recorded session model; per-event model switches are not inferred."></div>
 </section>
 <div id="viewempty" role="status" aria-live="polite"></div>
+<!-- Open questions repaired or unable to attach to a story stay visible on
+     every constellation view instead of disappearing into refresh warnings. -->
+<details id="questionattention" hidden></details>
 <div id="hint"><span>drag orbit</span><span>two-finger orbit</span><span><kbd>&#8984;</kbd> + two-finger pan</span><span>pinch zoom</span><span>click node opens story + dependencies</span></div>
 <div id="boot" role="status">loading constellation…</div>
 <script src="milkdown.js"></script>
@@ -779,7 +791,7 @@ globalThis.VizzerViewQuery=Object.freeze({
   },
 });
 
-const DATA={"projectId":"project","projectIdConfigured":false,"storyAliases":{},"historicalQuestions":[],"warnings":[],"engineVersion":"0.8.40","renderId":"5d02b5c531ba4afd","nodes":[{"id":"doc:docs/design/tokens","s":"tokens","t":"Design tokens","summary":"Color tokens.","st":"shipped","g":"shipped","c":"docs/design","e":"","r":"","role":"reference","tags":["reference"],"facets":{},"group":"folder:docs/design","p":"docs/design/tokens.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/design/tokens","title":"Design tokens","summary":"Color tokens.","status":"shipped","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":["reference"],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/design/tokens.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/design/tokens.md","w":1.22,"ac":1,"am":1,"ts":1767323045,"q":"Design tokens doc:docs/design/tokens Color tokens. shipped reference reference folder:docs/design docs/design docs/design/tokens.md ","pg":{"events":[]}},{"id":"doc:docs/roadmap-notes","s":"roadmap-notes","t":"Roadmap notes","summary":"Where we're heading.","st":"unknown","g":"faint","c":"docs","e":"","r":"","role":"reference","tags":[],"facets":{},"group":"folder:docs","p":"docs/roadmap-notes.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/roadmap-notes","title":"Roadmap notes","summary":"Where we're heading.","status":"unknown","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/roadmap-notes.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/roadmap-notes.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Roadmap notes doc:docs/roadmap-notes Where we're heading. unknown reference folder:docs docs docs/roadmap-notes.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/01-phase-1-extract-widget-core","s":"01-phase-1-extract-widget-core","t":"Phase 1: Extract widget core","summary":"","st":"shipped","g":"shipped","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/01-phase-1-extract-widget-core","title":"Phase 1: Extract widget core","summary":"","status":"shipped","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 1: Extract widget core phase:widget-refactor/01-phase-1-extract-widget-core shipped evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/02-phase-2-port-call-sites","s":"02-phase-2-port-call-sites","t":"Phase 2: Port call sites","summary":"","st":"building","g":"active","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/02-phase-2-port-call-sites","title":"Phase 2: Port call sites","summary":"","status":"building","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 2: Port call sites phase:widget-refactor/02-phase-2-port-call-sites building evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","s":"03-phase-3-delete-legacy-shims","t":"Phase 3: Delete legacy shims","summary":"","st":"backlog","g":"faint","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","title":"Phase 3: Delete legacy shims","summary":"","status":"backlog","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 3: Delete legacy shims phase:widget-refactor/03-phase-3-delete-legacy-shims backlog evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"story:canvas-core","s":"canvas-core","t":"Canvas core","summary":"Core canvas surface with pan and zoom.","st":"shipped","g":"shipped","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/canvas-core.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:canvas-core","title":"Canvas core","summary":"Core canvas surface with pan and zoom.","status":"shipped","sections":{},"core":{"role":"delivery","release":"R0","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/canvas-core.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/canvas-core.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Canvas core story:canvas-core Core canvas surface with pan and zoom. shipped R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/canvas-core.md ","pg":{"events":[]}},{"id":"story:snap-to-grid","s":"snap-to-grid","t":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","st":"building","g":"active","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/snap-to-grid.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:snap-to-grid","title":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","status":"building","sections":{},"core":{"role":"delivery","release":"R0","appetite":"medium","tags":[],"flags":["debt"],"facets":{}},"relationships":{"dependsOn":["story:canvas-core"],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/snap-to-grid.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/snap-to-grid.md","w":1.4,"ac":1,"am":0,"ts":1767323045,"q":"Snap to grid story:snap-to-grid Dragging an object snaps its edges to the configured grid. building R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/snap-to-grid.md ","pg":{"events":[]}},{"id":"todo:todo/01-set-up-ci","s":"01-set-up-ci","t":"Set up CI","summary":"","st":"shipped","g":"shipped","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/01-set-up-ci","title":"Set up CI","summary":"","status":"shipped","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Set up CI todo:todo/01-set-up-ci shipped delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}},{"id":"todo:todo/02-write-install-docs","s":"02-write-install-docs","t":"Write install docs","summary":"","st":"backlog","g":"faint","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/02-write-install-docs","title":"Write install docs","summary":"","status":"backlog","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Write install docs todo:todo/02-write-install-docs backlog delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}}],"projectDocuments":[],"tagColors":{},"groups":[{"id":"capability:drawing","kind":"capability","title":"Drawing","parent":"","purpose":"# Capability: Drawing\n","p":"spec/drawing/drawing.md","h":"../../spec/drawing/drawing.md"},{"id":"epic:drawing/tools","kind":"epic","title":"Drawing tools","parent":"capability:drawing","purpose":"# Epic: Drawing tools\n","p":"spec/drawing/epics/tools/tools.md","h":"../../spec/drawing/epics/tools/tools.md"},{"id":"folder:docs","kind":"folder","title":"docs","parent":""},{"id":"folder:docs/design","kind":"folder","title":"docs/design","parent":""},{"id":"ledger:widget-refactor","kind":"ledger","title":"Widget Refactor","parent":""},{"id":"todo-file:TODO.md","kind":"folder","title":"TODO.md","parent":""}],"edges":[[5,6]],"relations":[],"work":[],"workLinks":[],"agentTrails":[],"testReviews":[],"questions":[],"decisions":[],"planning":{"baseTargets":[],"effectiveTargets":[]},"workstreams":{},"caps":{"drawing":{"total":2,"shipped":1},"TODO.md":{"total":2,"shipped":1}},"areas":[],"sourceAreas":[],"now":1767323045,"velocity":{"windowDays":28,"rollingDays":7,"anchor":null,"updatedAt":null,"currentHost":null,"window":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"recent":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"wip":[],"days":[],"hosts":[],"mergeRef":null,"logPath":"vizzer/velocity-log.jsonl","warnings":[]}};
+const DATA={"projectId":"project","projectIdConfigured":false,"storyAliases":{},"historicalQuestions":[],"warnings":[],"engineVersion":"0.8.40","renderId":"fe2360b76fe90add","nodes":[{"id":"doc:docs/design/tokens","s":"tokens","t":"Design tokens","summary":"Color tokens.","st":"shipped","g":"shipped","c":"docs/design","e":"","r":"","role":"reference","tags":["reference"],"facets":{},"group":"folder:docs/design","p":"docs/design/tokens.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/design/tokens","title":"Design tokens","summary":"Color tokens.","status":"shipped","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":["reference"],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/design/tokens.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/design/tokens.md","w":1.22,"ac":1,"am":1,"ts":1767323045,"q":"Design tokens doc:docs/design/tokens Color tokens. shipped reference reference folder:docs/design docs/design docs/design/tokens.md ","pg":{"events":[]}},{"id":"doc:docs/roadmap-notes","s":"roadmap-notes","t":"Roadmap notes","summary":"Where we're heading.","st":"unknown","g":"faint","c":"docs","e":"","r":"","role":"reference","tags":[],"facets":{},"group":"folder:docs","p":"docs/roadmap-notes.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/roadmap-notes","title":"Roadmap notes","summary":"Where we're heading.","status":"unknown","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/roadmap-notes.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/roadmap-notes.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Roadmap notes doc:docs/roadmap-notes Where we're heading. unknown reference folder:docs docs docs/roadmap-notes.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/01-phase-1-extract-widget-core","s":"01-phase-1-extract-widget-core","t":"Phase 1: Extract widget core","summary":"","st":"shipped","g":"shipped","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/01-phase-1-extract-widget-core","title":"Phase 1: Extract widget core","summary":"","status":"shipped","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 1: Extract widget core phase:widget-refactor/01-phase-1-extract-widget-core shipped evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/02-phase-2-port-call-sites","s":"02-phase-2-port-call-sites","t":"Phase 2: Port call sites","summary":"","st":"building","g":"active","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/02-phase-2-port-call-sites","title":"Phase 2: Port call sites","summary":"","status":"building","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 2: Port call sites phase:widget-refactor/02-phase-2-port-call-sites building evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","s":"03-phase-3-delete-legacy-shims","t":"Phase 3: Delete legacy shims","summary":"","st":"backlog","g":"faint","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","title":"Phase 3: Delete legacy shims","summary":"","status":"backlog","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 3: Delete legacy shims phase:widget-refactor/03-phase-3-delete-legacy-shims backlog evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"story:canvas-core","s":"canvas-core","t":"Canvas core","summary":"Core canvas surface with pan and zoom.","st":"shipped","g":"shipped","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/canvas-core.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:canvas-core","title":"Canvas core","summary":"Core canvas surface with pan and zoom.","status":"shipped","sections":{},"core":{"role":"delivery","release":"R0","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/canvas-core.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/canvas-core.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Canvas core story:canvas-core Core canvas surface with pan and zoom. shipped R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/canvas-core.md ","pg":{"events":[]}},{"id":"story:snap-to-grid","s":"snap-to-grid","t":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","st":"building","g":"active","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/snap-to-grid.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:snap-to-grid","title":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","status":"building","sections":{},"core":{"role":"delivery","release":"R0","appetite":"medium","tags":[],"flags":["debt"],"facets":{}},"relationships":{"dependsOn":["story:canvas-core"],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/snap-to-grid.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/snap-to-grid.md","w":1.4,"ac":1,"am":0,"ts":1767323045,"q":"Snap to grid story:snap-to-grid Dragging an object snaps its edges to the configured grid. building R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/snap-to-grid.md ","pg":{"events":[]}},{"id":"todo:todo/01-set-up-ci","s":"01-set-up-ci","t":"Set up CI","summary":"","st":"shipped","g":"shipped","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/01-set-up-ci","title":"Set up CI","summary":"","status":"shipped","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Set up CI todo:todo/01-set-up-ci shipped delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}},{"id":"todo:todo/02-write-install-docs","s":"02-write-install-docs","t":"Write install docs","summary":"","st":"backlog","g":"faint","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/02-write-install-docs","title":"Write install docs","summary":"","status":"backlog","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Write install docs todo:todo/02-write-install-docs backlog delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}}],"projectDocuments":[],"tagColors":{},"groups":[{"id":"capability:drawing","kind":"capability","title":"Drawing","parent":"","purpose":"# Capability: Drawing\n","p":"spec/drawing/drawing.md","h":"../../spec/drawing/drawing.md"},{"id":"epic:drawing/tools","kind":"epic","title":"Drawing tools","parent":"capability:drawing","purpose":"# Epic: Drawing tools\n","p":"spec/drawing/epics/tools/tools.md","h":"../../spec/drawing/epics/tools/tools.md"},{"id":"folder:docs","kind":"folder","title":"docs","parent":""},{"id":"folder:docs/design","kind":"folder","title":"docs/design","parent":""},{"id":"ledger:widget-refactor","kind":"ledger","title":"Widget Refactor","parent":""},{"id":"todo-file:TODO.md","kind":"folder","title":"TODO.md","parent":""}],"edges":[[5,6]],"relations":[],"work":[],"workLinks":[],"agentTrails":[],"testReviews":[],"questions":[],"unlistedQuestions":[],"questionAttention":null,"decisions":[],"planning":{"baseTargets":[],"effectiveTargets":[]},"workstreams":{},"caps":{"drawing":{"total":2,"shipped":1},"TODO.md":{"total":2,"shipped":1}},"areas":[],"sourceAreas":[],"now":1767323045,"velocity":{"windowDays":28,"rollingDays":7,"anchor":null,"updatedAt":null,"currentHost":null,"window":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"recent":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"wip":[],"days":[],"hosts":[],"mergeRef":null,"logPath":"vizzer/velocity-log.jsonl","warnings":[]}};
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon = (name,fill=false) => `<svg class="symbol${fill?' fill':''}" aria-hidden="true"><use href="#sym-${name}"/></svg>`;
 
@@ -3191,15 +3203,53 @@ const supersededNoteIds=new Set();
 let viewsBehindNote='', viewsBehindTimer=null;
 const questionNoteMarkup=id=>questionNotes.has(id)
   ?`<p class="questionnote" role="status" data-question-note>${esc(questionNotes.get(id))}</p>`:'';
+const openCommentPanels=new Set();
+const FEEDBACK_ICON='<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M2.5 3h11v7.5H8l-3.5 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
+const draftComments=d=>{
+  const out={}, comment=typeof d?.comment==='string'?d.comment:'';
+  if(comment.trim())out.comment=comment;
+  const comments=d&&d.comments&&typeof d.comments==='object'
+    ?Object.fromEntries(Object.entries(d.comments).filter(([,value])=>typeof value==='string'&&value.trim())):{};
+  if(Object.keys(comments).length)out.comments=comments;
+  return out;
+};
+const draftHasComments=d=>Boolean(d&&((d.comment||'').trim()||
+  Object.values(d.comments||{}).some(value=>String(value).trim())));
+const emptyQuestionDraft=()=>({kind:'',optionId:'',text:''});
+function commentPayload(q,draft){
+  const out={}, comment=(draft.comment||'').trim();
+  if(comment)out.comment=comment;
+  const optionComments={};
+  for(const option of q.options||[]){
+    const text=(draft.comments?.[option.id]||'').trim();
+    if(text)optionComments[option.id]=text;
+  }
+  if(Object.keys(optionComments).length)out.optionComments=optionComments;
+  return out;
+}
+const COMMENTS_ONLY_TEXT='No option chosen. See my comments on the options.';
+function answerFromDraft(q,draft){
+  const extra=commentPayload(q,draft);
+  let answer;
+  if(draft.kind==='option'&&draft.optionId)answer={kind:'option',optionId:draft.optionId};
+  else if(draft.kind==='freeform'&&draft.text.trim())answer={kind:'freeform',text:draft.text.trim()};
+  else{answer={kind:'freeform',text:extra.comment||COMMENTS_ONLY_TEXT};delete extra.comment;}
+  return Object.assign(answer,extra);
+}
+const questionStatusText=draft=>(draft.kind==='option'&&draft.optionId)||
+  (draft.kind==='freeform'&&draft.text.trim())?'Selected · ready to answer':
+  draftHasComments(draft)?'Comments only · ready to send':'Not answered';
+const feedbackButton=(panelId,label,text,open,attr)=>
+  `<button type="button" class="questionfeedback${String(text||'').trim()?' has-comment':''}" ${attr} aria-controls="${panelId}" aria-expanded="${open?'true':'false'}" aria-label="${esc(label)}" title="${esc(label)}">${FEEDBACK_ICON}</button>`;
 // Owner directive 2026-08-22: a typed answer must never be lost to a reload or
 // a server restart. Drafts mirror to localStorage on every edit and clear only
 // when the answer is ACCEPTED by the server. Parked drafts persist the same
 // way (they rehydrate as live drafts, which restores the half-written thought).
 // Edited coverage, or words whose consent a changed plan withdrew, are owner
 // work even while no answer is chosen.
-const keepsDraft=d=>Boolean(d&&typeof d==='object'&&(d.kind||d.planEdited||d.planChanged));
+const keepsDraft=d=>Boolean(d&&typeof d==='object'&&(d.kind||d.planEdited||d.planChanged||draftHasComments(d)));
 function hydrateQuestionDraft(d){
-  const draft={kind:String(d.kind||''),optionId:String(d.optionId||''),text:String(d.text||'')};
+  const draft={kind:String(d.kind||''),optionId:String(d.optionId||''),text:String(d.text||''),...draftComments(d)};
   if(d.planKey)Object.assign(draft,{planKey:String(d.planKey),
     includedCaseIds:d.includedCaseIds,planEdited:Boolean(d.planEdited)});
   if(d.planChanged)draft.planChanged=true;
@@ -3273,7 +3323,7 @@ const testingPlanKey=q=>JSON.stringify((q.testingPlan||[]).map(c=>[c.id,c.action
 // added, revised or removed since the draft was made withdraws the chosen
 // answer (it approved other coverage) and keeps the owner's words.
 function testingPlanDraft(q){
-  const draft=questionDrafts.get(q.id)||{kind:'',optionId:'',text:''};
+  const draft=questionDrafts.get(q.id)||emptyQuestionDraft();
   const cases=q.testingPlan||[], ids=draft.includedCaseIds;
   const current=cases.length
     ?draft.planKey===testingPlanKey(q)&&Array.isArray(ids)&&new Set(ids).size===ids.length&&ids.every(id=>cases.some(c=>c.id===id))
@@ -3286,7 +3336,7 @@ function testingPlanDraft(q){
 }
 // The answer a draft records, with the included cases when there is a plan.
 function draftAnswer(q,draft){
-  return {...(draft.kind==='option'?{kind:'option',optionId:draft.optionId}:{kind:'freeform',text:draft.text.trim()}),
+  return {...answerFromDraft(q,draft),
     ...(q.testingPlan?.length?{includedCaseIds:[...draft.includedCaseIds]}:{})};
 }
 // The cases ticked inside a card; nothing at all when it shows no plan.
@@ -3298,20 +3348,47 @@ function testingPlanMarkup(q,selected,disabled=true){
     <p>Checked cases are included in the plan. This does not record that a test ran or passed.</p>
     ${q.testingPlan.map(c=>`<label><input type="checkbox" data-plan-case value="${esc(c.id)}"${(selected||[]).includes(c.id)?' checked':''}${disabled?' disabled':''}><span>${esc(c.action)}<small>Expected: ${esc(c.expected)}</small></span></label>`).join('')}</section>`;
 }
+function questionProblemMarkup(q){
+  return q.problems?.length?`<p class="questionproblem" role="note"><strong>needs attention</strong> · ${q.problems.map(esc).join(', ')}</p>`:'';
+}
+function renderQuestionAttention(){
+  const panel=document.getElementById('questionattention');
+  if(!panel)return;
+  const summary=DATA.questionAttention;
+  const repaired=(DATA.questions||[]).filter(question=>question.problems?.length);
+  const unlisted=DATA.unlistedQuestions||[];
+  if(!summary){panel.hidden=true;panel.innerHTML='';return;}
+  const shown=repaired.map(question=>`<li><code>${esc(question.id)}</code> · ${esc(question.problems.join(', '))} <button type="button" data-attention-open="${esc(question.id)}">Open</button></li>`).join('');
+  const missing=unlisted.map(entry=>`<li><code>${esc(entry.id||'—')}</code>${entry.storyId?` · <code>${esc(entry.storyId)}</code>`:''}<br><strong>${esc(entry.reason||'reason not provided')}</strong>${entry.prompt?`<br>${esc(entry.prompt)}`:''}${entry.options?.length?`<br>options: ${entry.options.map(option=>esc(option.label||option.id||'—')).join('; ')}`:''}</li>`).join('');
+  panel.innerHTML=`<summary>${esc(summary)}</summary><ul>${shown}${missing}</ul>`;
+  panel.hidden=false;
+  panel.querySelectorAll('[data-attention-open]').forEach(button=>button.addEventListener('click',()=>{
+    const question=(DATA.questions||[]).find(value=>value.id===button.dataset.attentionOpen);
+    if(question&&typeof showOwnerQuestion==='function')showOwnerQuestion({n:question.n,id:question.id});
+  }));
+}
 function questionCard(q){
   const token=questionToken(q), draft=testingPlanDraft(q);
   const writable=Boolean(SERVED&&questionContext&&!questionError);
   const controlsDisabled=writable?'':' disabled';
   const options=q.options.map((option,index)=>{
     const id=`${token}-option-${index}`, recommended=option.id===q.recommendation.optionId;
-    return `<div><input class="questionradio" type="radio" id="${id}" name="${token}-answer" value="${esc(option.id)}" data-question-option ${draft.kind==='option'&&draft.optionId===option.id?'checked':''}${controlsDisabled}>
-      <label class="questionoption" for="${id}"><b>${esc(option.label)}${recommended?' <em>recommended</em>':''}</b><span>${esc(option.tradeoff)}</span></label></div>`;
+    const panelId=`${token}-oc-${index}`, comment=draft.comments?.[option.id]||'';
+    const open=Boolean(comment.trim())||openCommentPanels.has(`${q.id}\u0000${option.id}`);
+    return `<div class="questionoptionrow"><input class="questionradio" type="radio" id="${id}" name="${token}-answer" value="${esc(option.id)}" data-question-option ${draft.kind==='option'&&draft.optionId===option.id?'checked':''}${controlsDisabled}>
+      <label class="questionoption" for="${id}"><b>${esc(option.label)}${recommended?' <em>recommended</em>':''}</b><span>${esc(option.tradeoff)}</span></label>
+      ${feedbackButton(panelId,`Comment on “${option.label}”`,comment,open,`data-option-feedback="${esc(option.id)}"`)}
+      <div class="questionfeedbackpanel" id="${panelId}" ${open?'':'hidden'}><label for="${panelId}-text">Your comment on “${esc(option.label)}”</label><textarea id="${panelId}-text" maxlength="2000" data-option-comment="${esc(option.id)}"${controlsDisabled}>${esc(comment)}</textarea></div></div>`;
   }).join('');
+  const questionPanelId=`${token}-qc`;
+  const questionCommentOpen=Boolean((draft.comment||'').trim())||openCommentPanels.has(`${q.id}\u0000`);
   const customId=`${token}-custom`, custom=draft.kind==='freeform';
   const evidence=q.evidence.map(value=>`<code>${esc(value)}</code>`).join('<br>');
-  const ready=(draft.kind==='option'&&draft.optionId)||(custom&&draft.text.trim());
-  const status=!SERVED?'Read-only file · run vizzer serve to answer':questionError?esc(questionError):!questionContext?'Loading answer authority…':ready?'Selected · ready to answer':'Not answered';
-  return `<form class="questioncard" data-question-id="${esc(q.id)}">${typeof questionStoryLinkMarkup==='function'?questionStoryLinkMarkup(q):''}<fieldset${controlsDisabled}><legend><strong>decision required · ${esc(q.owner)}</strong><h3>${esc(q.prompt)}</h3></legend>${questionNoteMarkup(q.id)}
+  const ready=(draft.kind==='option'&&draft.optionId)||(custom&&draft.text.trim())||draftHasComments(draft);
+  const status=!SERVED?'Read-only file · run vizzer serve to answer':questionError?esc(questionError):!questionContext?'Loading answer authority…':questionStatusText(draft);
+  return `<form class="questioncard" data-question-id="${esc(q.id)}">${typeof questionStoryLinkMarkup==='function'?questionStoryLinkMarkup(q):''}<fieldset${controlsDisabled}><legend><strong>decision required · ${esc(q.owner)}</strong><span class="questiontitle"><h3>${esc(q.prompt)}</h3>${feedbackButton(questionPanelId,'Comment on the question',draft.comment,questionCommentOpen,'data-question-feedback')}</span></legend>
+    <div class="questionfeedbackpanel" id="${questionPanelId}" ${questionCommentOpen?'':'hidden'}><label for="${questionPanelId}-text">Your comment on the question</label><textarea id="${questionPanelId}-text" maxlength="2000" data-question-comment${controlsDisabled}>${esc(draft.comment||'')}</textarea></div>${questionNoteMarkup(q.id)}
+    ${questionProblemMarkup(q)}
     ${draft.planChanged?'<p class="questionnote" role="alert">The testing plan changed. Review the current cases and choose your answer again.</p>':''}${testingPlanMarkup(q,draft.includedCaseIds,!writable)}
     <div class="questionoptions">${options}<div><input class="questionradio" type="radio" id="${customId}" name="${token}-answer" value="__freeform" data-question-custom ${custom?'checked':''}${controlsDisabled}>
       <label class="questionoption" for="${customId}"><b>Suggest something else</b><span>Record a different owner direction in your own words.</span></label></div></div>
@@ -3328,6 +3405,13 @@ function supersededAnswersMarkup(decision){
   return `<details class="supersededanswers"><summary>superseded answers · ${earlier.length}</summary>${earlier.map(value=>
     `<div class="supersededanswer">r${esc(value.revision)} · ${esc(value.choice||'')} <small>recorded ${esc(value.answeredAt||'')} · ${esc(value.answeredBy||'owner')}</small></div>`).join('')}</details>`;
 }
+function decisionCommentsMarkup(q,decision){
+  const rows=[];
+  if(decision.comment)rows.push(`<li><b>On the question</b> · ${esc(decision.comment)}</li>`);
+  for(const [optionId,text] of Object.entries(decision.optionComments||{}))
+    rows.push(`<li><b>On ${esc(q.options?.find(option=>option.id===optionId)?.label||optionId)}</b> · ${esc(text)}</li>`);
+  return rows.length?`<ul class="ownercomments" aria-label="Owner comments">${rows.join('')}</ul>`:'';
+}
 // An unsent correction survives the dossier rebuild a background authority
 // re-read causes; it is dropped once the correction is recorded.
 const reviseDrafts=new Map();
@@ -3338,11 +3422,14 @@ function reviseControlMarkup(decision,q){
   const draft=reviseDrafts.get(q.id),shown=draft||decision;
   const token=`revise-${String(q.id).replace(/[^a-z0-9]+/gi,'-')}`;
   const options=(q.options||[]).map(option=>`<label><input type="radio" name="${token}" value="${esc(option.id)}"${shown.kind==='option'&&shown.optionId===option.id?' checked':''}> ${esc(option.label)}</label>`).join('<br>');
+  const comments=shown.comments||shown.optionComments||{};
   return `<details class="reviseanswer" data-revise-question="${esc(q.id)}" data-revise-revision="${esc(decision.revision||1)}" data-revise-fingerprint="${esc(decision.fingerprint||'')}"${draft?' open':''}>
     <summary>revise answer${(decision.superseded||[]).length?` · ${decision.superseded.length} superseded`:''}</summary>
     <div>${options}<br><label><input type="radio" name="${token}" value="__freeform"${shown.kind==='freeform'?' checked':''}> Suggest something else</label>
     ${testingPlanMarkup(q,shown.includedCaseIds,false)}
     <textarea maxlength="2000" data-revise-text aria-label="Your corrected suggestion">${esc(draft?draft.text:decision.kind==='freeform'?decision.text||'':'')}</textarea>
+    <label>Comment on the question<textarea maxlength="2000" data-revise-comment>${esc(shown.comment||'')}</textarea></label>
+    ${(q.options||[]).map(option=>`<label>Comment on ${esc(option.label)}<textarea maxlength="2000" data-revise-option-comment="${esc(option.id)}">${esc(comments[option.id]||'')}</textarea></label>`).join('')}
     <button type="button" data-revise-submit>Record correction</button> <span class="revisestatus" aria-live="polite"></span></div></details>`;
 }
 function decisionCard(decision){
@@ -3352,6 +3439,7 @@ function decisionCard(decision){
     :decision.text;
   return `<div class="questioncard answered"><strong>answered · ${esc(decision.answeredBy||q.owner||'owner')}${decision.supersedes?' · corrected':''}</strong><h3>${esc(q.prompt)}</h3>
     <div class="acceptedanswer">${decision.kind==='option'?'accepted option · '+esc(chosen||''):'<div class="storymarkdown">'+renderStoryMarkdown(chosen||'')+'</div>'}</div>
+    ${decisionCommentsMarkup(q,decision)}
     ${supersededAnswersMarkup(decision)}
     ${questionNoteMarkup(q.id)}
     ${testingPlanMarkup(q,decision.includedCaseIds)}
@@ -3368,7 +3456,8 @@ function adoptCorrectedDecisions(decisions){
     if(shown&&shown.revision<decision.revision)Object.assign(shown,{revision:decision.revision,
       answeredAt:decision.answeredAt,answeredBy:decision.answeredBy,kind:decision.kind,
       optionId:decision.optionId,text:decision.text,includedCaseIds:decision.includedCaseIds,supersedes:decision.supersedes,
-      superseded:decision.superseded||[]});
+      superseded:decision.superseded||[],comment:decision.comment||null,
+      optionComments:decision.optionComments||null});
     const held=questionContext?.decisions;
     const index=(held||[]).findIndex(same);
     if(index>=0&&held[index].revision<decision.revision)held[index]=decision;
@@ -3376,6 +3465,15 @@ function adoptCorrectedDecisions(decisions){
 }
 // Submit a correction for an answered question. The revision and fingerprint
 // are the ones the card was rendered with; the server refuses a stale pair.
+function collectOptionComments(root,selector,attribute,datasetKey,{trim=true}={}){
+  const comments={};
+  for(const area of root.querySelectorAll?.(selector)||[]){
+    const optionId=area.dataset?.[datasetKey]??area.getAttribute?.(attribute);
+    const value=typeof area.value==='string'?area.value:'';
+    if(typeof optionId==='string'&&optionId&&value.trim())comments[optionId]=trim?value.trim():value;
+  }
+  return comments;
+}
 async function submitRevision(details){
   const status=details.querySelector('.revisestatus');
   const say=text=>{if(status)status.textContent=text;};
@@ -3383,7 +3481,11 @@ async function submitRevision(details){
   if(!picked)return say('Choose an answer first.');
   const freeform=picked.value==='__freeform';
   const text=details.querySelector('[data-revise-text]')?.value||'';
-  if(freeform&&!text.trim())return say('Write your suggestion first.');
+  const comment=details.querySelector('[data-revise-comment]')?.value.trim()||'';
+  const optionComments=collectOptionComments(details,'[data-revise-option-comment]',
+    'data-revise-option-comment','reviseOptionComment');
+  const hasComments=Boolean(comment||Object.keys(optionComments).length);
+  if(freeform&&!text.trim()&&!hasComments)return say('Write your suggestion or a comment first.');
   if(!questionContext)return say('Answer authority is still loading.');
   const id=details.dataset.reviseQuestion;
   say('Recording correction…');
@@ -3393,7 +3495,9 @@ async function submitRevision(details){
       body:JSON.stringify({expectedRevision:questionContext.revision,
         expectedFingerprint:details.dataset.reviseFingerprint,
         supersedes:Number(details.dataset.reviseRevision),
-        answer:{...(freeform?{kind:'freeform',text:text.trim()}:{kind:'option',optionId:picked.value}),
+        answer:{...(freeform?{kind:'freeform',text:text.trim()||(comment||COMMENTS_ONLY_TEXT)}:{kind:'option',optionId:picked.value}),
+          ...(comment&&!(freeform&&!text.trim())?{comment}:{}),
+          ...(Object.keys(optionComments).length?{optionComments}:{}),
           ...checkedPlanCases(details)}})});
     const body=await response.json();
     if(!response.ok)return say(body.error||'The correction was not recorded.');
@@ -3406,8 +3510,12 @@ async function submitRevision(details){
 }
 function keepRevisionDraft(details){
   const picked=details.querySelector('input[type=radio]:checked')?.value||'';
+  const comment=details.querySelector('[data-revise-comment]')?.value||'';
+  const comments=collectOptionComments(details,'[data-revise-option-comment]',
+    'data-revise-option-comment','reviseOptionComment',{trim:false});
   reviseDrafts.set(details.dataset.reviseQuestion,{kind:picked==='__freeform'?'freeform':picked?'option':'',
     optionId:picked==='__freeform'?'':picked,text:details.querySelector('[data-revise-text]')?.value||'',
+    ...(comment.trim()?{comment}:{}),...(Object.keys(comments).length?{comments}:{}),
     ...checkedPlanCases(details)});
 }
 if(typeof document!=='undefined'&&typeof document.addEventListener==='function'){
@@ -3500,7 +3608,7 @@ function bindQuestionControls(n){
     return draft;
   };
   const ready=draft=>(draft.kind==='option'&&Boolean(draft.optionId))||
-    (draft.kind==='freeform'&&Boolean(draft.text.trim()));
+    (draft.kind==='freeform'&&Boolean(draft.text.trim()))||draftHasComments(draft);
   let syncQueue=()=>{};
   forms.forEach(form=>{
     const id=form.dataset.questionId;
@@ -3513,9 +3621,31 @@ function bindQuestionControls(n){
       const isReady=ready(draft);
       status.classList.toggle('ready',isReady);
       status.textContent=!SERVED?'Read-only file · run vizzer serve to answer'
-        :questionError?questionError:!questionContext?'Loading answer authority…':isReady?'Selected · ready to answer':'Not answered';
+        :questionError?questionError:!questionContext?'Loading answer authority…':questionStatusText(draft);
       syncQueue();
     };
+    form.querySelectorAll('[data-option-feedback],[data-question-feedback]').forEach(button=>button.addEventListener('click',()=>{
+      const panel=document.getElementById(button.getAttribute('aria-controls'));if(!panel)return;
+      const key=`${id}\u0000${button.dataset.optionFeedback??''}`, open=panel.hidden;
+      panel.hidden=!open;button.setAttribute('aria-expanded',String(open));
+      if(open){openCommentPanels.add(key);panel.querySelector('textarea')?.focus();}
+      else openCommentPanels.delete(key);
+    }));
+    const markFeedback=area=>{
+      const panel=area.closest('.questionfeedbackpanel');
+      form.querySelector(`[aria-controls="${panel.id}"]`)?.classList.toggle('has-comment',Boolean(area.value.trim()));
+    };
+    form.querySelectorAll('[data-option-comment]').forEach(area=>area.addEventListener('input',()=>{
+      questionSubmissionError='';const draft=draftFor(id), optionId=area.dataset.optionComment;
+      if(area.value.trim()){draft.comments=draft.comments||{};draft.comments[optionId]=area.value;}
+      else if(draft.comments){delete draft.comments[optionId];if(!Object.keys(draft.comments).length)delete draft.comments;}
+      markFeedback(area);sync();
+    }));
+    form.querySelector('[data-question-comment]')?.addEventListener('input',event=>{
+      questionSubmissionError='';const area=event.currentTarget,draft=draftFor(id);
+      if(area.value.trim())draft.comment=area.value;else delete draft.comment;
+      markFeedback(area);sync();
+    });
     form.querySelectorAll('[data-question-option]').forEach(input=>input.addEventListener('change',()=>{
       if(!input.checked)return;questionSubmissionError='';const draft=draftFor(id);draft.kind='option';draft.optionId=input.value;delete draft.planChanged;sync();
     }));
@@ -3673,7 +3803,9 @@ function recordedAnswerResult(answers,expectedRevision,body){
     const same=decision.fingerprint===answer.expectedFingerprint&&decision.kind===submitted.kind&&
       (submitted.kind==='option'?decision.optionId===submitted.optionId
         :(decision.text||'').trim()===(submitted.text||'').trim())&&
-      JSON.stringify(decision.includedCaseIds||[])===JSON.stringify(submitted.includedCaseIds||[]);
+      JSON.stringify(decision.includedCaseIds||[])===JSON.stringify(submitted.includedCaseIds||[])&&
+      (decision.comment||'')===(submitted.comment||'')&&
+      JSON.stringify(decision.optionComments||{})===JSON.stringify(submitted.optionComments||{});
     if(!same)notes.set(answer.questionId,
       `Answered in another window as “${answerChoiceText(answer.questionId,decision)}”. Your choice “${answerChoiceText(answer.questionId,submitted)}” was not recorded.`);
   }
@@ -3754,6 +3886,8 @@ function reconcileAcceptedDecisions(decisions,revision,{showFromTop=false,notes=
     const accepted={...q,fingerprint:decision.fingerprint,revision:decision.revision,
       answeredAt:decision.answeredAt,answeredBy:decision.answeredBy,kind:decision.kind,
       optionId:decision.optionId,text:decision.text,includedCaseIds:decision.includedCaseIds,
+      ...(decision.comment?{comment:decision.comment}:{}),
+      ...(decision.optionComments?{optionComments:decision.optionComments}:{}),
       ...(decision.supersedes?{supersedes:decision.supersedes,superseded:decision.superseded||[]}:{})};
     const decisionIndex=DATA.decisions.push(accepted)-1;
     node.od=[...(node.od||[]),decisionIndex];
@@ -6437,6 +6571,7 @@ if(typeof ResizeObserver==='function'){
 }
 // Fit once before deep-link navigation; never override a later owner zoom.
 zoom=restZoom();
+renderQuestionAttention();
 openRequestedStory();
 frame();
 window.__vizzerBoot.ready();

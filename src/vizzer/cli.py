@@ -35,6 +35,7 @@ from .activity import (
     GRANDFATHER_RELPATH,
     answered_blocker_records,
     load_grandfathered_blockers,
+    question_attention_summary,
     unresolved_blocker_records,
 )
 from .config import Config, ConfigError
@@ -767,7 +768,10 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                 if not isinstance(answer, dict):
                     raise QuestionAnswerError("answer must be a JSON object")
                 answer_required = {"kind"}
-                answer_allowed = answer_required | {"optionId", "text", "includedCaseIds"}
+                answer_allowed = answer_required | {
+                    "optionId", "text", "includedCaseIds", "comment",
+                    "optionComments",
+                }
                 answer_missing = sorted(answer_required - set(answer))
                 answer_unknown = sorted(set(answer) - answer_allowed)
                 if answer_missing or answer_unknown:
@@ -792,6 +796,8 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                                 "optionId": answer.get("optionId"),
                                 "text": answer.get("text"),
                                 "includedCaseIds": answer.get("includedCaseIds"),
+                                **{key: answer[key] for key in ("comment", "optionComments")
+                                   if key in answer},
                                 **({"supersedes": body["supersedes"]}
                                    if revise else {}),
                             }], body["expectedRevision"],
@@ -857,7 +863,10 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                     if not isinstance(value, dict):
                         raise QuestionAnswerError("answer must be a JSON object")
                     value_required = {"kind"}
-                    value_allowed = value_required | {"optionId", "text", "includedCaseIds"}
+                    value_allowed = value_required | {
+                        "optionId", "text", "includedCaseIds", "comment",
+                        "optionComments",
+                    }
                     value_missing = sorted(value_required - set(value))
                     value_unknown = sorted(set(value) - value_allowed)
                     if value_missing or value_unknown:
@@ -872,6 +881,8 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                         "optionId": value.get("optionId"),
                         "text": value.get("text"),
                         "includedCaseIds": value.get("includedCaseIds"),
+                        **{key: value[key] for key in ("comment", "optionComments")
+                           if key in value},
                     })
                 with _mutation_guard(root):
                     authority = _answer_authority(root)
@@ -1686,7 +1697,14 @@ def _write_graph(root: Path, graph: Graph, progress: ProgressHistory, command: s
     return _write_artifacts(entries, command)
 
 
-def _report_sync(cfg: Config, graph: Graph, root: Path, command: str) -> None:
+def _report_question_attention(graph: Graph, command: str) -> None:
+    attention = question_attention_summary(graph)
+    if attention:
+        print(f"{command}: {attention} — see awaiting-owner.md")
+
+
+def _report_sync(cfg: Config, graph: Graph, root: Path, command: str, *,
+                 include_question_attention: bool = True) -> None:
 
     print(
         f"{command}: {len(graph.items)} items, {len(graph.groups)} groups, "
@@ -1708,6 +1726,8 @@ def _report_sync(cfg: Config, graph: Graph, root: Path, command: str) -> None:
             f"warning: {directory} is gitignored — views derived from it cannot be "
             "reproduced by CI or teammates"
         )
+    if include_question_attention:
+        _report_question_attention(graph, command)
 
 
 def _sync(root: Path) -> int:
@@ -1803,8 +1823,11 @@ def _refresh(root: Path, guard=nullcontext) -> int:
     _prepare_developer_store(cfg, graph, root)
     if not _write_artifacts(entries, "refresh"):
         return 2
-    _report_sync(cfg, graph, root, "refresh")
+    _report_sync(
+        cfg, graph, root, "refresh", include_question_attention=False,
+    )
     print(f"refresh: wrote {rendered_count} files")
+    _report_question_attention(graph, "refresh")
     return 0
 
 

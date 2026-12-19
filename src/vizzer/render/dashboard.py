@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ..activity import question_attention_summary, unlisted_questions
 from ..config import Config
 from ..decision_journal import (
     decision_application_is_recorded, decision_is_journaled,
@@ -148,14 +149,16 @@ def _owner_question_line(question, item: Item, prefix: str) -> str:
     options = "; ".join(
         f"{option.label}: {option.tradeoff}" for option in question.options
     )
-    recommended = next(
+    recommended = next((
         option.label for option in question.options
         if option.id == question.recommendation.option_id
-    )
+    ), question.recommendation.option_id)
     return (
         f"- **question** {item_link(item, prefix)} — {question.owner}: "
         f"{question.prompt} · options: {options} · recommended: {recommended} — "
         f"{question.recommendation.rationale} · falsifier: {question.falsifier}"
+        + (f" · needs attention: {', '.join(question.problems)}"
+           if question.problems else "")
     )
 
 
@@ -274,6 +277,17 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     )
 
     lines = ["# Dashboard — what to work on", ""]
+    attention = question_attention_summary(graph)
+    if attention:
+        lines.extend([
+            f"**{attention}.** See `awaiting-owner.md`.", "",
+            *(
+                f"- **cannot attach** `{entry.get('id') or '—'}` — "
+                f"{entry.get('reason') or 'reason not provided'}"
+                for entry in unlisted_questions(graph)
+            ),
+            "",
+        ])
     lines.extend(dashboard_panel(velocity_summary(graph, cfg, root)))
 
     # codex-sequence-2026-08-08: project uptake follows persisted, explainable
