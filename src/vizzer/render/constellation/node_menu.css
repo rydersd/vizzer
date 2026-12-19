@@ -1,0 +1,5 @@
+#nodemenu{width:240px;box-sizing:border-box}
+#nodemenu strong{display:block;padding:6px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--mut)}
+#nodemenu button:disabled{color:var(--mut);cursor:default;opacity:.65}
+#dependencyexit{position:fixed;right:calc(var(--dossier-width) + 14px);bottom:40px;z-index:6;margin:0;background:var(--panel)}
+#dependencyexit[hidden],html:not([data-view="constellation"]) #dependencyexit{display:none}
