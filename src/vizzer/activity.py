@@ -528,6 +528,9 @@ def _repair_question_fields(raw: dict) -> tuple[dict, list[str]]:
     elif isinstance(recommendation, dict):
         option_id = recommendation.get("optionId")
         rationale = recommendation.get("rationale")
+        if "rationale" not in recommendation:
+            problems.append("missing recommendation rationale")
+            rationale = NOT_PROVIDED
         fields["recommendation"] = {
             "option_id": option_id,
             "rationale": rationale,

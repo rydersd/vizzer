@@ -78,6 +78,8 @@ class HiddenQuestionTests(unittest.TestCase):
             question('question:no-falsifier', 'story:a', falsifier=None),
             question('question:no-recommendation', 'story:a', recommendation=None,
                      falsifier=None),
+            question('question:no-rationale', 'story:a',
+                     recommendation={'optionId': 'a'}),
             question('question:unknown-story', 'story:not-in-this-checkout'),
             question('question:one-option', 'story:a', options=OPTIONS[:1]),
         ]
@@ -165,6 +167,14 @@ class HiddenQuestionTests(unittest.TestCase):
         self.assertEqual(decisions[0].option_id, 'b')
         self.assertIn('missing recommendation', self.awaiting)
 
+    def test_missing_rationale_is_repaired_not_unlisted(self):
+        # A recommendation that names its option but omits the rationale keeps the question listed (and its
+        # answers reconciling): the rationale is supporting text, not the choice.
+        repaired = self.open_questions()['question:no-rationale']
+        self.assertIn('missing recommendation rationale', repaired['problems'])
+        self.assertEqual(repaired['recommendation']['option_id'], 'a')
+        self.assertEqual(repaired['recommendation']['rationale'], '(not provided)')
+
     def test_unlisted_questions_and_attention_count_are_visible(self):
         unlisted = {value.get('id'): value
                     for value in self.data().get('unlistedQuestions', [])}
@@ -172,7 +182,7 @@ class HiddenQuestionTests(unittest.TestCase):
                       unlisted['question:unknown-story']['reason'])
         self.assertIn('2 or 3 options', unlisted['question:one-option']['reason'])
         for output in (self.stdout, self.awaiting, self.dashboard):
-            self.assertIn('4 owner questions need attention', output)
+            self.assertIn('5 owner questions need attention', output)
         self.assertIn('id="questionattention"', self.html)
 
     def test_ported_extensions_end_to_end(self):
@@ -182,7 +192,7 @@ class HiddenQuestionTests(unittest.TestCase):
         repaired = next(value for value in graph.owner_questions
                         if value.id == 'question:no-recommendation')
         self.assertIn('missing recommendation', repaired.problems)
-        self.assertIn('4 owner questions need attention', self.stdout)
+        self.assertIn('5 owner questions need attention', self.stdout)
         self.assertEqual(len(graph.activity['unlisted_questions']), 2)
 
         well_formed = next(value for value in graph.owner_questions
