@@ -439,19 +439,21 @@ function draw(){
   const pulse=reducedMotion?.78:.55+.45*activeWave;
   const xWave=reducedMotion?.5:.5+.5*Math.sin(performance.now()/620);
   questionRingFractions=reducedMotion?[.72,.9]:[.62+.12*activeWave,.82+.16*activeWave];
-  const selSet = new Set();
-  if (sel>=0){ selSet.add(sel); nbr[sel].up.forEach(j=>selSet.add(j)); nbr[sel].dn.forEach(j=>selSet.add(j)); }
-  if (sel>=0){ relNbr[sel].out.forEach(([j])=>selSet.add(j)); relNbr[sel].inc.forEach(([j])=>selSet.add(j)); }
+  // A shown chain is the selection's emphasis: every story and edge in it.
+  const chain=dependencyFocus?.root===sel?dependencyFocus.indices:null;
+  const selSet = new Set(chain||[]);
+  if (sel>=0&&!chain){ selSet.add(sel); nbr[sel].up.forEach(j=>selSet.add(j)); nbr[sel].dn.forEach(j=>selSet.add(j)); }
+  if (sel>=0&&!chain){ relNbr[sel].out.forEach(([j])=>selSet.add(j)); relNbr[sel].inc.forEach(([j])=>selSet.add(j)); }
   // Hard dependencies are solid. Active endpoints add steady context only;
   // an explicit relatedStoryIds overlay below is what actually pulses.
   for (const [a,b] of DATA.edges){
     if (!P[a].on || !P[b].on) continue;
-    const lit = selSet.has(a) && selSet.has(b) && (a===sel||b===sel);
+    const lit = selSet.has(a) && selSet.has(b) && (Boolean(chain)||a===sel||b===sel);
     const activeCount=Number(activeNode(a))+Number(activeNode(b));
-    if (!(lens.structure&&lit) && !activeCount) continue;
+    if (!((lens.structure||chain)&&lit) && !activeCount) continue;
     ctx.setLineDash([]); ctx.lineWidth=lit?1.5:(activeCount===2?2:1);
     ctx.strokeStyle = lit ? C.shipped : C.active;
-    const searchEdgeDim=searchTerms.length>0&&!searchMatches[a]&&!searchMatches[b];
+    const searchEdgeDim=searchTerms.length>0&&!searchMatches[a]&&!searchMatches[b]&&!(chain&&lit);
     ctx.globalAlpha = (lit ? .9 : (activeCount===2?.62:.27))*(searchEdgeDim?.16:1)*Math.min(clusterTier(DATA.nodes[a].c),clusterTier(DATA.nodes[b].c));
     ctx.beginPath(); ctx.moveTo(P[a].x,P[a].y); ctx.lineTo(P[b].x,P[b].y); ctx.stroke();
   }
@@ -530,7 +532,7 @@ function draw(){
   // instead of relying on every future hit-test author to remember it.
   for(const i of order){
     const p=P[i],n=DATA.nodes[i],rr=nodeRadius(i);
-    const searchDim=searchTerms.length>0&&!searchMatches[i];
+    const searchDim=searchTerms.length>0&&!searchMatches[i]&&!inDependencyFocus(i);
     const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||focusBackground(i);
     const rgb=nodeColor(n),rec=lens.delivery&&n.rec&&!dim;
     if(rec){
@@ -559,7 +561,7 @@ function draw(){
   for (let position=0;position<order.length;position++){
     const i=order[position],p=P[i];
     const n = DATA.nodes[i];
-    const searchDim = searchTerms.length>0 && !searchMatches[i];
+    const searchDim = searchTerms.length>0 && !searchMatches[i] && !inDependencyFocus(i);
     const dim = (sel>=0 && !selSet.has(i)) || searchDim || outsideCluster(n) || focusBackground(i);
     let rgb = nodeColor(n);
     const rec = lens.delivery && n.rec && !dim;
@@ -688,7 +690,7 @@ function draw(){
   // letting ordinary nodes paint over the X made its advertised target lie.
   for(const i of order){
     const p=P[i],rr=nodeRadius(i),unresolved=ownerQuestions(i);
-    const searchDim=searchTerms.length>0&&!searchMatches[i];
+    const searchDim=searchTerms.length>0&&!searchMatches[i]&&!inDependencyFocus(i);
     const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||focusBackground(i);
     if(!unresolved.length||dim)continue;
     ctx.globalAlpha=.95;ctx.strokeStyle=C.owner;ctx.lineWidth=1.5;
@@ -871,13 +873,21 @@ function clearPointerState(){
   const tip=document.getElementById('tip');if(tip)tip.style.display='none';
   cv.classList.remove('hover-target');
 }
+// A press within ordinary hand jitter belongs to the Story whose tooltip the UI
+// is already advertising. Re-running dense-scene ranking first can silently
+// replace that Story with a neighbor between hover and press.
+function advertisedNodeAt(x,y){
+  return pointerActive&&presentedHover>=0&&P[presentedHover]?.on&&
+    Math.hypot(x-pointerX,y-pointerY)<=orbitThreshold?presentedHover:-1;
+}
+function cancelCanvasPress(e){
+  pointerDown=false;orbiting=false;downTarget=-1;downHistoryTarget=null;cv.classList.remove('drag');
+  releasePointer(e);
+}
 cv.addEventListener('pointerdown',e=>{
-  // A press within ordinary hand jitter belongs to the Story whose tooltip
-  // the UI is already advertising. Re-running dense-scene ranking first can
-  // silently replace that Story with a neighbor between hover and press.
-  const advertisedTarget=pointerActive&&presentedHover>=0&&P[presentedHover]?.on&&
-    Math.hypot(e.clientX-pointerX,e.clientY-pointerY)<=orbitThreshold
-    ?presentedHover:-1;
+  // Only a primary press opens a story or orbits; others belong to the menu.
+  if(e.button>0)return;
+  const advertisedTarget=advertisedNodeAt(e.clientX,e.clientY);
   updatePointerState(e.clientX,e.clientY);const geometricTarget=hover;
   if(advertisedTarget>=0)hover=advertisedTarget;
   presentPointerState(e.clientX,e.clientY);
@@ -906,6 +916,7 @@ cv.addEventListener('pointermove',e=>{
 });
 cv.addEventListener('pointerleave',()=>{if(!pointerDown){clearPointerState();document.getElementById('tip').style.display='none';}});
 cv.addEventListener('pointerup',e=>{
+  if(!pointerDown)return;
   const wasOrbiting=orbiting;
   pointerDown=false;orbiting=false;cv.classList.remove('drag');
   releasePointer(e);
@@ -933,8 +944,7 @@ cv.addEventListener('pointerup',e=>{
   downTarget=-1;
 });
 cv.addEventListener('pointercancel',e=>{
-  pointerDown=false;orbiting=false;downTarget=-1;downHistoryTarget=null;cv.classList.remove('drag');clearPointerState();
-  releasePointer(e);
+  cancelCanvasPress(e);clearPointerState();
 });
 cv.addEventListener('dblclick',e=>{
   updatePointerState(e.clientX,e.clientY);

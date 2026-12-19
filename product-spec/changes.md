@@ -26,6 +26,7 @@ history; downstream changes enter here only after comparison.
 | Story list ranks, multi-select and push to top (from illtool-standalone) | [PR #45](https://github.com/rydersd/vizzer/pull/45) | [Story](stories/story-list-priority.md) |
 | Owner answers from two branches merge by revision (from illtool-standalone) | [PR #47](https://github.com/rydersd/vizzer/pull/47) | [Story](stories/answer-ledger-merge.md) |
 | Opt-in autosync for a served checkout (from illtool-standalone) | [PR #47](https://github.com/rydersd/vizzer/pull/47) | [Story](stories/served-checkout-autosync.md) |
+| Right-click menu on the map, with the whole dependency chain (from illtool-standalone) | [PR #46](https://github.com/rydersd/vizzer/pull/46) | [Story](stories/map-node-menu.md) |
 
 ## Next work
 

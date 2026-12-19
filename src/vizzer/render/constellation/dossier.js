@@ -120,7 +120,7 @@ addEventListener('resize',()=>{
 });
 function dismissDossier({focusCanvas=true}={}){
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
-  sel=-1;
+  sel=-1;clearDependencyFocus({restoreCamera:true});
   if(typeof clearRailContext==='function')clearRailContext();
   // A closed panel has no counted question: reopening starts at the top.
   leaveOwnerQuestions();
@@ -226,6 +226,7 @@ function openNode(i,{inPlace=false}={}){
   activePlanningArea=null;areaRequest++;
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
   if(!Number.isInteger(i)||i<0||i>=DATA.nodes.length)return;
+  if(dependencyFocus&&dependencyFocus.root!==i)clearDependencyFocus({restoreCamera:true});
   const previousScroll=inPlace&&sel===i?dbody.scrollTop:0;
   const previousScrollExtent=inPlace&&sel===i?(dbody.scrollHeight||0):0;
   sel = i; const n = DATA.nodes[i];
@@ -305,7 +306,7 @@ function openNode(i,{inPlace=false}={}){
     ${n.id&&SERVED?`<button class="story" type="button" data-open-item="${esc(n.id)}">read story</button>`:''}
     ${DATA.root&&n.p?`<a class="story" href="obsidian://open?path=${esc(encodeURIComponent(DATA.root+'/'+n.p))}">obsidian</a>`:''}
     ${REPO&&n.p?`<a class="story" href="${esc(REPO+n.p)}" target="_blank" rel="noopener">source ${icon('arrow-up-right')}</a>`:''}
-    <div id="deps">${lens.structure?dep(nbr[i].up,'depends on')+dep(nbr[i].dn,'unblocks')+
+    <div id="deps">${dependencyFocus?dep([...dependencyFocus.indices].filter(j=>j!==i),'all hard dependencies'):''}${lens.structure?dep(nbr[i].up,'depends on')+dep(nbr[i].dn,'unblocks')+
       rel(relNbr[i].out,'lineage')+rel(relNbr[i].inc,'reverse lineage',true):''}</div>`;
   dbody.innerHTML=createTestActionMarkup(i)+testReviewMarkup(i)+dbody.innerHTML;
   if(n.role==='reference'){
@@ -359,6 +360,7 @@ function openNode(i,{inPlace=false}={}){
   // Announce after the panel is exposed: a live region inside a hidden
   // subtree is not heard.
   requestAnimationFrame(announceOwnerQuestion);
+  return true;
 }
 
 // Product-area discussions use repository files, read by the desktop timer.
@@ -387,7 +389,7 @@ function renderPlanningAreaLinks(){
   });rail.appendChild(section);
 }
 async function openPlanningArea(id){
-  const ticket=++areaRequest;activePlanningArea=id;sel=-1;
+  const ticket=++areaRequest;activePlanningArea=id;sel=-1;clearDependencyFocus({restoreCamera:true});
   if(typeof leaveOwnerQuestions==='function')leaveOwnerQuestions();
   dossierIdentity.innerHTML='<h2>Capability planning</h2>';
   dossierFooter.innerHTML='';dbody.innerHTML='<p>Loading purpose, plans and discussion…</p>';
@@ -447,7 +449,7 @@ if(SERVED)setTimeout(loadPlanningAreas,0);
 function openHierarchyDetails(groupId){
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
   const group=(DATA.groups||[]).find(candidate=>candidate.id===groupId);if(!group)return;
-  activePlanningArea=null;areaRequest++;sel=-1;
+  activePlanningArea=null;areaRequest++;sel=-1;clearDependencyFocus();
   if(typeof leaveOwnerQuestions==='function')leaveOwnerQuestions();
   const nodes=deliveryNodes.filter(node=>nodeBelongsToGroup(node,groupId));
   const shipped=nodes.filter(node=>node.g==='shipped').length;
