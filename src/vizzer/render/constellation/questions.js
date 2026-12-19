@@ -320,6 +320,15 @@ function adoptCorrectedDecisions(decisions){
 }
 // Submit a correction for an answered question. The revision and fingerprint
 // are the ones the card was rendered with; the server refuses a stale pair.
+function collectOptionComments(root,selector,attribute,datasetKey,{trim=true}={}){
+  const comments={};
+  for(const area of root.querySelectorAll?.(selector)||[]){
+    const optionId=area.dataset?.[datasetKey]??area.getAttribute?.(attribute);
+    const value=typeof area.value==='string'?area.value:'';
+    if(typeof optionId==='string'&&optionId&&value.trim())comments[optionId]=trim?value.trim():value;
+  }
+  return comments;
+}
 async function submitRevision(details){
   const status=details.querySelector('.revisestatus');
   const say=text=>{if(status)status.textContent=text;};
@@ -328,8 +337,8 @@ async function submitRevision(details){
   const freeform=picked.value==='__freeform';
   const text=details.querySelector('[data-revise-text]')?.value||'';
   const comment=details.querySelector('[data-revise-comment]')?.value.trim()||'';
-  const optionComments=Object.fromEntries([...(details.querySelectorAll?.('[data-revise-option-comment]')||[])]
-    .map(area=>[area.dataset.reviseOptionComment,area.value.trim()]).filter(([,value])=>value));
+  const optionComments=collectOptionComments(details,'[data-revise-option-comment]',
+    'data-revise-option-comment','reviseOptionComment');
   const hasComments=Boolean(comment||Object.keys(optionComments).length);
   if(freeform&&!text.trim()&&!hasComments)return say('Write your suggestion or a comment first.');
   if(!questionContext)return say('Answer authority is still loading.');
@@ -357,8 +366,8 @@ async function submitRevision(details){
 function keepRevisionDraft(details){
   const picked=details.querySelector('input[type=radio]:checked')?.value||'';
   const comment=details.querySelector('[data-revise-comment]')?.value||'';
-  const comments=Object.fromEntries([...(details.querySelectorAll?.('[data-revise-option-comment]')||[])]
-    .map(area=>[area.dataset.reviseOptionComment,area.value]).filter(([,value])=>value.trim()));
+  const comments=collectOptionComments(details,'[data-revise-option-comment]',
+    'data-revise-option-comment','reviseOptionComment',{trim:false});
   reviseDrafts.set(details.dataset.reviseQuestion,{kind:picked==='__freeform'?'freeform':picked?'option':'',
     optionId:picked==='__freeform'?'':picked,text:details.querySelector('[data-revise-text]')?.value||'',
     ...(comment.trim()?{comment}:{}),...(Object.keys(comments).length?{comments}:{}),
