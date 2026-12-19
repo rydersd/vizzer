@@ -52,6 +52,21 @@ DRIVER = r"""
   open('c');click('Show all dependencies');dismissDossier();out.afterClose=shown();
   open('c');click('Show all dependencies');openNode(at('d'));out.afterOther=shown();
   filt.shipped=true;
+  // Leaving the chain returns the exact framing it replaced, also through a second chain.
+  const camera=()=>JSON.stringify([ct,zoom,panX,panY]);
+  open('b');click('Zoom to story');const framed=camera();
+  open('c');click('Show all dependencies');out.chainReframed=camera()!==framed;
+  open('d');click('Show all dependencies');dependencyExit.handlers.click();out.exitCamera=camera()===framed;
+  open('c');click('Show all dependencies');openNode(at('e'));out.otherCamera=camera()===framed;
+  // An unsaved answer keeps the chain it was opened from.
+  open('c');click('Show all dependencies');const chain=camera();
+  questionEditor={};open('d');click('Show all dependencies');
+  out.chainKept=[dependencyFocus?.root===at('c'),dependencyExit.hidden,camera()===chain];
+  questionEditor=null;dependencyExit.handlers.click();
+  // The open story may sit beneath its own panel; the keyboard still reaches it.
+  openNode(at('c'));place();P[at('c')].on=false;document.activeElement=cv;
+  onNodeMenuKey({key:'F10',shiftKey:true,preventDefault(){}});
+  out.keyboard=nodeMenu?.host.attributes['aria-label'];closeNodeMenu();
 
   open('c');click('Push to top');clearTimeout(bulkAnalyzeTimer);
   out.pushed=bulkSelectionIds();
@@ -112,6 +127,9 @@ def test_map_menu_targets_one_story_and_reveals_its_whole_dependency_chain(tmp_p
     assert out["listUntouched"], "the chain is a map view; lists keep their filter"
     assert out["after"] == out["afterClose"] == out["afterOther"] == out["before"]
     assert out["exitHidden"] is True
+    assert out["chainReframed"] and out["exitCamera"] and out["otherCamera"]
+    assert out["chainKept"] == [True, False, True]
+    assert out["keyboard"] == "Story actions: C"
 
     assert out["pushed"] == ["story:c"]
     assert out["multi"] == "Push 2 selected to top"

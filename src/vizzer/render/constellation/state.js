@@ -479,7 +479,8 @@ function dependencyClosure(i){
 function clearDependencyFocus({restoreCamera=false}={}){
   if(!dependencyFocus)return false;
   const {camera}=dependencyFocus;dependencyFocus=null;dependencyExit.hidden=true;
-  if(restoreCamera){({zoom,panX,panY}=camera);retarget();if(reducedMotion)cc={...ct};}
+  // A cluster opened since then owns the camera.
+  if(restoreCamera&&camera&&clusterFocus===null){({ct,zoom,panX,panY}=camera);if(reducedMotion)cc={...ct};}
   clearPointerState();return true;
 }
 // Centre the map on these stories, in the space the story panel leaves free.

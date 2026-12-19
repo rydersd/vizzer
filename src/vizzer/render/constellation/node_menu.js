@@ -16,12 +16,13 @@ function navigateFromNodeMenu(i,after){
   if(openNode(i)===true)after();
 }
 function showDependencyChain(i){
-  if(clusterFocus!==null)exitClusterFocus();
-  const indices=dependencyClosure(i);
+  const indices=dependencyClosure(i),previous=dependencyFocus;
   // Set before the story opens, so its panel lists the same chain as the map.
-  clearDependencyFocus();
-  dependencyFocus={root:i,indices,camera:{zoom,panX,panY}};
-  if(openNode(i)!==true){dependencyFocus=null;return;}
+  dependencyFocus={root:i,indices,camera:null};
+  if(openNode(i)!==true){dependencyFocus=previous;return;}
+  if(clusterFocus!==null)exitClusterFocus();
+  // A second chain still goes back to the framing before the first.
+  dependencyFocus.camera=previous?.camera??{ct:{...ct},zoom,panX,panY};
   dependencyExit.hidden=false;
   frameNodeIndices([...indices],{minZoom:.45});
 }
@@ -91,7 +92,7 @@ addEventListener('pointerdown',event=>{
   if(nodeMenu&&!nodeMenu.host.contains(event.target))closeNodeMenu();
 },true);
 // Capture phase: Escape closes only the menu, not the story panel behind it.
-addEventListener('keydown',event=>{
+function onNodeMenuKey(event){
   if(nodeMenu){
     if(event.key==='Escape'||event.key==='Tab'){
       event.preventDefault();event.stopImmediatePropagation();closeNodeMenu(true);
@@ -104,7 +105,11 @@ addEventListener('keydown',event=>{
     return;
   }
   if((event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey))
-      &&document.activeElement===cv&&sel>=0&&P[sel]?.on){
-    event.preventDefault();openNodeMenu(sel,P[sel].x,P[sel].y);
+      &&document.activeElement===cv&&P[sel]){
+    // The open story can sit beneath its own panel or off the map's edge.
+    const bounds=canvasInteractionBounds(),within=(value,low,high)=>Math.max(low,Math.min(value,high));
+    event.preventDefault();
+    openNodeMenu(sel,within(P[sel].x,bounds.left,bounds.right),within(P[sel].y,bounds.top,bounds.bottom));
   }
-},true);
+}
+addEventListener('keydown',onNodeMenuKey,true);

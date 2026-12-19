@@ -226,7 +226,7 @@ function openNode(i,{inPlace=false}={}){
   activePlanningArea=null;areaRequest++;
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
   if(!Number.isInteger(i)||i<0||i>=DATA.nodes.length)return;
-  if(dependencyFocus&&dependencyFocus.root!==i)clearDependencyFocus();
+  if(dependencyFocus&&dependencyFocus.root!==i)clearDependencyFocus({restoreCamera:true});
   const previousScroll=inPlace&&sel===i?dbody.scrollTop:0;
   const previousScrollExtent=inPlace&&sel===i?(dbody.scrollHeight||0):0;
   sel = i; const n = DATA.nodes[i];
@@ -389,7 +389,7 @@ function renderPlanningAreaLinks(){
   });rail.appendChild(section);
 }
 async function openPlanningArea(id){
-  const ticket=++areaRequest;activePlanningArea=id;sel=-1;clearDependencyFocus();
+  const ticket=++areaRequest;activePlanningArea=id;sel=-1;clearDependencyFocus({restoreCamera:true});
   if(typeof leaveOwnerQuestions==='function')leaveOwnerQuestions();
   dossierIdentity.innerHTML='<h2>Capability planning</h2>';
   dossierFooter.innerHTML='';dbody.innerHTML='<p>Loading purpose, plans and discussion…</p>';
