@@ -25,6 +25,7 @@ history; downstream changes enter here only after comparison.
 | One Theme selector with Matrix and Orange themes (from illtool-standalone) | [PR #45](https://github.com/rydersd/vizzer/pull/45) | [Story](stories/constellation-named-themes.md) |
 | Story list ranks, multi-select and push to top (from illtool-standalone) | [PR #45](https://github.com/rydersd/vizzer/pull/45) | [Story](stories/story-list-priority.md) |
 | Right-click menu on the map, with the whole dependency chain (from illtool-standalone) | [PR #46](https://github.com/rydersd/vizzer/pull/46) | [Story](stories/map-node-menu.md) |
+| Testing plans on owner questions, as a checklist recorded with the answer (from illtool-standalone) | [PR #48](https://github.com/rydersd/vizzer/pull/48) | [Story](stories/intake-question-navigation.md) |
 
 ## Next work
 

@@ -10,7 +10,7 @@ function openQuestionEditor(id,returnTarget){
   const q=(DATA.questions||[]).find(value=>value.id===id);
   if(!q||!questionContext)return;
   const draft=testingPlanDraft(q);
-  draft.kind='freeform';draft.optionId='';draft.planChanged=false;questionDrafts.set(id,draft);
+  draft.kind='freeform';draft.optionId='';delete draft.planChanged;questionDrafts.set(id,draft);
   const panel=document.createElement('section');questionEditor=panel;
   panel.className='questioneditor';panel.setAttribute('aria-label','Edit owner direction');
   panel.innerHTML=`<header><button type="button" data-editor-back>← Back</button><h2>${esc(q.prompt)}</h2></header><div class="questioneditorbody"><label for="question-editor-text">Your suggestion · Markdown supported</label><textarea id="question-editor-text" maxlength="2000" spellcheck="true"></textarea><details><summary>Markdown preview</summary><div class="storymarkdown" data-editor-preview></div></details></div><footer><p class="editorhint" data-editor-status>Draft saved in this browser. Submit saves the complete question and answer to the project.</p><span data-editor-count></span><button type="button" data-editor-submit>Submit answer</button></footer>`;
@@ -381,22 +381,22 @@ function bindQuestionControls(n){
       syncQueue();
     };
     form.querySelectorAll('[data-question-option]').forEach(input=>input.addEventListener('change',()=>{
-      if(!input.checked)return;questionSubmissionError='';const draft=draftFor(id);draft.kind='option';draft.optionId=input.value;draft.planChanged=false;sync();
+      if(!input.checked)return;questionSubmissionError='';const draft=draftFor(id);draft.kind='option';draft.optionId=input.value;delete draft.planChanged;sync();
     }));
     // Coverage only: ticking a case never chooses the answer.
     form.querySelectorAll('[data-plan-case]').forEach(input=>input.addEventListener('change',()=>{
       questionSubmissionError='';const draft=draftFor(id);Object.assign(draft,checkedPlanCases(form));draft.planEdited=true;sync();
     }));
     form.querySelector('[data-question-custom]')?.addEventListener('change',event=>{
-      if(!event.currentTarget.checked)return;questionSubmissionError='';const draft=draftFor(id);draft.kind='freeform';draft.optionId='';draft.planChanged=false;sync();openQuestionEditor(id,form.querySelector('[data-question-text]').id);
+      if(!event.currentTarget.checked)return;questionSubmissionError='';const draft=draftFor(id);draft.kind='freeform';draft.optionId='';delete draft.planChanged;sync();openQuestionEditor(id,form.querySelector('[data-question-text]').id);
     });
     const text=form.querySelector('[data-question-text]');
     form.querySelector('[data-question-edit]')?.addEventListener('click',()=>openQuestionEditor(id,text.id));
     text?.addEventListener('click',()=>openQuestionEditor(id,text.id));
     text?.addEventListener('focus',()=>{
-      const custom=form.querySelector('[data-question-custom]');if(custom&&!custom.checked){questionSubmissionError='';custom.checked=true;const draft=draftFor(id);draft.kind='freeform';draft.optionId='';draft.planChanged=false;sync();}
+      const custom=form.querySelector('[data-question-custom]');if(custom&&!custom.checked){questionSubmissionError='';custom.checked=true;const draft=draftFor(id);draft.kind='freeform';draft.optionId='';delete draft.planChanged;sync();}
     });
-    text?.addEventListener('input',event=>{questionSubmissionError='';const draft=draftFor(id);draft.kind='freeform';draft.optionId='';draft.planChanged=false;draft.text=event.currentTarget.value;sync();});
+    text?.addEventListener('input',event=>{questionSubmissionError='';const draft=draftFor(id);draft.kind='freeform';draft.optionId='';delete draft.planChanged;draft.text=event.currentTarget.value;sync();});
     form.addEventListener('submit',event=>event.preventDefault());
     sync();
   });
