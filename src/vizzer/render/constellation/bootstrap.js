@@ -73,6 +73,7 @@ if(typeof ResizeObserver==='function'){
 }
 // Fit once before deep-link navigation; never override a later owner zoom.
 zoom=restZoom();
+renderQuestionAttention();
 openRequestedStory();
 frame();
 window.__vizzerBoot.ready();

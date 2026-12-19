@@ -5,7 +5,8 @@ from pathlib import Path
 
 from ..config import Config
 from ..decision_journal import (
-    decision_application_is_recorded, decision_is_journaled, testing_plan_lines,
+    decision_application_is_recorded, decision_is_journaled, owner_comment_lines,
+    testing_plan_lines,
 )
 from ..model import Graph
 from .common import item_link, source_link_prefix
@@ -87,6 +88,7 @@ def _decision_block(decision, item, prefix: str, graph: Graph, root: Path) -> li
         f"**Question:** {question.prompt}",
         "",
         f"**Owner answer:** {selected_label} — {selected}",
+        *owner_comment_lines(decision, "**Owner comments:**"),
         *testing_plan_lines(question, decision.included_case_ids),
         "",
         f"**Recommendation at decision time:** "
@@ -120,6 +122,7 @@ def _historical_block(decision, item, prefix: str, state: str) -> list[str]:
         f"**Question:** {question.prompt}",
         "",
         f"**Owner answer:** {chosen}",
+        *owner_comment_lines(decision, "**Owner comments:**"),
         "",
     ]
 

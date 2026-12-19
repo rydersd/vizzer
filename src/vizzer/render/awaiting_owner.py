@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from ..activity import question_attention_summary, unlisted_questions
 from ..config import Config
 from ..decision_journal import decision_application_is_recorded
 from ..discussion_queue import PROVIDERS, read_discussion_queue
@@ -31,6 +32,16 @@ def _recommendation(question) -> str:
         f"`{question.recommendation.option_id}` — "
         f"{_clean(question.recommendation.rationale)}"
     )
+
+
+def _owner_comments(decision) -> str:
+    parts = []
+    if decision.comment:
+        parts.append(f"question: {_clean(decision.comment)}")
+    labels = {option.id: option.label for option in decision.question.options}
+    for option_id, text in (decision.option_comments or {}).items():
+        parts.append(f"{_clean(labels.get(option_id, option_id))}: {_clean(text)}")
+    return "; ".join(parts) or "—"
 
 
 def _amendments(graph: Graph, root: Path) -> list[tuple]:
@@ -64,9 +75,37 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
         "Read-only. This view joins explicit open questions, narrowly marked "
         "pending amendments, queued discussions, and accepted decisions lacking "
         "an application event.", "",
+    ]
+    attention = question_attention_summary(graph)
+    if attention:
+        lines.extend([f"**{attention}.**", ""])
+    unlisted = unlisted_questions(graph)
+    if unlisted:
+        lines.extend([
+            "## Questions that cannot attach to a story card", "",
+            "These open questions remain listed until their exact wording is "
+            "answered or the feed/checkout problem is repaired.", "",
+            "| Question | Story | Reason | Prompt and options |",
+            "|---|---|---|---|",
+        ])
+        for entry in unlisted:
+            options = "; ".join(
+                str(option.get("label") or option.get("id") or "")
+                for option in entry.get("options", [])
+                if isinstance(option, dict)
+            )
+            lines.append(
+                f"| `{_clean(entry.get('id')) or '—'}` | "
+                f"`{_clean(entry.get('storyId')) or '—'}` | "
+                f"{_clean(entry.get('reason'))} | "
+                f"{_clean(entry.get('prompt')) or '—'}"
+                f"{' · options: ' + _clean(options) if options else ''} |"
+            )
+        lines.append("")
+    lines.extend([
         "## Explicit questions", "",
         "| Age | Question / item | Recommendation |", "|---:|---|---|",
-    ]
+    ])
     questions = [
         (git_introduced(str(root.resolve()), activity_path, question.id), question)
         for question in graph.owner_questions
@@ -78,7 +117,9 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
         target = item_link(item, prefix) if item else f"`{question.story_id}`"
         lines.append(
             f"| {age_text(introduced, anchor)} | `{question.id}` · {target} — "
-            f"{_clean(question.prompt)} | {_recommendation(question)} |"
+            f"{_clean(question.prompt)}"
+            f"{' · **needs attention:** ' + _clean(', '.join(question.problems)) if question.problems else ''} "
+            f"| {_recommendation(question)} |"
         )
     if not questions:
         lines.append("| — | No explicit open questions | — |")
@@ -121,7 +162,8 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
 
     lines.extend([
         "", "## Accepted decisions awaiting application", "",
-        "| Age | Decision / item | Accepted answer |", "|---:|---|---|",
+        "| Age | Decision / item | Accepted answer | Owner comments |",
+        "|---:|---|---|---|",
     ])
     pending = [
         decision for decision in graph.owner_decisions
@@ -134,9 +176,9 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
         answer = decision.option_id if decision.kind == "option" else decision.text
         lines.append(
             f"| {age_text(decision.answered_at, anchor)} | `{question.id}` · "
-            f"{target} | `{_clean(answer)}` |"
+            f"{target} | `{_clean(answer)}` | {_owner_comments(decision)} |"
         )
     if not pending:
-        lines.append("| — | No accepted decisions await application | — |")
+        lines.append("| — | No accepted decisions await application | — | — |")
     lines.append("")
     return {"awaiting-owner.md": "\n".join(lines)}

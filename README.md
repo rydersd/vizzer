@@ -518,6 +518,19 @@ to the source story: prompt, options, recommendation, owner answer, deviation,
 falsifier, and evidence. This makes the repository record authoritative across LLM
 vendors and detects an answer to a stale, changed question instead of silently
 accepting it.
+
+Vizzer never hides an open question merely because its supporting packet is
+incomplete. Missing owner, falsifier, recommendation/rationale, or evidence text
+is rendered as `(not provided)` on the story card, with a **needs attention** note
+naming every missing field; the repaired snapshot and its `problems` list also
+remain in the answer ledger. Questions that cannot attach to a card (unknown story,
+duplicate id, or an unrepairable id/story/prompt/options packet) are listed with
+their prompt, options, and reason in `graph.activity.unlisted_questions` until that
+exact wording is answered. The combined count appears on every constellation view,
+at the top of `awaiting-owner.md` and `dashboard.md`, and on the final refresh
+summary line. `problems` is not part of the question fingerprint and is omitted
+when empty, preserving well-formed question fingerprints and snapshots.
+
 Active nodes pulse; explicitly authored active links pulse;
 dependency edges merely touching active work receive steady emphasis so the view
 does not claim the relation itself is being edited. Stale, blocked, paused, and
@@ -542,6 +555,16 @@ answer carries the checked ids as `includedCaseIds` (an empty list means none).
 Checking a case never chooses an answer, and it never records that a test ran or
 passed. Revising the plan clears an unsent choice while keeping any text the owner
 wrote; rewording the question around the same plan keeps the checked cases too.
+
+Each option and the question title also has a feedback icon. Its comment box accepts
+1..2000 characters; answers may carry a question `comment` and `optionComments`
+whose keys must name current option ids. Comments alone are accepted as a freeform
+answer: a question comment becomes the answer text, while option-only comments use
+`No option chosen. See my comments on the options.` The option chooser, including
+**Suggest something else**, remains available. Comments appear on answered cards,
+in `awaiting-owner.md` and `decision-journal.md`, and in the story evolution event;
+revision corrections preserve and may change them. Empty comment fields are omitted,
+so existing ledger entries, graph JSON, and evolution events remain byte-compatible.
 
 Question discovery is a repository-review responsibility, not a keyword heuristic:
 scan specs, plans, active work, and implementation evidence; read the surrounding
@@ -602,8 +625,10 @@ ledger revision and the fingerprint returned for the current question:
 ```
 
 A freeform answer uses `"kind": "freeform"`, a non-empty `text`, and a null
-`optionId`. Prefer the served endpoint because it performs compare-and-swap and
-atomic persistence. An agent writing the file directly must preserve the same
+`optionId`. Optional `comment` and `optionComments` fields follow the constraints
+above and are omitted when empty. Prefer the served endpoint because it performs
+compare-and-swap and atomic persistence. An agent writing the file directly must
+preserve the same
 schema, current fingerprint, contiguous revisions, option membership, and audit
 fields; merely remembering an answer in Claude, Codex, or Gemini does precisely
 nothing to project authority. Direct ledger authors must then run
