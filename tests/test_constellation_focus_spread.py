@@ -170,9 +170,10 @@ const result=ev(`(()=>{
   event.clientX=1010;
   P.forEach((p,j)=>{p.on=j===target;p.x=1010;p.y=370;});
   cv.dispatch('pointerdown',event);cv.dispatch('pointerup',event);
-  let stopped=false;
+  let stopped=false,prevented=false;
+  dossier.dispatch('mousedown',{...event,detail:2,preventDefault(){prevented=true;}});
   dossier.dispatch('click',{...event,detail:2,stopImmediatePropagation(){stopped=true;}});
-  return {single,zoomed,centered,depth,preview,restored,covered:stopped&&sel===target&&zoom>before};
+  return {single,zoomed,centered,depth,preview,restored,covered:prevented&&stopped&&sel===target&&zoom>before};
 })()`);
 process.stdout.write(JSON.stringify(result));
 """

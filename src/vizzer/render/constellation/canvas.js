@@ -1013,8 +1013,13 @@ function repeatsPick(e){
 }
 // A native second click can land on a control the first click just revealed.
 // Consume only that exact gesture, without disabling the panel or using a timer.
+const coveredPick=e=>e.detail===2&&lastNodePick?.covered&&repeatsPick(e);
+dossier.addEventListener('mousedown',e=>{
+  // Suppress native word selection under the second press.
+  if(coveredPick(e))e.preventDefault();
+},true);
 dossier.addEventListener('click',e=>{
-  const zoomAgain=e.detail===2&&lastNodePick?.covered&&repeatsPick(e);
+  const zoomAgain=coveredPick(e);
   lastNodePick=null;
   if(!zoomAgain)return;
   e.preventDefault();e.stopImmediatePropagation();zoomPickedNode(sel);
