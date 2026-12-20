@@ -10,6 +10,8 @@ committed target is flagged in `check`. Under four weeks of history the view
 says so. The clock is injectable: functions take `today`, and `check` reads
 `vizzer.release_dates.today()`.
 """
+from __future__ import annotations
+
 from datetime import date, timedelta
 import json
 from pathlib import Path
