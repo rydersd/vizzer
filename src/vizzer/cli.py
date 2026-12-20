@@ -2776,6 +2776,22 @@ def _feedback_draft(root: Path, item: str, capability: str, verdict: str, clause
     return 0
 
 
+def _feedback_rule(root: Path, by: str, accept: list[str], park: list[str],
+                   decline: list[str]) -> int:
+    from .feedback import rule_feedback
+    cfg = _load_config(root, "feedback")
+    if cfg is None:
+        return 2
+    try:
+        rulings = rule_feedback(cfg, root, by=by, accept=accept, park=park, decline=decline)
+    except (OSError, UnicodeError, ValueError) as exc:
+        print(f"feedback: {exc}")
+        return 1
+    for ruling in rulings:
+        print(f"{ruling['item']}: {ruling['ruling']}")
+    return _render(root, "feedback,proposal_queue")
+
+
 def _merge_feedback(ours: Path, theirs: Path) -> int:
     from .feedback import merge_files
     try:
@@ -2886,6 +2902,14 @@ def _parser() -> argparse.ArgumentParser:
     feedback_draft.set_defaults(handler=lambda args: _feedback_draft(
         Path(args.root), args.item, args.capability, args.verdict, args.clause,
         args.spec, args.reason, args.summary, args.by))
+    feedback_rule = feedback_commands.add_parser("rule", help="append feedback rulings and render proposals")
+    feedback_rule.add_argument("--root", default=".")
+    feedback_rule.add_argument("--by", required=True)
+    feedback_rule.add_argument("--accept", action="append", default=[])
+    feedback_rule.add_argument("--park", action="append", default=[])
+    feedback_rule.add_argument("--decline", action="append", default=[])
+    feedback_rule.set_defaults(handler=lambda args: _feedback_rule(
+        Path(args.root), args.by, args.accept, args.park, args.decline))
     feedback_merge = feedback_commands.add_parser("merge", help="Git merge driver: write the union over OURS")
     feedback_merge.add_argument("ours", type=Path)
     feedback_merge.add_argument("theirs", type=Path)
