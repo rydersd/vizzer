@@ -16,7 +16,7 @@ SECTION_HEADINGS = {
     "non-goals": "Non-goals",
 }
 _CLAUSE_SECTIONS = ("pillars", "anti-patterns", "non-goals")
-_CLAUSE_RE = re.compile(r"^\s*-\s*`([^`]+)`\s*(.*?)\s*$")
+_CLAUSE_RE = re.compile(r"^-\s*`([^`]+)`\s*(.*?)\s*$")
 
 
 @dataclass
@@ -45,23 +45,40 @@ class Vision:
         return None
 
 
-def _section_ranges(lines: list[str]) -> dict[str, tuple[int, int]]:
-    """Each known section runs to the next level-2 heading of any name."""
-    headings = [index for index, line in enumerate(lines) if line.startswith("## ")]
+def _section_ranges(lines: list[str]) -> tuple[dict[str, tuple[int, int]], list[str]]:
+    """Each known section runs to the next level-2 heading of any name.
+
+    Headings inside fenced code blocks are text, not structure. A known
+    section that appears twice keeps its first occurrence and is reported.
+    """
+    headings: list[int] = []
+    fenced = False
+    for index, line in enumerate(lines):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif not fenced and line.startswith("## "):
+            headings.append(index)
     ranges: dict[str, tuple[int, int]] = {}
+    repeated: list[str] = []
     for pos, index in enumerate(headings):
         heading = lines[index][3:].strip()
         end = headings[pos + 1] if pos + 1 < len(headings) else len(lines)
         for key, name in SECTION_HEADINGS.items():
-            if heading == name and key not in ranges:
-                ranges[key] = (index + 1, end)
-    return ranges
+            if heading == name:
+                if key in ranges:
+                    repeated.append(name)
+                else:
+                    ranges[key] = (index + 1, end)
+    return ranges, repeated
 
 
 def parse_vision(text: str, rel_path: str) -> tuple[Vision, list[str]]:
     lines = text.splitlines()
-    ranges = _section_ranges(lines)
-    warnings: list[str] = []
+    ranges, repeated = _section_ranges(lines)
+    warnings: list[str] = [
+        f"vision: {rel_path} has section {name} more than once; the first is used"
+        for name in repeated
+    ]
     for key, heading in SECTION_HEADINGS.items():
         if key not in ranges:
             warnings.append(f"vision: {rel_path} is missing section {heading}")

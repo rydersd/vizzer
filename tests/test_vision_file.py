@@ -121,3 +121,20 @@ def test_unknown_heading_ends_the_section_above():
     assert warnings == []
     assert vision.clause("pillar:stray") is None
     assert [c.id for c in vision.clauses("pillars")] == ["pillar:limited-palette", "pillar:pen-feel"]
+
+
+def test_fenced_headings_ignored_and_repeated_section_warns():
+    fenced = VISION.replace("## Pillars\n", "```\n## Pillars\n```\n\n## Pillars\n", 1)
+    vision, warnings = parse_vision(fenced, "product-spec/vision.md")
+    assert warnings == []
+    assert [c.id for c in vision.clauses("pillars")] == ["pillar:limited-palette", "pillar:pen-feel"]
+    repeated = VISION + "\n## Pillars\n\n- `pillar:late` Late.\n"
+    _, warnings = parse_vision(repeated, "product-spec/vision.md")
+    assert any("Pillars" in w and "more than once" in w for w in warnings)
+
+
+def test_nested_bullets_are_not_clauses():
+    text = VISION.replace("- `pillar:pen-feel` Strokes feel like a real pen.",
+                          "- `pillar:pen-feel` Strokes feel like a real pen.\n  - `sub:x` A note.")
+    vision, _ = parse_vision(text, "product-spec/vision.md")
+    assert vision.clause("sub:x") is None
