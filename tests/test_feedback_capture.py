@@ -259,3 +259,28 @@ def test_poll_at_autosync_interval(tmp_path, make_repo):
     finally:
         os.environ["PATH"] = old
     assert [e["id"] for e in read_ledger(cfg, repo)["entries"]] == ["issues:12", "issues:15"]
+
+
+def test_gh_timeout_is_a_reported_failure(tmp_path, make_repo, monkeypatch):
+    """Review 2026-12-20: a hung `gh` must not crash capture."""
+    import vizzer.feedback as feedback
+    repo = _repo(tmp_path, make_repo)
+
+    def hung(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd="gh", timeout=60)
+    monkeypatch.setattr(feedback.subprocess, "run", hung)
+    statuses = capture(Config.load(repo), repo, today="2026-12-20")
+    issues = next(s for s in statuses if s["id"] == "issues")
+    assert issues["ok"] is False and "timed out" in issues["reason"]
+
+
+def test_refresh_survives_a_corrupt_feedback_ledger(tmp_path, make_repo, capsys):
+    """Review 2026-12-20: a broken ledger is reported; the graph still refreshes."""
+    repo = _repo(tmp_path, make_repo)
+    path = ledger_path(Config.load(repo), repo)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{not json")
+    capsys.readouterr()
+    assert main(["refresh", "--root", str(repo)]) == 0
+    out = capsys.readouterr().out
+    assert "refresh: feedback capture failed:" in out

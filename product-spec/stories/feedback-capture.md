@@ -1,6 +1,6 @@
 # Feedback capture
 
-> Status: specced
+> Status: shipped
 > Deps: [product-vision-file](product-vision-file.md)
 > Release: R2
 > Tags: product-loop, feedback, adapters, privacy
@@ -46,12 +46,25 @@ read-only App Store Connect key and has named which apps are live. Triage
 
 ## Named tests
 
-- (planned) `tests/test_feedback_capture.py::test_github_issue_recapture_updates_not_duplicates`
-- (planned) `tests/test_feedback_capture.py::test_raw_text_and_authors_never_in_tracked_files`
-- (planned) `tests/test_feedback_capture.py::test_ledger_merge_keeps_both_sides`
-- (planned) `tests/test_feedback_capture.py::test_failed_source_shows_reason_not_empty`
-- (planned) `tests/test_feedback_capture.py::test_adapters_declared_in_config`
-- (planned) `tests/test_feedback_capture.py::test_manual_add_cli_and_paste_box`
-- (planned) `tests/test_feedback_capture.py::test_paste_box_refuses_cross_origin_write`
-- (planned) `tests/test_feedback_capture.py::test_poll_at_autosync_interval`
-- (planned) `tests/test_feedback_capture.py::test_no_summary_text_from_raw_in_ledger`
+- `tests/test_feedback_capture.py::test_github_issue_recapture_updates_not_duplicates`
+- `tests/test_feedback_capture.py::test_raw_text_and_authors_never_in_tracked_files`
+- `tests/test_feedback_capture.py::test_ledger_merge_keeps_both_sides`
+- `tests/test_feedback_capture.py::test_failed_source_shows_reason_not_empty`
+- `tests/test_feedback_capture.py::test_adapters_declared_in_config`
+- `tests/test_feedback_capture.py::test_manual_add_cli_and_paste_box`
+- `tests/test_feedback_capture.py::test_paste_box_refuses_cross_origin_write`
+- `tests/test_feedback_capture.py::test_poll_at_autosync_interval`
+- `tests/test_feedback_capture.py::test_no_summary_text_from_raw_in_ledger`
+- `tests/test_feedback_capture.py::test_gh_timeout_is_a_reported_failure`
+- `tests/test_feedback_capture.py::test_refresh_survives_a_corrupt_feedback_ledger`
+
+## Validation — 2026-12-20
+
+All eleven pass. The first nine were committed failing before the code
+existed. The last two were added on reading the implementation: a hung `gh`
+escaped as an uncaught timeout, and a corrupt ledger would have stopped
+`refresh` instead of being reported. Sources are `[[feedback_source]]` tables
+with `id`, `adapter` (`github_issues` or `manual`) and an optional `query`.
+Raw items are cached under `feedback.cache_dir` (default
+`vizzer/.feedback-cache`, which ignores itself); the ledger is at
+`feedback.ledger_path` (default `vizzer/feedback-ledger.json`).
