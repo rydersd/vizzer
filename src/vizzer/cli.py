@@ -41,7 +41,7 @@ from .activity import (
 )
 from .config import Config, ConfigError
 from .friction import friction_signals
-from .friction_patterns import friction_patterns, record_patterns
+from .friction_patterns import friction_patterns, record_patterns, unavailable_signals
 from .session_history import HISTORY_DATABASE, history_cache_dir
 from .session_touches import local_session_touches, merge_session_touches
 from .developer_store import ensure_developer_store, prepare_developer_store
@@ -1943,8 +1943,9 @@ def _refresh_entries(root: Path, cfg: Config, graph: Graph,
         print(f"refresh: {exc}")
         return None
     try:
-        patterns = friction_patterns(graph, cfg, root)
-        record_patterns(cfg, root, patterns)
+        signals = friction_signals(graph, cfg, root)
+        patterns = friction_patterns(graph, cfg, root, signals)
+        record_patterns(cfg, root, patterns, unavailable=unavailable_signals(signals))
     except Exception as exc:
         # Pattern evidence is supplemental: a broken optional input must not
         # prevent the graph and its ordinary views from refreshing.

@@ -16,6 +16,15 @@ from .velocity import parse_stamp, read_merge_ledger
 _BASES = ("capability", "files", "failure")
 
 
+def unavailable_signals(signals) -> set[str]:
+    """Return signal names whose current calculation did not succeed."""
+    state = signals.get("state") if isinstance(signals, dict) else None
+    if not isinstance(state, dict):
+        return set()
+    return {name for name, value in state.items()
+            if isinstance(name, str) and value != "ok"}
+
+
 def _signal_names(signals: object, story_ids: set[str]) -> dict[str, set[str]]:
     """Keep only named signals for Stories present in this graph."""
     stories = signals.get("stories", {}) if isinstance(signals, dict) else {}
@@ -136,7 +145,7 @@ def friction_patterns(graph, cfg, root, signals=None) -> list[dict]:
     return sorted(patterns, key=lambda pattern: (pattern["basis"], pattern["key"]))
 
 
-def record_patterns(cfg, root, patterns, today=None, at=None) -> list[str]:
+def record_patterns(cfg, root, patterns, today=None, at=None, unavailable=()) -> list[str]:
     """Append changed pattern evidence while holding the feedback-ledger lock."""
     recorded_at = at if at is not None else feedback._stamp(today)
     if (not isinstance(recorded_at, str) or not feedback._STAMP.fullmatch(recorded_at)):
@@ -163,8 +172,10 @@ def record_patterns(cfg, root, patterns, today=None, at=None) -> list[str]:
             ledger.setdefault("patterns", []).append(record)
             latest[record["id"]] = record
             recorded.append(record["id"])
+        unavailable = set(unavailable)
         for pattern_id, previous in sorted(latest.items()):
-            if not previous["active"] or pattern_id in active_ids:
+            if (not previous["active"] or pattern_id in active_ids
+                    or set(previous["signals"]) & unavailable):
                 continue
             retired = dict(previous, active=False, recorded=recorded_at)
             feedback._validate_pattern(retired)

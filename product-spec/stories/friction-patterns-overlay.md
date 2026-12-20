@@ -38,5 +38,7 @@ Design: [Product loop design](../../docs/superpowers/specs/2026-12-20-product-lo
 - 2026-12-20: Dissolved patterns are retired from the overlay and cannot be accepted, while park and decline remain available.
 - 2026-12-20: A refresh stages merge evidence before deriving file-based friction patterns.
 - 2026-12-20: Feedback ledgers with patterns use schema 2, while schema 1 rejects a patterns section.
+- 2026-12-20: Pattern rulings bind to a fingerprint of the exact evidence record they saw, including records created in the same second.
+- 2026-12-20: Unavailable friction signals preserve affected active patterns until their inputs are computable again.
 - Patterns are stored in their own `patterns` section of the feedback ledger, not as drafts. Drafts require a vision clause, and a pattern is evidence from friction signals rather than from a report. A ruling on a pattern id creates a proposal of the kind the pattern proposes: `split` when at least half its Stories show dwell, otherwise `spike`.
 - The constellation overlay starts off; the Friction button (`aria-pressed="false"`) marks pattern Stories and capability regions only while it is on.
