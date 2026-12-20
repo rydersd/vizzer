@@ -25,15 +25,15 @@ Same look and feel.
 
 ## Named tests
 
-- (planned) `tests/test_web_bundles.py::test_committed_bundles_match_source`
-- (planned) `web/tests/theme-tokens.test.ts::every_theme_maps_every_token`
-- (planned) `web/tests/parity.spec.ts::screenshots_match_per_theme`
+- `tests/test_web_bundles.py::test_committed_bundles_match_source`
+- `web/tests/theme-tokens.test.ts::every_theme_maps_every_token`
+- `web/tests/parity.spec.ts::screenshots_match_per_theme`
 
 ## Approval
 
 - 2026-12-20: promoted to specced by Ryder ("promote all 6", answering question:docs-and-react-drafts).
 
-## Test contract (proposed)
+## Test contract
 
 ### Contract
 
@@ -74,3 +74,8 @@ Same look and feel.
   `npm --prefix web run test:parity`. Thus `web/node_modules` exists in CI; the
   Python test skips with a specific reason only for contributor checkouts
   without Node or that directory.
+
+## Contributor setup
+
+Run `npm --prefix web ci`, then `npm --prefix web run build` to compile the
+views and refresh the committed bundles.

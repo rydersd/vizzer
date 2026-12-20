@@ -2,14 +2,18 @@
 from __future__ import annotations
 
 from html import escape
+from importlib.resources import files
+import json
 from pathlib import Path
+import re
 
 from ..config import Config
 from ..model import Graph
 from ..vision import load_vision
 
 
-def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
+def render_legacy(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
+    """Render the legacy page; the migration Story removes it after parity passes."""
     del graph
     vision, _ = load_vision(cfg, root)
     if vision is None:
@@ -47,3 +51,63 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
         parts.append("</ul>")
     parts.append("</body></html>\n")
     return {"vision.html": "".join(parts)}
+
+
+def _script_safe(value: str) -> str:
+    value = re.sub(r"</script", r"<\\/script", value, flags=re.IGNORECASE)
+    return value.replace("<!--", "\\u003c!--")
+
+
+def _style_safe(value: str) -> str:
+    return re.sub(r"</style", r"<\\/style", value, flags=re.IGNORECASE)
+
+
+def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
+    del graph
+    vision, _ = load_vision(cfg, root)
+    if vision is None:
+        return {}
+
+    props = {
+        "intent": vision.intent,
+        "users": vision.users,
+        "sections": [
+            {
+                "key": section,
+                "heading": heading,
+                "clauses": [
+                    {"id": clause.id, "text": clause.text}
+                    for clause in vision.clauses(section)
+                ],
+            }
+            for section, heading in (
+                ("pillars", "Pillars"),
+                ("anti-patterns", "Anti-patterns"),
+                ("non-goals", "Non-goals"),
+            )
+        ],
+    }
+    frontend = files(__package__) / "web"
+    stylesheet = _style_safe(
+        (frontend / "vision.css").read_text(encoding="utf-8")
+    )
+    script = _script_safe(
+        (frontend / "vision.js").read_text(encoding="utf-8")
+    )
+    serialized = _script_safe(json.dumps(
+        props, ensure_ascii=False, separators=(",", ":"),
+    ))
+    page = "".join([
+        "<!doctype html>",
+        '<html lang="en" data-vizzer-view="vision"><head>',
+        '<meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width,initial-scale=1">',
+        "<title>Project vision</title>",
+        f"<style>{stylesheet}</style>",
+        "</head><body>",
+        '<div id="vizzer-root"></div>',
+        f'<script id="vizzer-props" type="application/json">{serialized}</script>',
+        f"<script>{script}</script>",
+        "</body></html>\n",
+    ])
+    return {"vision.html": page}

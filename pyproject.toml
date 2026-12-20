@@ -24,6 +24,7 @@ where = ["src"]
   "constellation/third-party/*",
   "developer_flow_assets/*",
   "developer_flow_assets/third-party/*",
+  "web/*",
 ]
 
 [tool.pytest.ini_options]

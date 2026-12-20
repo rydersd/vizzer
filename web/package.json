@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/sync-bundles.mjs",
     "test:theme": "vitest run tests/theme-tokens.test.ts",
     "test:parity": "playwright test tests/parity.spec.ts",
     "test": "npm run test:theme && npm run test:parity"
