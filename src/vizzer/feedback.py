@@ -21,8 +21,11 @@ DRIVER = "vizzer-feedback"
 _ENTRY_FIELDS = {"id", "source", "sourceId", "captured", "summary"}
 _DRAFT_FIELDS = {"item", "capability", "verdict", "clause", "spec", "reason",
                  "summary", "by", "drafted"}
+_RULING_FIELDS = {"item", "ruling", "by", "ruled", "proposal", "kind"}
 _VERDICTS = {"fits", "extends", "conflicts", "outside"}
 _SPECS = {"defect", "new"}
+_RULINGS = {"accept", "park", "decline"}
+_PROPOSAL_KINDS = {"bug-gap", "story", "amendment"}
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 # Draft times: UTC to the second, so the newest draft is known after a merge.
 _STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
@@ -30,6 +33,7 @@ _STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
 _SOURCE_ID = re.compile(r"[a-z0-9-]+\Z")
 _ITEM_ID = re.compile(r"[A-Za-z0-9]+\Z")
 _WATCHER_NAME = re.compile(r"[A-Za-z0-9._-]{1,64}\Z")
+_PROPOSAL_ID = re.compile(r"fp-[0-9a-f]{8}\Z")
 # gh returns at most this many issues; reaching it means some may be missing.
 ISSUE_LIMIT = 1000
 
@@ -147,9 +151,41 @@ def _validate_draft(draft: object, entry_ids: set[str]) -> dict:
     return dict(draft)
 
 
+def _validate_ruling(ruling: object, entry_ids: set[str]) -> dict:
+    if not isinstance(ruling, dict) or not set(ruling).issubset(_RULING_FIELDS):
+        raise ValueError("feedback ledger ruling has missing or unknown fields")
+    required = {"item", "ruling", "by", "ruled"}
+    if not required.issubset(ruling):
+        raise ValueError("feedback ledger ruling has missing or unknown fields")
+    accepted = ruling["ruling"] == "accept"
+    expected = required | ({"proposal", "kind"} if accepted else set())
+    if set(ruling) != expected:
+        raise ValueError("feedback ledger ruling has missing or unknown fields")
+    if not all(isinstance(ruling[field], str) and ruling[field].strip() for field in expected):
+        raise ValueError("feedback ledger ruling fields must be non-empty strings")
+    if ruling["item"] not in entry_ids:
+        raise ValueError(f"feedback ledger ruling names unknown item {ruling['item']!r}")
+    if ruling["ruling"] not in _RULINGS:
+        raise ValueError("feedback ledger ruling is invalid")
+    if not _WATCHER_NAME.fullmatch(ruling["by"]):
+        raise ValueError("feedback ledger ruler name is invalid")
+    if not _STAMP.fullmatch(ruling["ruled"]):
+        raise ValueError("feedback ledger ruling ruled must be YYYY-MM-DDTHH:MM:SSZ")
+    try:
+        datetime.fromisoformat(ruling["ruled"][:-1])
+    except ValueError:
+        raise ValueError("feedback ledger ruling ruled must be YYYY-MM-DDTHH:MM:SSZ") from None
+    if accepted:
+        if not _PROPOSAL_ID.fullmatch(ruling["proposal"]):
+            raise ValueError("feedback ledger ruling proposal is invalid")
+        if ruling["kind"] not in _PROPOSAL_KINDS:
+            raise ValueError("feedback ledger ruling kind is invalid")
+    return dict(ruling)
+
+
 def _validate_ledger(value: object) -> dict:
-    if not isinstance(value, dict) or set(value) - {"schema", "entries", "drafts"}:
-        raise ValueError("feedback ledger must contain schema, entries, and optional drafts")
+    if not isinstance(value, dict) or set(value) - {"schema", "entries", "drafts", "rulings"}:
+        raise ValueError("feedback ledger must contain schema, entries, and optional drafts or rulings")
     if not {"schema", "entries"}.issubset(value):
         raise ValueError("feedback ledger must contain schema and entries")
     if value["schema"] != SCHEMA or not isinstance(value["entries"], list):
@@ -164,6 +200,15 @@ def _validate_ledger(value: object) -> dict:
     result = {"schema": SCHEMA, "entries": entries}
     if drafts:
         result["drafts"] = [_validate_draft(draft, set(ids)) for draft in drafts]
+    rulings = value.get("rulings", [])
+    if not isinstance(rulings, list):
+        raise ValueError("feedback ledger rulings must be a list")
+    if rulings:
+        drafted = {draft["item"] for draft in result.get("drafts", [])}
+        result["rulings"] = [_validate_ruling(ruling, set(ids)) for ruling in rulings]
+        undrafted = [r["item"] for r in result["rulings"] if r["item"] not in drafted]
+        if undrafted:
+            raise ValueError(f"feedback ledger rules on {undrafted[0]!r}, which has no draft")
     return result
 
 
@@ -286,14 +331,141 @@ def _stamp(today: str | None) -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def latest_drafts(ledger: dict) -> dict[str, dict]:
-    """Newest draft per item by time; on a tie the later record wins."""
+def _newest(records: list[dict], stamp: str) -> dict[str, dict]:
+    """Newest record per item by time. Same-second records are ordered by their
+    content, never by list position, so both sides of a merge agree."""
     latest: dict[str, dict] = {}
-    for draft in ledger.get("drafts", []):
-        current = latest.get(draft["item"])
-        if current is None or draft["drafted"] >= current["drafted"]:
-            latest[draft["item"]] = draft
+    for record in records:
+        key = (record[stamp], json.dumps(record, sort_keys=True, ensure_ascii=False))
+        current = latest.get(record["item"])
+        if current is None or key > (current[stamp], json.dumps(
+                current, sort_keys=True, ensure_ascii=False)):
+            latest[record["item"]] = record
     return latest
+
+
+def latest_drafts(ledger: dict) -> dict[str, dict]:
+    """Newest draft per item (see `_newest`)."""
+    return _newest(ledger.get("drafts", []), "drafted")
+
+
+def latest_rulings(ledger: dict) -> dict[str, dict]:
+    """Newest ruling per item (see `_newest`)."""
+    return _newest(ledger.get("rulings", []), "ruled")
+
+
+def _proposal_kind(draft: dict) -> str:
+    if draft["spec"] == "defect":
+        return "bug-gap"
+    return "story" if draft["capability"] == "none" else "amendment"
+
+
+def rule_feedback(cfg, root: Path, *, by: str, accept=(), park=(), decline=(),
+                  today: str | None = None) -> list[dict]:
+    """Append one validated, all-or-nothing batch of feedback rulings."""
+    if not _WATCHER_NAME.fullmatch(by):
+        raise ValueError("ruler name must match [A-Za-z0-9._-]{1,64}")
+    with _ledger_lock(cfg, root):
+        ledger = read_ledger(cfg, root)
+        entries = {entry["id"] for entry in ledger["entries"]}
+        drafts = latest_drafts(ledger)
+        existing = {
+            ruling["proposal"]: ruling["kind"]
+            for ruling in ledger.get("rulings", []) if ruling["ruling"] == "accept"
+        }
+        seen: set[str] = set()
+        planned: list[tuple[str, str, str | None]] = []
+
+        def add(item: object, ruling: str, proposal: str | None = None) -> None:
+            if not isinstance(item, str) or not item:
+                raise ValueError("feedback item must be a non-empty string")
+            if item in seen:
+                raise ValueError(f"feedback item {item!r} appears more than once in this batch")
+            seen.add(item)
+            if item not in entries:
+                raise ValueError(f"unknown feedback item {item!r}")
+            if item not in drafts:
+                raise ValueError(f"feedback item {item!r} has no draft")
+            planned.append((item, ruling, proposal))
+
+        for value in accept:
+            if not isinstance(value, str) or value.count("=") > 1:
+                raise ValueError("accepted feedback must be ITEM or ITEM=PROPOSAL_ID")
+            item, separator, target = value.partition("=")
+            if separator and not target:
+                raise ValueError("accepted feedback must be ITEM or ITEM=PROPOSAL_ID")
+            add(item, "accept", target if separator else None)
+        for item in park:
+            add(item, "park")
+        for item in decline:
+            add(item, "decline")
+
+        batch: list[dict] = []
+        proposal_kinds = dict(existing)
+        for item, ruling, target in planned:
+            record = {"item": item, "ruling": ruling, "by": by, "ruled": _stamp(today)}
+            if ruling == "accept":
+                verdict = drafts[item]["verdict"]
+                if verdict in {"conflicts", "outside"}:
+                    raise ValueError(f"cannot accept a {verdict} verdict; park or decline it")
+                if target is None:
+                    for _ in range(8):
+                        target = f"fp-{secrets.token_hex(4)}"
+                        if target not in proposal_kinds:
+                            break
+                    else:
+                        raise ValueError("could not choose an unused feedback proposal id")
+                    kind = _proposal_kind(drafts[item])
+                else:
+                    if target not in proposal_kinds:
+                        raise ValueError(f"unknown feedback proposal {target!r}")
+                    kind = proposal_kinds[target]
+                    own = _proposal_kind(drafts[item])
+                    if own != kind:
+                        raise ValueError(f"cannot attach a {own} report to {kind} proposal "
+                                         f"{target}; accept it on its own")
+                proposal_kinds[target] = kind
+                record.update({"proposal": target, "kind": kind})
+            batch.append(record)
+
+        checked = [_validate_ruling(record, entries) for record in batch]
+        if checked:
+            ledger.setdefault("rulings", []).extend(checked)
+            _write_ledger(cfg, root, ledger)
+        return checked
+
+
+def proposals(cfg, root: Path) -> list[dict]:
+    """Derive live proposals from the latest ruling for each drafted item."""
+    ledger = read_ledger(cfg, root)
+    latest = latest_rulings(ledger)
+    drafts = latest_drafts(ledger)
+    records: dict[str, dict] = {}
+    for ruling in ledger.get("rulings", []):
+        if ruling["ruling"] != "accept":
+            continue
+        proposal_id = ruling["proposal"]
+        proposal = records.get(proposal_id)
+        if proposal is None:
+            proposal = {"id": proposal_id, "kind": ruling["kind"], "items": [],
+                        "created": ruling["ruled"], "by": ruling["by"]}
+            records[proposal_id] = proposal
+        if latest.get(ruling["item"]) is ruling:
+            proposal["items"].append(ruling["item"])
+
+    result = []
+    for proposal in records.values():
+        first = next((drafts[item] for item in proposal["items"] if item in drafts), None)
+        if first is None:  # no live item, or a merged ledger lost its drafts
+            continue
+        result.append({
+            "id": proposal["id"], "kind": proposal["kind"],
+            "capability": first["capability"], "clause": first["clause"],
+            "summary": first["summary"], "items": proposal["items"],
+            "count": len(proposal["items"]), "created": proposal["created"],
+            "by": proposal["by"],
+        })
+    return result
 
 
 def _today(today: str | None) -> str:
@@ -526,6 +698,15 @@ def union_feedback_ledgers(ours: str, theirs: str) -> str:
     merged = {"schema": SCHEMA, "entries": entries}
     if drafts:
         merged["drafts"] = drafts
+    rulings, seen_rulings = [], set()
+    for ledger in ledgers:
+        for ruling in ledger.get("rulings", []):
+            key = json.dumps(ruling, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+            if key not in seen_rulings:
+                seen_rulings.add(key)
+                rulings.append(ruling)
+    if rulings:
+        merged["rulings"] = rulings
     return json.dumps(merged, sort_keys=True,
                       ensure_ascii=False, indent=2) + "\n"
 

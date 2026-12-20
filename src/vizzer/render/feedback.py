@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import re
 
-from ..feedback import _cache_dir, latest_drafts, ledger_path, read_ledger
+from ..feedback import _cache_dir, latest_drafts, latest_rulings, ledger_path, read_ledger
 
 
 _WATCHER_NAME = re.compile(r"[A-Za-z0-9._-]{1,64}\Z")
@@ -90,7 +90,13 @@ def render(graph, cfg, root: Path) -> dict[str, str]:
     except (OSError, UnicodeError, ValueError, RecursionError) as exc:
         ledger, problem = {"entries": []}, f"The feedback ledger could not be read: {exc}"
     latest = latest_drafts(ledger)
+    ruled = latest_rulings(ledger)
     untriaged = [entry for entry in ledger["entries"] if entry["id"] not in latest]
+    drafted = [entry["id"] for entry in ledger["entries"] if entry["id"] in latest]
+    awaiting = [item for item in drafted if item not in ruled]
+    parked = [item for item in drafted if ruled.get(item, {}).get("ruling") == "park"]
+    accepted = [item for item in drafted if ruled.get(item, {}).get("ruling") == "accept"]
+    declined = [item for item in drafted if ruled.get(item, {}).get("ruling") == "decline"]
 
     def text(value: str) -> str:
         return escape(value, quote=True)
@@ -116,7 +122,15 @@ def render(graph, cfg, root: Path) -> dict[str, str]:
         f"<li><code>{text(entry['id'])}</code> — {text(entry['captured'])}</li>"
         for entry in untriaged
     )
-    parts.append("</ul><h2>Drafted items</h2>")
+    parts.append("</ul>")
+    for heading, items in (("Awaiting ruling", awaiting), ("Parked", parked),
+                           ("Accepted", accepted), ("Declined", declined)):
+        parts.append(f"<h2>{heading}</h2><ul>")
+        for item in items:
+            suffix = (f" — {text(ruled[item]['proposal'])}" if heading == "Accepted" else "")
+            parts.append(f"<li><code>{text(item)}</code>{suffix}</li>")
+        parts.append("</ul>")
+    parts.append("<h2>Drafted items</h2>")
     for draft in latest.values():
         fields = (
             ("Verdict", draft["verdict"]), ("Clause", draft["clause"]),
