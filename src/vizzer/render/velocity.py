@@ -127,6 +127,17 @@ def stage_merge_ledger(graph: Graph, cfg: Config, root: Path,
     observed, ref = merged_pull_requests(root, since, _visible_roots(cfg))
     if ref is None and not recorded:
         return None
+    source_stories = {
+        path: item.id
+        for item in graph.items
+        if item.id.startswith("story:")
+        for path in [item.source.get("path") if isinstance(item.source, dict) else None]
+        if isinstance(path, str) and path
+    }
+    observed = [Merge(
+        merge.number, merge.at, merge.visible, merge.reverts, merge.paths,
+        tuple(sorted({source_stories[path] for path in merge.paths if path in source_stories})),
+    ) for merge in observed]
     merges = union_merges(recorded, observed, keep_days=window_days + 2)
     ledger_ref = ref or recorded_ref
     setattr(graph, _STAGED_MERGES_ATTR, (merges, ledger_ref))

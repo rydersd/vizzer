@@ -27,6 +27,13 @@ def test_install_vendors_and_registers(tmp_path, make_repo):
     gi = (repo / ".gitignore").read_text()
     assert "vizzer/archive/" in gi
     assert ".vizzer/cache/" in gi
+    # writer lock files (session touches, staged builds) stay out of git
+    import subprocess
+    ignored = subprocess.run(["git", "check-ignore", "vizzer/.session-touches.lock",
+                              "vizzer/reviews/.staged-builds.lock"], cwd=repo,
+                             capture_output=True, text=True)
+    assert ignored.stdout.split() == ["vizzer/.session-touches.lock",
+                                      "vizzer/reviews/.staged-builds.lock"]
     agents = (repo / "AGENTS.md").read_text()
     assert "<!-- vizzer:begin" in agents and "python3 vizzer/engine refresh" in agents
     assert "source story/issue/ledger first" in agents

@@ -643,7 +643,7 @@ def _write_version(target: Path) -> None:
 def _ensure_local_state_ignored(target: Path) -> None:
     path = target / ".gitignore"
     text = path.read_text(encoding="utf-8") if path.is_file() else ""
-    required = ("vizzer/archive/", ".vizzer/runtime/", ".vizzer/cache/")
+    required = ("vizzer/archive/", ".vizzer/runtime/", ".vizzer/cache/", "vizzer/**/.*.lock")
     existing = {line.strip() for line in text.splitlines()}
     missing = [entry for entry in required if entry not in existing]
     if not missing:

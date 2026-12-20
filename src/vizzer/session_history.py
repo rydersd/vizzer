@@ -186,6 +186,15 @@ def public_events(record, provider):
                         yield ('guidance', text, '')
 
 
+def history_cache_dir(root, home=None):
+    """The machine-local history cache folder for a project root (never created here)."""
+    key = hashlib.sha256(str(Path(root)).encode()).hexdigest()[:16]
+    return Path(home or Path.home()) / '.cache' / 'vizzer' / ('history-' + key)
+
+
+HISTORY_DATABASE = 'history-v3.sqlite3'
+
+
 class History:
     def __init__(self, root, home=None, cache=None, checkout_roots=None):
         self.root = Path(root)
@@ -196,10 +205,9 @@ class History:
             for value in (checkout_roots or [])
         )
         self.project_common_dir = self._git_common_dir(self.root)
-        key = hashlib.sha256(str(self.root).encode()).hexdigest()[:16]
-        self.cache = Path(cache or self.home / '.cache' / 'vizzer' / ('history-' + key))
+        self.cache = Path(cache or history_cache_dir(self.root, self.home))
         self.cache.mkdir(parents=True, exist_ok=True)
-        self.db = self.cache / 'history-v3.sqlite3'
+        self.db = self.cache / HISTORY_DATABASE
         cache_identity = str(self.cache.resolve(strict=True))
         with _cache_coordinators_lock:
             self._coordinator = _cache_coordinators.setdefault(
