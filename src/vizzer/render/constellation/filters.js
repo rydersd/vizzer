@@ -259,6 +259,16 @@ function groupProgressDetails(nodes=[]){
     workStories:nodes.filter(node=>(node.aw||[]).length>0).length,
     checkpointDone,checkpointTotal,prerequisites};
 }
+// Feedback on a capability: ruled items by their verdict, then unruled drafts
+// as proposed (never folded into a verdict). No feedback, no badge.
+function feedbackBadgeText(entry){
+  if(!entry)return '';
+  const parts=['fits','extends','conflicts','outside']
+    .filter(verdict=>(entry.verdicts||{})[verdict]>0)
+    .map(verdict=>`${entry.verdicts[verdict]} ${verdict}`);
+  if(entry.proposed>0)parts.push(`${entry.proposed} proposed`);
+  return parts.length?`Feedback: ${parts.join(' · ')}`:'';
+}
 function meterMarkup(label,total,shipped,bugs,kind='',foundational=false,nodes=[]){
   const remaining=foundationRemaining(nodes);
   const detail=groupProgressDetails(nodes),signals=[];
@@ -342,6 +352,8 @@ function renderCapabilityAccordions(){
       if(area)openPlanningArea(area.id);
       else{enterClusterFocus(capability);if(root)openHierarchyDetails(root.id);}
     });
+    const feedbackText=feedbackBadgeText(DATA.feedback[capability]);
+    if(feedbackText){const badge=document.createElement('span');badge.className='railfeedback';badge.textContent=feedbackText;summary.appendChild(badge);}
     details.appendChild(summary);
     registerMeter(`capability:${capability}`,summary,clusterTitle,summaryMatches,foundationalGroup(root,summaryNodes));
     details.addEventListener('toggle',()=>saveRailDisclosure(details.getAttribute('data-rail-id'),details.open));
