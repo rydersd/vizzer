@@ -5,6 +5,7 @@ sections and clause ids, warns in `check` when the file or a section is missing
 or an id repeats, and renders it read-only. Without the setting nothing changes.
 """
 from html.parser import HTMLParser
+import json
 from pathlib import Path
 
 from vizzer.cli import main
@@ -114,6 +115,10 @@ def test_vision_view_renders_read_only(tmp_path, make_repo):
     # (react-view-platform story); authored text must stay inert data.
     assert "editing</script>" not in page
     assert "Photo <script>editing<\\/script>." in page
+    props_block = page.split('<script id="vizzer-props" type="application/json">', 1)[1]
+    props = json.loads(props_block.split("</script>", 1)[0])
+    non_goals = next(section for section in props["sections"] if section["key"] == "non-goals")
+    assert non_goals["clauses"][0]["text"] == "Photo <script>editing</script>."
     tags = []
     editable = []
 
