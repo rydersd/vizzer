@@ -226,7 +226,8 @@ function openNode(i,{inPlace=false}={}){
   activePlanningArea=null;areaRequest++;
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
   if(!Number.isInteger(i)||i<0||i>=DATA.nodes.length)return;
-  if(sel!==i)leaveNodeZoom();
+  const transfer=sel!==i&&zoomReturn&&zoomReturn.cluster===clusterFocus&&!dependencyFocus;
+  if(sel!==i&&!transfer)leaveNodeZoom();
   if(dependencyFocus&&dependencyFocus.root!==i)clearDependencyFocus({restoreCamera:true});
   const previousScroll=inPlace&&sel===i?dbody.scrollTop:0;
   const previousScrollExtent=inPlace&&sel===i?(dbody.scrollHeight||0):0;
@@ -363,6 +364,7 @@ function openNode(i,{inPlace=false}={}){
   // Announce after the panel is exposed: a live region inside a hidden
   // subtree is not heard.
   requestAnimationFrame(announceOwnerQuestion);
+  if(transfer)zoomPickedNode(i,{magnify:false});
   return true;
 }
 

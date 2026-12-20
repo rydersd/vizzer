@@ -267,6 +267,26 @@ assert.match(peers,/this group/);
 assert.match(peers,/Question/);
 assert(!peers.includes('prerequisite')&&!peers.includes('Soft relation'));
 DATA.nodes[6].group=null;
-assert.equal(nodeInsightMarkup(6),'');
+assert.match(nodeInsightMarkup(6),/data-insight="context"/);
+assert(!nodeInspector.pages.group);
+DATA.nodes[6].ac='<b>invalid</b>';DATA.nodes[6].am=-1;
+nodeInsightMarkup(6);
+assert(!nodeInspector.pages.activity);
+DATA.nodes[6].am=2;nodeInsightMarkup(6);
+assert.match(nodeInspector.pages.activity(),/2 document mentions/);
+assert(!nodeInspector.pages.activity().includes('invalid'));
+nodeInsightMarkup(0);
+assert.match(nodeInspector.pages.inputs(),/Shipped · 1/);
+assert.match(nodeInspector.pages.impact(),/Further downstream · unshipped · 1/);
+assert(!nodeInspector.pages.impact().includes('Only this input remains'));
+DATA.nodes[0].g='active';
+DATA.nodes[0].pg={events:[{at:'2026-12-12',kind:'assign',detail:'<first>'},
+  {at:'2026-12-17',kind:'merge',detail:'Later'}]};
+nodeInsightMarkup(0);
+assert.match(nodeInspector.pages.impact(),/Only this input remains · 1/);
+assert(nodeInspector.pages.activity().includes('&lt;first&gt;'));
+assert(nodeInspector.pages.activity().indexOf('Later')<nodeInspector.pages.activity().indexOf('assign'));
+nodeInsightMarkup(7);
+assert.match(nodeInspector.pages.questions(),/data-question-link/);
 """
     subprocess.run([shutil.which('node'), '-e', script], check=True, timeout=5)

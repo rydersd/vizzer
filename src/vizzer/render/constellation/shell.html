@@ -73,6 +73,11 @@ __VIZZER_RADAR_LINK__
 </div>
 <section id="background-panel" aria-label="Cluster background" hidden>
   <header><b>Cluster background</b><button id="background-close" type="button" aria-label="Close background settings">×</button></header>
+  <div id="cyper-optics">
+    <label for="cyper-depth">Depth of field <output id="cyper-depth-value" for="cyper-depth">65%</output></label>
+    <input id="cyper-depth" type="range" min="0" max="100" step="1" value="65" aria-describedby="cyper-depth-hint">
+    <p id="cyper-depth-hint">Select a node or zoom in. Distant nodes blur more. Slide left to turn it off.</p>
+  </div>
   <p>Choose a browser-local image behind the constellation. It stays on this device and is saved for this project.</p>
   <label class="background-picker">Choose image<input id="background-file" type="file" accept="image/png,image/jpeg,image/webp"></label>
   <label for="background-opacity">Image strength <output id="background-value">25%</output></label>

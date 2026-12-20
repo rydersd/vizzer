@@ -46,14 +46,15 @@ filter; Ctrl-click; then repeat by keyboard.
 Click a node to see its open prerequisites and the stories for which it is
 the last unshipped input. Expand indirect dependents for one shortest hard
 path per story. Hover or focus a row to trace the visible path. Click the row
-to open the linked story. Same-group work is labeled separately.
+to inspect its path in place, then choose Open story to navigate. Same-group work is labeled separately.
 
 Double-click a node to zoom beside the dossier. Check the left and right
-sides, including a node that the opening dossier covers. Escape restores
-the view. Reduced motion snaps to the same point. The sharp group is the
+sides, including a node that the opening dossier covers. Single-click a
+nearby node or use Open story. The view should center the new story at the
+same scale. Escape from the dossier restores the original view. Reduced motion snaps to the same point. The sharp group is the
 story's epic, its direct neighborhood for ungrouped work, or the explicitly
-focused capability. In Cyper and Rez, compare the legibility of
-local story marks against the softened background.
+focused capability. Only Cyper softens background nodes. In Rez and the other themes
+all marks keep their normal outlines.
 
 The first Chrome probe sampled before animation completion. Wait for camera
 settling. A route check then found that the first ranked edge could fall off
@@ -67,3 +68,20 @@ work-freshness fixture, corrected before its focused pass.
 
 Chrome confirmed that the covered node zooms to the available center, the
 visible route labels render, and focusing and opening a row follows its link.
+
+## Interactive story card · 2026-12-19
+
+Click Inputs to separate shipped and pending prerequisites. Impact groups the
+stories waiting only on this input separately from other dependents. Activity
+orders available evidence by date. Questions link to their existing answer
+forms. Standalone items can show group context or source details. Pick a
+visible caption or row to inspect the connection, then use Back or Escape.
+Keep the camera and original selection while exploring.
+
+In Cyper, open Background and adjust Depth of field (default 65%). Zero
+turns it off. The saved browser preference applies on the next visit.
+Verify that blur grows with 3D distance from the focused story, especially
+in front of and behind it, and increases as the camera zooms in. Overlapping points should stay dim and move smoothly when panning.
+With an ungrouped map, pinch over a node and check that its hard
+neighbors stay sharp. A named cluster focus takes precedence over the local
+group. Connection labels remain real keyboard-accessible controls.
