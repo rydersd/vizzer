@@ -1,6 +1,6 @@
 # Help source briefs and drift
 
-> Status: specced
+> Status: shipped
 > Deps: [interface-copy-inventory](interface-copy-inventory.md), [feedback-app-store-connect](feedback-app-store-connect.md)
 > Release: R3
 > Tags: product-loop, docs
