@@ -25,7 +25,7 @@ def test_sync_render_check_archive(tmp_path, make_repo, capsys):
                             "decision-journal.md", "discussion-queue.md", "manifest.json",
                             "constellation.html", "evolution.html", "milkdown.js",
                             "milkdown.css", "about.html", "THIRD-PARTY-NOTICES.txt", "velocity.md",
-                                "story-comments.md"])
+                                "story-comments.md", "copy.html"])
 
     assert main(["check", "--root", str(repo), "--structural"]) == 0
 
@@ -234,7 +234,7 @@ def test_refresh_syncs_and_renders_one_fresh_graph(tmp_path, make_repo, capsys):
     repo = make_repo(tmp_path, "mixed_proj")
     assert main(["refresh", "--root", str(repo)]) == 0
     output = capsys.readouterr().out
-    assert "refresh:" in output and "wrote 17 files" in output
+    assert "refresh:" in output and "wrote 18 files" in output
     assert (repo / "vizzer" / "vizzer-graph.json").is_file()
     assert main(["check", "--root", str(repo), "--structural"]) == 0
 
