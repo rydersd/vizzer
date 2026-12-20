@@ -165,3 +165,29 @@ def test_unavailable_signal_does_not_retire_its_pattern(tmp_path):
     signals["state"]["loops"] = "ok"
     assert record_patterns(cfg, tmp_path, [], at="2026-12-22T09:00:00Z",
                            unavailable=unavailable_signals(signals)) == [pattern["id"]]
+
+
+# CI: the toggle must not add a header row when there is nothing to show
+
+
+def test_friction_toggle_shows_only_with_patterns():
+    import shutil
+    import subprocess
+    from pathlib import Path
+    root = Path(__file__).parents[1] / "src/vizzer/render/constellation"
+    shell = (root / "shell.html").read_text()
+    toggle = shell.split('id="frictiontoggle"', 1)[1].split(">", 1)[0]
+    assert " hidden" in toggle
+    css = "".join(path.read_text() for path in root.glob("*.css"))
+    assert "#frictiontoggle" in css  # styled like its neighbours, not a bare button
+    if not shutil.which("node"):
+        pytest.skip("node not installed")
+    script = (root / "friction.js").read_text() + """
+const assert=require('assert');
+const button={hidden:true};
+syncFrictionToggle(button,{});
+assert.strictEqual(button.hidden,true);
+syncFrictionToggle(button,{friction:{patterns:[{basis:'files',key:'a.py',stories:['story:a','story:b']}]}});
+assert.strictEqual(button.hidden,false);
+"""
+    subprocess.run(["node", "-e", script], check=True)
