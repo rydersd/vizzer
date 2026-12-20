@@ -1,6 +1,6 @@
 # TestFlight and App Store feedback capture
 
-> Status: specced
+> Status: shipped
 > Deps: [feedback-capture](feedback-capture.md)
 > Release: R2
 > Tags: product-loop, feedback, docs
