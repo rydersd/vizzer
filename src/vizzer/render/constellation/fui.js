@@ -109,6 +109,7 @@ function downstreamRoutes(root){
   return parent;
 }
 let nodePathPreview=null,linkLabels=[];
+const hasActivityCount=value=>Number.isSafeInteger(value)&&value>0;
 function nodeInsightMarkup(root){
   nodePathPreview=null;linkLabels=[];
   const nodes=DATA.nodes,n=nodes[root],open=i=>nodes[i].g!=='shipped';
@@ -179,7 +180,7 @@ function nodeInsightMarkup(root){
   const remaining=children.filter(i=>open(root)&&!otherInputs(i));
   const records=(n.aw||[]).map(j=>DATA.work[j]).filter(Boolean);
   const events=n.pg?.events||[];
-  const hasActivity=records.length||events.length||n.ts||n.ac||n.am;
+  const hasActivity=records.length||events.length||n.ts||hasActivityCount(n.ac)||hasActivityCount(n.am);
   const inGroup=!inputs.length&&!outputs.length&&n.group?nodes.flatMap((m,i)=>
     i!==root&&m.group===n.group&&!m.foundation?[i]:[]):[];
   const tabs=[];
@@ -231,7 +232,7 @@ function activityDisplay(n,records,events){
     detail:[w.task,w.checkpoint,w.total?w.done+'/'+w.total+' checkpoints':''].filter(Boolean).join(' · ')}));
   for(const e of events)entries.push({at:e.at,title:e.kind,detail:[e.detail,e.source].filter(Boolean).join(' · ')});
   if(n.ts)entries.push({at:new Date(n.ts*1000).toISOString(),title:'Last touched',detail:n.p});
-  const amount=(count,unit)=>count?count+' '+unit+(count===1?'':'s'):'';
+  const amount=(count,unit)=>hasActivityCount(count)?count+' '+unit+(count===1?'':'s'):'';
   const counts=[amount(n.ac,n.ga===false?'progress event':'source commit'),
     amount(n.am,n.ga===false?'work record':'document mention')].filter(Boolean).join(' · ');
   entries.sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
