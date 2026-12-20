@@ -1866,7 +1866,8 @@ def _refresh(root: Path, guard=nullcontext) -> int:
         feedback_cfg = Config.load(root)
     except (ConfigError, OSError, UnicodeError):
         feedback_cfg = None  # the graph build below reports the configuration error
-    if feedback_cfg is not None and feedback_cfg.feedback_sources():
+    if feedback_cfg is not None and (feedback_cfg.feedback_sources()
+                                     or feedback_cfg.get("feedback.app_store_connect") is not None):
         from .feedback import capture
         try:
             statuses = capture(feedback_cfg, root)

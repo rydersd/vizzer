@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import base64
 from datetime import date, datetime, timezone
 import fcntl
 import hashlib
@@ -13,12 +14,23 @@ import secrets
 import shlex
 import subprocess
 import tempfile
+import time
+import urllib.parse
+import urllib.request
 
 from .vision import load_vision
 
 
 SCHEMA = 1
 DRIVER = "vizzer-feedback"
+_ASC_ENDPOINTS = {
+    "testflight": (("betaFeedbackScreenshotSubmissions", "betaFeedbackCrashSubmissions"),
+                     "app-store-testflight"),
+    "reviews": (("customerReviews",), "app-store-reviews"),
+}
+_ASC_MAX_PAGES = 20
+_ASC_MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+_ASC_API_ORIGIN = "https://api.appstoreconnect.apple.com"
 _ENTRY_FIELDS = {"id", "source", "sourceId", "captured", "summary"}
 _DRAFT_FIELDS = {"item", "capability", "verdict", "clause", "spec", "reason",
                  "summary", "by", "drafted"}
@@ -32,7 +44,7 @@ _DATE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 _STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
 # Ledger ids name cache files; the ledger is tracked input, so they stay plain.
 _SOURCE_ID = re.compile(r"[a-z0-9-]+\Z")
-_ITEM_ID = re.compile(r"[A-Za-z0-9]+\Z")
+_ITEM_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*\Z")
 _WATCHER_NAME = re.compile(r"[A-Za-z0-9._-]{1,64}\Z")
 _PROPOSAL_ID = re.compile(r"fp-[0-9a-f]{8}\Z")
 _PATTERN_ID = re.compile(r"friction:[0-9a-f]{12}\Z")
@@ -60,6 +72,10 @@ def ledger_path(cfg, root: Path) -> Path:
 
 def _cache_dir(cfg, root: Path) -> Path:
     return _inside(root, cfg.get("feedback.cache_dir"))
+
+
+def theme_ledger_path(cfg, root: Path) -> Path:
+    return _inside(root, cfg.get("feedback.theme_ledger_path"))
 
 
 def _check_cache_untracked(cfg, root: Path) -> Path:
@@ -375,8 +391,12 @@ def _raw_text(cfg, root: Path, entry: dict) -> str:
     if "text" in payload:
         text = payload.get("text")
         return text if isinstance(text, str) else ""
-    title, body = payload.get("title"), payload.get("body")
-    return f"{title if isinstance(title, str) else ''}\n{body if isinstance(body, str) else ''}"
+    # App Store Connect rows keep their text under attributes: reviews carry
+    # title/body, TestFlight feedback carries comment.
+    attributes = payload.get("attributes")
+    fields = attributes if isinstance(attributes, dict) else payload
+    parts = [fields.get(name) for name in ("title", "body", "comment")]
+    return "\n".join(part for part in parts if isinstance(part, str))
 
 
 def _default_runner(root: Path, argv: list[str]) -> str:
@@ -618,10 +638,242 @@ def _today(today: str | None) -> str:
     return value
 
 
-def capture(cfg, root: Path, *, runner=None, today: str | None = None) -> list[dict]:
+def _app_store_config(cfg) -> dict | None:
+    value = cfg.get("feedback.app_store_connect")
+    return value if isinstance(value, dict) else None
+
+
+def _app_store_key_path(cfg, root: Path) -> Path:
+    app_store = _app_store_config(cfg)
+    if app_store is None:  # defensive: public callers receive the same error
+        raise ValueError("App Store Connect is not configured")
+    configured_path = Path(app_store["key_path"])
+    key_path = configured_path.resolve()
+    project = Path(root).resolve()
+    # Refuse the key if either its configured path or its resolved path is in
+    # the project.  A configured path inside the project that resolves outside
+    # goes through a symlink git could track, so it is refused too; a path that
+    # is outside on both counts cannot be tracked by this repository.
+    for candidate in (configured_path, key_path):
+        try:
+            candidate.relative_to(project)
+        except ValueError:
+            continue
+        raise ValueError("App Store Connect key_path must not be inside the project")
+    return key_path
+
+
+def _b64url(value: bytes) -> str:
+    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+
+def _der_length(value: bytes, index: int) -> tuple[int, int]:
+    if index >= len(value):
+        raise ValueError("invalid ECDSA signature from openssl")
+    first = value[index]
+    if first < 0x80:
+        return first, index + 1
+    count = first & 0x7f
+    if count == 0 or count > 2 or index + 1 + count > len(value):
+        raise ValueError("invalid ECDSA signature from openssl")
+    if value[index + 1] == 0:
+        raise ValueError("invalid ECDSA signature from openssl")
+    length = int.from_bytes(value[index + 1:index + 1 + count], "big")
+    if length < 0x80:
+        raise ValueError("invalid ECDSA signature from openssl")
+    return length, index + 1 + count
+
+
+def _der_jose_signature(signature: bytes) -> bytes:
+    """Convert the strict ASN.1 DER ECDSA form emitted by openssl to JOSE."""
+    if not signature or signature[0] != 0x30:
+        raise ValueError("invalid ECDSA signature from openssl")
+    sequence_length, index = _der_length(signature, 1)
+    end = index + sequence_length
+    if end != len(signature):
+        raise ValueError("invalid ECDSA signature from openssl")
+    values = []
+    for _ in range(2):
+        if index >= end or signature[index] != 0x02:
+            raise ValueError("invalid ECDSA signature from openssl")
+        length, index = _der_length(signature, index + 1)
+        integer = signature[index:index + length]
+        index += length
+        if (not integer or integer[0] & 0x80
+                or (len(integer) > 1 and integer[0] == 0 and not integer[1] & 0x80)):
+            raise ValueError("invalid ECDSA signature from openssl")
+        integer = integer.lstrip(b"\0") or b"\0"
+        if len(integer) > 32:
+            raise ValueError("invalid ECDSA signature from openssl")
+        values.append(integer.rjust(32, b"\0"))
+    if index != end:
+        raise ValueError("invalid ECDSA signature from openssl")
+    return b"".join(values)
+
+
+def app_store_token(cfg, root: Path, *, now=None) -> str:
+    """Build an App Store Connect ES256 JWT without ever reading the key."""
+    app_store = _app_store_config(cfg)
+    key_path = _app_store_key_path(cfg, root)
+    issued = int(time.time() if now is None else now)
+    header = {"alg": "ES256", "kid": app_store["key_id"], "typ": "JWT"}
+    claims = {"iss": app_store["issuer_id"], "iat": issued, "exp": issued + 1200,
+              "aud": "appstoreconnect-v1"}
+    signing_input = ".".join(_b64url(json.dumps(part, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+                             for part in (header, claims)).encode("ascii")
+    try:
+        signed = subprocess.run(
+            ["openssl", "dgst", "-sha256", "-sign", str(key_path)], input=signing_input,
+            capture_output=True, check=False, timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ValueError("could not sign App Store Connect token") from exc
+    if signed.returncode:
+        raise ValueError("could not sign App Store Connect token")
+    return signing_input.decode("ascii") + "." + _b64url(_der_jose_signature(signed.stdout))
+
+
+class _ASCNoRedirect(urllib.request.HTTPRedirectHandler):
+    """Reject redirects before urllib can replay Authorization elsewhere."""
+
+    def redirect_request(self, request, fp, code, msg, headers, newurl):
+        raise ValueError(f"App Store Connect redirect refused: HTTP {code}")
+
+
+def _default_app_store_fetcher(cfg, root: Path):
+    token = app_store_token(cfg, root)
+    opener = urllib.request.build_opener(_ASCNoRedirect())
+
+    def fetch(endpoint: str) -> dict:
+        url = (endpoint if endpoint.startswith(_ASC_API_ORIGIN + "/")
+               else _ASC_API_ORIGIN + endpoint)
+        request = urllib.request.Request(
+            url,
+            headers={"Authorization": f"Bearer {token}"}, method="GET",
+        )
+        with opener.open(request, timeout=30) as response:
+            payload = response.read(_ASC_MAX_RESPONSE_BYTES + 1)
+        if len(payload) > _ASC_MAX_RESPONSE_BYTES:
+            raise ValueError("App Store Connect response exceeds the maximum allowed size")
+        value = json.loads(payload.decode("utf-8"))
+        if not isinstance(value, dict):
+            raise ValueError("App Store Connect returned a non-object response")
+        return value
+    return fetch
+
+
+def _app_store_endpoint(app_id: str, resource: str) -> str:
+    return f"/v1/apps/{urllib.parse.quote(app_id, safe='')}/{resource}"
+
+
+def _app_store_source_for_endpoint(endpoint: str) -> str | None:
+    """Return the local ledger source for a scoped ASC endpoint."""
+    if not isinstance(endpoint, str):
+        return None
+    parsed = urllib.parse.urlsplit(endpoint)
+    if parsed.scheme or parsed.netloc:
+        if parsed.scheme != "https" or parsed.netloc != "api.appstoreconnect.apple.com":
+            return None
+    match = re.fullmatch(r"/v1/apps/[0-9]+/([A-Za-z]+)", parsed.path)
+    if match is None:
+        return None
+    resource = match.group(1)
+    for resources, source in _ASC_ENDPOINTS.values():
+        if resource in resources:
+            return source
+    return None
+
+
+def _valid_app_store_pagination_endpoint(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    parsed = urllib.parse.urlsplit(value)
+    if parsed.scheme or parsed.netloc:
+        if parsed.scheme != "https" or parsed.netloc != "api.appstoreconnect.apple.com":
+            return None
+    if not parsed.path.startswith("/") or value.startswith("//"):
+        return None
+    return value
+
+
+def _app_store_documents(fetch, endpoint: str) -> list[dict]:
+    documents: list[dict] = []
+    next_endpoint: str | None = endpoint
+    for _ in range(_ASC_MAX_PAGES):
+        if next_endpoint is None:
+            return documents
+        document = fetch(next_endpoint)
+        if not isinstance(document, dict) or not isinstance(document.get("data"), list):
+            raise ValueError("App Store Connect response must contain a data list")
+        documents.extend(document["data"])
+        links = document.get("links", {})
+        next_value = links.get("next") if isinstance(links, dict) else None
+        if next_value is None:
+            return documents
+        next_endpoint = _valid_app_store_pagination_endpoint(next_value)
+        if next_endpoint is None:
+            raise ValueError("App Store Connect pagination link is invalid")
+    raise ValueError("App Store Connect pagination exceeded its limit")
+
+
+def _capture_app_store_documents(cfg, root: Path, ledger: dict, known: set[str], *, documents: dict,
+                                 captured_on: str) -> tuple[list[dict], bool]:
+    changed, entries = False, []
+    for endpoint, document in documents.items():
+        source = _app_store_source_for_endpoint(endpoint)
+        if source is None:
+            continue
+        if isinstance(document, dict) and isinstance(document.get("data"), list):
+            rows = document["data"]
+        elif isinstance(document, list):
+            rows = document
+        else:
+            rows = [document]
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get("id"), str):
+                raise ValueError("App Store Connect item has no valid id")
+            item_id = row["id"]
+            if not _ITEM_ID.fullmatch(item_id):
+                raise ValueError("App Store Connect item id is invalid")
+            _write_cache(cfg, root, source, item_id, row)
+            identifier = f"{source}:{item_id}"
+            if identifier not in known:
+                entry = {"id": identifier, "source": source, "sourceId": item_id,
+                         "captured": captured_on}
+                ledger["entries"].append(entry)
+                known.add(identifier)
+                entries.append(entry)
+                changed = True
+    return entries, changed
+
+
+def import_app_store_export(cfg, root: Path, *, documents: dict, today: str | None = None) -> list[dict]:
+    """Import offline endpoint documents using the same cache and ledger shape as ASC."""
+    if not isinstance(documents, dict):
+        raise ValueError("App Store Connect export documents must be a mapping")
+    with _ledger_lock(cfg, root):
+        ledger = read_ledger(cfg, root)
+        entries, changed = _capture_app_store_documents(
+            cfg, root, ledger, {entry["id"] for entry in ledger["entries"]}, documents=documents,
+            captured_on=_today(today),
+        )
+        if changed:
+            _write_ledger(cfg, root, ledger)
+        return entries
+
+
+def capture(cfg, root: Path, *, runner=None, app_store_fetcher=None,
+            today: str | None = None) -> list[dict]:
     """Capture each configured adapter, retaining raw content only in cache."""
     captured_on = _today(today)
     run = runner or (lambda argv: _default_runner(root, argv))
+    app_store = _app_store_config(cfg)
+    app_store_fetch = None
+    if app_store is not None:
+        # This refusal is a configuration/security failure, not an empty or
+        # failed remote source.  Check it before any cache or ledger mutation.
+        _app_store_key_path(cfg, root)
+        app_store_fetch = app_store_fetcher or _default_app_store_fetcher(cfg, root)
     try:
         _check_cache_untracked(cfg, root)
     except ValueError as exc:
@@ -630,10 +882,10 @@ def capture(cfg, root: Path, *, runner=None, today: str | None = None) -> list[d
                  "reason": "" if source["adapter"] == "manual" else str(exc), "captured": 0}
                 for source in cfg.feedback_sources()]
     with _ledger_lock(cfg, root):
-        return _capture_locked(cfg, root, run, captured_on)
+        return _capture_locked(cfg, root, run, captured_on, app_store_fetch)
 
 
-def _capture_locked(cfg, root: Path, run, captured_on: str) -> list[dict]:
+def _capture_locked(cfg, root: Path, run, captured_on: str, app_store_fetcher) -> list[dict]:
     ledger = read_ledger(cfg, root)
     known = {entry["id"] for entry in ledger["entries"]}
     changed = False
@@ -679,6 +931,33 @@ def _capture_locked(cfg, root: Path, run, captured_on: str) -> list[dict]:
                              "reason": str(exc), "captured": 0})
     if changed:
         _write_ledger(cfg, root, ledger)
+    app_store = _app_store_config(cfg)
+    if app_store is None:
+        statuses.extend({"id": f"app-store-connect:{source}", "adapter": "app_store_connect",
+                         "ok": True, "reason": "", "state": "not configured",
+                         "captured": None}
+                        for source in _ASC_ENDPOINTS)
+    else:
+        fetch = app_store_fetcher
+        for kind in app_store["sources"]:
+            try:
+                resources, _ = _ASC_ENDPOINTS[kind]
+                documents = {
+                    _app_store_endpoint(app_store["app_id"], resource): _app_store_documents(
+                        fetch, _app_store_endpoint(app_store["app_id"], resource)
+                    )
+                    for resource in resources
+                }
+                _, app_store_changed = _capture_app_store_documents(
+                    cfg, root, ledger, known, documents=documents, captured_on=captured_on)
+                changed = changed or app_store_changed
+                statuses.append({"id": f"app-store-connect:{kind}", "adapter": "app_store_connect",
+                                 "ok": True, "reason": "", "captured": sum(len(rows) for rows in documents.values())})
+            except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+                statuses.append({"id": f"app-store-connect:{kind}", "adapter": "app_store_connect",
+                                 "ok": False, "reason": str(exc), "captured": 0})
+        if changed:
+            _write_ledger(cfg, root, ledger)
     _write_status(cfg, root, statuses)
     return statuses
 
@@ -720,6 +999,193 @@ def add_manual(cfg, root: Path, source_id: str, text: str, *, summary: str | Non
 def _normalized(value: str) -> str:
     # Words only: punctuation and spacing changes do not disguise copied text.
     return " ".join(re.findall(r"\w+", value.casefold()))
+
+
+def _read_theme_ledger(cfg, root: Path) -> dict:
+    path = theme_ledger_path(cfg, root)
+    if not path.exists():
+        return {"schema": 1, "proposals": [], "themes": [], "resolutions": []}
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_keys)
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError("theme ledger is not valid JSON") from exc
+    if (not isinstance(value, dict) or set(value) != {"schema", "proposals", "themes", "resolutions"}
+            or value["schema"] != 1
+            or not all(isinstance(value[field], list) for field in ("proposals", "themes", "resolutions"))):
+        raise ValueError("theme ledger has an unsupported shape")
+    proposal_ids, theme_ids = set(), set()
+    for proposal in value["proposals"]:
+        if (not isinstance(proposal, dict)
+                or set(proposal) != {"id", "item", "capability", "label", "by", "proposed"}
+                or not isinstance(proposal["id"], str) or not re.fullmatch(r"tp-[0-9a-f]{8}", proposal["id"])
+                or proposal["id"] in proposal_ids):
+            raise ValueError("theme ledger proposal is invalid")
+        proposal_ids.add(proposal["id"])
+        if not all(isinstance(proposal[field], str) and proposal[field].strip()
+                   for field in ("item", "capability", "label", "by", "proposed")):
+            raise ValueError("theme ledger proposal is invalid")
+    for theme in value["themes"]:
+        if (not isinstance(theme, dict)
+                or set(theme) != {"id", "capability", "label", "aliases", "by", "confirmed"}
+                or not isinstance(theme["id"], str) or not re.fullmatch(r"theme-[0-9a-f]{8}", theme["id"])
+                or theme["id"] in theme_ids
+                or not all(isinstance(theme[field], str) and theme[field].strip()
+                           for field in ("capability", "label", "by", "confirmed"))
+                or not isinstance(theme["aliases"], list)
+                or not all(isinstance(alias, str) and _normalized(alias) for alias in theme["aliases"])):
+            raise ValueError("theme ledger theme is invalid")
+        theme_ids.add(theme["id"])
+    resolved = set()
+    for resolution in value["resolutions"]:
+        if (not isinstance(resolution, dict)
+                or set(resolution) != {"proposal", "theme", "by", "confirmed"}
+                or resolution["proposal"] not in proposal_ids or resolution["theme"] not in theme_ids
+                or resolution["proposal"] in resolved
+                or not all(isinstance(resolution[field], str) and resolution[field].strip()
+                           for field in ("by", "confirmed"))):
+            raise ValueError("theme ledger resolution is invalid")
+        resolved.add(resolution["proposal"])
+    return value
+
+
+def _write_theme_ledger(cfg, root: Path, ledger: dict) -> None:
+    # Re-read validation before an atomic replacement, just like the feedback ledger.
+    checked = _read_theme_value(ledger)
+    _atomic_write(theme_ledger_path(cfg, root), (
+        json.dumps(checked, sort_keys=True, ensure_ascii=False, indent=2) + "\n"
+    ).encode("utf-8"))
+
+
+def _read_theme_value(value: dict) -> dict:
+    """Validate an in-memory theme ledger through the same strict reader."""
+    # The reader intentionally owns validation.  A private temporary file is
+    # unnecessary: validate a byte-for-byte independent object instead.
+    if not isinstance(value, dict):
+        raise ValueError("theme ledger has an unsupported shape")
+    required = {"schema", "proposals", "themes", "resolutions"}
+    if set(value) != required:
+        raise ValueError("theme ledger has an unsupported shape")
+    # Validate all fields without mutating the on-disk ledger.
+    encoded = json.dumps(value, ensure_ascii=False)
+    parsed = json.loads(encoded, object_pairs_hook=_unique_keys)
+    # Inline the reader's validation on an isolated temporary-like value.
+    if parsed["schema"] != 1 or not all(isinstance(parsed[field], list)
+                                          for field in ("proposals", "themes", "resolutions")):
+        raise ValueError("theme ledger has an unsupported shape")
+    # These checks mirror the content conditions above and avoid a write-before-check.
+    proposal_ids = {row.get("id") for row in parsed["proposals"] if isinstance(row, dict)}
+    theme_ids = {row.get("id") for row in parsed["themes"] if isinstance(row, dict)}
+    if len(proposal_ids) != len(parsed["proposals"]) or len(theme_ids) != len(parsed["themes"]):
+        raise ValueError("theme ledger has duplicate ids")
+    for row in parsed["proposals"]:
+        if (not isinstance(row, dict) or set(row) != {"id", "item", "capability", "label", "by", "proposed"}
+                or not isinstance(row.get("id"), str) or not re.fullmatch(r"tp-[0-9a-f]{8}", row["id"])
+                or not all(isinstance(row.get(field), str) and row[field].strip()
+                           for field in ("item", "capability", "label", "by", "proposed"))):
+            raise ValueError("theme ledger proposal is invalid")
+    for row in parsed["themes"]:
+        if (not isinstance(row, dict) or set(row) != {"id", "capability", "label", "aliases", "by", "confirmed"}
+                or not isinstance(row.get("id"), str) or not re.fullmatch(r"theme-[0-9a-f]{8}", row["id"])
+                or not all(isinstance(row.get(field), str) and row[field].strip()
+                           for field in ("capability", "label", "by", "confirmed"))
+                or not isinstance(row.get("aliases"), list)
+                or not all(isinstance(alias, str) and _normalized(alias) for alias in row["aliases"])):
+            raise ValueError("theme ledger theme is invalid")
+    if any(not isinstance(row, dict) or set(row) != {"proposal", "theme", "by", "confirmed"}
+           or row.get("proposal") not in proposal_ids or row.get("theme") not in theme_ids
+           for row in parsed["resolutions"]):
+        raise ValueError("theme ledger resolution is invalid")
+    return parsed
+
+
+def _theme_label(cfg, root: Path, item: str, label: str) -> str:
+    if not isinstance(label, str) or not _normalized(label):
+        raise ValueError("theme label must contain words")
+    entry = next((entry for entry in read_ledger(cfg, root)["entries"] if entry["id"] == item), None)
+    if entry is None:
+        raise ValueError(f"unknown feedback item {item!r}")
+    if _cache_payload(cfg, root, entry["source"], entry["sourceId"]) is None:
+        raise ValueError("could not load raw feedback to check theme label")
+    raw = _raw_text(cfg, root, entry)
+    if not _normalized(raw):
+        raise ValueError("could not load raw feedback to check theme label")
+    if (_normalized(label) in _normalized(raw)
+            or _summary_copied_from_raw(label, raw)):
+        raise ValueError("theme label appears copied from raw feedback")
+    return label.strip()
+
+
+def add_theme_proposal(cfg, root: Path, *, item: str, capability: str, label: str, by: str,
+                       today: str | None = None) -> dict:
+    """Record a private-text-free theme proposal for an existing feedback item."""
+    if not isinstance(capability, str) or not capability.strip() or not _WATCHER_NAME.fullmatch(by):
+        raise ValueError("theme proposal capability and author are invalid")
+    with _ledger_lock(cfg, root):
+        label = _theme_label(cfg, root, item, label)
+        ledger = _read_theme_ledger(cfg, root)
+        for _ in range(8):
+            proposal_id = f"tp-{secrets.token_hex(4)}"
+            if proposal_id not in {row["id"] for row in ledger["proposals"]}:
+                break
+        else:
+            raise ValueError("could not choose an unused theme proposal id")
+        proposal = {"id": proposal_id, "item": item, "capability": capability, "label": label,
+                    "by": by, "proposed": _stamp(today)}
+        ledger["proposals"].append(proposal)
+        _write_theme_ledger(cfg, root, ledger)
+        return proposal
+
+
+def confirm_theme(cfg, root: Path, *, proposal_id: str, by: str, today: str | None = None,
+                  merge_into: str | None = None) -> dict:
+    """Confirm a proposal, optionally retaining its label as an alias of another theme."""
+    if not _WATCHER_NAME.fullmatch(by):
+        raise ValueError("theme confirmer name is invalid")
+    with _ledger_lock(cfg, root):
+        ledger = _read_theme_ledger(cfg, root)
+        proposal = next((row for row in ledger["proposals"] if row["id"] == proposal_id), None)
+        if proposal is None:
+            raise ValueError(f"unknown theme proposal {proposal_id!r}")
+        prior = next((row for row in ledger["resolutions"] if row["proposal"] == proposal_id), None)
+        if prior is not None:
+            return next(row for row in ledger["themes"] if row["id"] == prior["theme"])
+        if merge_into is None:
+            for _ in range(8):
+                theme_id = f"theme-{secrets.token_hex(4)}"
+                if theme_id not in {row["id"] for row in ledger["themes"]}:
+                    break
+            else:
+                raise ValueError("could not choose an unused theme id")
+            theme = {"id": theme_id, "capability": proposal["capability"], "label": proposal["label"],
+                     "aliases": [], "by": by, "confirmed": _stamp(today)}
+            ledger["themes"].append(theme)
+        else:
+            theme = next((row for row in ledger["themes"] if row["id"] == merge_into), None)
+            if theme is None or theme["capability"] != proposal["capability"]:
+                raise ValueError("merge target must be a confirmed theme for the same capability")
+            normalized = _normalized(proposal["label"])
+            if normalized not in {_normalized(value) for value in [theme["label"], *theme["aliases"]]}:
+                theme["aliases"].append(proposal["label"])
+        ledger["resolutions"].append({"proposal": proposal_id, "theme": theme["id"], "by": by,
+                                      "confirmed": _stamp(today)})
+        _write_theme_ledger(cfg, root, ledger)
+        return dict(theme)
+
+
+def match_confirmed_themes(cfg, root: Path, *, item: str, capability: str,
+                           candidates: list[str]) -> list[dict]:
+    """Match normalized candidate labels against confirmed labels and aliases."""
+    if item not in {entry["id"] for entry in read_ledger(cfg, root)["entries"]}:
+        raise ValueError(f"unknown feedback item {item!r}")
+    if not isinstance(candidates, list) or not all(isinstance(value, str) for value in candidates):
+        raise ValueError("theme candidates must be a list of strings")
+    wanted = {_normalized(value) for value in candidates if _normalized(value)}
+    if not wanted:
+        return []
+    ledger = _read_theme_ledger(cfg, root)
+    return [{"id": theme["id"], "label": theme["label"], "state": "matched"}
+            for theme in ledger["themes"] if theme["capability"] == capability
+            and wanted & {_normalized(value) for value in [theme["label"], *theme["aliases"]]}]
 
 
 def _summary_copied_from_raw(summary: str, raw: str) -> bool:
