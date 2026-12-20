@@ -169,3 +169,36 @@ def test_not_ready_stage_shows_unmet_conditions_on_map_and_guide(tmp_path, make_
     plain_pages = render_all(plain, plain_cfg, tmp_path / "plain" / "proj",
                              only={"story_map", "release-guide"})
     assert all("not ready yet" not in page for page in plain_pages.values())
+
+
+# PR #70 review
+
+
+def test_duplicate_release_ids_are_a_config_error(tmp_path, make_repo):
+    repo = _repo(tmp_path, make_repo)
+    toml = repo / "vizzer" / "vizzer.toml"
+    toml.write_text(toml.read_text().replace('releases = ["R0", "R1", "R2"]',
+                                              'releases = ["R0", "R1", "R0"]'))
+    with pytest.raises(ConfigError, match="R0"):
+        Config.load(repo)
+
+
+def test_every_valid_stage_id_has_a_usable_thread(tmp_path, make_repo):
+    long_id = "s" * 75
+    repo = _repo(tmp_path, make_repo, GATED_STAGES.replace('id = "colour"', f'id = "{long_id}"'))
+    with pytest.raises(ConfigError, match="stage"):
+        Config.load(repo)
+    fits = "s" * 74
+    repo = _repo(tmp_path / "fits", make_repo,
+                 GATED_STAGES.replace('id = "colour"', f'id = "{fits}"'))
+    append_message(repo, f"stage-{fits}", "q-1", "Still reachable?")
+
+
+def test_unreadable_config_keeps_existing_threads(tmp_path, make_repo):
+    import json
+    from vizzer.area_chat import BASE
+    repo = _repo(tmp_path, make_repo)
+    (repo / BASE).mkdir(parents=True)
+    (repo / BASE / "index.json").write_text(json.dumps([{"id": "foundation", "title": "Foundation"}]))
+    (repo / "vizzer" / "vizzer.toml").write_bytes(b"\xff\xfe not utf-8")
+    assert [row["id"] for row in catalog(repo)] == ["foundation"]

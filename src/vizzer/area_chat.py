@@ -36,7 +36,7 @@ def catalog(root: Path) -> list[dict]:
         # time: Config imports are used by other planning surfaces.
         from .config import Config, ConfigError
         stages = Config.load(root).stages()
-    except (ConfigError, OSError):
+    except (ConfigError, OSError, UnicodeError):
         return rows
     known = {row.get('id') for row in rows if isinstance(row, dict)}
     rows.extend(

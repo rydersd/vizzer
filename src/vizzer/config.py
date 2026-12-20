@@ -260,8 +260,8 @@ def _validate_stages(stages: object) -> None:
         if not isinstance(stage, dict):
             raise ConfigError(f"{label} must be a table")
         stage_id = stage.get("id")
-        if not isinstance(stage_id, str) or not re.fullmatch(r"[a-z0-9-]+", stage_id):
-            raise ConfigError(f"{label} id must be a lowercase slug")
+        if not isinstance(stage_id, str) or not re.fullmatch(r"[a-z0-9-]{1,74}", stage_id):
+            raise ConfigError(f"{label} id must be a lowercase slug of at most 74 characters")
         if stage_id in ids:
             raise ConfigError(f"duplicate stage id {stage_id!r}")
         if stage_id == "unstaged":
@@ -406,6 +406,9 @@ class Config:
         release_ids = self.get("render.releases", [])
         if not isinstance(release_ids, list):
             raise ConfigError("render.releases must be a list")
+        duplicates = sorted({str(r) for r in release_ids if release_ids.count(r) > 1})
+        if duplicates:
+            raise ConfigError(f"render.releases lists {', '.join(duplicates)} more than once")
         declared_releases = self.data.get("release", [])
         if not isinstance(declared_releases, list):
             raise ConfigError("release declarations must be a table array")
