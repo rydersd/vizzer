@@ -205,6 +205,9 @@ html.dossier-open #viewpanel{right:var(--dossier-width)}
 
 #themechoice{box-sizing:border-box;height:var(--toolbar-control-height);background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--ink);font:11px/1.2 var(--font-mono);padding:0 6px;cursor:pointer}
 #themechoice option{background:var(--panel);color:var(--ink)}
+:root[data-theme="slate"] #top,
+:root[data-theme="slate"] :is(#dossierhead,.viewhead,.railhead,#background-panel>header,#historydock>header){background:var(--bar);color:var(--bar-ink);font-weight:700}
+:root[data-theme="slate"] #top :is(#title,#title b,#title small){color:var(--bar-ink);font-weight:700}
 :where(button,a,input,select,summary):focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 input::placeholder{color:var(--mut);opacity:1}
 @media(max-width:760px){#top{grid-template-columns:minmax(0,1fr) repeat(2,max-content);grid-template-rows:32px 28px 28px auto;column-gap:6px}#title{grid-row:1;grid-column:1;letter-spacing:0}#viewmenu{grid-row:1;grid-column:2}#exportmenu{grid-row:1;grid-column:3}#sidebartype{grid-row:3;grid-column:1;justify-self:start}#themechoice{grid-row:3;grid-column:2 / -1;justify-self:end}#chips{grid-row:4;flex-wrap:nowrap;max-height:36px}#runners{grid-row:5;justify-self:start;justify-content:flex-start}}

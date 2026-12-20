@@ -21,6 +21,7 @@ import time
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from vizzer.config import Config
+from vizzer.render import view_title
 
 ROOT = Path.cwd()
 STORE = ROOT / 'vizzer/evolution'
@@ -160,7 +161,10 @@ def render_locked():
         atomic(VIEWS/f'evolution/frames/{index:06d}.html', frame.encode())
         previous=digest(json.dumps(event,sort_keys=True).encode())
     atomic(VIEWS/'evolution/index.json', (json.dumps(history,ensure_ascii=False)+'\n').encode())
-    atomic(VIEWS/'evolution.html', (Path(__file__).parent/'render/constellation/evolution.html').read_bytes())
+    player = (Path(__file__).parent/'render/constellation/evolution.html').read_text()
+    player = re.sub(r'<title>[^<]*</title>', f'<title>{view_title(Config.load(ROOT), "progress pathing")}</title>',
+                    player, count=1)
+    atomic(VIEWS/'evolution.html', player.encode())
 
 def render():
     with lock(): render_locked()

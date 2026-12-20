@@ -120,7 +120,7 @@ assert.equal(select.value,'system');
 for(const mode of ''' + json.dumps(options[1:]) + '''){
   pick(mode);assert.equal(attrs['data-theme'],mode);assert.equal(store['vizzer:color-mode'],mode);}
 pick('system');assert.equal(attrs['data-theme'],undefined);assert.equal(store['vizzer:color-mode'],'system');
-assert.equal(recolors,7);
+assert.equal(recolors,8);
 applyColorMode('matrix',{persist:true});assert.equal(attrs['data-theme'],'cyper');assert.equal(store['vizzer:color-mode'],'cyper');
 applyColorMode('retired-theme');assert.equal(attrs['data-theme'],undefined);assert.equal(select.value,'system');
 '''
