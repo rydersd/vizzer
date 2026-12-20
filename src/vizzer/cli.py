@@ -2904,6 +2904,14 @@ def _copy_confirm(root: Path, story_id: str) -> int:
     return 0
 
 
+def _help_stale(root: Path) -> int:
+    from .help_briefs import stale_pages
+
+    for path in stale_pages(root):
+        print(path.relative_to(root).as_posix())
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="vizzer")
     subparsers = parser.add_subparsers(dest="command")
@@ -2970,6 +2978,12 @@ def _parser() -> argparse.ArgumentParser:
     copy_confirm.set_defaults(
         handler=lambda args: _copy_confirm(Path(args.root), args.story_id)
     )
+
+    help_parser = subparsers.add_parser("help", help="maintain sourced help material")
+    help_commands = help_parser.add_subparsers(dest="help_command", required=True)
+    help_stale = help_commands.add_parser("stale", help="list wiki pages with changed help sources")
+    help_stale.add_argument("--root", default=".")
+    help_stale.set_defaults(handler=lambda args: _help_stale(Path(args.root)))
 
     answers = subparsers.add_parser("answers", help="merge owner answers recorded on two branches")
     answer_commands = answers.add_subparsers(dest="answers_command", required=True)

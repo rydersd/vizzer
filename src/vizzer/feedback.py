@@ -1188,6 +1188,14 @@ def match_confirmed_themes(cfg, root: Path, *, item: str, capability: str,
             and wanted & {_normalized(value) for value in [theme["label"], *theme["aliases"]]}]
 
 
+def confirmed_theme_labels(cfg, root: Path, capability: str) -> list[str]:
+    """Return confirmed, private-text-free labels for one product capability."""
+    return sorted(
+        theme["label"] for theme in _read_theme_ledger(cfg, root)["themes"]
+        if theme["capability"] == capability
+    )
+
+
 def _summary_copied_from_raw(summary: str, raw: str) -> bool:
     normalized_summary, normalized_raw = _normalized(summary), _normalized(raw)
     if normalized_summary and normalized_summary in normalized_raw:

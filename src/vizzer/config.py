@@ -139,6 +139,10 @@ DEFAULTS = {
         "catalog_path": "",
         "confirmation_ledger_path": "vizzer/interface-copy-confirmations.json",
     },
+    "help_briefs": {
+        "output_dir": "vizzer/help-briefs",
+        "wiki_dir": "wiki",
+    },
     # One explicit `autosync` run merges remote/branch into this checkout, and
     # only while it sits on checkout_branch. The host schedules the runs.
     "autosync": {"enabled": False, "remote": "origin", "branch": "main",
@@ -509,6 +513,12 @@ class Config:
                     raise ConfigError(
                         f"interface_copy.{field} is required for the xcstrings adapter"
                     )
+        for field in ("output_dir", "wiki_dir"):
+            value = self.get(f"help_briefs.{field}")
+            relative = Path(value) if isinstance(value, str) else None
+            if (not isinstance(value, str) or not value.strip() or relative == Path(".")
+                    or relative.is_absolute() or ".." in relative.parts):
+                raise ConfigError(f"help_briefs.{field} must stay inside the project")
         seen_feedback_sources: set[str] = set()
         for index, source in enumerate(self.data.get("feedback_source", []), 1):
             if not isinstance(source, dict):
