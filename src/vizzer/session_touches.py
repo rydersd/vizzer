@@ -6,6 +6,7 @@ import json
 import os
 import secrets
 import sqlite3
+import stat
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -83,14 +84,42 @@ def local_session_touches(history) -> list[tuple[str, str, str]]:
     return result
 
 
-def _read_ledger(path: Path) -> dict[str, dict[str, str]]:
-    if not path.exists():
-        return {}
-    if path.is_symlink() or not path.is_file():
-        raise ValueError("session touches ledger must be a regular file")
+def _ledger_text(path: Path, folder_fd: int | None) -> str | None:
+    """The ledger's text, opened without following links; ``None`` when absent."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        if folder_fd is None:
+            fd = os.open(path, flags)
+        else:
+            fd = os.open(path.name, flags, dir_fd=folder_fd)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise ValueError("session touches ledger must be a regular file") from exc
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("session touches ledger must be a regular file")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 1 << 16)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    finally:
+        os.close(fd)
+    try:
+        return b"".join(chunks).decode("utf-8")
+    except UnicodeError as exc:
+        raise ValueError("session touches ledger is unreadable") from exc
+
+
+def _read_ledger(path: Path, folder_fd: int | None = None) -> dict[str, dict[str, str]]:
+    text = _ledger_text(path, folder_fd)
+    if text is None:
+        return {}
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError as exc:
         raise ValueError("session touches ledger is unreadable") from exc
     stories = payload.get("stories") if isinstance(payload, dict) else None
     if not isinstance(payload, dict) or payload.get("schema") != 1 or not isinstance(stories, dict):
@@ -171,8 +200,10 @@ def merge_session_touches(cfg, root: Path,
             dir_fd=folder_fd,
         )
         try:
+            # Closing the descriptor releases the lock, so no explicit unlock
+            # is needed and a failed unlock can never leave it held.
             fcntl.flock(lock_fd, fcntl.LOCK_EX)
-            stories = _read_ledger(path)
+            stories = _read_ledger(path, folder_fd)
             for session_id, story, stamp in touches:
                 if not all(isinstance(value, str) and value for value in (session_id, story, stamp)):
                     continue
@@ -189,7 +220,6 @@ def merge_session_touches(cfg, root: Path,
             }
             _atomic_write(path, json.dumps(payload, indent=2, sort_keys=True) + "\n", folder_fd)
         finally:
-            fcntl.flock(lock_fd, fcntl.LOCK_UN)
             os.close(lock_fd)
     finally:
         os.close(folder_fd)

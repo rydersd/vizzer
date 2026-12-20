@@ -1915,9 +1915,10 @@ def _record_local_session_touches(cfg: Config, root: Path) -> None:
         touches = local_session_touches(database)
         if touches:
             merge_session_touches(cfg, root, touches)
-    except (OSError, UnicodeError, ValueError, sqlite3.Error):
-        # The local cache is supplemental input; it cannot make refresh fail.
-        return
+    except (OSError, UnicodeError, ValueError, sqlite3.Error) as exc:
+        # The local cache is supplemental input; it cannot make refresh fail,
+        # but a skipped recording is said aloud rather than silently lost.
+        print(f"refresh: warning: session touches not recorded ({exc})")
 
 
 def _refresh_entries(root: Path, cfg: Config, graph: Graph,

@@ -349,7 +349,9 @@ def _attempt_signals(graph: Graph, cfg: Config, root: Path) -> tuple[str, str | 
     population: set[str] = set()
     failures: dict[str, int] = defaultdict(int)
     for row in rows:
-        story = row.get("story")
+        story, kind, outcome = row.get("story"), row.get("kind"), row.get("outcome")
+        if not all(isinstance(value, str) for value in (story, kind, outcome)):
+            continue
         if (story not in stories or parse_stamp(row.get("at")) is None
                 or row.get("kind") not in {"test", "build"}
                 or row.get("outcome") not in {"pass", "fail"}):
