@@ -77,7 +77,7 @@ DEFAULTS = {
                "releases": ["R0", "R1", "R2", "R3"],
                "story_aliases": "", "background_project_id": "",
                "recommended": [], "project_documents": [],
-               "obsidian_links": False, "title": ""},
+               "obsidian_links": False, "ordered_stage_layout": False, "title": ""},
     # Optional precompiled developer-object graph. Core has no Node/React runtime.
     "developer_flow": {
         "enabled": False,
@@ -391,6 +391,8 @@ class Config:
         release_ids = self.get("render.releases", [])
         if not isinstance(release_ids, list):
             raise ConfigError("render.releases must be a list")
+        if not isinstance(self.get("render.ordered_stage_layout"), bool):
+            raise ConfigError("render.ordered_stage_layout must be true or false")
         declared_releases = self.data.get("release", [])
         if not isinstance(declared_releases, list):
             raise ConfigError("release declarations must be a table array")

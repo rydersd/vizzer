@@ -658,6 +658,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
             "role": it.role,
             "tags": list(it.tags),
             "facets": {name: list(values) for name, values in it.facets.items()},
+            "stage": next(iter(it.facets.get("stage", [])), ""),
             # Keep structural ownership intact for hierarchy views. ``c`` and
             # ``e`` are compact display labels; neither can reconstruct a
             # deep or project-configured group tree after rendering.
@@ -756,6 +757,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
             "role": "reference",
             "tags": [],
             "facets": {},
+            "stage": "",
             "p": source_path,
             "h": _source_href(root, cfg, source_path) if source_path else "",
             "w": 1.35,
@@ -1014,6 +1016,8 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
         "engineVersion": __version__,
         "renderId": _current_render_id(),
         "nodes": nodes,
+        "orderedStageLayout": cfg.get("render.ordered_stage_layout", False),
+        "stageOrder": [stage["id"] for stage in cfg.stages()],
         "journeys": load_journeys(root, nodes, story_aliases),
         "projectDocuments": [
             item.id for path in cfg.get("render.project_documents", [])
