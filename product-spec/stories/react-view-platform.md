@@ -1,6 +1,6 @@
 # React view platform
 
-> Status: specced
+> Status: shipped
 > Deps: []
 > Release: R2
 > Tags: views, platform
