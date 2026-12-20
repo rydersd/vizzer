@@ -29,6 +29,7 @@ RENDERERS = {
     "story_comments": "story_comments",
     "story_map": "story_map",
     "vision": "vision",
+    "feedback": "feedback",
     "manifest": "manifest",
     "developer_flow": "developer_flow",
     "constellation": "constellation",

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager, nullcontext, suppress
+from contextlib import contextmanager, nullcontext, redirect_stdout, suppress
 from datetime import datetime, timezone
 import hashlib
 import http.server
@@ -1314,6 +1314,11 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                     self._send_json(413, {"error": "story body is too large"})
                     return
                 self._send_bytes(200, payload, "text/markdown; charset=utf-8")
+                return
+            if not parsed.query and parsed.path == "/api/feedback":
+                sources = [source["id"] for source in cfg.feedback_sources()
+                           if source["adapter"] == "manual"] if cfg is not None else []
+                self._send_json(200, {"sources": sources, "csrfToken": csrf_token})
                 return
             if parsed.path == "/api/story-comments":
                 if not self._require_current_engine():
@@ -2723,6 +2728,41 @@ def _feedback_add(root: Path, source: str, text: str, summary: str | None) -> in
     return 0
 
 
+def _feedback_queue(root: Path, by: str | None) -> int:
+    from .feedback import record_watcher_sighting, triage_queue
+    cfg = _load_config(root, "feedback")
+    if cfg is None:
+        return 2
+    try:
+        if by is not None:
+            record_watcher_sighting(cfg, root, by)
+        with redirect_stdout(sys.stderr):
+            graph = _read_graph(root)
+        print(json.dumps(triage_queue(cfg, root, graph), indent=2))
+    except (OSError, UnicodeError, ValueError) as exc:
+        print(f"feedback: {exc}")
+        return 1
+    return 0
+
+
+def _feedback_draft(root: Path, item: str, capability: str, verdict: str, clause: str,
+                    spec: str, reason: str, summary: str, by: str) -> int:
+    from .feedback import add_draft
+    cfg = _load_config(root, "feedback")
+    if cfg is None:
+        return 2
+    try:
+        draft = add_draft(
+            cfg, root, item, capability=capability, verdict=verdict, clause=clause,
+            spec=spec, reason=reason, summary=summary, by=by, graph=_read_graph(root),
+        )
+    except (OSError, UnicodeError, ValueError) as exc:
+        print(f"feedback: {exc}")
+        return 1
+    print(draft["item"])
+    return 0
+
+
 def _merge_feedback(ours: Path, theirs: Path) -> int:
     from .feedback import merge_files
     try:
@@ -2816,6 +2856,23 @@ def _parser() -> argparse.ArgumentParser:
     feedback_add.add_argument("--summary")
     feedback_add.set_defaults(handler=lambda args: _feedback_add(
         Path(args.root), args.source, args.text, args.summary))
+    feedback_queue = feedback_commands.add_parser("queue", help="print local feedback awaiting a draft")
+    feedback_queue.add_argument("--root", default=".")
+    feedback_queue.add_argument("--by")
+    feedback_queue.set_defaults(handler=lambda args: _feedback_queue(Path(args.root), args.by))
+    feedback_draft = feedback_commands.add_parser("draft", help="append a proposed feedback verdict")
+    feedback_draft.add_argument("--root", default=".")
+    feedback_draft.add_argument("--item", required=True)
+    feedback_draft.add_argument("--capability", required=True)
+    feedback_draft.add_argument("--verdict", required=True, choices=("fits", "extends", "conflicts", "outside"))
+    feedback_draft.add_argument("--clause", required=True)
+    feedback_draft.add_argument("--spec", required=True, choices=("defect", "new"))
+    feedback_draft.add_argument("--reason", required=True)
+    feedback_draft.add_argument("--summary", required=True)
+    feedback_draft.add_argument("--by", required=True)
+    feedback_draft.set_defaults(handler=lambda args: _feedback_draft(
+        Path(args.root), args.item, args.capability, args.verdict, args.clause,
+        args.spec, args.reason, args.summary, args.by))
     feedback_merge = feedback_commands.add_parser("merge", help="Git merge driver: write the union over OURS")
     feedback_merge.add_argument("ours", type=Path)
     feedback_merge.add_argument("theirs", type=Path)
