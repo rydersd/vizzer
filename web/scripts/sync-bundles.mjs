@@ -16,7 +16,10 @@ const lockfile = JSON.parse(
   await readFile(resolve(webRoot, "package-lock.json"), "utf8"),
 );
 const dependencies = Object.entries(lockfile.packages)
-  .filter(([packagePath]) => packagePath.includes("node_modules/"))
+  // Only runtime packages ship in the bundle; build tools and their
+  // platform-specific binaries would make the notices differ per OS.
+  .filter(([packagePath, metadata]) =>
+    packagePath.includes("node_modules/") && !metadata.dev && !metadata.optional)
   .map(([packagePath, metadata]) => ({
     packagePath,
     name: packagePath.slice(packagePath.lastIndexOf("node_modules/") + 13),
