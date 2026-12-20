@@ -1,38 +1,5 @@
 {
   "schema": 1,
   "work": [],
-  "questions": [
-    {
-      "id": "question:journey-readiness-reading",
-      "storyId": "story:journey-readiness-gates",
-      "owner": "Ryder",
-      "raisedAt": "2026-12-20T17:10:48Z",
-      "prompt": "Journey readiness gates: you said stages \"should be able to reach and discuss / evolve\". Is this reading right? Every stage stays reachable and workable; each stage has its own discussion thread; readiness counts everything shipped in this release and earlier; a gate only reports \"not ready yet\" with its unmet conditions and never locks or hides a stage.",
-      "options": [
-        {
-          "id": "confirm",
-          "label": "Yes, build it as read",
-          "tradeoff": "Gates are pure readiness reports; nothing is ever locked."
-        },
-        {
-          "id": "soft-lock",
-          "label": "Readiness visible, but later stages closed to new work until earlier ones are ready",
-          "tradeoff": "Enforces order, at the cost of the 'gates never block' ruling (Q7)."
-        },
-        {
-          "id": "per-release",
-          "label": "Yes, but count readiness per release only, not cumulatively",
-          "tradeoff": "Simpler, but a stage shipped in R1 would read as not ready in R2."
-        }
-      ],
-      "recommendation": {
-        "optionId": "confirm",
-        "rationale": "Matches Q7 (gates never block) and your 'reach and discuss / evolve'."
-      },
-      "falsifier": "You expect a not-ready stage to refuse new Stories or launches.",
-      "evidence": [
-        "product-spec/stories/journey-readiness-gates.md:14"
-      ]
-    }
-  ]
+  "questions": []
 }
