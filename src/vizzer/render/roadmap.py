@@ -5,6 +5,7 @@ from pathlib import Path
 
 from ..config import Config
 from ..model import Graph, Item
+from ..release_dates import forecast_anchor, release_forecasts, release_targets
 from .common import item_link, source_link_prefix, status_cell, topo
 
 
@@ -28,9 +29,14 @@ def _section(
     cfg: Config,
     group_titles: dict[str, str],
     prefix: str,
+    target_line: str | None = None,
 ) -> list[str]:
-    lines = [f"## {title}", "", "| # | Status | Item | Group | Deps |",
+    lines = [f"## {title}", ""]
+    if target_line is not None:
+        lines.extend([target_line, ""])
+    lines.extend(["| # | Status | Item | Group | Deps |",
              "|---:|---|---|---|---|"]
+    )
     all_deps = {item.id: item.deps for item in graph.items}
     for number, item in enumerate(topo(items, all_deps), 1):
         group = group_titles.get(item.group or "", "—")
@@ -40,6 +46,13 @@ def _section(
         )
     lines.append("")
     return lines
+
+
+def _target_line(forecast: dict) -> str:
+    detail = (f"Forecast {forecast['forecast']} ({forecast['note']})"
+              if forecast["forecast"] is not None else forecast["note"])
+    line = f"Target {forecast['target']} ({forecast['state']}) · {detail}"
+    return line + (" · past the committed target" if forecast["slips"] else "")
 
 
 def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
@@ -58,12 +71,20 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
 
     planned = [item for item in graph.items if _planned(item)]
     releases = list(cfg.get("render.releases", []))
+    targets = release_targets(cfg)
+    anchor = forecast_anchor(graph, cfg, root)
+    forecasts = (release_forecasts(graph, cfg, root, today=anchor)
+                 if anchor is not None else {})
     group_titles = {group.id: group.title for group in graph.groups}
     for release in releases:
         release_items = [item for item in planned if item.release == release]
-        if release_items:
+        if release_items or release in targets:
+            target_line = (_target_line(forecasts[release]) if anchor is not None and release in targets
+                           else (f"Target {targets[release]['target']} "
+                                 f"({targets[release]['state']}) · no history yet")
+                           if release in targets else None)
             lines.extend(
-                _section(release, release_items, graph, cfg, group_titles, prefix)
+                _section(release, release_items, graph, cfg, group_titles, prefix, target_line)
             )
 
     configured = set(releases)

@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import re
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from .model import ITEM_ROLES
@@ -163,6 +164,7 @@ DEFAULTS = {
         "build_branches": [],
     },
     "review_operation": [],
+    "release": [],
     "perspectives": {
         "enabled": False,
         "register_path": "",
@@ -384,6 +386,35 @@ class Config:
         statuses = self.data["status"] if "status" in self.data else DEFAULT_STATUSES
         _validate_statuses(statuses)
         _validate_stages(self.data.get("stage", []))
+        release_ids = self.get("render.releases", [])
+        if not isinstance(release_ids, list):
+            raise ConfigError("render.releases must be a list")
+        declared_releases = self.data.get("release", [])
+        if not isinstance(declared_releases, list):
+            raise ConfigError("release declarations must be a table array")
+        seen_releases: set[str] = set()
+        for index, release in enumerate(declared_releases, 1):
+            label = f"release #{index}"
+            if not isinstance(release, dict):
+                raise ConfigError(f"{label} must be a table")
+            release_id = release.get("id")
+            if not isinstance(release_id, str) or release_id not in release_ids:
+                raise ConfigError(f"release id {release_id!r} is not in render.releases")
+            if release_id in seen_releases:
+                raise ConfigError(f"duplicate release id {release_id!r}")
+            seen_releases.add(release_id)
+            if set(release) - {"id", "target", "state"}:
+                raise ConfigError(f"release {release_id!r} has unknown keys")
+            target = release.get("target")
+            if not isinstance(target, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", target):
+                raise ConfigError(f"release {release_id!r} target must be YYYY-MM-DD")
+            try:
+                date.fromisoformat(target)
+            except ValueError as exc:
+                raise ConfigError(f"release {release_id!r} target must be a real date") from exc
+            state = release.get("state", "proposed")
+            if state not in {"proposed", "committed"}:
+                raise ConfigError(f"release {release_id!r} state must be proposed or committed")
         if self.data.get("stage") and "unscheduled" in (self.get("render.releases") or []):
             raise ConfigError(
                 "render.releases 'unscheduled' is reserved for the story map's unscheduled row")
