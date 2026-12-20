@@ -473,6 +473,8 @@ class Config:
                 if (not isinstance(app_store_connect[field], str)
                         or not app_store_connect[field].strip()):
                     raise ConfigError(f"feedback.app_store_connect.{field} must be a non-empty string")
+            if not re.fullmatch(r"[0-9]+", app_store_connect["app_id"]):
+                raise ConfigError("feedback.app_store_connect.app_id must contain digits only")
             key_path = Path(app_store_connect["key_path"])
             if not key_path.is_absolute():
                 raise ConfigError("feedback.app_store_connect.key_path must be absolute")

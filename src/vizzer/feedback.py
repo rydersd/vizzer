@@ -15,6 +15,7 @@ import shlex
 import subprocess
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 
 from .vision import load_vision
@@ -23,12 +24,13 @@ from .vision import load_vision
 SCHEMA = 1
 DRIVER = "vizzer-feedback"
 _ASC_ENDPOINTS = {
-    # The short paths are deliberately the injected-fetcher contract.  The
-    # default client adds the App Store Connect origin below.
-    "testflight": ("/v1/betaFeedback", "app-store-testflight"),
-    "reviews": ("/v1/customerReviews", "app-store-reviews"),
+    "testflight": (("betaFeedbackScreenshotSubmissions", "betaFeedbackCrashSubmissions"),
+                     "app-store-testflight"),
+    "reviews": (("customerReviews",), "app-store-reviews"),
 }
 _ASC_MAX_PAGES = 20
+_ASC_MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+_ASC_API_ORIGIN = "https://api.appstoreconnect.apple.com"
 _ENTRY_FIELDS = {"id", "source", "sourceId", "captured", "summary"}
 _DRAFT_FIELDS = {"item", "capability", "verdict", "clause", "spec", "reason",
                  "summary", "by", "drafted"}
@@ -650,7 +652,9 @@ def _app_store_key_path(cfg, root: Path) -> Path:
         pass
     else:
         raise ValueError("App Store Connect key_path must not be inside the project")
-    candidates = [str(key_path)]
+    # The resolved key is outside the project, so git can only track it
+    # through a configured path that is lexically inside (a symlink in the repo).
+    candidates = []
     try:
         candidates.append(configured_path.relative_to(project).as_posix())
     except ValueError:
@@ -665,6 +669,9 @@ def _app_store_key_path(cfg, root: Path) -> Path:
             raise ValueError("could not confirm that App Store Connect key_path is untracked") from exc
         if tracked.returncode == 0:
             raise ValueError("App Store Connect key_path is tracked by git")
+        stderr = tracked.stderr.decode("utf-8", "replace") if isinstance(tracked.stderr, bytes) else tracked.stderr
+        if tracked.returncode != 1 or "did not match any file" not in (stderr or ""):
+            raise ValueError("could not confirm that App Store Connect key_path is untracked")
     return key_path
 
 
@@ -738,22 +745,67 @@ def app_store_token(cfg, root: Path, *, now=None) -> str:
     return signing_input.decode("ascii") + "." + _b64url(_der_jose_signature(signed.stdout))
 
 
+class _ASCNoRedirect(urllib.request.HTTPRedirectHandler):
+    """Reject redirects before urllib can replay Authorization elsewhere."""
+
+    def redirect_request(self, request, fp, code, msg, headers, newurl):
+        raise ValueError(f"App Store Connect redirect refused: HTTP {code}")
+
+
 def _default_app_store_fetcher(cfg, root: Path):
     token = app_store_token(cfg, root)
+    opener = urllib.request.build_opener(_ASCNoRedirect())
 
     def fetch(endpoint: str) -> dict:
-        url = (endpoint if endpoint.startswith("https://api.appstoreconnect.apple.com/")
-               else "https://api.appstoreconnect.apple.com" + endpoint)
+        url = (endpoint if endpoint.startswith(_ASC_API_ORIGIN + "/")
+               else _ASC_API_ORIGIN + endpoint)
         request = urllib.request.Request(
             url,
             headers={"Authorization": f"Bearer {token}"}, method="GET",
         )
-        with urllib.request.urlopen(request, timeout=30) as response:
-            value = json.loads(response.read().decode("utf-8"))
+        with opener.open(request, timeout=30) as response:
+            payload = response.read(_ASC_MAX_RESPONSE_BYTES + 1)
+        if len(payload) > _ASC_MAX_RESPONSE_BYTES:
+            raise ValueError("App Store Connect response exceeds the maximum allowed size")
+        value = json.loads(payload.decode("utf-8"))
         if not isinstance(value, dict):
             raise ValueError("App Store Connect returned a non-object response")
         return value
     return fetch
+
+
+def _app_store_endpoint(app_id: str, resource: str) -> str:
+    return f"/v1/apps/{urllib.parse.quote(app_id, safe='')}/{resource}"
+
+
+def _app_store_source_for_endpoint(endpoint: str) -> str | None:
+    """Return the local ledger source for a scoped ASC endpoint."""
+    if not isinstance(endpoint, str):
+        return None
+    parsed = urllib.parse.urlsplit(endpoint)
+    if parsed.scheme or parsed.netloc:
+        if parsed.scheme != "https" or parsed.netloc != "api.appstoreconnect.apple.com":
+            return None
+    match = re.fullmatch(r"/v1/apps/[0-9]+/([A-Za-z]+)", parsed.path)
+    if match is None:
+        return None
+    resource = match.group(1)
+    for resources, source in _ASC_ENDPOINTS.values():
+        if resource in resources:
+            return source
+    return None
+
+
+def _valid_app_store_pagination_endpoint(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    parsed = urllib.parse.urlsplit(value)
+    if parsed.scheme or parsed.netloc:
+        if parsed.scheme != "https" or parsed.netloc != "api.appstoreconnect.apple.com":
+            return None
+    if not parsed.path.startswith("/") or value.startswith("//"):
+        return None
+    return value
 
 
 def _app_store_documents(fetch, endpoint: str) -> list[dict]:
@@ -770,19 +822,18 @@ def _app_store_documents(fetch, endpoint: str) -> list[dict]:
         next_value = links.get("next") if isinstance(links, dict) else None
         if next_value is None:
             return documents
-        if (not isinstance(next_value, str) or not (next_value.startswith("/")
-                or next_value.startswith("https://api.appstoreconnect.apple.com/"))):
+        next_endpoint = _valid_app_store_pagination_endpoint(next_value)
+        if next_endpoint is None:
             raise ValueError("App Store Connect pagination link is invalid")
-        next_endpoint = next_value
     raise ValueError("App Store Connect pagination exceeded its limit")
 
 
 def _capture_app_store_documents(cfg, root: Path, ledger: dict, known: set[str], *, documents: dict,
                                  captured_on: str) -> tuple[list[dict], bool]:
     changed, entries = False, []
-    for kind, (endpoint, source) in _ASC_ENDPOINTS.items():
-        document = documents.get(endpoint)
-        if document is None:
+    for endpoint, document in documents.items():
+        source = _app_store_source_for_endpoint(endpoint)
+        if source is None:
             continue
         if isinstance(document, dict) and isinstance(document.get("data"), list):
             rows = document["data"]
@@ -901,14 +952,19 @@ def _capture_locked(cfg, root: Path, run, captured_on: str, app_store_fetcher) -
     else:
         fetch = app_store_fetcher
         for kind in app_store["sources"]:
-            endpoint, _ = _ASC_ENDPOINTS[kind]
             try:
-                documents = {endpoint: _app_store_documents(fetch, endpoint)}
+                resources, _ = _ASC_ENDPOINTS[kind]
+                documents = {
+                    _app_store_endpoint(app_store["app_id"], resource): _app_store_documents(
+                        fetch, _app_store_endpoint(app_store["app_id"], resource)
+                    )
+                    for resource in resources
+                }
                 _, app_store_changed = _capture_app_store_documents(
                     cfg, root, ledger, known, documents=documents, captured_on=captured_on)
                 changed = changed or app_store_changed
                 statuses.append({"id": f"app-store-connect:{kind}", "adapter": "app_store_connect",
-                                 "ok": True, "reason": "", "captured": len(documents[endpoint])})
+                                 "ok": True, "reason": "", "captured": sum(len(rows) for rows in documents.values())})
             except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
                 statuses.append({"id": f"app-store-connect:{kind}", "adapter": "app_store_connect",
                                  "ok": False, "reason": str(exc), "captured": 0})
@@ -1057,10 +1113,14 @@ def _read_theme_value(value: dict) -> dict:
 def _theme_label(cfg, root: Path, item: str, label: str) -> str:
     if not isinstance(label, str) or not _normalized(label):
         raise ValueError("theme label must contain words")
-    if item not in {entry["id"] for entry in read_ledger(cfg, root)["entries"]}:
+    entry = next((entry for entry in read_ledger(cfg, root)["entries"] if entry["id"] == item), None)
+    if entry is None:
         raise ValueError(f"unknown feedback item {item!r}")
-    raw = _raw_text(cfg, root, next(
-        entry for entry in read_ledger(cfg, root)["entries"] if entry["id"] == item))
+    if _cache_payload(cfg, root, entry["source"], entry["sourceId"]) is None:
+        raise ValueError("could not load raw feedback to check theme label")
+    raw = _raw_text(cfg, root, entry)
+    if not _normalized(raw):
+        raise ValueError("could not load raw feedback to check theme label")
     if (_normalized(label) in _normalized(raw)
             or _summary_copied_from_raw(label, raw)):
         raise ValueError("theme label appears copied from raw feedback")

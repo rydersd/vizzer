@@ -20,10 +20,10 @@ from vizzer.feedback import add_manual, capture, ledger_path, read_ledger
 
 KEY_TEXT = "-----BEGIN PRIVATE KEY-----\nprivate-key-must-not-leak\n-----END PRIVATE KEY-----\n"
 API_DOCUMENTS = {
-    "/v1/betaFeedback": {
+    "/v1/apps/123456789/betaFeedbackScreenshotSubmissions": {
         "data": [{
             "id": "beta-17",
-            "type": "betaFeedback",
+            "type": "betaFeedbackScreenshotSubmission",
             "attributes": {
                 "comment": "The brush lags after a long stroke.",
                 "email": "testflight-person@example.test",
@@ -32,7 +32,17 @@ API_DOCUMENTS = {
             },
         }],
     },
-    "/v1/customerReviews": {
+    "/v1/apps/123456789/betaFeedbackCrashSubmissions": {
+        "data": [{
+            "id": "crash-18",
+            "type": "betaFeedbackCrashSubmission",
+            "attributes": {
+                "comment": "The app stopped after opening a large canvas.",
+                "createdDate": "2026-12-20T12:30:00Z",
+            },
+        }],
+    },
+    "/v1/apps/123456789/customerReviews": {
         "data": [{
             "id": "review-33",
             "type": "customerReviews",
@@ -129,12 +139,14 @@ def test_private_text_stays_in_cache(tmp_path, make_repo, capsys):
     assert {status["id"] for status in statuses} >= {
         "app-store-connect:testflight", "app-store-connect:reviews"}
     assert _entry_ids(cfg, repo) == [
-        "app-store-testflight:beta-17", "app-store-reviews:review-33"]
+        "app-store-testflight:beta-17", "app-store-testflight:crash-18",
+        "app-store-reviews:review-33"]
 
     cache_text = "\n".join(path.read_text() for path in
                            (repo / cfg.get("feedback.cache_dir")).rglob("*.json"))
     ledger_text = ledger_path(cfg, repo).read_text()
     for private in ("The brush lags after a long stroke.",
+                    "The app stopped after opening a large canvas.",
                     "testflight-person@example.test", "StorePerson",
                     "https://private.example/review-33.png"):
         assert private in cache_text

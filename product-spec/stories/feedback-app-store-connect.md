@@ -47,10 +47,11 @@ projects that need it. part of the config."
 - `capture(cfg, root, *, runner=None, app_store_fetcher=None, today=None)` accepts an injected `app_store_fetcher(endpoint) -> API-shaped dict`; it reports unconfigured App Store sources with `state = "not configured"` and `captured = None`.
 - App Store items use ledger sources `app-store-testflight` and `app-store-reviews`; `import_app_store_export(cfg, root, *, documents, today=None)` accepts the same endpoint-to-document shape without App Store configuration and returns the normalized new ledger entries.
 - `add_theme_proposal(cfg, root, *, item, capability, label, by, today=None)`, `confirm_theme(cfg, root, *, proposal_id, by, today=None)`, and `match_confirmed_themes(cfg, root, *, item, capability, candidates)` record owner-confirmed themes and return matching `{id, label, state}` rows without raw feedback text.
+- `tests/test_feedback_asc_review.py` names five security regressions: `test_asc_fetch_refuses_redirects`, `test_asc_fetch_caps_response_size`, `test_theme_label_refused_when_cache_text_missing`, `test_key_path_fails_closed_when_git_errors`, and `test_asc_endpoints_are_scoped_to_app_id`.
 
 ## Validation
 
-The seven named tests are committed RED before implementation. They cover
-unconfigured source state, key placement, private-cache boundaries, export/API
-normalization, confirmed-theme matching, ES256 token shape, and theme alias
-merging. Status remains `specced` pending review.
+The original seven named tests cover unconfigured source state, key placement,
+private-cache boundaries, export/API normalization, confirmed-theme matching,
+ES256 token shape, and theme alias merging. The five ASC security regressions
+above extend that contract. Status remains `specced` pending review.
