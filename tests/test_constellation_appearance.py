@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).parents[1] / 'src/vizzer/render/constellation'
 
 
-THEMES = ('cyper', 'rez', 'orange')
+THEMES = ('cyper', 'rez', 'orange', 'slate')
 
 
 def theme(name):
@@ -107,7 +107,7 @@ def test_named_themes_are_complete_and_keep_problems_outside_the_ramp():
 def test_theme_choice_persists_and_system_removes_override():
     options = re.findall(r'<option value="([^"]+)"', (ROOT/'shell.html').read_text()
                          .split('<select id="themechoice"', 1)[1].split('</select>', 1)[0])
-    assert options == ['system', 'light', 'dark', 'cyper', 'rez', 'orange']
+    assert options == ['system', 'light', 'dark', 'cyper', 'rez', 'orange', 'slate']
     source = (ROOT/'preferences.js').read_text().split('// ---- title-bar',1)[0]
     script = '''
 const assert=require('assert');const attrs={},store={};let change;
@@ -290,3 +290,16 @@ nodeInsightMarkup(7);
 assert.match(nodeInspector.pages.questions(),/data-question-link/);
 """
     subprocess.run([shutil.which('node'), '-e', script], check=True, timeout=5)
+
+
+def test_slate_theme_uses_bold_yellow_bars_with_inverted_text():
+    """Owner 2026-12-20: gray and bright yellow on slate, bold yellow bars, inverted text."""
+    palette = theme('slate')
+    r, g, b = rgb(palette['bg'])
+    assert b > r and max(r, g, b) - min(r, g, b) <= 40, 'background is a blue gray'
+    r, g, b = rgb(palette['bar'])
+    assert r >= 0xE0 and g >= 0xC0 and b <= 0x40, 'bars are bright yellow'
+    assert ratio(rgb(palette['bar']), rgb(palette['bar-ink'])) >= 7, 'inverted text on bars'
+    layout = (ROOT/'layout.css').read_text()
+    slate = ''.join(re.findall(r'\[data-theme="slate"\][^{]*\{([^}]*)\}', layout))
+    assert 'var(--bar)' in slate and 'var(--bar-ink)' in slate
