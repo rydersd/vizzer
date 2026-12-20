@@ -8,6 +8,7 @@ import pytest
 
 from vizzer import feedback
 from vizzer.config import Config, ConfigError
+from test_feedback_asc import _fetcher
 
 
 def _configure_asc(repo, key_path, *, app_id="123456789"):
@@ -95,23 +96,43 @@ def test_theme_label_refused_when_cache_text_missing(tmp_path, make_repo):
         )
 
 
-def test_key_path_fails_closed_when_git_errors(tmp_path, make_repo, monkeypatch):
+def test_key_path_inside_project_refused_even_through_symlinks(tmp_path, make_repo):
     repo = make_repo(tmp_path, "mixed_proj")
-    outside = tmp_path / "outside-key-reference"
-    outside.write_text("test-only external key reference")
-    # git can only track the key through a link inside the project.
-    key_path = repo / "keys" / "AuthKey.p8"
+    outside_dir = tmp_path / "outside-keys"
+    outside_dir.mkdir()
+    (outside_dir / "AuthKey.p8").write_text("test-only external key reference")
+    # A symlinked leaf and a symlinked ancestor both resolve outside the project,
+    # but git could track either link, so both are refused as inside the project.
+    leaf = repo / "keys-leaf" / "AuthKey.p8"
+    leaf.parent.mkdir()
+    leaf.symlink_to(outside_dir / "AuthKey.p8")
+    (repo / "keys").symlink_to(outside_dir, target_is_directory=True)
+    for key_path in (leaf, repo / "keys" / "AuthKey.p8"):
+        config = repo / "vizzer" / "vizzer.toml"
+        original = config.read_text()
+        _configure_asc(repo, key_path)
+        with pytest.raises(ValueError, match="must not be inside the project"):
+            feedback._app_store_key_path(Config.load(repo), repo)
+        config.write_text(original)
+
+
+def test_theme_proposal_checks_asc_attribute_text(tmp_path, make_repo):
+    repo = make_repo(tmp_path, "mixed_proj")
+    key_path = tmp_path / "private" / "AuthKey-outside.p8"
     key_path.parent.mkdir()
-    key_path.symlink_to(outside)
+    key_path.write_text("test-only external key reference")
     _configure_asc(repo, key_path)
+    cfg = Config.load(repo)
+    feedback.capture(cfg, repo, app_store_fetcher=_fetcher([]), today="2026-12-20")
 
-    def git_failure(argv, **kwargs):
-        return subprocess.CompletedProcess(argv, 128, b"", b"fatal: injected failure")
-
-    monkeypatch.setattr(feedback.subprocess, "run", git_failure)
-    with pytest.raises(ValueError, match="could not confirm that App Store Connect key_path is untracked"):
-        feedback._app_store_key_path(Config.load(repo), repo)
-
+    for item in ("app-store-reviews:review-33", "app-store-testflight:beta-17"):
+        feedback.add_theme_proposal(cfg, repo, item=item, capability="capability:drawing",
+                                    label="input latency", by="theme-agent", today="2026-12-20")
+    with pytest.raises(ValueError, match="copied from raw feedback"):
+        feedback.add_theme_proposal(cfg, repo, item="app-store-reviews:review-33",
+                                    capability="capability:drawing",
+                                    label="The pen line is behind my hand.", by="theme-agent",
+                                    today="2026-12-20")
 
 def test_asc_endpoints_are_scoped_to_app_id(tmp_path, make_repo):
     key_path = tmp_path / "outside-key-reference"

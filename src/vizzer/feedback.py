@@ -391,8 +391,12 @@ def _raw_text(cfg, root: Path, entry: dict) -> str:
     if "text" in payload:
         text = payload.get("text")
         return text if isinstance(text, str) else ""
-    title, body = payload.get("title"), payload.get("body")
-    return f"{title if isinstance(title, str) else ''}\n{body if isinstance(body, str) else ''}"
+    # App Store Connect rows keep their text under attributes: reviews carry
+    # title/body, TestFlight feedback carries comment.
+    attributes = payload.get("attributes")
+    fields = attributes if isinstance(attributes, dict) else payload
+    parts = [fields.get(name) for name in ("title", "body", "comment")]
+    return "\n".join(part for part in parts if isinstance(part, str))
 
 
 def _default_runner(root: Path, argv: list[str]) -> str:
@@ -646,32 +650,16 @@ def _app_store_key_path(cfg, root: Path) -> Path:
     configured_path = Path(app_store["key_path"])
     key_path = configured_path.resolve()
     project = Path(root).resolve()
-    try:
-        key_path.relative_to(project)
-    except ValueError:
-        pass
-    else:
-        raise ValueError("App Store Connect key_path must not be inside the project")
-    # The resolved key is outside the project, so git can only track it
-    # through a configured path that is lexically inside (a symlink in the repo).
-    candidates = []
-    try:
-        candidates.append(configured_path.relative_to(project).as_posix())
-    except ValueError:
-        pass
-    for candidate in candidates:
+    # Refuse the key if either its configured path or its resolved path is in
+    # the project.  A configured path inside the project that resolves outside
+    # goes through a symlink git could track, so it is refused too; a path that
+    # is outside on both counts cannot be tracked by this repository.
+    for candidate in (configured_path, key_path):
         try:
-            tracked = subprocess.run(
-                ["git", "-C", str(project), "ls-files", "--error-unmatch", "--", candidate],
-                capture_output=True, timeout=30,
-            )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise ValueError("could not confirm that App Store Connect key_path is untracked") from exc
-        if tracked.returncode == 0:
-            raise ValueError("App Store Connect key_path is tracked by git")
-        stderr = tracked.stderr.decode("utf-8", "replace") if isinstance(tracked.stderr, bytes) else tracked.stderr
-        if tracked.returncode != 1 or "did not match any file" not in (stderr or ""):
-            raise ValueError("could not confirm that App Store Connect key_path is untracked")
+            candidate.relative_to(project)
+        except ValueError:
+            continue
+        raise ValueError("App Store Connect key_path must not be inside the project")
     return key_path
 
 
