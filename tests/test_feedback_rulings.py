@@ -212,3 +212,50 @@ def test_latest_ruling_is_by_time_not_merge_order(tmp_path, make_repo):
                                     json.dumps(dict(base, rulings=[older])))
     ledger_path(cfg, repo).write_text(merged)
     assert proposals(cfg, repo) == []
+
+
+def test_attach_refuses_a_different_kind(tmp_path, make_repo, capsys):
+    """Review PR #60: a new-work report cannot join a bug-gap proposal."""
+    repo = _repo(tmp_path, make_repo)
+    defect = _item(repo, "lag")
+    assert main(["feedback", "rule", "--root", str(repo), "--by", "lead", "--accept", defect]) == 0
+    target = proposals(Config.load(repo), repo)[0]["id"]
+    new_work = _item(repo, "layers", spec="new", capability="none")
+    capsys.readouterr()
+    assert main(["feedback", "rule", "--root", str(repo), "--by", "lead",
+                 "--accept", f"{new_work}={target}"]) == 1
+    assert "story" in capsys.readouterr().out
+    assert proposals(Config.load(repo), repo)[0]["count"] == 1
+
+
+def test_same_second_rulings_resolve_the_same_on_either_side(tmp_path, make_repo):
+    """Review PR #60: merge order never decides between same-second rulings."""
+    from vizzer.feedback import ledger_path, union_feedback_ledgers
+    repo = _repo(tmp_path, make_repo)
+    item = _item(repo, "lag")
+    cfg = Config.load(repo)
+    base = read_ledger(cfg, repo)
+    decline = {"item": item, "ruling": "decline", "by": "lead", "ruled": "2026-12-21T09:00:00Z"}
+    accept = {"item": item, "ruling": "accept", "by": "lead", "ruled": "2026-12-21T09:00:00Z",
+              "proposal": "fp-0000abcd", "kind": "bug-gap"}
+    outcomes = []
+    for ours, theirs in ((decline, accept), (accept, decline)):
+        merged = union_feedback_ledgers(json.dumps(dict(base, rulings=[ours])),
+                                        json.dumps(dict(base, rulings=[theirs])))
+        ledger_path(cfg, repo).write_text(merged)
+        outcomes.append([p["id"] for p in proposals(cfg, repo)])
+    assert outcomes[0] == outcomes[1]
+
+
+def test_ledger_refuses_a_ruling_without_a_draft(tmp_path, make_repo):
+    """Review PR #60: a tracked ledger cannot carry a ruling for an undrafted item."""
+    from vizzer.feedback import ledger_path
+    repo = _repo(tmp_path, make_repo)
+    cfg = Config.load(repo)
+    entry = add_manual(cfg, repo, "notes", "fresh", today="2026-12-20")
+    ledger = read_ledger(cfg, repo)
+    ledger["rulings"] = [{"item": entry["id"], "ruling": "park", "by": "lead",
+                          "ruled": "2026-12-21T09:00:00Z"}]
+    ledger_path(cfg, repo).write_text(json.dumps(ledger))
+    with pytest.raises(ValueError, match="draft"):
+        read_ledger(cfg, repo)
