@@ -1,6 +1,6 @@
 # Journey readiness gates
 
-> Status: specced
+> Status: shipped
 > Deps: [stage-story-map](stage-story-map.md), [release-guide](release-guide.md)
 > Release: R2
 > Tags: product-loop, stages, constellation, layout
