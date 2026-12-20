@@ -5,11 +5,14 @@ import json
 import os
 import stat
 from collections import defaultdict
+from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
 
 from .config import Config
 from .model import Graph
+from .question_aging import _raised_at, raised_at_overrides
+from .question_answers import read_answers
 from .render.velocity import _history
 from .review_contract import ReviewContractError, plan_fingerprint, validate_run_ledger
 from .review_service import (
@@ -19,7 +22,8 @@ from .review_service import (
     load_review_plans,
     review_paths,
 )
-from .velocity import Transition, lifecycle_transitions
+from .session_touches import read_session_touches
+from .velocity import Transition, lifecycle_transitions, parse_stamp, read_merge_ledger
 
 
 _DAY = 24 * 60 * 60
@@ -134,9 +138,31 @@ def _review_rounds(cfg: Config, root: Path) -> dict[str, int]:
     return rounds
 
 
+def _reverted_merges(cfg: Config, root: Path) -> dict[str, list[int]]:
+    """Return Story ids to earlier merge numbers undone by later merges."""
+    configured = cfg.get("velocity.merges_path", "vizzer/velocity-merges.json")
+    if not isinstance(configured, str):
+        return {}
+    relative = Path(configured)
+    if relative.is_absolute() or ".." in relative.parts:
+        return {}
+    merges, _, _ = read_merge_ledger(root / relative)
+    reverted: dict[str, list[int]] = defaultdict(list)
+    for merge in merges:
+        for later in merges:
+            if later.reverts != merge.number:
+                continue
+            if (later.at, later.number) <= (merge.at, merge.number):
+                continue
+            for story in merge.stories:
+                reverted[story].append(merge.number)
+    return {story: sorted(set(numbers)) for story, numbers in reverted.items()}
+
+
 def _rework_signals(graph: Graph, cfg: Config, root: Path,
                     transitions: list[Transition]) -> dict[str, dict]:
     rounds = _review_rounds(cfg, root)
+    reverted = _reverted_merges(cfg, root)
     done = cfg.done_statuses()
     reopenings: dict[str, int] = defaultdict(int)
     for transition in transitions:
@@ -146,20 +172,125 @@ def _rework_signals(graph: Graph, cfg: Config, root: Path,
     entries: dict[str, dict] = {}
     for item in graph.items:
         item_rounds, item_reopenings = rounds[item.id], reopenings[item.id]
-        if item_rounds < 2 and not item_reopenings:
+        item_reverts = reverted.get(item.id, [])
+        if item_rounds < 2 and not item_reopenings and not item_reverts:
             continue
         detail = []
         if item_rounds:
             detail.append(f"{item_rounds} review round{'s' if item_rounds != 1 else ''}")
         if item_reopenings:
             detail.append(f"{item_reopenings} reopening{'s' if item_reopenings != 1 else ''}")
+        detail.extend(f"reverted merge #{number}" for number in item_reverts)
         entries[item.id] = {
             "signal": "rework",
-            "value": item_rounds + item_reopenings,
+            "value": item_rounds + item_reopenings + len(item_reverts),
             "baseline": None,
             "detail": "; ".join(detail),
         }
     return entries
+
+
+def _loops_signals(graph: Graph, cfg: Config, root: Path,
+                   transitions: list[Transition]) -> tuple[str, dict[str, dict]]:
+    touches = read_session_touches(cfg, root)
+    if touches is None:
+        return "unavailable", {}
+    last_change: dict[str, datetime] = {}
+    for transition in transitions:
+        previous = last_change.get(transition.item_id)
+        if previous is None or transition.at > previous:
+            last_change[transition.item_id] = transition.at
+    done = cfg.done_statuses()
+    entries = {}
+    for item in graph.items:
+        changed_at = last_change.get(item.id)
+        if item.status in done or changed_at is None:
+            continue
+        sessions = sum(
+            parse_stamp(stamp) is not None and parse_stamp(stamp) > changed_at
+            for stamp in touches.get(item.id, {}).values()
+        )
+        if sessions >= 3:
+            entries[item.id] = {
+                "signal": "loops",
+                "value": sessions,
+                "baseline": None,
+                "detail": f"{sessions} sessions after last lifecycle change",
+            }
+    return "ok", entries
+
+
+def _waiting_signals(graph: Graph, cfg: Config, root: Path,
+                     transitions: list[Transition]) -> tuple[str, dict[str, dict]]:
+    ledger, _ = read_answers(cfg, root, strict=False)
+    if ledger is None:
+        return "not enough history", {}
+    overrides = raised_at_overrides(cfg, root)
+    activity_path = str(cfg.get("activity.path", ""))
+    latest_answers = {}
+    for answer in ledger.get("answers", []):
+        if isinstance(answer, dict) and isinstance(answer.get("questionId"), str):
+            latest_answers[answer["questionId"]] = answer
+
+    answered: list[tuple[datetime, datetime]] = []
+    evidence = [transition.at for transition in transitions]
+    for question_id, answer in latest_answers.items():
+        raised, _ = _raised_at(question_id, overrides, activity_path, root)
+        asked_at = parse_stamp(raised)
+        answered_at = parse_stamp(answer.get("answeredAt"))
+        if asked_at is not None:
+            evidence.append(asked_at)
+        if answered_at is not None:
+            evidence.append(answered_at)
+        if asked_at is not None and answered_at is not None and answered_at >= asked_at:
+            answered.append((asked_at, answered_at))
+    hours = [(answered_at - asked_at).total_seconds() / 3600
+             for asked_at, answered_at in answered]
+    if len(hours) < 4:
+        return "not enough history", {}
+    baseline = median(hours)
+
+    asked_by_question = {}
+    for question in graph.owner_questions:
+        raised, _ = _raised_at(question.id, overrides, activity_path, root)
+        asked_at = parse_stamp(raised)
+        if asked_at is not None:
+            asked_by_question[question.id] = asked_at
+            evidence.append(asked_at)
+    for work in graph.active_work:
+        for value in (work.updated_at, work.blocked_since):
+            parsed = parse_stamp(value)
+            if parsed is not None:
+                evidence.append(parsed)
+    now = max(evidence, default=datetime(1970, 1, 1, tzinfo=timezone.utc))
+
+    delayed: dict[str, list[tuple[float, str]]] = defaultdict(list)
+    for question in graph.owner_questions:
+        asked_at = asked_by_question.get(question.id)
+        if asked_at is None:
+            continue
+        age = max(0.0, (now - asked_at).total_seconds() / 3600)
+        if age > baseline:
+            delayed[question.story_id].append((age, f"owner question {question.id}"))
+    for work in graph.active_work:
+        blocked_at = parse_stamp(work.blocked_since)
+        if blocked_at is None or not work.blocked_by:
+            continue
+        age = max(0.0, (now - blocked_at).total_seconds() / 3600)
+        if age > baseline:
+            delayed[work.story_id].append((age, "blocked by " + ", ".join(work.blocked_by)))
+
+    entries = {
+        story: {
+            "signal": "waiting",
+            "value": _rounded(max(age for age, _ in values)),
+            "baseline": _rounded(baseline),
+            "detail": "; ".join(detail for _, detail in values)
+            + f" older than project median answer time ({_number(baseline)} hours)",
+        }
+        for story, values in delayed.items()
+    }
+    return "ok", entries
 
 
 def _attempt_rows(path: Path) -> list[dict] | None:
@@ -237,27 +368,25 @@ def friction_signals(graph: Graph, cfg: Config, root: Path) -> dict:
     """Return deterministic friction signals from persisted project inputs only."""
     root = Path(root)
     transitions = lifecycle_transitions(_history(graph, cfg, root))
+    loops_state, loops = _loops_signals(graph, cfg, root, transitions)
     dwell_state, dwell = _dwell_signals(graph, cfg, transitions)
     rework = _rework_signals(graph, cfg, root, transitions)
+    waiting_state, waiting = _waiting_signals(graph, cfg, root, transitions)
     attempts_state, attempts_gap, attempts = _attempt_signals(graph, cfg, root)
-    gaps = {
-        "loops": "machine-local session touches are not a project-level input",
-        "waiting": "owner questions have no durable asked time",
-        "rework": "reverted merges are not recorded in the merge ledger",
-    }
+    gaps = {}
     if attempts_gap is not None:
         gaps["attempts"] = attempts_gap
 
     by_story: dict[str, list[dict]] = defaultdict(list)
-    for signal_entries in (dwell, rework, attempts):
+    for signal_entries in (loops, dwell, rework, waiting, attempts):
         for story_id, entry in signal_entries.items():
             by_story[story_id].append(entry)
     return {
         "state": {
-            "loops": "gap",
+            "loops": loops_state,
             "dwell": dwell_state,
             "rework": "ok",
-            "waiting": "gap",
+            "waiting": waiting_state,
             "attempts": attempts_state,
         },
         "gaps": gaps,

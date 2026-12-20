@@ -1,6 +1,6 @@
 # Friction signals
 
-> Status: building
+> Status: shipped
 > Deps: []
 > Release: R2
 > Tags: product-loop, friction, activity
@@ -80,3 +80,12 @@ Gaps show as `gap` with their reason, never as zero.
   an optional `blockedSince` in the activity feed.
 - **reverted merges**: the merge ledger records, per merge, the Stories whose
   files it changed and the PR a revert merge reverted.
+
+## Validation
+
+`tests/test_friction.py` covers dwell, rework (review rounds, reopenings) and
+attempts, and "not enough history" in place of zero. `tests/test_friction_gaps.py`
+covers the closed gaps: loops from the hashed, cross-machine session ledger that
+refresh fills only from an existing local cache; waiting from question asked and
+answered times and `blockedSince`; and rework from reverted merges recorded in
+the merge ledger. Both files pass on Python 3.12 and 3.9.

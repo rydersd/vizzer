@@ -62,6 +62,7 @@ class ActiveWork:
     # Named tracked work this record is waiting on. This is authority, while
     # related_story_ids is only navigation and may not satisfy a blocker gate.
     blocked_by: list[str] = field(default_factory=list)
+    blocked_since: str | None = None
 
 
 @dataclass
@@ -413,6 +414,8 @@ def _active_work_from_dict(data: dict) -> ActiveWork:
         raise ValueError("graph active work checkpoint must be a string or null")
     if work.started_at is not None and not isinstance(work.started_at, str):
         raise ValueError("graph active work started at must be a string or null")
+    if work.blocked_since is not None and not isinstance(work.blocked_since, str):
+        raise ValueError("graph active work blocked since must be a string or null")
     if (isinstance(work.completed, bool) or not isinstance(work.completed, int)
             or isinstance(work.total, bool) or not isinstance(work.total, int)
             or work.completed < 0 or work.total < 0 or work.completed > work.total):

@@ -378,6 +378,16 @@ def load_active_work(graph: Graph, cfg: Config, root: Path) -> list[str]:
             else:
                 kept_blocked_by.append(dependency_id)
 
+        blocked_since = None
+        if "blockedSince" in raw:
+            blocked_since, blocked_at = _utc_timestamp(raw.get("blockedSince"))
+            if blocked_since is None or blocked_at is None:
+                warnings.append(
+                    f"{label} blockedSince must be an offset-aware ISO timestamp "
+                    "(record dropped)"
+                )
+                continue
+
         key = (story_id, agent, task)
         if key in seen:
             warnings.append(
@@ -401,6 +411,7 @@ def load_active_work(graph: Graph, cfg: Config, root: Path) -> list[str]:
             checkpoint=checkpoint.strip() if checkpoint is not None else None,
             related_story_ids=sorted(kept_related),
             blocked_by=sorted(kept_blocked_by),
+            blocked_since=blocked_since,
         ))
 
     graph.active_work = sorted(

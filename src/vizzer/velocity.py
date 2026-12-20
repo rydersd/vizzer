@@ -36,6 +36,8 @@ TEST_SEGMENT = re.compile(r"(?i:(^|[-_])tests?($|[-_]))|Tests$")
 # GitHub writes two merge-commit subjects: squash/rebase merges end in "(#N)",
 # true merge commits start "Merge pull request #N from ...". Both are one PR.
 PR_SUBJECT = re.compile(r"(?:\(#(\d+)\)\s*$|^Merge pull request #(\d+)\b)")
+REVERT_BRANCH = re.compile(r"^Merge pull request #\d+ from [^/\s]+/revert-(\d+)-")
+REVERT_SUBJECT = re.compile(r'^Revert ".* \(#(\d+)\)" \(#\d+\)\s*$')
 SPARK_BARS = "▁▂▃▄▅▆▇█"
 
 
@@ -156,6 +158,9 @@ class Merge:
     number: int
     at: datetime
     visible: bool
+    reverts: int | None = None
+    paths: tuple[str, ...] = ()
+    stories: tuple[str, ...] = ()
 
 
 def classify_paths(paths: list[str], visible_roots: tuple[str, ...] = VISIBLE_ROOTS) -> str:
@@ -173,12 +178,16 @@ def classify_paths(paths: list[str], visible_roots: tuple[str, ...] = VISIBLE_RO
 def parse_merge_log(text: str, visible_roots: tuple[str, ...] = VISIBLE_ROOTS) -> list[Merge]:
     """Parse `git log --format=M<TAB>%ct<TAB>%s --name-only` output into PR merges."""
     merges: list[Merge] = []
-    current: tuple[int, datetime] | None = None
+    current: tuple[int, datetime, int | None] | None = None
     paths: list[str] = []
 
     def flush() -> None:
         if current is not None:
-            merges.append(Merge(current[0], current[1], classify_paths(paths, visible_roots) == "visible"))
+            merges.append(Merge(
+                current[0], current[1],
+                classify_paths(paths, visible_roots) == "visible",
+                current[2], tuple(sorted(set(paths))),
+            ))
 
     for line in text.splitlines():
         if line.startswith("M\t"):
@@ -191,8 +200,12 @@ def parse_merge_log(text: str, visible_roots: tuple[str, ...] = VISIBLE_ROOTS) -
             match = PR_SUBJECT.search(subject)
             if match and raw_epoch.isdigit():
                 try:
-                    current = (int(match.group(1) or match.group(2)),
-                               datetime.fromtimestamp(int(raw_epoch), tz=timezone.utc))
+                    reverted = REVERT_BRANCH.search(subject) or REVERT_SUBJECT.search(subject)
+                    current = (
+                        int(match.group(1) or match.group(2)),
+                        datetime.fromtimestamp(int(raw_epoch), tz=timezone.utc),
+                        int(reverted.group(1)) if reverted else None,
+                    )
                 except (ValueError, OverflowError, OSError):
                     continue
         elif line.strip() and current is not None:
@@ -263,10 +276,17 @@ def parse_merge_ledger(text: str, name: str = "merge ledger"
         at = parse_stamp(entry.get("at")) if isinstance(entry, dict) else None
         number = entry.get("pr") if isinstance(entry, dict) else None
         visible = entry.get("visible") if isinstance(entry, dict) else None
-        if at is None or not isinstance(number, int) or not isinstance(visible, bool):
+        reverts = entry.get("reverts") if isinstance(entry, dict) else None
+        paths = entry.get("paths", []) if isinstance(entry, dict) else []
+        stories = entry.get("stories", []) if isinstance(entry, dict) else []
+        if (at is None or not isinstance(number, int) or not isinstance(visible, bool)
+                or (reverts is not None and (isinstance(reverts, bool)
+                                             or not isinstance(reverts, int)))
+                or not isinstance(paths, list) or not all(isinstance(path, str) for path in paths)
+                or not isinstance(stories, list) or not all(isinstance(story, str) for story in stories)):
             warnings.append(f"{name}: merge #{index} is malformed; skipped")
             continue
-        merges.append(Merge(number, at, visible))
+        merges.append(Merge(number, at, visible, reverts, tuple(paths), tuple(stories)))
     merges.sort(key=lambda m: (m.at, m.number))
     ref = payload.get("ref") if isinstance(payload.get("ref"), str) else None
     return merges, ref, warnings
@@ -333,8 +353,11 @@ def merge_ledger_text(merges: list[Merge], ref: str | None) -> str:
         '  "merges": [',
     ]
     rows = [
-        "    " + json.dumps({"pr": merge.number, "at": _merge_stamp(merge.at),
-                             "visible": merge.visible}, separators=(", ", ": "))
+        "    " + json.dumps({
+            "pr": merge.number, "at": _merge_stamp(merge.at),
+            "visible": merge.visible, "stories": list(merge.stories),
+            **({"reverts": merge.reverts} if merge.reverts is not None else {}),
+        }, separators=(", ", ": "))
         for merge in merges
     ]
     lines.append(",\n".join(rows) if rows else "")

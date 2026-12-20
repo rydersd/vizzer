@@ -10,6 +10,7 @@ import json
 import os
 import plistlib
 import secrets
+import sqlite3
 import stat as stat_module
 import tempfile
 import subprocess
@@ -40,6 +41,8 @@ from .activity import (
 )
 from .config import Config, ConfigError
 from .friction import friction_signals
+from .session_history import HISTORY_DATABASE, history_cache_dir
+from .session_touches import local_session_touches, merge_session_touches
 from .developer_store import ensure_developer_store, prepare_developer_store
 from .decision_journal import (
     DecisionJournalError, append_application_event, append_evolution_events,
@@ -1889,12 +1892,32 @@ def _refresh(root: Path, guard=nullcontext) -> int:
     _prepare_developer_store(cfg, graph, root)
     if not _write_artifacts(entries, "refresh"):
         return 2
+    _record_local_session_touches(cfg, root)
     _report_sync(
         cfg, graph, root, "refresh", include_question_attention=False,
     )
     print(f"refresh: wrote {rendered_count} files")
     _report_question_attention(graph, "refresh")
     return 0
+
+
+def _record_local_session_touches(cfg: Config, root: Path) -> None:
+    """Copy touches only from an already-existing local history database.
+
+    Constructing ``History`` here would create a cache for every refresh.  The
+    cache remains optional, so derive its established path and read it only when
+    the database is already present.
+    """
+    database = history_cache_dir(root) / HISTORY_DATABASE
+    if not database.is_file():
+        return
+    try:
+        touches = local_session_touches(database)
+        if touches:
+            merge_session_touches(cfg, root, touches)
+    except (OSError, UnicodeError, ValueError, sqlite3.Error):
+        # The local cache is supplemental input; it cannot make refresh fail.
+        return
 
 
 def _refresh_entries(root: Path, cfg: Config, graph: Graph,

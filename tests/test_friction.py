@@ -111,8 +111,6 @@ def test_rework_signal(tmp_path, make_repo, capsys):
     rounds = next(e for e in result["stories"]["story:status-review"]
                   if e["signal"] == "rework")
     assert "2 review rounds" in rounds["detail"]
-    # reverted merges have no source: named as a gap inside the rework state
-    assert "reverted merges" in result["gaps"]["rework"]
 
 
 def test_missing_attempts_adapter_shows_unavailable():
