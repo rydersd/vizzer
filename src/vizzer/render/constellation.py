@@ -596,7 +596,8 @@ def _friction_patterns(cfg: Config, root: Path) -> list[dict]:
         patterns = latest_patterns(read_ledger(cfg, root))
     except (OSError, UnicodeError, ValueError, RecursionError):
         return []
-    return [patterns[pattern_id] for pattern_id in sorted(patterns)]
+    return [patterns[pattern_id] for pattern_id in sorted(patterns)
+            if patterns[pattern_id]["active"]]
 
 
 def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:

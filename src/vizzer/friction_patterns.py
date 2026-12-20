@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import datetime
 import hashlib
 from pathlib import Path
 
 from . import feedback
 from .friction import _attempt_rows, friction_signals
 from .render.perspective_common import capability_for
+from .render.velocity import _STAGED_MERGES_ATTR
 from .velocity import parse_stamp, read_merge_ledger
 
 
@@ -94,10 +96,16 @@ def friction_patterns(graph, cfg, root, signals=None) -> list[dict]:
         if capability != "capability:unassigned":
             grouped[("capability", capability)].add(story_id)
 
-    configured = cfg.get("velocity.merges_path", "vizzer/velocity-merges.json")
-    relative = Path(configured) if isinstance(configured, str) else None
-    if relative is not None and not relative.is_absolute() and ".." not in relative.parts:
-        merges, _ref, _warnings = read_merge_ledger(root / relative)
+    staged = getattr(graph, _STAGED_MERGES_ATTR, None)
+    if staged is not None:
+        merges, _ref = staged
+    else:
+        configured = cfg.get("velocity.merges_path", "vizzer/velocity-merges.json")
+        relative = Path(configured) if isinstance(configured, str) else None
+        merges = []
+        if relative is not None and not relative.is_absolute() and ".." not in relative.parts:
+            merges, _ref, _warnings = read_merge_ledger(root / relative)
+    if merges:
         source_paths = {
             story_id: item.source.get("path")
             for story_id, item in stories.items()
@@ -128,25 +136,41 @@ def friction_patterns(graph, cfg, root, signals=None) -> list[dict]:
     return sorted(patterns, key=lambda pattern: (pattern["basis"], pattern["key"]))
 
 
-def record_patterns(cfg, root, patterns, today=None) -> list[str]:
+def record_patterns(cfg, root, patterns, today=None, at=None) -> list[str]:
     """Append changed pattern evidence while holding the feedback-ledger lock."""
-    if not patterns:
-        return []
+    recorded_at = at if at is not None else feedback._stamp(today)
+    if (not isinstance(recorded_at, str) or not feedback._STAMP.fullmatch(recorded_at)):
+        raise ValueError("pattern recorded must be YYYY-MM-DDTHH:MM:SSZ")
+    try:
+        datetime.fromisoformat(recorded_at[:-1])
+    except ValueError:
+        raise ValueError("pattern recorded must be YYYY-MM-DDTHH:MM:SSZ") from None
     with feedback._ledger_lock(cfg, Path(root)):
         ledger = feedback.read_ledger(cfg, Path(root))
         latest = feedback.latest_patterns(ledger)
         recorded = []
+        active_ids = set()
         for pattern in patterns:
-            previous = latest.get(pattern.get("id"))
-            if previous is not None and all(
-                    previous.get(field) == pattern.get(field) for field in ("stories", "signals")):
-                continue
             record = dict(pattern)
-            record["recorded"] = feedback._today(today)
+            record.update({"active": True, "recorded": recorded_at})
             feedback._validate_pattern(record)
+            active_ids.add(record["id"])
+            previous = latest.get(record["id"])
+            if previous is not None and all(
+                    previous.get(field) == record[field]
+                    for field in ("stories", "signals", "proposes", "active")):
+                continue
             ledger.setdefault("patterns", []).append(record)
             latest[record["id"]] = record
             recorded.append(record["id"])
+        for pattern_id, previous in sorted(latest.items()):
+            if not previous["active"] or pattern_id in active_ids:
+                continue
+            retired = dict(previous, active=False, recorded=recorded_at)
+            feedback._validate_pattern(retired)
+            ledger.setdefault("patterns", []).append(retired)
+            latest[pattern_id] = retired
+            recorded.append(pattern_id)
         if recorded:
             feedback._write_ledger(cfg, Path(root), ledger)
         return recorded

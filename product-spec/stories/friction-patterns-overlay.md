@@ -33,5 +33,10 @@ Design: [Product loop design](../../docs/superpowers/specs/2026-12-20-product-lo
 ## Validation
 
 - 2026-12-20: the four named tests pass, alongside the friction, feedback, constellation-appearance and CLI tests (117 passed on Python 3.9).
+- 2026-12-20: Pattern evidence is second-precision UTC and ordered by stamp, then append position.
+- 2026-12-20: Accepted pattern proposals use the newest evidence visible at their ruling; active changed evidence awaits another ruling.
+- 2026-12-20: Dissolved patterns are retired from the overlay and cannot be accepted, while park and decline remain available.
+- 2026-12-20: A refresh stages merge evidence before deriving file-based friction patterns.
+- 2026-12-20: Feedback ledgers with patterns use schema 2, while schema 1 rejects a patterns section.
 - Patterns are stored in their own `patterns` section of the feedback ledger, not as drafts. Drafts require a vision clause, and a pattern is evidence from friction signals rather than from a report. A ruling on a pattern id creates a proposal of the kind the pattern proposes: `split` when at least half its Stories show dwell, otherwise `spike`.
 - The constellation overlay starts off; the Friction button (`aria-pressed="false"`) marks pattern Stories and capability regions only while it is on.

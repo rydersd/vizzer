@@ -1888,13 +1888,6 @@ def _refresh(root: Path, guard=nullcontext) -> int:
         if result is None:
             return 2
         cfg, graph, progress = result
-    try:
-        patterns = friction_patterns(graph, cfg, root)
-        record_patterns(cfg, root, patterns)
-    except Exception as exc:
-        # Pattern evidence is supplemental: a broken optional input must not
-        # prevent the graph and its ordinary views from refreshing.
-        print(f"refresh: warning: friction patterns not recorded ({exc})")
     prepared = _refresh_entries(root, cfg, graph, progress)
     if prepared is None:
         return 2
@@ -1946,6 +1939,17 @@ def _refresh_entries(root: Path, cfg: Config, graph: Graph,
         # reads the ledger alone, so the squash merge that lands this refresh
         # cannot restale what it lands.
         merge_ledger = stage_merge_ledger(graph, cfg, root)
+    except Exception as exc:
+        print(f"refresh: {exc}")
+        return None
+    try:
+        patterns = friction_patterns(graph, cfg, root)
+        record_patterns(cfg, root, patterns)
+    except Exception as exc:
+        # Pattern evidence is supplemental: a broken optional input must not
+        # prevent the graph and its ordinary views from refreshing.
+        print(f"refresh: warning: friction patterns not recorded ({exc})")
+    try:
         rendered = render_all(graph, cfg, root)
     except Exception as exc:
         print(f"refresh: {exc}")
