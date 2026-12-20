@@ -39,8 +39,9 @@ const questionRingRadii = i => {
 };
 function canvasInteractionBounds(){
   const compact=W<=760,drawerOpen=dossier.classList.contains('open');
-  return {left:compact?0:236,top:106,
-    right:drawerOpen?(compact?0:Math.max(236,dossier.getBoundingClientRect().left)):W,bottom:H};
+  const left=compact?0:railWidth;
+  return {left,top:106,
+    right:drawerOpen?(compact?0:Math.max(left,dossier.getBoundingClientRect().left)):W,bottom:H};
 }
 const insideCanvasInteractionBounds=(x,y,bounds=canvasInteractionBounds())=>
   x>=bounds.left&&x<=bounds.right&&y>=bounds.top&&y<=bounds.bottom;
@@ -415,7 +416,7 @@ function drawCapabilityRegions(){
   if(!hulls.length)return;
   ctx.font=hullLabelFont();ctx.textAlign='center';ctx.textBaseline='middle';
   for(const {c,title,hull,pad,label} of hulls){
-    const tier=hullTier(c);
+    const tier=depthCluster!=null&&c!==depthCluster ? .16 : hullTier(c);
     // A third toward the ink so the fill reads on the sky in either theme.
     const color=rgbCss(mixA(capabilityColor(c),RGB.ink,C.fuiMode?.65:.3));
     ctx.globalAlpha=HULL_ALPHA*tier;ctx.fillStyle=color;
@@ -430,6 +431,110 @@ function drawCapabilityRegions(){
   }
   ctx.globalAlpha=1;
 }
+// Paint distant glyphs through the same renderer into a small depth layer.
+// The blur runs at 1/25 pixel count (1/100 on Retina), once per painted
+// frame, regardless of how many icons there are. No per-node filters.
+let depthLayer=null,depthBlur=null,depthCluster=null,wheelCluster=null;
+function depthOfField(bounds){
+  depthCluster=dependencyFocus?null:clusterFocus??(zoom>=1.55?(DATA.nodes[sel]?.c??wheelCluster):null);
+  const preview=sel>=0?nodePathPreview:null;
+  // A grouped story focuses its epic. Ungrouped maps may put everything
+  // under an empty capability, where only the actual graph defines locality.
+  const focus=clusterFocus===null&&depthCluster!=null?DATA.nodes[sel]:null;
+  const neighbors=focus&&!focus.group&&!focus.c?new Set([...nbr[sel].up,...nbr[sel].dn]):null;
+  let distant=false;
+  for(let i=0;i<P.length;i++){
+    const p=P[i];
+    const outside=neighbors?!neighbors.has(i):focus?.group?DATA.nodes[i].group!==focus.group:DATA.nodes[i].c!==depthCluster;
+    p.distant=depthCluster!=null&&p.on&&outside&&i!==sel&&i!==hover&&!preview?.includes(i);
+    distant||=p.distant;
+  }
+  if(!distant||typeof nodeCtx.drawImage!=='function')return null;
+  const width=Math.ceil((bounds.right-bounds.left)/5),height=Math.ceil((bounds.bottom-bounds.top)/5);
+  if(width<=0||height<=0)return null;
+  // Reuse the same two backing stores across zoom, orbit and pan.
+  depthLayer??=document.createElement('canvas');
+  depthBlur??=document.createElement('canvas');
+  if(depthLayer.width!==width||depthLayer.height!==height){
+    for(const layer of [depthLayer,depthBlur]){
+      layer.width=width;layer.height=height;
+    }
+  }
+  const small=depthLayer.getContext('2d');
+  small.setTransform(.2,0,0,.2,-bounds.left/5,-bounds.top/5);
+  small.clearRect(bounds.left,bounds.top,width*5,height*5);
+  return small;
+}
+function compositeDepth(bounds){
+  const soft=depthBlur.getContext('2d');
+  soft.clearRect(0,0,depthBlur.width,depthBlur.height);
+  // Bilinear magnification also softens the layer on older Safari.
+  soft.filter='blur(1px)';soft.drawImage(depthLayer,0,0);
+  nodeCtx.save();nodeCtx.globalAlpha=.46;nodeCtx.globalCompositeOperation='destination-over';
+  nodeCtx.drawImage(depthBlur,bounds.left,bounds.top,depthBlur.width*5,depthBlur.height*5);
+  nodeCtx.restore();
+}
+// Reading a row temporarily brings the corresponding route into focus.
+// Arrows follow the stored edge direction, including for upstream rows.
+function drawNodePath(){
+  if(sel<0||!nodePathPreview)return;
+  ctx.save();ctx.lineWidth=2;ctx.strokeStyle=C.active;ctx.fillStyle=C.active;ctx.globalAlpha=1;
+  ctx.setLineDash([]);
+  for(const [k,i] of nodePathPreview.entries()){
+    const b=P[i];if(!b.on)continue;
+    const r=nodeRadius(i)*1.65+4;
+    ctx.beginPath();ctx.arc(b.x,b.y,r,0,7);ctx.stroke();
+    const j=nodePathPreview[k-1],a=P[j];if(!a?.on)continue;
+    const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy),start=nodeRadius(j)*1.65+4;
+    if(d<=r+start+8)continue;
+    ctx.save();ctx.translate(a.x,a.y);ctx.rotate(Math.atan2(dy,dx));
+    ctx.beginPath();ctx.moveTo(start,0);ctx.lineTo(d-r,0);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(d-r,0);ctx.lineTo(d-r-8,-4);ctx.lineTo(d-r-8,4);ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+// Label one real input and one direct consequence. Keep the rest in the
+// dossier. Never put a caption over a sharp glyph, or imply an off-map edge.
+function drawLinkLabels(bounds,order){
+  if(sel<0||!P[sel].on||!zoomReturn||dependencyFocus||!linkLabels.length)return;
+  const width=Math.min(212,Math.floor((bounds.right-bounds.left)/2)-40);
+  if(width<125)return;
+  const placed=[];
+  ctx.save();ctx.textAlign='left';ctx.textBaseline='middle';ctx.setLineDash([]);
+  let incoming=false,outgoing=false;
+  for(const {i,label,input} of linkLabels){
+    if(incoming&&outgoing)break;
+    if(input?incoming:outgoing)continue;
+    const p=P[i];
+    if(!p.on||p.distant||nodePathPreview&&!nodePathPreview.includes(i))continue;
+    const preferred=p.x<P[sel].x?-1:1;
+    place:for(const side of [preferred,-preferred])for(const offset of [-48,48,-104,104]){
+      const y=p.y+offset-19,x=side===1?p.x+36:p.x-width-36;
+      if(x<bounds.left+6||x+width>bounds.right-6||y<bounds.top+6||y+38>bounds.bottom-6||
+        placed.some(box=>Math.abs(box.y-y)<44&&Math.abs(box.x-x)<width+8))continue;
+      if(order.some(j=>{
+        const q=P[j];if(q.distant)return false;
+        const r=nodeRadius(j)*1.7+5;
+        return q.x+r>x&&q.x-r<x+width&&q.y+r>y&&q.y-r<y+38;
+      }))continue;
+      if(input)incoming=true;else outgoing=true;
+      placed.push({x,y});
+      const end=side===1?x:x+width;
+      ctx.strokeStyle=C.active;ctx.lineWidth=1;ctx.globalAlpha=.8;
+      ctx.beginPath();ctx.moveTo(p.x,p.y+Math.sign(offset)*nodeRadius(i));
+      ctx.lineTo(p.x+side*22,y+19);ctx.lineTo(end,y+19);ctx.stroke();
+      ctx.globalAlpha=.94;ctx.fillStyle=rgbCss(RGB.bg);ctx.fillRect(x,y,width,38);
+      ctx.globalAlpha=1;ctx.fillStyle=C.active;ctx.fillRect(end-1,y,2,38);
+      ctx.font='bold 10px Menlo,monospace';ctx.fillText(label,x+9,y+10);
+      ctx.fillStyle=rgbCss(RGB.ink);ctx.font='12px Menlo,monospace';
+      const title=DATA.nodes[i].t,limit=Math.floor((width-18)/ctx.measureText('M').width);
+      ctx.fillText(title.length>limit?title.slice(0,limit-1)+'…':title,x+9,y+26,width-18);
+      break place;
+    }
+  }
+  ctx.restore();
+}
 function draw(){
   bgctx.clearRect(0,0,W,H);nodeCtx.clearRect(0,0,W,H);ctx=bgctx;
   const bounds=canvasInteractionBounds();
@@ -437,6 +542,7 @@ function draw(){
     context.save();context.beginPath();context.rect(bounds.left,bounds.top,
       Math.max(0,bounds.right-bounds.left),Math.max(0,bounds.bottom-bounds.top));context.clip();
   }
+  const distantLayer=depthOfField(bounds);
   drawCapabilityRegions(bounds);
   const activeWave=reducedMotion?.5:.5+.5*Math.sin(performance.now()/300);
   const pulse=reducedMotion?.78:.55+.45*activeWave;
@@ -458,6 +564,7 @@ function draw(){
     ctx.strokeStyle = lit ? C.shipped : C.active;
     const searchEdgeDim=searchTerms.length>0&&!searchMatches[a]&&!searchMatches[b]&&!(chain&&lit);
     ctx.globalAlpha = (lit ? .9 : (activeCount===2?.62:.27))*(searchEdgeDim?.16:1)*Math.min(clusterTier(DATA.nodes[a].c),clusterTier(DATA.nodes[b].c));
+    if(P[a].distant||P[b].distant)ctx.globalAlpha*=.22;
     ctx.beginPath(); ctx.moveTo(P[a].x,P[a].y); ctx.lineTo(P[b].x,P[b].y); ctx.stroke();
   }
   // Nonblocking relations remain dashed, including their active endpoint context.
@@ -470,6 +577,7 @@ function draw(){
     ctx.lineWidth=lit?1.5:(activeCount===2?2:1);
     const searchEdgeDim=searchTerms.length>0&&!searchMatches[a]&&!searchMatches[b];
     ctx.strokeStyle = C.active; ctx.globalAlpha = (lit?.75:(activeCount===2?.55:.22))*(searchEdgeDim?.16:1)*Math.min(clusterTier(DATA.nodes[a].c),clusterTier(DATA.nodes[b].c));
+    if(P[a].distant||P[b].distant)ctx.globalAlpha*=.22;
     ctx.beginPath(); ctx.moveTo(P[a].x,P[a].y); ctx.lineTo(P[b].x,P[b].y); ctx.stroke();
   }
   // Straight agent trails connect only explicit chronological checkpoints.
@@ -534,6 +642,7 @@ function draw(){
   // pointer-transparent backdrop makes that architectural fact inspectable,
   // instead of relying on every future hit-test author to remember it.
   for(const i of order){
+    if(P[i].distant)continue;
     const p=P[i],n=DATA.nodes[i],rr=nodeRadius(i);
     const searchDim=searchTerms.length>0&&!searchMatches[i]&&!inDependencyFocus(i);
     const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||focusBackground(i);
@@ -563,6 +672,7 @@ function draw(){
   ctx=nodeCtx;
   for (let position=0;position<order.length;position++){
     const i=order[position],p=P[i];
+    ctx=p.distant&&distantLayer?distantLayer:nodeCtx;
     const n = DATA.nodes[i];
     const searchDim = searchTerms.length>0 && !searchMatches[i] && !inDependencyFocus(i);
     const dim = (sel>=0 && !selSet.has(i)) || searchDim || outsideCluster(n) || focusBackground(i);
@@ -692,6 +802,7 @@ function draw(){
   // Pulses and offset badges made the signal look like a neighboring Story;
   // letting ordinary nodes paint over the X made its advertised target lie.
   for(const i of order){
+    ctx=P[i].distant&&distantLayer?distantLayer:nodeCtx;
     const p=P[i],rr=nodeRadius(i),unresolved=ownerQuestions(i);
     const searchDim=searchTerms.length>0&&!searchMatches[i]&&!inDependencyFocus(i);
     const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||focusBackground(i);
@@ -700,7 +811,10 @@ function draw(){
     xPath(p.x,p.y,Math.max(4,rr*.72));ctx.stroke();
     if(unresolved.length>1){ctx.fillStyle=C.owner;ctx.font=`${Math.max(6,rr*.52)}px ui-monospace,monospace`;ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(String(unresolved.length),p.x+rr*.82,p.y);}
   }
-  ctx.globalAlpha = 1;ctx=nodeCtx;
+  ctx=nodeCtx;ctx.globalAlpha=1;
+  if(distantLayer)compositeDepth(bounds);
+  drawNodePath();
+  if(zoomReturn)drawLinkLabels(zoomReturn.bounds,order);
   for(const context of [bgctx,nodeCtx])context.restore();
 }
 const snapCam = reducedMotion;
@@ -726,13 +840,13 @@ const cameraSettling=()=>Math.abs(vx)+Math.abs(vy)>1e-5
   ||Math.abs(clusterSpreadTarget-clusterSpread)>1e-3
   ||Math.abs(ct.x-cc.x)+Math.abs(ct.y-cc.y)+Math.abs(ct.z-cc.z)>1e-3;
 function frame(now=performance.now()){
-  const idle=!pointerDown&&!cameraSettling()&&now-lastInteractionAt>IDLE_AFTER_MS;
+  const idle=!pointerDown&&!nodeFlight&&!cameraSettling()&&now-lastInteractionAt>IDLE_AFTER_MS;
   if(idle&&now-lastPaintAt<IDLE_FRAME_MS){requestAnimationFrame(frame);return;}
   lastPaintAt=now;
   ry+=vy; rx+=vx; vx*=.9; vy*=.9;
   const e = snapCam ? 1 : .07; // ease the camera centre toward the visible centroid
   cc.x += (ct.x-cc.x)*e; cc.y += (ct.y-cc.y)*e; cc.z += (ct.z-cc.z)*e;
-  stepClusterSpread();
+  stepClusterSpread();stepNodeFlight(now);
   project(); if(pointerActive&&!orbiting)updatePointerAt(pointerX,pointerY); draw(); requestAnimationFrame(frame); }
 // ---- input ----
 let pointerDown=false, orbiting=false, downTarget=-1, lx=0, ly=0, downX=0, downY=0,
@@ -887,6 +1001,78 @@ function cancelCanvasPress(e){
   pointerDown=false;orbiting=false;downTarget=-1;downHistoryTarget=null;cv.classList.remove('drag');
   releasePointer(e);
 }
+// The first release opens the dossier immediately. Preserve that pick across
+// camera motion and the panel appearing under the pointer between clicks.
+let lastNodePick=null,nodeFlight=null,zoomReturn=null;
+function rememberNodePick(i,e){
+  lastNodePick={i,x:e.clientX,y:e.clientY,covered:e.clientX>=dossier.getBoundingClientRect().left};
+}
+function repeatsPick(e){
+  return lastNodePick&&lastNodePick.i===sel&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&
+    Math.hypot(e.clientX-lastNodePick.x,e.clientY-lastNodePick.y)<=orbitThreshold;
+}
+// A native second click can land on a control the first click just revealed.
+// Consume only that exact gesture, without disabling the panel or using a timer.
+dossier.addEventListener('click',e=>{
+  const zoomAgain=e.detail===2&&lastNodePick?.covered&&repeatsPick(e);
+  lastNodePick=null;
+  if(!zoomAgain)return;
+  e.preventDefault();e.stopImmediatePropagation();zoomPickedNode(sel);
+},true);
+addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!e.defaultPrevented&&zoomReturn&&!dossier.classList.contains('open')){
+    e.preventDefault();dismissDossier();
+  }
+});
+cv.addEventListener('mousedown',e=>{
+  if(e.detail===2&&e.button===0&&repeatsPick(e)){
+    downTarget=sel;downHistoryTarget=null;
+  }
+});
+function zoomPickedNode(i){
+  if(i!==sel||i<0)return;
+  const bounds=hullLabelBounds();
+  // A compact dossier occupies the entire map. Give the gesture the canvas
+  // while retaining the selected story, so Escape still restores the view.
+  if(bounds.right<=bounds.left&&W<=760){
+    dossier.classList.remove('open');dossier.setAttribute('aria-hidden','true');
+    document.documentElement.classList.remove('dossier-open');
+    Object.assign(bounds,hullLabelBounds());
+    cv.focus();
+  }
+  const top=document.getElementById('top')?.getBoundingClientRect?.().bottom;
+  if(top>bounds.top&&top<bounds.bottom)bounds.top=top;
+  if(bounds.right<=bounds.left)return;
+  if(!zoomReturn)zoomReturn={zoom,panX,panY,ct:{...ct},cluster:clusterFocus};
+  zoomReturn.bounds=bounds;
+  const start={zoom,panX,panY,cc:{...cc}};
+  const target=Math.min(8,Math.max(DATA.nodes[i].group?3.8:2.6,zoom*1.7));
+  const point=spreadPos(DATA.nodes[i]);
+  ct={x:point.x,y:point.y,z:point.z};
+  nodeFlight={i,start,target,at:performance.now(),
+    x:(bounds.left+bounds.right)/2-(W/2+40),y:(bounds.top+bounds.bottom)/2-H/2};
+  clearPointerState();stepNodeFlight(nodeFlight.at);
+}
+function stepNodeFlight(now){
+  if(!nodeFlight)return;
+  const {i,start,target,at,x,y}=nodeFlight;
+  if(sel!==i||zoomReturn.cluster!==clusterFocus){nodeFlight=null;return;}
+  const t=reducedMotion?1:Math.min(1,Math.max(0,(now-at)/330)),ease=1-(1-t)**3;
+  const lerp=(a,b)=>a+(b-a)*ease,point=spreadPos(DATA.nodes[i]);
+  zoom=lerp(start.zoom,target);panX=lerp(start.panX,x);panY=lerp(start.panY,y);
+  for(const axis of ['x','y','z']){
+    ct[axis]=point[axis];cc[axis]=lerp(start.cc[axis],point[axis]);
+  }
+  if(t===1)nodeFlight=null;
+}
+function leaveNodeZoom(){
+  lastNodePick=null;nodeFlight=null;
+  if(zoomReturn&&zoomReturn.cluster===clusterFocus){
+    ({zoom,panX,panY,ct}=zoomReturn);
+    if(reducedMotion)cc={...ct};
+  }
+  zoomReturn=null;
+}
 cv.addEventListener('pointerdown',e=>{
   // Only a primary press opens a story or orbits; others belong to the menu.
   if(e.button>0)return;
@@ -920,6 +1106,7 @@ cv.addEventListener('pointermove',e=>{
 cv.addEventListener('pointerleave',()=>{if(!pointerDown){clearPointerState();document.getElementById('tip').style.display='none';}});
 cv.addEventListener('pointerup',e=>{
   if(!pointerDown)return;
+  lastNodePick=null;
   const wasOrbiting=orbiting;
   pointerDown=false;orbiting=false;cv.classList.remove('drag');
   releasePointer(e);
@@ -934,7 +1121,7 @@ cv.addEventListener('pointerup',e=>{
     // press between pointer-down and pointer-up.
     if(downHistoryTarget){
       historyQueueClick(downHistoryTarget,e.clientX,e.clientY);downHistoryTarget=null;
-    }else if(target>=0)openNode(target);
+    }else if(target>=0){if(openNode(target))rememberNodePick(target,e);}
     else if(typeof hitSessionHistory==='function'){
       const segment=hitSessionHistory(e.clientX,e.clientY);
       if(segment)historyQueueClick(segment,e.clientX,e.clientY);
@@ -950,14 +1137,26 @@ cv.addEventListener('pointercancel',e=>{
   cancelCanvasPress(e);clearPointerState();
 });
 cv.addEventListener('dblclick',e=>{
-  updatePointerState(e.clientX,e.clientY);
-  if(typeof historyDoubleClick==='function'&&historyDoubleClick(e.clientX,e.clientY,hover)){
-    e.preventDefault();
+  if(e.ctrlKey||e.metaKey||e.shiftKey||e.button>0)return;
+  if(repeatsPick(e)){
+    e.preventDefault();zoomPickedNode(sel);return;
   }
+  updatePointerState(e.clientX,e.clientY);
+  if(typeof historyDoubleClick==='function'&&historyDoubleClick(e.clientX,e.clientY,hover))e.preventDefault();
 });
 cv.addEventListener('wheel',e=>{ e.preventDefault();
+  nodeFlight=null;
   if (e.ctrlKey){ // trackpad pinch arrives as ctrl+wheel
-    zoom = Math.min(clusterFocus?8:3.4, Math.max(.45, zoom * (e.deltaY<0?1.06:.94)));
+    if(sel<0&&!clusterFocus&&(wheelCluster==null||zoom<1.55)){
+      let nearest=hover,best=Infinity;
+      if(nearest<0)for(let i=0;i<P.length;i++){
+        const p=P[i];if(!p.on)continue;
+        const distance=(p.x-e.clientX)**2+(p.y-e.clientY)**2;
+        if(distance<best){best=distance;nearest=i;}
+      }
+      wheelCluster=DATA.nodes[nearest]?.c;
+    }
+    zoom = Math.min(clusterFocus||zoomReturn?8:3.4, Math.max(.45, zoom * (e.deltaY<0?1.06:.94)));
   } else if (e.metaKey){ // Command + two-finger scroll pans in screen space
     panX -= e.deltaX; panY -= e.deltaY;
   } else { // two-finger scroll orbits

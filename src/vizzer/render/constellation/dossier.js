@@ -120,7 +120,7 @@ addEventListener('resize',()=>{
 });
 function dismissDossier({focusCanvas=true}={}){
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
-  sel=-1;clearDependencyFocus({restoreCamera:true});
+  leaveNodeZoom();sel=-1;clearDependencyFocus({restoreCamera:true});
   if(typeof clearRailContext==='function')clearRailContext();
   // A closed panel has no counted question: reopening starts at the top.
   leaveOwnerQuestions();
@@ -226,6 +226,7 @@ function openNode(i,{inPlace=false}={}){
   activePlanningArea=null;areaRequest++;
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
   if(!Number.isInteger(i)||i<0||i>=DATA.nodes.length)return;
+  if(sel!==i)leaveNodeZoom();
   if(dependencyFocus&&dependencyFocus.root!==i)clearDependencyFocus({restoreCamera:true});
   const previousScroll=inPlace&&sel===i?dbody.scrollTop:0;
   const previousScrollExtent=inPlace&&sel===i?(dbody.scrollHeight||0):0;
@@ -313,7 +314,7 @@ function openNode(i,{inPlace=false}={}){
     dbody.innerHTML=storyFullBodyMarkup(n)+storyDeepLinkMarkup(n)
       +(n.h?`<a class="story" href="${esc(n.h)}" target="_blank" rel="noopener">Open source document</a>`:'');
   }
-  dbody.innerHTML=nodeFlowMarkup(i)+dbody.innerHTML;
+  dbody.innerHTML=nodeInsightMarkup(i)+dbody.innerHTML;
   dossierFooter.innerHTML=n.role==='reference'?'':storyActions;
   if(SERVED&&n.id?.startsWith('story:')){
     const edit=document.createElement('button');edit.type='button';edit.className='story';edit.dataset.editStory=n.id;edit.textContent='Edit story';edit.onclick=()=>openStoryEditor(n);
@@ -326,6 +327,7 @@ function openNode(i,{inPlace=false}={}){
     dossierFooter.querySelector('[data-chat-primary]')?.click();
   }));
 
+  bindNodeInsights();
   dbody.querySelectorAll('#deps button').forEach(b=> b.onclick = ()=> openNode(+b.dataset.j));
   dbody.querySelectorAll('[data-open-item]').forEach(b=> b.onclick = async ()=>{
     b.disabled = true;

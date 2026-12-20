@@ -232,3 +232,41 @@ forced.matches=true;forced.change();assert.equal(timer,null);
 """
     subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
                    text=True, check=True, timeout=5)
+
+
+def test_node_insights_distinguish_final_input_shared_work_cycles_and_peers():
+    source = (ROOT / 'fui.js').read_text()
+    script = """
+const assert = require('node:assert/strict');
+const DATA={nodes:['Focus','Unfinished <unsafe>','Done','Multiple','Only','Diamond',
+  'Isolated','Question','Soft relation'].map((t,i)=>({t,g:i===2?'shipped':'active',
+    c:i===4?'remote':'local', group:i>=6?'others':'here'}))};
+const nbr=DATA.nodes.map(()=>({up:[],dn:[]}));
+for(const [a,b] of [[1,0],[2,0],[0,3],[1,3],[0,4],[2,4],[3,5],[4,5],[5,0]]){
+  nbr[a].dn.push(b);nbr[b].up.push(a);
+}
+const visible=n=>n.c==='local',capabilityTitle=c=>c,ownerQuestions=i=>i===7?[{}]:[];
+const freshWork=w=>w.active;
+const esc=s=>String(s).replace(/</g,'&lt;').replace(/>/g,'&gt;');
+""" + source + """
+const original=JSON.stringify(DATA);
+const markup=nodeInsightMarkup(0);
+assert(markup.includes('Prerequisites shipped · 1 / 3'));
+assert.match(markup,/Unfinished &lt;unsafe&gt;/);
+assert.match(markup,/data-route="0,4"[^]*?Last open prerequisite[^]*?remote · Outside filters/);
+assert.match(markup,/data-route="0,3"[^]*?1 other open input/);
+assert.equal((markup.match(/Last open prerequisite/g)||[]).length,1);
+assert.equal((markup.match(/data-route="0,3,5"/g)||[]).length,1);
+assert.match(markup,/1 indirect unshipped dependent/);
+assert(!markup.includes('Soft relation')&&!markup.includes('<unsafe>'));
+assert.equal(JSON.stringify(DATA),original);
+DATA.nodes[0].g='shipped';
+assert(!nodeInsightMarkup(0).includes('Last open prerequisite'));
+const peers=nodeInsightMarkup(6);
+assert.match(peers,/this group/);
+assert.match(peers,/Question/);
+assert(!peers.includes('prerequisite')&&!peers.includes('Soft relation'));
+DATA.nodes[6].group=null;
+assert.equal(nodeInsightMarkup(6),'');
+"""
+    subprocess.run([shutil.which('node'), '-e', script], check=True, timeout=5)

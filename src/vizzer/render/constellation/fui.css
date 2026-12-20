@@ -11,12 +11,12 @@
 :root[data-theme="rez"]{--fui-mode:rez;--fui-grid:color-mix(in srgb,var(--active) 8%,transparent)}
 :root[data-theme="cyper"] body{
   font-family:var(--font-mono);font-weight:500;
-  text-shadow:.35px 0 color-mix(in srgb,currentColor 27%,transparent),0 0 2px var(--fui-glow);
+  text-shadow:none;
 }
 :root[data-theme="cyper"] :is(button,input,select,textarea,summary,#title,#meterlab,.capcount,.caplabel small,.viewhead h1,.railhead){
   font-family:var(--font-mono);
 }
-:root:is([data-theme="cyper"],[data-theme="rez"]) :is(#title b,.viewhead h1,.railhead){
+:root[data-theme="rez"] :is(#title b,.viewhead h1,.railhead){
   text-shadow:0 0 5px var(--fui-glow);
 }
 :root[data-theme="cyper"] #title b{font-weight:700}
@@ -25,7 +25,8 @@
 /* A fine phosphor raster, without a filter or animated full-screen pass. */
 :root[data-theme="cyper"] body::after{
   content:"";position:fixed;inset:0;z-index:100;pointer-events:none;
-  background:repeating-linear-gradient(0deg,#00000005 0 1px,transparent 1px 3px);
+  /* A lit phosphor row followed by a dark gap. Integer stops keep type crisp. */
+  background:repeating-linear-gradient(to bottom,#59ff9410 0 1px,transparent 1px 3px,#0003 3px 4px);
 }
 :root:is([data-theme="cyper"],[data-theme="rez"]) #top{
   background:linear-gradient(180deg,var(--bg) 58%,var(--bg2));
@@ -161,3 +162,25 @@
 @media(forced-colors:active){
   :root[data-theme="cyper"] body::after,#fui-field{display:none!important}
 }
+
+/* A vertical hard-edge diagram, with one branch per actual story. */
+.node-path{font:12px/1.4 var(--font-mono);margin:0 0 14px;min-width:0;color:var(--ink)}
+.node-path .path-label{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--mut);padding:5px 0}
+.node-path .path-label::after{content:"";height:1px;flex:1;background:var(--line);opacity:.55}
+.node-path .path-root{display:flex;gap:10px;align-items:center;background:var(--bg);color:var(--active);padding:7px 5px;font-weight:700}
+.path-root::before{content:"";width:8px;height:8px;flex:none;background:currentColor;transform:rotate(45deg)}
+.node-path .path-item{position:relative;display:block;width:100%;font:inherit;border:0;border-radius:0;background:none;text-align:left;cursor:pointer;color:var(--ink);padding:5px 6px 5px 25px;overflow-wrap:anywhere}
+.node-path .path-item:is(:hover,:focus-visible),.node-path summary:hover{background:color-mix(in srgb,var(--active) 11%,transparent);color:var(--active)}
+.node-path .path-item:focus-visible{outline:1px solid var(--active);outline-offset:-1px}
+.node-path .path-item::before{content:"";position:absolute;left:9px;top:12px;width:10px;height:1px;background:var(--line)}
+.path-branch{position:relative}
+.path-branch::before{content:"";position:absolute;left:9px;top:0;bottom:0;width:1px;background:var(--line)}
+.path-branch.incoming::before{top:12px}
+.path-branch.outgoing>.path-item:last-child::after{content:"";position:absolute;left:9px;top:13px;bottom:0;width:1px;background:var(--panel)}
+.node-path .path-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.node-path .path-fact{display:block;color:var(--mut);font-size:11px;margin-top:2px}
+.path-fact em{color:var(--active);font-style:normal;font-weight:600}
+.node-path summary{padding:5px 4px 5px 24px;color:var(--accent);cursor:pointer;font-size:11px}
+.node-path .path-overflow{max-height:220px;overflow:auto}
+.node-path .path-questions{color:var(--owner-override)}
+.node-path .path-note{margin-top:6px;font-size:11px;overflow-wrap:anywhere}
