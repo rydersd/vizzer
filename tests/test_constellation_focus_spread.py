@@ -161,10 +161,30 @@ const result=ev(`(()=>{
   const centered=Math.abs(p.x-(b.left+b.right)/2)<.1&&Math.abs(p.y-(b.top+b.bottom)/2)<.1;
   const zoomed=zoom>before&&sel===target;
   P[remote].on=true;P[peer].on=true;
-  const layer=depthOfField(b);
-  const depth=Boolean(layer)&&!P[target].distant&&!P[peer].distant&&P[remote].distant;
-  nodePathPreview=[remote,target];depthOfField(b);
+  C.fuiMode='cyper';
+  const distant=depthOfField();
+  const depth=distant&&!P[target].distant&&!P[peer].distant&&P[remote].distant;
+  nodePathPreview=[remote,target];depthOfField();
   const preview=!P[remote].distant;
+  const closeScale=zoom;
+  click(peer,1);project();
+  const transfer=sel===peer&&zoom===closeScale&&Math.abs(P[peer].x-(b.left+b.right)/2)<.1;
+  P[remote].sceneX=P[peer].sceneX;P[remote].sceneY=P[peer].sceneY;P[remote].d=P[peer].d;
+  const near=apertureRadius(remote);P[remote].d+=250;
+  const far=apertureRadius(remote);P[remote].d-=500;
+  const behind=apertureRadius(remote);
+  P[remote].d=P[peer].d;P[remote].sceneX+=250;
+  const lateral=apertureRadius(remote);
+  cyperDepth=.3;const softer=apertureRadius(remote);
+  cyperDepth=0;const off=!depthOfField()&&P.every(p=>!p.distant);
+  cyperDepth=.65;C.fuiMode='rez';const rez=!depthOfField()&&P.every(p=>!p.distant);
+  C.fuiMode='cyper';depthOfField();
+  const spot={x:131,y:79};
+  lightGrid.fill(0);localLight(spot,true);
+  const isolated=localLight(spot);
+  localLight({x:132,y:78},true);
+  const optics=far>lateral&&lateral>near&&Math.abs(far-behind)<1e-6&&softer<lateral
+    &&off&&rez&&isolated<1e-6&&localLight(spot)>.4;
   dismissDossier();
   const restored=zoom===before;
   event.clientX=1010;
@@ -173,7 +193,7 @@ const result=ev(`(()=>{
   let stopped=false,prevented=false;
   dossier.dispatch('mousedown',{...event,detail:2,preventDefault(){prevented=true;}});
   dossier.dispatch('click',{...event,detail:2,stopImmediatePropagation(){stopped=true;}});
-  return {single,zoomed,centered,depth,preview,restored,covered:prevented&&stopped&&sel===target&&zoom>before};
+  return {single,zoomed,centered,depth,preview,transfer,optics,restored,covered:prevented&&stopped&&sel===target&&zoom>before};
 })()`);
 process.stdout.write(JSON.stringify(result));
 """
@@ -181,4 +201,5 @@ process.stdout.write(JSON.stringify(result));
                          text=True, capture_output=True, timeout=10)
     assert run.returncode == 0, run.stderr
     assert json.loads(run.stdout) == dict(single=True, zoomed=True, centered=True,
-                                         depth=True, preview=True, restored=True, covered=True)
+                                         depth=True, preview=True, transfer=True, optics=True,
+                                         restored=True, covered=True)

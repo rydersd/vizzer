@@ -101,7 +101,7 @@ function project(){
     const x1 = nx*cy + nz*sy, z1 = -nx*sy + nz*cy;
     const y2 = ny*cx - z1*sx, z2 = ny*sx + z1*cx;
     const w = F/(F+z2+520);
-    const p = P[i]; p.x = cxp + x1*w*zoom; p.y = cyp + y2*w*zoom; p.d = z2;
+    const p = P[i]; p.x = cxp + x1*w*zoom; p.y = cyp + y2*w*zoom; p.d = z2; p.sceneX=x1; p.sceneY=y2;
     p.s = Math.max(1.6, 4.6*w*zoom);
     // Never advertise a canvas target underneath interactive HTML chrome. A
     // visible-but-unclickable node is worse than a clipped node: it lies.
@@ -431,52 +431,99 @@ function drawCapabilityRegions(){
   }
   ctx.globalAlpha=1;
 }
-// Paint distant glyphs through the same renderer into a small depth layer.
-// The blur runs at 1/25 pixel count (1/100 on Retina), once per painted
-// frame, regardless of how many icons there are. No per-node filters.
-let depthLayer=null,depthBlur=null,depthCluster=null,wheelAnchor=-1;
-function depthOfField(bounds){
+// Cache the optical response of a point light. A feathered edge with a
+// faint lip keeps overlapping distant points legible at different depths.
+const apertureCache=new Map();
+const depthControl=document.getElementById('cyper-depth'),depthKey='vizzer:cyper-depth';
+let cyperDepth=.65;
+if(depthControl){
+  const readDepth=()=>{
+    cyperDepth=Number(depthControl.value)/100;
+    const label=cyperDepth?depthControl.value+'%':'Off';
+    document.getElementById('cyper-depth-value').value=label;
+    depthControl.setAttribute('aria-valuetext',label);
+  };
+  try{
+    const saved=localStorage.getItem(depthKey);
+    if(saved!=null&&/^(?:100|[0-9]{1,2})$/.test(saved))depthControl.value=saved;
+  }catch(_){}
+  readDepth();
+  depthControl.addEventListener('input',()=>{readDepth();markInteraction();});
+  depthControl.addEventListener('change',()=>{try{localStorage.setItem(depthKey,depthControl.value);}catch(_){}});
+}
+let depthCluster=null,wheelAnchor=-1;
+function apertureSprite(rgb){
+  const key=rgb.join(',');
+  if(apertureCache.has(key))return apertureCache.get(key);
+  const disk=document.createElement('canvas');disk.width=disk.height=80;
+  const g=disk.getContext('2d'),light=g.createRadialGradient?.(40,40,0,40,40,40);
+  if(!light)return null;
+  for(const [r,alpha] of [[0,.82],[.24,.56],[.49,.45],[.57,.52],[.64,.3],[.76,.08],[1,0]])
+    light.addColorStop(r,'rgba('+key+','+alpha+')');
+  g.fillStyle=light;g.fillRect(0,0,80,80);
+  if(apertureCache.size>=64)apertureCache.clear();
+  apertureCache.set(key,disk);return disk;
+}
+function apertureRadius(i){
+  // Measure in scene units. A change in camera depth has twice the weight
+  // of a lateral move. Panning the view never changes the focus distance.
+  const anchor=sel>=0?sel:wheelAnchor,center=P[anchor];
+  const dx=P[i].sceneX-(center?.sceneX??0),dy=P[i].sceneY-(center?.sceneY??0);
+  const dz=P[i].d-(center?.d??0);
+  const distance=Math.sqrt(.25*(dx*dx+dy*dy)+dz*dz);
+  const falloff=distance/(distance+115);
+  return 2+cyperDepth*(2.5+16*falloff)*Math.min(2.3,Math.sqrt(zoom));
+}
+// Estimate overlapping light on a coarse grid. Splat and sample smoothly so
+// a dense group stays dim as the camera moves across a cell boundary.
+const lightCell=22;
+let lightGrid=new Float32Array(0),lightStride=0;
+function localLight(p,add=false){
+  const x=p.x/lightCell,y=p.y/lightCell,ix=Math.floor(x),iy=Math.floor(y);
+  const k=iy*lightStride+ix,j=k+lightStride,u=x-ix,v=y-iy;
+  const a=(1-u)*(1-v),b=u*(1-v),c=(1-u)*v,d=u*v;
+  if(add){
+    lightGrid[k]+=a;lightGrid[k+1]+=b;lightGrid[j]+=c;lightGrid[j+1]+=d;
+    return;
+  }
+  // Subtract this point's own contribution so a single light never flickers.
+  return Math.max(0,a*(lightGrid[k]-a)+b*(lightGrid[k+1]-b)+c*(lightGrid[j]-c)+d*(lightGrid[j+1]-d));
+}
+function depthOfField(){
   // Start on selection, then deepen on zoom. For a pinch with no selection,
   // use the item at the gesture instead of comparing empty cluster names.
   const anchor=sel>=0?sel:wheelAnchor,story=DATA.nodes[anchor];
   const active=sel>=0||zoom>1.08&&wheelAnchor>=0;
-  depthCluster=dependencyFocus?null:clusterFocus??(active?story?.c:null);
+  depthCluster=C.fuiMode!=='cyper'||!cyperDepth||dependencyFocus?null:clusterFocus??(active?story?.c:null);
+  if(depthCluster==null){
+    for(const p of P)p.distant=false;
+    return false;
+  }
   const preview=sel>=0?nodePathPreview:null;
-  const focus=clusterFocus===null&&depthCluster!=null?story:null;
+  const focus=clusterFocus===null?story:null;
   const neighbors=focus&&!focus.group&&!focus.c?new Set([...nbr[anchor].up,...nbr[anchor].dn]):null;
+  lightStride=Math.ceil(W/lightCell)+2;
+  const size=lightStride*(Math.ceil(H/lightCell)+2);
+  if(lightGrid.length<size)lightGrid=new Float32Array(size);
+  else lightGrid.fill(0,0,size);
   let distant=false;
   for(let i=0;i<P.length;i++){
     const p=P[i];
     const outside=neighbors?!neighbors.has(i):focus?.group?DATA.nodes[i].group!==focus.group:DATA.nodes[i].c!==depthCluster;
-    p.distant=depthCluster!=null&&p.on&&outside&&i!==anchor&&i!==hover&&!preview?.includes(i);
+    p.distant=p.on&&outside&&i!==anchor&&i!==hover&&!preview?.includes(i);
+    if(p.distant)localLight(p,true);
     distant||=p.distant;
   }
-  if(!distant||typeof nodeCtx.drawImage!=='function')return null;
-  const width=Math.ceil((bounds.right-bounds.left)/5),height=Math.ceil((bounds.bottom-bounds.top)/5);
-  if(width<=0||height<=0)return null;
-  // Reuse the same two backing stores across zoom, orbit and pan.
-  depthLayer??=document.createElement('canvas');
-  depthBlur??=document.createElement('canvas');
-  if(depthLayer.width!==width||depthLayer.height!==height){
-    for(const layer of [depthLayer,depthBlur]){
-      layer.width=width;layer.height=height;
-    }
-  }
-  const small=depthLayer.getContext('2d');
-  small.setTransform(.2,0,0,.2,-bounds.left/5,-bounds.top/5);
-  small.clearRect(bounds.left,bounds.top,width*5,height*5);
-  return small;
+  return distant;
 }
-function compositeDepth(bounds){
-  const soft=depthBlur.getContext('2d');
-  soft.clearRect(0,0,depthBlur.width,depthBlur.height);
-  // Bilinear magnification also softens the layer on older Safari.
-  const strong=clusterFocus!=null||zoom>1.15;
-  soft.filter=strong?'blur(1.55px)':'blur(.7px)';
-  soft.drawImage(depthLayer,0,0);
-  nodeCtx.save();nodeCtx.globalAlpha=strong ? .48 : .6;nodeCtx.globalCompositeOperation='destination-over';
-  nodeCtx.drawImage(depthBlur,bounds.left,bounds.top,depthBlur.width*5,depthBlur.height*5);
-  nodeCtx.restore();
+function paintDefocused(i){
+  const p=P[i],rgb=nodeColor(DATA.nodes[i]),disk=apertureSprite(rgb);
+  if(!disk)return;
+  const r=apertureRadius(i),exposure=1/Math.sqrt(1+.7*localLight(p));
+  // Cap luminance in dense regions. Broad discs spread the same light
+  // over more pixels and should be quieter than small glints.
+  ctx.globalAlpha=exposure*Math.min(.34,3.5/r)*(searchTerms.length&&!searchMatches[i] ? .32 : 1);
+  ctx.drawImage(disk,p.x-r,p.y-r,r*2,r*2);
 }
 // Reading a row temporarily brings the corresponding route into focus.
 // Arrows follow the stored edge direction, including for upstream rows.
@@ -567,7 +614,7 @@ function draw(){
     context.save();context.beginPath();context.rect(bounds.left,bounds.top,
       Math.max(0,bounds.right-bounds.left),Math.max(0,bounds.bottom-bounds.top));context.clip();
   }
-  const distantLayer=depthOfField(bounds);
+  depthOfField();
   drawCapabilityRegions(bounds);
   const activeWave=reducedMotion?.5:.5+.5*Math.sin(performance.now()/300);
   const pulse=reducedMotion?.78:.55+.45*activeWave;
@@ -667,15 +714,7 @@ function draw(){
   // pointer-transparent backdrop makes that architectural fact inspectable,
   // instead of relying on every future hit-test author to remember it.
   for(const i of order){
-    if(P[i].distant){
-      // Thin wire glyphs disappear under a wide blur. Spread their light
-      // over a soft disc in the reduced layer before compositing.
-      if(distantLayer){
-        distantLayer.globalAlpha=.32;distantLayer.fillStyle=rgbCss(nodeColor(DATA.nodes[i]));
-        distantLayer.beginPath();distantLayer.arc(P[i].x,P[i].y,Math.max(7,nodeRadius(i)*1.2),0,7);distantLayer.fill();
-      }
-      continue;
-    }
+    if(P[i].distant){paintDefocused(i);continue;}
     const p=P[i],n=DATA.nodes[i],rr=nodeRadius(i);
     const searchDim=searchTerms.length>0&&!searchMatches[i]&&!inDependencyFocus(i);
     const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||focusBackground(i);
@@ -705,7 +744,7 @@ function draw(){
   ctx=nodeCtx;
   for (let position=0;position<order.length;position++){
     const i=order[position],p=P[i];
-    ctx=p.distant&&distantLayer?distantLayer:nodeCtx;
+    if(p.distant)continue;
     const n = DATA.nodes[i];
     const searchDim = searchTerms.length>0 && !searchMatches[i] && !inDependencyFocus(i);
     const dim = (sel>=0 && !selSet.has(i)) || searchDim || outsideCluster(n) || focusBackground(i);
@@ -835,7 +874,7 @@ function draw(){
   // Pulses and offset badges made the signal look like a neighboring Story;
   // letting ordinary nodes paint over the X made its advertised target lie.
   for(const i of order){
-    ctx=P[i].distant&&distantLayer?distantLayer:nodeCtx;
+    if(P[i].distant)continue;
     const p=P[i],rr=nodeRadius(i),unresolved=ownerQuestions(i);
     const searchDim=searchTerms.length>0&&!searchMatches[i]&&!inDependencyFocus(i);
     const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||focusBackground(i);
@@ -845,7 +884,6 @@ function draw(){
     if(unresolved.length>1){ctx.fillStyle=C.owner;ctx.font=`${Math.max(6,rr*.52)}px ui-monospace,monospace`;ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(String(unresolved.length),p.x+rr*.82,p.y);}
   }
   ctx=nodeCtx;ctx.globalAlpha=1;
-  if(distantLayer)compositeDepth(bounds);
   drawNodePath();
   for(const button of captionButtons)button.placed=false;
   if(zoomReturn&&dossier.classList.contains('open'))drawLinkLabels(zoomReturn.bounds,order);
@@ -1069,7 +1107,7 @@ cv.addEventListener('mousedown',e=>{
     downTarget=sel;downHistoryTarget=null;
   }
 });
-function zoomPickedNode(i){
+function zoomPickedNode(i,{magnify=true}={}){
   if(i!==sel||i<0)return;
   const bounds=hullLabelBounds();
   // A compact dossier occupies the entire map. Give the gesture the canvas
@@ -1086,7 +1124,9 @@ function zoomPickedNode(i){
   if(!zoomReturn)zoomReturn={zoom,panX,panY,ct:{...ct},cluster:clusterFocus};
   zoomReturn.bounds=bounds;
   const start={zoom,panX,panY,cc:{...cc}};
-  const target=Math.min(8,Math.max(DATA.nodes[i].group?3.8:2.6,zoom*1.7));
+  // Moving to another story hands off the pivot without backing out.
+  // If the first flight is still in progress, retain its destination scale.
+  const target=magnify?Math.min(8,Math.max(DATA.nodes[i].group?3.8:2.6,zoom*1.7)):(nodeFlight?.target??zoom);
   const point=spreadPos(DATA.nodes[i]);
   ct={x:point.x,y:point.y,z:point.z};
   nodeFlight={i,start,target,at:performance.now(),

@@ -218,3 +218,11 @@
   background-color:transparent;font-family:inherit;color:var(--accent)}
 .node-path button[data-display].path-root{background-color:var(--bg);color:var(--active)}
 .node-path button[data-display]:hover{background-color:color-mix(in srgb,var(--active) 12%,transparent)}
+
+#cyper-optics{display:none}
+:root[data-theme="cyper"] #cyper-optics{display:grid;gap:8px;padding:10px 0 12px;border-block:1px solid var(--line)}
+#cyper-optics label{display:flex;justify-content:space-between;align-items:center;font-weight:600}
+#cyper-depth{width:100%;accent-color:var(--active);cursor:pointer}
+#cyper-depth-value{color:var(--active);font-variant-numeric:tabular-nums}
+:root[data-theme="cyper"] #background-panel{max-height:calc(100dvh - 66px);overflow:auto}
+@media(min-width:1100px){:root[data-theme="cyper"] #background-open::after{content:" · DOF";color:var(--active)}}
