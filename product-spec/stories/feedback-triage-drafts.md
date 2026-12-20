@@ -1,6 +1,6 @@
 # Feedback triage drafts
 
-> Status: specced
+> Status: shipped
 > Deps: [feedback-capture](feedback-capture.md), [product-vision-file](product-vision-file.md)
 > Release: R2
 > Tags: product-loop, feedback, desktop-watcher
@@ -30,6 +30,21 @@ map counts ([Feedback on the map](feedback-map-counts.md)).
 
 ## Named tests
 
-- (planned) `tests/test_feedback_triage.py::test_new_item_untriaged_no_model_call`
-- (planned) `tests/test_feedback_triage.py::test_draft_verdict_marked_proposed_and_cites_clause`
-- (planned) `tests/test_feedback_triage.py::test_page_never_claims_agent_working`
+- `tests/test_feedback_triage.py::test_new_item_untriaged_no_model_call`
+- `tests/test_feedback_triage.py::test_draft_verdict_marked_proposed_and_cites_clause`
+- `tests/test_feedback_triage.py::test_page_never_claims_agent_working`
+- `tests/test_feedback_triage.py::test_draft_summary_is_neutral_not_copied_from_raw`
+- `tests/test_feedback_triage.py::test_drafts_merge_by_union`
+- `tests/test_feedback_triage.py::test_concurrent_drafts_and_adds_all_survive`
+
+## Validation — 2026-12-20
+
+All six pass; the first five were committed failing before the code existed,
+the sixth was added on reading it (draft writes did not take the ledger lock).
+The watcher reads `vizzer feedback queue [--by NAME]` (untriaged items with
+their raw text from the local cache, vision clause ids, capability ids, on
+stdout only) and writes `vizzer feedback draft --item --capability --verdict
+--clause --spec --reason --summary --by`. Drafts are appended to the ledger's
+`drafts` list; a summary copied from the raw text is refused. `feedback.html`
+shows each item's latest draft with a **Proposed** badge and says when a
+drafting agent was last seen (a local `watcher.json`), never that one is working.

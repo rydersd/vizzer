@@ -57,10 +57,23 @@ read-only App Store Connect key and has named which apps are live. Triage
 - `tests/test_feedback_capture.py::test_no_summary_text_from_raw_in_ledger`
 - `tests/test_feedback_capture.py::test_gh_timeout_is_a_reported_failure`
 - `tests/test_feedback_capture.py::test_refresh_survives_a_corrupt_feedback_ledger`
+- `tests/test_feedback_capture.py::test_cache_dir_with_tracked_files_is_refused`
+- `tests/test_feedback_capture.py::test_symlinked_cache_outside_project_is_refused`
+- `tests/test_feedback_capture.py::test_concurrent_manual_adds_all_survive`
+- `tests/test_feedback_capture.py::test_identical_manual_notes_are_distinct_items`
+- `tests/test_feedback_capture.py::test_issue_limit_reached_is_reported`
+- `tests/test_feedback_capture.py::test_cache_check_treats_path_literally_and_fails_closed`
+- `tests/test_feedback_capture.py::test_symlink_inside_cache_is_refused`
+- `tests/test_feedback_capture.py::test_manual_id_collision_is_retried`
+- `tests/test_feedback_capture.py::test_served_feedback_page_has_paste_box`
 
 ## Validation — 2026-12-20
 
-All eleven pass. The first nine were committed failing before the code
+Twenty pass. The paste box is on the served feedback page (`feedback.html`),
+added with [Feedback triage drafts](feedback-triage-drafts.md): it reads the
+manual sources and CSRF token from `GET /api/feedback` and saves through
+`POST /api/feedback`. The test checks the page markup and both routes; the
+in-browser submit is on the owner's test list. The first nine were committed failing before the code
 existed. The last two were added on reading the implementation: a hung `gh`
 escaped as an uncaught timeout, and a corrupt ledger would have stopped
 `refresh` instead of being reported. Sources are `[[feedback_source]]` tables
@@ -68,3 +81,9 @@ with `id`, `adapter` (`github_issues` or `manual`) and an optional `query`.
 Raw items are cached under `feedback.cache_dir` (default
 `vizzer/.feedback-cache`, which ignores itself); the ledger is at
 `feedback.ledger_path` (default `vizzer/feedback-ledger.json`).
+
+The PR #58 review (Codex sol) added the last five: a cache directory holding
+files git already tracks is refused; paths resolve symlinks and must stay in
+the project; ledger writes are locked; identical manual notes stay distinct
+items; reaching `gh`'s 1000-issue limit is reported, not treated as complete.
+Round two added the last three; see the [review record](../../docs/reviews/2026-12-20-pr58-feedback-capture-review.md).

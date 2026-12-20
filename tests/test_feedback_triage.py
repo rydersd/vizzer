@@ -215,3 +215,34 @@ def test_page_never_claims_agent_working(tmp_path, make_repo, capsys):
         assert claim not in lowered, claim
     # the sighting is local state, never written to a tracked file
     assert "desktop-watcher" not in (repo / "vizzer" / "feedback-ledger.json").read_text()
+
+
+def test_concurrent_drafts_and_adds_all_survive(tmp_path, make_repo):
+    """Every ledger write path holds the ledger lock."""
+    import threading
+    repo = _repo(tmp_path, make_repo)
+    cfg = Config.load(repo)
+    item = add_manual(cfg, repo, "notes", "Lag.", today="2026-12-20")["id"]
+    errors = []
+
+    def draft(n):
+        try:
+            add_draft(cfg, repo, item, capability="none", verdict="fits",
+                      clause="pillar:pen-feel", spec="new", reason=f"r{n}",
+                      summary=f"s{n}", by="watcher", today="2026-12-20")
+        except Exception as exc:  # pragma: no cover - reported below
+            errors.append(exc)
+
+    def add(n):
+        try:
+            add_manual(cfg, repo, "notes", f"note {n}", today="2026-12-20")
+        except Exception as exc:  # pragma: no cover - reported below
+            errors.append(exc)
+    threads = [threading.Thread(target=fn, args=(n,)) for n in range(10) for fn in (draft, add)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []
+    ledger = read_ledger(cfg, repo)
+    assert len(ledger["drafts"]) == 10 and len(ledger["entries"]) == 11
