@@ -3,11 +3,11 @@ const {pathToFileURL}=require('url');
 const {spawn}=require('child_process');
 
 (async()=>{
-const chrome=process.argv[2];
-if(!chrome)throw new Error('usage: browser_work_navigation_smoke.js <chrome>');
+const chrome=process.argv[2],page=process.argv[3];
+if(!chrome||!page)throw new Error('usage: browser_work_navigation_smoke.js <chrome> <rendered page>');
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'vizzer-work-navigation-'));
-const profile=path.join(root,'profile'),page=path.join(root,'constellation.html');
-fs.mkdirSync(profile);fs.writeFileSync(page,fs.readFileSync(0,'utf8'));
+const profile=path.join(root,'profile');
+fs.mkdirSync(profile);
 const url=pathToFileURL(page).href,delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const useProcessGroup=process.platform!=='win32';
 const signalBrowser=(child,signal)=>{
@@ -72,7 +72,12 @@ try{
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:value,code:value,windowsVirtualKeyCode:code,nativeVirtualKeyCode:code});
     await send('Input.dispatchKeyEvent',{type:'keyUp',key:value,code:value,windowsVirtualKeyCode:code,nativeVirtualKeyCode:code});};
   await send('Runtime.enable');await send('Page.enable');
-  await waitFor(()=>evaluate(`document.readyState==='complete'&&typeof workNavigationIndexes==='function'&&document.getElementById('boot').hidden`),'Vizzer boot');
+  try{
+    await waitFor(()=>evaluate(`document.readyState==='complete'&&typeof workNavigationIndexes==='function'&&document.getElementById('boot').hidden`),'Vizzer boot');
+  }catch(error){
+    const state=await evaluate(`({ready:document.readyState,boot:document.getElementById('boot')?.textContent})`);
+    throw new Error(error.message+' '+JSON.stringify(state));
+  }
   const ids=await evaluate(`Object.fromEntries(DATA.nodes.map((node,index)=>[node.id,index]))`);
   const selected=()=>evaluate(`DATA.nodes[sel].id`);
 

@@ -1074,19 +1074,22 @@ def test_constellation_work_keyboard_navigation_executes_recency_and_focus_contr
 
 
 def test_constellation_work_keyboard_navigation_physical_browser_smoke(tmp_path):
-    html = render_all(
+    outputs = render_all(
         _work_navigation_graph(), Config(data=DEFAULTS), tmp_path,
         only={"constellation"},
-    )["constellation.html"]
+    )
     chrome = next((candidate for candidate in (
         shutil.which("google-chrome"), shutil.which("chromium"),
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     ) if candidate and Path(candidate).is_file()), None)
     if chrome is None:
         pytest.skip("Chrome is required for physical work-navigation acceptance")
+    for name, contents in outputs.items():
+        (tmp_path / name).write_text(contents, encoding="utf-8")
     script = Path(__file__).with_name("browser_work_navigation_smoke.js")
     completed = subprocess.run(
-        [shutil.which("node") or "node", str(script), chrome], input=html,
+        [shutil.which("node") or "node", str(script), chrome,
+         str(tmp_path / "constellation.html")],
         text=True, capture_output=True, timeout=45,
     )
     assert completed.returncode == 0, completed.stderr

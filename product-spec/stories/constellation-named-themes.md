@@ -64,3 +64,10 @@ Focused tests:
 Owner check: select Cyper, hover a node with dependencies, open it and change
 to Rez. Compare the readout with the dossier's underlying hard edges. Observe
 one brief glitch in Cyper and enable reduced motion to suppress it.
+
+Validation note: the existing physical keyboard-navigation smoke had a
+timing-dependent boot timeout on main and four CI versions on the first theme
+candidate. Its fixture had copied only the HTML although the renderer also
+outputs the local editor assets. The corrected fixture writes the complete
+rendered output and opens that page, retaining the same keyboard assertions.
+The focused Chrome confirmation passed locally.
