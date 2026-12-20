@@ -5,20 +5,29 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 const defaultOutput = fileURLToPath(new URL("./dist", import.meta.url));
+const viewEntries = {
+  copy: fileURLToPath(new URL("./src/views/copy/entry.tsx", import.meta.url)),
+  vision: fileURLToPath(new URL("./src/views/vision/entry.tsx", import.meta.url)),
+};
+const requestedView = process.env.VIZZER_VIEW;
+
+if (requestedView !== undefined && !(requestedView in viewEntries)) {
+  throw new Error(`unknown Vizzer React view: ${requestedView}`);
+}
+
+const input = requestedView === undefined
+  ? viewEntries
+  : { [requestedView]: viewEntries[requestedView as keyof typeof viewEntries] };
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
     outDir: process.env.VIZZER_BUILD_OUT_DIR ?? defaultOutput,
-    emptyOutDir: true,
+    emptyOutDir: requestedView !== "vision",
     cssCodeSplit: true,
     sourcemap: false,
     rollupOptions: {
-      input: {
-        vision: fileURLToPath(
-          new URL("./src/views/vision/entry.tsx", import.meta.url),
-        ),
-      },
+      input,
       output: {
         entryFileNames: "[name].js",
         chunkFileNames: "chunks/[name].js",
