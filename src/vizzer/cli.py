@@ -968,6 +968,8 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                 self._send_json(500, {"error": "Could not access planning conversation"})
 
         def _feedback_post(self) -> None:
+            if not self._require_current_engine():
+                return
             if not self._same_origin():
                 self._send_json(403, {"error": "same-origin CSRF check failed"})
                 return
@@ -1316,6 +1318,8 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                 self._send_bytes(200, payload, "text/markdown; charset=utf-8")
                 return
             if not parsed.query and parsed.path == "/api/feedback":
+                if not self._require_current_engine():
+                    return
                 sources = [source["id"] for source in cfg.feedback_sources()
                            if source["adapter"] == "manual"] if cfg is not None else []
                 self._send_json(200, {"sources": sources, "csrfToken": csrf_token})

@@ -246,3 +246,87 @@ def test_concurrent_drafts_and_adds_all_survive(tmp_path, make_repo):
     assert errors == []
     ledger = read_ledger(cfg, repo)
     assert len(ledger["drafts"]) == 10 and len(ledger["entries"]) == 11
+
+
+def test_ledger_source_ids_cannot_reach_outside_the_cache(tmp_path, make_repo):
+    """Review PR #59: the tracked ledger is input; its ids cannot steer cache reads."""
+    from vizzer.feedback import ledger_path
+    repo = _repo(tmp_path, make_repo)
+    cfg = Config.load(repo)
+    (repo / "secrets.json").write_text(json.dumps({"text": "TOP SECRET"}))
+    ledger_path(cfg, repo).write_text(json.dumps({"schema": 1, "entries": [
+        {"id": "../..:secrets", "source": "../..", "sourceId": "secrets",
+         "captured": "2026-12-20"}]}))
+    with pytest.raises(ValueError):
+        triage_queue(cfg, repo)
+
+
+def test_copied_summary_check_ignores_punctuation(tmp_path, make_repo, capsys):
+    """Review PR #59: punctuation changes do not disguise copied raw text."""
+    repo = _repo(tmp_path, make_repo)
+    cfg = Config.load(repo)
+    item = add_manual(cfg, repo, "notes", "My name is Sam Doe and export failed.",
+                      today="2026-12-20")["id"]
+    assert main(_draft_args(repo, item, summary="My name is Sam Doe, and export failed!")) == 1
+    assert "copied" in capsys.readouterr().out
+
+
+def test_named_capability_needs_a_graph(tmp_path, make_repo, capsys):
+    """Review PR #59: without a graph a named capability cannot be checked, so it is refused."""
+    repo = _repo(tmp_path, make_repo)
+    cfg = Config.load(repo)
+    item = add_manual(cfg, repo, "notes", "Lag.", today="2026-12-20")["id"]
+    (repo / "vizzer" / "vizzer-graph.json").unlink()
+    assert main(_draft_args(repo, item, capability="capability:not-real")) == 1
+    assert "graph" in capsys.readouterr().out
+    assert main(_draft_args(repo, item, capability="none")) == 0
+
+
+def test_latest_draft_is_by_time_not_merge_order(tmp_path, make_repo):
+    """Review PR #59: after a union merge the newest draft is shown, whatever its side."""
+    repo = _repo(tmp_path, make_repo)
+    cfg = Config.load(repo)
+    item = add_manual(cfg, repo, "notes", "Lag.", today="2026-12-20")["id"]
+    base = read_ledger(cfg, repo)
+    newer = add_draft(cfg, repo, item, capability="none", verdict="fits",
+                      clause="pillar:pen-feel", spec="new", reason="newer",
+                      summary="Newer summary.", by="a", today="2026-12-20", write=False)
+    older = add_draft(cfg, repo, item, capability="none", verdict="outside",
+                      clause="non:photo", spec="new", reason="older",
+                      summary="Older summary.", by="b", today="2026-12-19", write=False)
+    merged = union_feedback_ledgers(json.dumps(dict(base, drafts=[newer])),
+                                    json.dumps(dict(base, drafts=[older])))
+    from vizzer.feedback import ledger_path
+    ledger_path(cfg, repo).write_text(merged)
+    html = render_all(_graph(repo), cfg, repo, only={"feedback"})["feedback.html"]
+    assert "Newer summary." in html and "Older summary." not in html
+
+
+def test_feedback_routes_refuse_a_stale_engine(tmp_path, make_repo, monkeypatch):
+    """Review PR #59: the token GET and the write POST both check the running engine."""
+    import http.client
+    import http.server
+    import threading
+    import vizzer.cli as cli
+    repo = _repo(tmp_path, make_repo)
+    monkeypatch.setattr(cli, "_serve_version_error", lambda root: "engine out of date")
+    handler = cli._serve_handler(repo, None, repo, Config.load(repo), "test-token")
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    host = f"127.0.0.1:{server.server_port}"
+    try:
+        for method, body in (("GET", None), ("POST", {"source": "notes", "text": "x"})):
+            connection = http.client.HTTPConnection(host)
+            connection.request(method, "/api/feedback",
+                               body=None if body is None else json.dumps(body),
+                               headers={"Content-Type": "application/json",
+                                        "Origin": f"http://{host}",
+                                        "X-Vizzer-CSRF": "test-token"})
+            response = connection.getresponse()
+            response.read()
+            connection.close()
+            assert response.status == 409, method
+    finally:
+        server.shutdown(); server.server_close(); thread.join()
+    assert read_ledger(Config.load(repo), repo)["entries"] == []

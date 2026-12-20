@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import re
 
-from ..feedback import _cache_dir, ledger_path, read_ledger
+from ..feedback import _cache_dir, latest_drafts, ledger_path, read_ledger
 
 
 _WATCHER_NAME = re.compile(r"[A-Za-z0-9._-]{1,64}\Z")
@@ -89,9 +89,7 @@ def render(graph, cfg, root: Path) -> dict[str, str]:
         problem = ""
     except (OSError, UnicodeError, ValueError, RecursionError) as exc:
         ledger, problem = {"entries": []}, f"The feedback ledger could not be read: {exc}"
-    latest = {}
-    for draft in ledger.get("drafts", []):
-        latest[draft["item"]] = draft
+    latest = latest_drafts(ledger)
     untriaged = [entry for entry in ledger["entries"] if entry["id"] not in latest]
 
     def text(value: str) -> str:
