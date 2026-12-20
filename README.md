@@ -162,6 +162,7 @@ snapshots for review, archives, and model context—not a second user interface.
 | View | What it answers |
 |---|---|
 | `constellation.html#dashboard` / `dashboard.md` | What do I work on today? Interactive delivery lanes plus a Markdown export of the same graph. |
+| `constellation.html#journeys` | How does someone complete a task, which stories support each step and what still needs proof? |
 | `constellation.html#roadmap` / `roadmap.md` | In what order does everything ship? Interactive release lanes plus the topological Markdown export. |
 | `constellation.html#structure` | Where is work structurally owned? A filter-aware nested view over the complete authored group tree. |
 | `constellation.html#features` / `feature-index.md` | Search and filter every behavior by capability; export the portable index separately. |
@@ -872,3 +873,22 @@ MIT.
 ### Progress pathing and owner editing
 
 [Progress pathing](wiki/guides/progress-pathing.md) records checkpoint evolution for annotated playback. The same guide covers sidebar Markdown answers, editable Story revisions with exact review diffs, optional tag colors, and opt-in macOS login services.
+
+
+### Mapping a journey
+
+Open **Views → Journeys**. Switch between **User journey** and **Technical
+tasks** at the same step. **Gaps** lists unresolved checks in order. Click a
+story to inspect it, or follow **Used in** from a story to its other journeys.
+
+Edit [vizzer/journeys.json](vizzer/journeys.json) and run `python3 vizzer/engine refresh`.
+The file is an ordered array. Each journey has a unique lowercase slug `id`,
+a `title`, a `goal` and an array of `steps`. Each step has its own `id`,
+an `action`, an optional `how` instruction, a technical `task`, an expected
+`outcome` and one or more `checks`. Each check has a `name`, an optional
+`evidence` note and a canonical `story` ID, a `verify` question or both.
+
+A check is covered only when its linked story has shipped and no explicit
+verification remains. Record the result in the project before replacing
+`verify` with an evidence note and the supporting story. Unmatched stories
+stay visible. Journey coverage never blocks navigation or modifies delivery status.
