@@ -162,8 +162,8 @@ def render_locked():
         previous=digest(json.dumps(event,sort_keys=True).encode())
     atomic(VIEWS/'evolution/index.json', (json.dumps(history,ensure_ascii=False)+'\n').encode())
     player = (Path(__file__).parent/'render/constellation/evolution.html').read_text()
-    player = re.sub(r'<title>[^<]*</title>', f'<title>{view_title(Config.load(ROOT), "progress pathing")}</title>',
-                    player, count=1)
+    element = f'<title>{view_title(Config.load(ROOT), "progress pathing")}</title>'
+    player = re.sub(r'<title>[^<]*</title>', lambda _match: element, player, count=1)
     atomic(VIEWS/'evolution.html', player.encode())
 
 def render():

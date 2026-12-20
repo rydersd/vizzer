@@ -71,8 +71,9 @@ def _with_view_titles(output: dict[str, str], cfg: Config) -> dict[str, str]:
         if not filename.endswith(".html") or "<title>" not in page:
             continue
         view = None if filename == "constellation.html" else _existing_view_name(page, filename)
-        titled[filename] = re.sub(r"<title>[^<]*</title>", f"<title>{view_title(cfg, view)}</title>",
-                                 page, count=1)
+        element = f"<title>{view_title(cfg, view)}</title>"
+        # A callable keeps backslashes in project names literal.
+        titled[filename] = re.sub(r"<title>[^<]*</title>", lambda _match: element, page, count=1)
     return titled
 
 

@@ -303,3 +303,22 @@ def test_slate_theme_uses_bold_yellow_bars_with_inverted_text():
     layout = (ROOT/'layout.css').read_text()
     slate = ''.join(re.findall(r'\[data-theme="slate"\][^{]*\{([^}]*)\}', layout))
     assert 'var(--bar)' in slate and 'var(--bar-ink)' in slate
+
+
+def test_slate_bars_invert_every_token_their_contents_use():
+    """PR #65 review: chips, meter, runner notes and header buttons read --mut/--ink/--panel."""
+    palette = theme('slate')
+    layout = (ROOT/'layout.css').read_text()
+    rule = next(body for selector, body in re.findall(r'([^{}]+)\{([^{}]*)\}', layout)
+                if '[data-theme="slate"]' in selector and '#top' in selector and '--ink:' in body)
+    local = dict(re.findall(r'--([\w-]+):\s*([^;]+);', rule))
+    bar = rgb(palette['bar'])
+    for token in ('ink', 'mut', 'buggap', 'line'):
+        value = local[token].strip()
+        value = palette['bar-ink'] if value == 'var(--bar-ink)' else value
+        assert ratio(rgb(value), bar) >= (3 if token == 'line' else 4.5), token
+    panel = rgb(local['panel'].strip())
+    ink = palette['bar-ink'] if local['ink'].strip() == 'var(--bar-ink)' else local['ink'].strip()
+    assert ratio(rgb(ink), panel) >= 4.5
+    for header in ('#dossierhead', '.viewhead', '#background-panel>header', '#historydock>header'):
+        assert header in rule.join(re.findall(r'([^{}]+)\{[^{}]*--ink:', layout)), header
