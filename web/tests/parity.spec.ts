@@ -1,0 +1,67 @@
+/**
+ * React view platform screenshot parity.
+ *
+ * Story: product-spec/stories/react-view-platform.md. The vision view is the
+ * first (and simplest) migrated view. For every named theme, the React view
+ * must match today's Python-rendered view of the same fixture, compared live
+ * in the same browser, so parity holds on any OS without committed baselines.
+ * The fixture server (web/playwright.config.ts) serves `/legacy/vision.html`
+ * (the existing renderer) and `/vision.html` (the React bundle).
+ */
+import { expect, test, type Page } from "@playwright/test";
+
+const THEMES = ["dark", "light", "cyper", "orange", "rez", "slate"] as const;
+// Anti-aliasing differs slightly between DOM trees; layout or colour drift does not.
+const MAX_DIFF_RATIO = 0.005;
+
+async function shot(page: Page, path: string, theme: string): Promise<Buffer> {
+  await page.goto(path);
+  await page.evaluate((selected) => {
+    document.documentElement.dataset.theme = selected;
+  }, theme);
+  await page.evaluate(() => document.fonts.ready);
+  return page.screenshot({ animations: "disabled", fullPage: true });
+}
+
+test("screenshots_match_per_theme", async ({ page }) => {
+  await page.goto("/vision.html");
+  await expect(page.locator("html")).toHaveAttribute("data-vizzer-view", "vision");
+
+  for (const theme of THEMES) {
+    const legacy = await shot(page, "/legacy/vision.html", theme);
+    const migrated = await shot(page, "/vision.html", theme);
+    const { diffRatio, sameSize } = await page.evaluate(
+      async ([a, b]) => {
+        const load = (b64: string) => new Promise<HTMLImageElement>((resolve) => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.src = `data:image/png;base64,${b64}`;
+        });
+        const [left, right] = await Promise.all([load(a), load(b)]);
+        if (left.width !== right.width || left.height !== right.height) {
+          return { diffRatio: 1, sameSize: false };
+        }
+        const pixels = (img: HTMLImageElement) => {
+          const canvas = document.createElement("canvas");
+          canvas.width = img.width;
+          canvas.height = img.height;
+          const context = canvas.getContext("2d")!;
+          context.drawImage(img, 0, 0);
+          return context.getImageData(0, 0, img.width, img.height).data;
+        };
+        const x = pixels(left), y = pixels(right);
+        let differing = 0;
+        for (let i = 0; i < x.length; i += 4) {
+          if (Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]) > 24) {
+            differing += 1;
+          }
+        }
+        return { diffRatio: differing / (x.length / 4), sameSize: true };
+      },
+      [legacy.toString("base64"), migrated.toString("base64")] as const,
+    );
+    expect(sameSize, `${theme}: page size differs`).toBe(true);
+    expect(diffRatio, `${theme}: ${(diffRatio * 100).toFixed(2)}% of pixels differ`)
+      .toBeLessThanOrEqual(MAX_DIFF_RATIO);
+  }
+});
