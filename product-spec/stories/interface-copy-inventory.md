@@ -36,7 +36,10 @@ organized by category and displayed in a filterable datatable."
 - `tests/test_copy_inventory_review.py` covers metadata parsing, source-language
   variations, scoped Story lookup, concurrent confirmation, and symlink-race
   resistance.
-- (planned) `web/tests/copy-table.test.tsx::filters_and_groups_by_category`
+- `web/tests/copy-table.test.tsx::filters_and_groups_by_category`
+- `tests/test_copy_view.py::test_copy_view_renders_react_bundle_with_escaped_props`
+- `tests/test_copy_view.py::test_copy_view_without_adapter_is_unavailable`
+- `tests/test_copy_view.py::test_copy_view_is_read_only`
 
 ## Approval
 
@@ -74,3 +77,32 @@ organized by category and displayed in a filterable datatable."
   source lookup uses only the configured spec-tree adapter, so unrelated source
   failures do not block list or confirm. Exposed as
   `vizzer copy confirm <story-id>`.
+
+## Test contract (proposed)
+
+- `web/src/views/copy/copy-table-model.ts` exports `CopyEntry`,
+  `CopyTableFilters`, and `createCopyTable(entries, filters)`. It is a pure
+  `@tanstack/table-core` model: its final row model groups by `category`, with
+  category groups sorted ascending by category text. `CopyEntry` is the entry
+  shape returned by `read_interface_copy` (`key`, `text`, `kind`, `category`,
+  `owner`, `rule`, `storyChanged`, and optional `variants`).
+- `CopyTableFilters` has optional exact-match `kind`, `category`, and `owner`
+  fields, an `unowned` boolean, and a `keyword` string. `unowned: true` retains
+  only `owner === null`; absent or false leaves ownership unconstrained.
+  Non-empty keyword matching is a case-insensitive substring search of
+  `entry.text` only. Every active filter is combined with AND.
+- `web/src/views/copy/entry.tsx` reads `CopyProps` and
+  `web/src/views/copy/copy.tsx` renders it. `CopyProps` comes from
+  `src/vizzer/render/copy_view.py` as `{available, entries, stories}`, exactly
+  the `read_interface_copy(root)` result. The Python renderer is registered as
+  `copy` in `render_all`, always writes `copy.html`, places
+  `data-vizzer-view="copy"` on the HTML root, and follows the vision renderer's
+  two-script escaped-JSON pattern. With no adapter its props are
+  `{available: false, entries: [], stories: {}}` and the React view shows the
+  unavailable state.
+- Add the `copy` entry point to `web/vite.config.ts`, and add `copy.js` and
+  `copy.css` to `web/scripts/sync-bundles.mjs` so the committed package-data
+  bundle is synchronized into `src/vizzer/render/web/`. The existing
+  `tests/test_web_bundles.py::test_committed_bundles_match_source` compares the
+  full built and committed file sets, so those two artifacts are covered by the
+  same reproducibility check.

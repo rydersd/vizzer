@@ -69,7 +69,13 @@ await writeFile(
 
 if (process.env.VIZZER_SKIP_COMMITTED_SYNC !== "1") {
   await mkdir(committedDir, { recursive: true });
-  for (const filename of ["vision.js", "vision.css", "THIRD_PARTY_NOTICES.txt"]) {
+  for (const filename of [
+    "copy.js",
+    "copy.css",
+    "vision.js",
+    "vision.css",
+    "THIRD_PARTY_NOTICES.txt",
+  ]) {
     await copyFile(resolve(outputDir, filename), resolve(committedDir, filename));
   }
 }

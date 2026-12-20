@@ -32,6 +32,7 @@ RENDERERS = {
     "story_map": "story_map",
     "release-guide": "release_guide",
     "vision": "vision",
+    "copy": "copy_view",
     "feedback": "feedback",
     "proposal_queue": "proposal_queue",
     "manifest": "manifest",
