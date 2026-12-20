@@ -270,6 +270,21 @@ def _validate_stages(stages: object) -> None:
         title = stage.get("title")
         if not isinstance(title, str) or not title.strip():
             raise ConfigError(f"stage {stage_id!r} title must be a non-empty string")
+        if "exit" not in stage:
+            continue
+        exits = stage["exit"]
+        if not isinstance(exits, list):
+            raise ConfigError(f"stage {stage_id!r} exit must be a list")
+        for condition in exits:
+            if not isinstance(condition, str):
+                raise ConfigError(f"stage {stage_id!r} exit conditions must be strings")
+            text, separator, stories = condition.rpartition(" -> ")
+            story_names = [name.strip() for name in stories.split(",")]
+            if (not separator or not text.strip() or not stories.strip()
+                    or not all(story_names)):
+                raise ConfigError(
+                    f"stage {stage_id!r} exit must name user terms and at least one Story"
+                )
 
 
 def _strip_comment(line: str) -> str:
@@ -752,10 +767,23 @@ class Config:
 
     def stages(self) -> list[dict]:
         """Return declared story-map stages in authored order."""
-        return [
-            {"id": stage["id"], "title": stage["title"]}
-            for stage in self.data.get("stage", [])
-        ]
+        stages = []
+        for stage in self.data.get("stage", []):
+            result = {"id": stage["id"], "title": stage["title"]}
+            if "exit" in stage:
+                conditions = []
+                for condition in stage["exit"]:
+                    text, _, stories = condition.rpartition(" -> ")
+                    conditions.append({
+                        "text": text.strip(),
+                        "stories": [
+                            name if name.startswith("story:") else f"story:{name}"
+                            for name in (name.strip() for name in stories.split(","))
+                        ],
+                    })
+                result["exit"] = conditions
+            stages.append(result)
+        return stages
 
     def _validate_review_operations(self) -> None:
         """Check the programs a project allows Vizzer to start for a review."""
