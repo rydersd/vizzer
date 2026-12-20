@@ -125,6 +125,10 @@ DEFAULTS = {
         "age_budget_hours": 72,
         "age_budget_hard_fail": False,
     },
+    "feedback": {
+        "ledger_path": "vizzer/feedback-ledger.json",
+        "cache_dir": "vizzer/.feedback-cache",
+    },
     # One explicit `autosync` run merges remote/branch into this checkout, and
     # only while it sits on checkout_branch. The host schedules the runs.
     "autosync": {"enabled": False, "remote": "origin", "branch": "main",
@@ -402,6 +406,27 @@ class Config:
             raise ConfigError("questions.age_budget_hours must be a positive integer")
         if not isinstance(self.get("questions.age_budget_hard_fail"), bool):
             raise ConfigError("questions.age_budget_hard_fail must be true or false")
+        for field in ("ledger_path", "cache_dir"):
+            value = self.get(f"feedback.{field}")
+            relative = Path(value) if isinstance(value, str) else None
+            if (not isinstance(value, str) or not value.strip() or relative.is_absolute()
+                    or ".." in relative.parts):
+                raise ConfigError(f"feedback.{field} must stay inside the project")
+        seen_feedback_sources: set[str] = set()
+        for index, source in enumerate(self.data.get("feedback_source", []), 1):
+            if not isinstance(source, dict):
+                raise ConfigError(f"feedback source #{index} must be a table")
+            source_id, adapter = source.get("id"), source.get("adapter")
+            if not isinstance(source_id, str) or not re.fullmatch(r"[a-z0-9-]+", source_id):
+                raise ConfigError(f"feedback source #{index} has invalid id {source_id!r}")
+            if source_id in seen_feedback_sources:
+                raise ConfigError(f"duplicate feedback source id {source_id!r}")
+            seen_feedback_sources.add(source_id)
+            if adapter not in {"github_issues", "manual"}:
+                raise ConfigError(f"feedback source {source_id!r} has invalid adapter {adapter!r}")
+            if "query" in source:
+                if adapter != "github_issues" or not isinstance(source["query"], str):
+                    raise ConfigError(f"feedback source {source_id!r} query is github_issues-only and must be a string")
         discussion_path = self.get("discussions.queue_path")
         if not isinstance(discussion_path, str) or not discussion_path.strip():
             raise ConfigError("discussions.queue_path must be a non-empty string")
@@ -767,6 +792,15 @@ class Config:
             {field: area[field] for field in ("id", "title", "role", "path", "adapter")}
             for area in self.data.get("source_area", [])
             if isinstance(area, dict)
+        ]
+
+    def feedback_sources(self) -> list[dict]:
+        """Declared feedback adapters, in authored order."""
+        return [
+            {field: source[field] for field in ("id", "adapter", "query")
+             if field in source}
+            for source in self.data.get("feedback_source", [])
+            if isinstance(source, dict)
         ]
 
     def source_area_ids_for(self, source_path: str) -> list[str]:

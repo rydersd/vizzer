@@ -967,6 +967,31 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
             except (OSError, UnicodeError) as exc:
                 self._send_json(500, {"error": "Could not access planning conversation"})
 
+        def _feedback_post(self) -> None:
+            if not self._same_origin():
+                self._send_json(403, {"error": "same-origin CSRF check failed"})
+                return
+            try:
+                body = self._read_json_body("feedback", maximum=100000)
+                allowed = {"source", "text", "summary"}
+                if set(body) - allowed or not {"source", "text"}.issubset(body):
+                    raise ValueError("feedback needs source and text only (with optional summary)")
+                source, text = body["source"], body["text"]
+                if not isinstance(source, str) or not isinstance(text, str) or not text:
+                    raise ValueError("feedback source and text must be non-empty strings")
+                if len(text) > 20000:
+                    raise ValueError("feedback text must be at most 20000 characters")
+                summary = body.get("summary")
+                if summary is not None and not isinstance(summary, str):
+                    raise ValueError("feedback summary must be a string")
+                from .feedback import add_manual
+                entry = add_manual(cfg, root, source, text, summary=summary)
+                self._send_json(200, {"id": entry["id"]})
+            except (ValueError, QuestionAnswerError) as exc:
+                self._send_json(400, {"error": str(exc)})
+            except (OSError, UnicodeError) as exc:
+                self._send_json(500, {"error": f"could not save feedback: {exc}"})
+
         def _story_item_ids(self, *, writing: bool = False) -> set[str]:
             """Current graph ids, so story aliases validate exactly as the constellation's do.
 
@@ -1028,6 +1053,9 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                 self._send_json(421, {"error": "loopback Host required"})
                 return
             parsed = urlsplit(self.path)
+            if not parsed.query and parsed.path == "/api/feedback":
+                self._feedback_post()
+                return
             if not parsed.query and parsed.path == "/api/story-comments":
                 def create():
                     entry = add_comment(root, cfg, self._read_json_body("story comment"),
@@ -1805,6 +1833,20 @@ def _refresh(root: Path, guard=nullcontext) -> int:
     Deliberately do not call ``_render``: it reads the last on-disk graph, so a
     failed sync could otherwise render stale state and falsely look current.
     """
+    try:
+        feedback_cfg = Config.load(root)
+    except (ConfigError, OSError, UnicodeError):
+        feedback_cfg = None  # the graph build below reports the configuration error
+    if feedback_cfg is not None and feedback_cfg.feedback_sources():
+        from .feedback import capture
+        try:
+            statuses = capture(feedback_cfg, root)
+        except (OSError, UnicodeError, ValueError, RecursionError) as exc:
+            print(f"refresh: feedback capture failed: {exc}")
+            statuses = []
+        for status in statuses:
+            if not status["ok"]:
+                print(f"refresh: feedback source {status['id']} failed: {status['reason']}")
     result = _build_fresh_graph(root, "refresh")
     if result is None:
         return 2
@@ -2667,6 +2709,32 @@ def _merge_answers(ours: Path, theirs: Path) -> int:
     return 0
 
 
+def _feedback_add(root: Path, source: str, text: str, summary: str | None) -> int:
+    from .feedback import add_manual
+    cfg = _load_config(root, "feedback")
+    if cfg is None:
+        return 2
+    try:
+        entry = add_manual(cfg, root, source, text, summary=summary)
+    except (OSError, UnicodeError, ValueError) as exc:
+        print(f"feedback: {exc}")
+        return 1
+    print(entry["id"])
+    return 0
+
+
+def _merge_feedback(ours: Path, theirs: Path) -> int:
+    from .feedback import merge_files
+    try:
+        refused = merge_files(ours, theirs)
+    except OSError as exc:
+        refused = str(exc)
+    if refused:
+        print(f"feedback: not merged: {refused}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _autosync(root: Path, dry_run: bool) -> int:
     from .autosync import autosync
     cfg = _load_config(root, "autosync")
@@ -2738,6 +2806,20 @@ def _parser() -> argparse.ArgumentParser:
     answers_merge.add_argument("ours", type=Path)
     answers_merge.add_argument("theirs", type=Path)
     answers_merge.set_defaults(handler=lambda args: _merge_answers(args.ours, args.theirs))
+
+    feedback = subparsers.add_parser("feedback", help="capture locally cached project feedback")
+    feedback_commands = feedback.add_subparsers(dest="feedback_command", required=True)
+    feedback_add = feedback_commands.add_parser("add", help="add manually supplied feedback")
+    feedback_add.add_argument("--root", default=".")
+    feedback_add.add_argument("--source", required=True)
+    feedback_add.add_argument("--text", required=True)
+    feedback_add.add_argument("--summary")
+    feedback_add.set_defaults(handler=lambda args: _feedback_add(
+        Path(args.root), args.source, args.text, args.summary))
+    feedback_merge = feedback_commands.add_parser("merge", help="Git merge driver: write the union over OURS")
+    feedback_merge.add_argument("ours", type=Path)
+    feedback_merge.add_argument("theirs", type=Path)
+    feedback_merge.set_defaults(handler=lambda args: _merge_feedback(args.ours, args.theirs))
 
     autosync_parser = subparsers.add_parser(
         "autosync", help="merge the configured upstream branch into this checkout when it is safe")

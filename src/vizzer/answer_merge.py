@@ -103,4 +103,6 @@ def install_merge(cfg, root: Path) -> str:
         _atomic_write(attributes, f"{current}{separator}{line}\n".encode("utf-8"))
     _git(root, "config", "--local", f"merge.{DRIVER}.name", "Vizzer owner answers by revision")
     _git(root, "config", "--local", f"merge.{DRIVER}.driver", command)
+    from .feedback import install_merge as install_feedback_merge
+    install_feedback_merge(cfg, root)
     return line
