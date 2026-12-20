@@ -13,6 +13,7 @@ except ImportError:  # pragma: no cover - the review launcher itself is POSIX-on
     fcntl = None
 
 from .config import Config
+from .journey import journey_readiness
 from .model import Graph, Item
 from .release_dates import forecast_anchor, release_forecasts, release_targets, target_line
 from .render.perspective_common import capability_for
@@ -259,7 +260,13 @@ def build_release_guide(graph: Graph, cfg: Config, root: Path) -> dict:
     groups = {group.id: group for group in graph.groups}
     review_checks = _review_checks(cfg, root)
     stories = _stories(graph)
-    declared_stages = cfg.stages()
+    # Exit conditions are journey metadata. Existing release-guide grouping
+    # remains the original stage id/title shape for callers that compare it.
+    declared_stages = [
+        {"id": stage["id"], "title": stage["title"]}
+        for stage in cfg.stages()
+    ]
+    readiness = journey_readiness(graph, cfg)
     releases = []
     for release_id in cfg.get("render.releases", []):
         release_stories = [item for item in stories if item.release == release_id]
@@ -292,6 +299,9 @@ def build_release_guide(graph: Graph, cfg: Config, root: Path) -> dict:
                                                for item in items]})
             if capabilities:
                 grouped.append({"stage": stage, "capabilities": capabilities})
-        releases.append({"id": release_id, "target": _target(graph, cfg, root, release_id),
-                         "groups": grouped})
+        release = {"id": release_id, "target": _target(graph, cfg, root, release_id),
+                   "groups": grouped}
+        if readiness:
+            release["readiness"] = readiness[release_id]
+        releases.append(release)
     return {"releases": releases}

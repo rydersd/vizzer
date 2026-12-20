@@ -5,6 +5,7 @@ import html
 from pathlib import Path
 
 from ..config import Config
+from ..journey import journey_readiness
 from ..model import Graph, Item
 from ..release_dates import forecast_anchor, release_forecasts, release_targets
 
@@ -65,6 +66,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     if not cfg.stages():
         return {}
     story_map = build_story_map(graph, cfg)
+    readiness = journey_readiness(graph, cfg)
     by_id = graph.item_map()
     esc = lambda value: html.escape(str(value), quote=True)
     headers = "".join(f"<th>{esc(stage['title'])}</th>" for stage in story_map["stages"])
@@ -77,13 +79,26 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
         added = ", ".join(story_map["added"].get(release, [])) or "—"
         untouched = ", ".join(story_map["untouched"].get(release, [])) or "—"
         cells = []
+        stage_readiness = {
+            stage["id"]: stage for stage in readiness.get(release, {}).get("stages", [])
+        }
+        stage_titles = {stage["id"]: stage["title"] for stage in cfg.stages()}
         for stage in story_map["stages"]:
             item_ids = story_map["cells"].get(release, {}).get(stage["id"], [])
             stories = "".join(
                 f"<li>{esc(by_id[item_id].title)} <span>{esc(by_id[item_id].status)}</span></li>"
                 for item_id in item_ids
             )
-            cells.append(f"<td><ul>{stories}</ul></td>")
+            entry = stage_readiness.get(stage["id"])
+            gate = ""
+            if entry is not None and not entry["ready"]:
+                unmet = "".join(f"<li>{esc(text)}</li>" for text in entry["unmet"])
+                waiting = ""
+                if entry["waitingOn"] is not None:
+                    waiting_title = stage_titles[entry["waitingOn"]]
+                    waiting = f"<p>waiting on {esc(waiting_title)}</p>"
+                gate = f"<div class=\"readiness\"><b>not ready yet</b><ul>{unmet}</ul>{waiting}</div>"
+            cells.append(f"<td><ul>{stories}</ul>{gate}</td>")
         target_text = ""
         if release in targets:
             if anchor is None:
@@ -109,6 +124,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
         "table{width:100%;border-collapse:collapse;background:#18202c}th,td{padding:12px;"
         "border:1px solid #364053;text-align:left;vertical-align:top}thead th{background:#222d3d}"
         "ul{padding-left:18px;margin:0}li+li{margin-top:6px}span,small{color:#b1bdd0}"
+        ".readiness{margin-top:10px;color:#b1bdd0}.readiness p{margin:6px 0 0}"
         "small{display:block;font-weight:normal;margin-top:6px}</style><main><h1>Story map</h1>"
         f"<table><thead><tr><th>Release</th>{headers}</tr></thead><tbody>{''.join(rows)}"
         "</tbody></table></main>"

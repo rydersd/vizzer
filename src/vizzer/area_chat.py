@@ -30,7 +30,21 @@ def safe(root: Path, relative: Path) -> Path:
 
 def catalog(root: Path) -> list[dict]:
     path = safe(root, BASE / 'index.json')
-    return json.loads(path.read_text()) if path.exists() else []
+    rows = json.loads(path.read_text()) if path.exists() else []
+    try:
+        # Keep the planning-chat module independent from configuration at import
+        # time: Config imports are used by other planning surfaces.
+        from .config import Config, ConfigError
+        stages = Config.load(root).stages()
+    except (ConfigError, OSError, UnicodeError):
+        return rows
+    known = {row.get('id') for row in rows if isinstance(row, dict)}
+    rows.extend(
+        {"id": f"stage-{stage['id']}", "title": stage["title"], "kind": "stage"}
+        for stage in stages
+        if f"stage-{stage['id']}" not in known
+    )
+    return rows
 
 
 def area_dir(root: Path, area: str) -> Path:
