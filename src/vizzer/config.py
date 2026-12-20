@@ -256,6 +256,8 @@ def _validate_stages(stages: object) -> None:
             raise ConfigError(f"{label} id must be a lowercase slug")
         if stage_id in ids:
             raise ConfigError(f"duplicate stage id {stage_id!r}")
+        if stage_id == "unstaged":
+            raise ConfigError("stage id 'unstaged' is reserved for Stories without a stage")
         ids.add(stage_id)
         title = stage.get("title")
         if not isinstance(title, str) or not title.strip():
@@ -378,6 +380,9 @@ class Config:
         statuses = self.data["status"] if "status" in self.data else DEFAULT_STATUSES
         _validate_statuses(statuses)
         _validate_stages(self.data.get("stage", []))
+        if self.data.get("stage") and "unscheduled" in (self.get("render.releases") or []):
+            raise ConfigError(
+                "render.releases 'unscheduled' is reserved for the story map's unscheduled row")
         server_port = self.get("server.port", 0)
         if (isinstance(server_port, bool) or not isinstance(server_port, int)
                 or not 0 <= server_port <= 65535):

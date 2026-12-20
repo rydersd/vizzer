@@ -473,12 +473,14 @@ def _scan_file(path: Path, root: Path, pattern: str, levels: list[str],
         release = _match_value(r"Release:\s*([A-Za-z0-9.?]+)", body)
     stage = front.get("stage")
     if not isinstance(stage, str) or not stage:
-        stage = _match_value(r"Stage:\s*([a-z0-9-]+(?:\s*,\s*[a-z0-9-]+)*)", body)
+        # Only the `>` header lines carry a Story's stage, never its prose.
+        stage = _match_value(r"^>[^\n]*?\bStage:[ \t]*([^\u00b7\n]*)", body)
+    stage = (stage or "").strip().lower()
     stage_facets = {}
-    if stage_ids and stage and "," in stage:
-        warnings.append(f"{relpath}: a Story names one stage, not {stage!r}")
-    elif stage_ids and stage:
-        if stage in stage_ids:
+    if stage_ids and stage:
+        if "," in stage:
+            warnings.append(f"{relpath}: a Story names one stage, not {stage!r}")
+        elif stage in stage_ids:
             stage_facets = {"stage": [stage]}
         else:
             warnings.append(

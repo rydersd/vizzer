@@ -127,3 +127,32 @@ def test_story_naming_two_stages_is_reported(tmp_path, make_repo):
     graph, _ = _graph(repo)
     assert "stage" not in graph.item_map()["story:ink-and-colour"].facets
     assert any("ink-and-colour.md" in w and "one stage" in w for w in graph.warnings)
+
+
+def test_stage_read_from_header_line_only(tmp_path, make_repo):
+    repo = _staged_repo(tmp_path, make_repo)
+    (repo / STORIES / "prose.md").write_text(
+        "# Story: Prose\n\n> Status: specced · Release: R1\n\nEach Stage: the first pass.\n")
+    _story(repo, "capital-ink", "> Status: specced · Release: R1 · Stage: Ink")
+    _story(repo, "two-words", "> Status: specced · Release: R1 · Stage: ink and colour")
+    graph, _ = _graph(repo)
+    items = graph.item_map()
+    assert "stage" not in items["story:prose"].facets
+    assert not any("prose.md" in w for w in graph.warnings)
+    assert items["story:capital-ink"].facets.get("stage") == ["ink"]
+    assert "stage" not in items["story:two-words"].facets
+    assert any("two-words.md" in w and "ink and colour" in w for w in graph.warnings)
+
+
+def test_reserved_stage_and_release_ids_refused(tmp_path, make_repo):
+    import pytest
+    from vizzer.config import ConfigError
+    repo = _staged_repo(tmp_path, make_repo)
+    toml = repo / "vizzer" / "vizzer.toml"
+    base = toml.read_text()
+    toml.write_text(base + '[[stage]]\nid = "unstaged"\ntitle = "Unstaged"\n')
+    with pytest.raises(ConfigError, match="unstaged"):
+        Config.load(repo)
+    toml.write_text(base.replace("[[stage]]", '[render]\nreleases = ["R0", "unscheduled"]\n\n[[stage]]', 1))
+    with pytest.raises(ConfigError, match="unscheduled"):
+        Config.load(repo)
