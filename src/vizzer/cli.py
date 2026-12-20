@@ -1922,6 +1922,9 @@ def _check(root: Path, structural: bool) -> int:
     for warning in expected_graph.warnings:
         if warning.startswith("story note without a recorded answer"):
             print(f"check: WARNING {warning}")
+        if ("is not declared; declared stages" in warning
+                or "a Story names one stage" in warning):
+            print(f"check: WARNING {warning}")
 
     story_aliases, _, _, alias_warnings = load_story_aliases(
         root, cfg, set(expected_graph.item_map())

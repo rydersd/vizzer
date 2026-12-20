@@ -435,7 +435,7 @@ def _foundation_index_groups(root: Path, relpath: str,
 
 
 def _scan_file(path: Path, root: Path, pattern: str, levels: list[str],
-               cluster_level: str, item_kind: str, groups: dict[str, Group],
+               cluster_level: str, stage_ids: list[str], item_kind: str, groups: dict[str, Group],
                warnings: list[str], product_tags: set[str]) -> Item | None:
     rel = path.relative_to(root)
     relpath = rel.as_posix()
@@ -471,6 +471,20 @@ def _scan_file(path: Path, root: Path, pattern: str, levels: list[str],
     release = front.get("release")
     if not isinstance(release, str) or not release:
         release = _match_value(r"Release:\s*([A-Za-z0-9.?]+)", body)
+    stage = front.get("stage")
+    if not isinstance(stage, str) or not stage:
+        stage = _match_value(r"Stage:\s*([a-z0-9-]+(?:\s*,\s*[a-z0-9-]+)*)", body)
+    stage_facets = {}
+    if stage_ids and stage and "," in stage:
+        warnings.append(f"{relpath}: a Story names one stage, not {stage!r}")
+    elif stage_ids and stage:
+        if stage in stage_ids:
+            stage_facets = {"stage": [stage]}
+        else:
+            warnings.append(
+                f"{relpath}: stage {stage!r} is not declared; declared stages: "
+                f"{', '.join(stage_ids)}"
+            )
     wave = front.get("wave")
     if not isinstance(wave, str) or not wave:
         wave = _match_value(r"Wave:\s*([A-Za-z0-9]+)", body)
@@ -527,7 +541,7 @@ def _scan_file(path: Path, root: Path, pattern: str, levels: list[str],
                 for name, own in (("product", products), ("capability", product_capabilities))
             ) if values
         } | {name: values for name, values in cluster_facets.items()
-             if name not in ("product", "capability")},
+             if name not in ("product", "capability")} | stage_facets,
         flags=flags,
         source=source,
         completion=completion,
@@ -854,6 +868,7 @@ def scan(cfg, root: Path) -> ScanResult:
     pattern = cfg.get("sources.spec_tree.glob", "")
     levels = list(cfg.get("sources.spec_tree.levels", []))
     cluster_level = cfg.get("sources.spec_tree.cluster_level", "")
+    stage_ids = [stage["id"] for stage in cfg.stages()]
     item_kind = cfg.get("sources.spec_tree.item_kind", "story")
     product_tags = set(cfg.get("sources.spec_tree.product_tags", []))
     warnings = []
@@ -875,7 +890,7 @@ def scan(cfg, root: Path) -> ScanResult:
         for path in paths:
             if path.name.startswith("_") or not path.is_file():
                 continue
-            item = _scan_file(path, root, pattern, levels, cluster_level, item_kind,
+            item = _scan_file(path, root, pattern, levels, cluster_level, stage_ids, item_kind,
                               groups, warnings, product_tags)
             if item is not None:
                 items.append(item)

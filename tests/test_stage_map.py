@@ -119,3 +119,11 @@ def test_project_without_stages_unchanged(tmp_path, make_repo, capsys):
     capsys.readouterr()
     main(["check", "--root", str(repo)])
     assert "stage" not in capsys.readouterr().out.lower()
+
+
+def test_story_naming_two_stages_is_reported(tmp_path, make_repo):
+    repo = _staged_repo(tmp_path, make_repo)
+    _story(repo, "ink-and-colour", "> Status: specced · Release: R1 · Stage: ink, colour")
+    graph, _ = _graph(repo)
+    assert "stage" not in graph.item_map()["story:ink-and-colour"].facets
+    assert any("ink-and-colour.md" in w and "one stage" in w for w in graph.warnings)
