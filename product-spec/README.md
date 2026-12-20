@@ -10,6 +10,12 @@ is authoritative; the local dashboard is a derived view.
 - [Documentation](../docs/README.md): evidence archive and historical plans.
 - [Dashboard setup](../vizzer/README.md): refresh, serve and troubleshoot.
 
+## Product identity
+
+vizzer is a local, owner-side map of a project's spec and work state, for the
+owner and the agents building it. It shows; it never decides or edits the
+spec. (Owner ruling 2026-12-20.)
+
 ## Coverage and authority
 
 Baseline: upstream merge `1d9e4e4c9fe5e7c12827fd8d6d62cc7f8dbe2efd`, inspected
