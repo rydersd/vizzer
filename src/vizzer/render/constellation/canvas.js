@@ -414,6 +414,7 @@ const hullTier = c => clusterFocus&&c!==clusterFocus?HULL_DIM_TIER:1;
 function drawCapabilityRegions(){
   const hulls=capabilityHulls();
   if(!hulls.length)return;
+  const frictionMarked=frictionMarkedIds();
   ctx.font=hullLabelFont();ctx.textAlign='center';ctx.textBaseline='middle';
   for(const {c,title,hull,pad,label} of hulls){
     const tier=depthCluster!=null&&c!==depthCluster ? .16 : hullTier(c);
@@ -421,6 +422,10 @@ function drawCapabilityRegions(){
     const color=rgbCss(mixA(capabilityColor(c),RGB.ink,C.fuiMode?.65:.3));
     ctx.globalAlpha=HULL_ALPHA*tier;ctx.fillStyle=color;
     traceExpandedHull(hull,pad);ctx.fill();
+    if(frictionMarked.has('capability:'+c)){
+      ctx.globalAlpha=.88*tier;ctx.strokeStyle=C.conflict;ctx.lineWidth=2;
+      traceExpandedHull(hull,pad+4);ctx.stroke();
+    }
     if(C.fuiMode){ctx.globalAlpha=.27*tier;ctx.strokeStyle=color;ctx.lineWidth=1;ctx.stroke();}
     if(!label)continue;
     ctx.globalAlpha=(C.fuiMode?.9:HULL_LABEL_ALPHA)*tier;
@@ -710,6 +715,7 @@ function draw(){
   ctx.globalAlpha = 1;
   // nodes, painter-sorted
   const order = DATA.nodes.map((_,i)=>i).filter(i=>P[i].on).sort((a,b)=>P[b].d-P[a].d);
+  const frictionMarked=frictionMarkedIds();
   // Animated pulses and ambient echoes are paint only. Keeping them on the
   // pointer-transparent backdrop makes that architectural fact inspectable,
   // instead of relying on every future hit-test author to remember it.
@@ -758,6 +764,10 @@ function draw(){
     const focusAlpha=(dim?.18:1)*clusterTier(n.c);
     ctx.globalAlpha = progressOpacity(n)*focusAlpha;
     const rr = nodeRadius(i);
+    if(frictionMarked.has(n.id)){
+      ctx.globalAlpha=dim?.38:.92;ctx.strokeStyle=C.conflict;ctx.lineWidth=2;
+      ctx.beginPath();ctx.arc(p.x,p.y,rr*1.92,0,7);ctx.stroke();
+    }
     // Build one lifecycle path. Hollow/round nodes carry version in this same
     // stroke instead of acquiring a second concentric version circle.
     if(n.g==='shipped')trianglePath(p.x,p.y,rr);

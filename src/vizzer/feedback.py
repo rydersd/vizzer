@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -21,11 +22,11 @@ DRIVER = "vizzer-feedback"
 _ENTRY_FIELDS = {"id", "source", "sourceId", "captured", "summary"}
 _DRAFT_FIELDS = {"item", "capability", "verdict", "clause", "spec", "reason",
                  "summary", "by", "drafted"}
-_RULING_FIELDS = {"item", "ruling", "by", "ruled", "proposal", "kind"}
+_RULING_FIELDS = {"item", "ruling", "by", "ruled", "proposal", "kind", "evidence"}
 _VERDICTS = {"fits", "extends", "conflicts", "outside"}
 _SPECS = {"defect", "new"}
 _RULINGS = {"accept", "park", "decline"}
-_PROPOSAL_KINDS = {"bug-gap", "story", "amendment"}
+_PROPOSAL_KINDS = {"bug-gap", "story", "amendment", "spike", "split"}
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 # Draft times: UTC to the second, so the newest draft is known after a merge.
 _STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
@@ -34,6 +35,10 @@ _SOURCE_ID = re.compile(r"[a-z0-9-]+\Z")
 _ITEM_ID = re.compile(r"[A-Za-z0-9]+\Z")
 _WATCHER_NAME = re.compile(r"[A-Za-z0-9._-]{1,64}\Z")
 _PROPOSAL_ID = re.compile(r"fp-[0-9a-f]{8}\Z")
+_PATTERN_ID = re.compile(r"friction:[0-9a-f]{12}\Z")
+_PATTERN_FINGERPRINT = re.compile(r"[0-9a-f]{16}\Z")
+_PATTERN_FIELDS = {"id", "basis", "key", "stories", "signals", "proposes", "recorded", "active"}
+_PATTERN_BASES = {"capability", "files", "failure"}
 # gh returns at most this many issues; reaching it means some may be missing.
 ISSUE_LIMIT = 1000
 
@@ -151,19 +156,58 @@ def _validate_draft(draft: object, entry_ids: set[str]) -> dict:
     return dict(draft)
 
 
-def _validate_ruling(ruling: object, entry_ids: set[str]) -> dict:
+def _validate_pattern(pattern: object) -> dict:
+    if not isinstance(pattern, dict) or set(pattern) != _PATTERN_FIELDS:
+        raise ValueError("feedback ledger pattern has missing or unknown fields")
+    if (not isinstance(pattern["id"], str) or not _PATTERN_ID.fullmatch(pattern["id"])
+            or not isinstance(pattern["basis"], str) or pattern["basis"] not in _PATTERN_BASES
+            or not isinstance(pattern["key"], str) or not pattern["key"]
+            or not isinstance(pattern["proposes"], str)
+            or pattern["proposes"] not in {"spike", "split"}):
+        raise ValueError("feedback ledger pattern fields are invalid")
+    for field in ("stories", "signals"):
+        values = pattern[field]
+        if (not isinstance(values, list) or not values
+                or not all(isinstance(value, str) and value for value in values)
+                or values != sorted(set(values))):
+            raise ValueError(f"feedback ledger pattern {field} must be sorted unique strings")
+    if len(pattern["stories"]) < 2:
+        raise ValueError("feedback ledger pattern needs at least two stories")
+    if not isinstance(pattern["active"], bool):
+        raise ValueError("feedback ledger pattern active must be a boolean")
+    if not isinstance(pattern["recorded"], str) or not _STAMP.fullmatch(pattern["recorded"]):
+        raise ValueError("feedback ledger pattern recorded must be YYYY-MM-DDTHH:MM:SSZ")
+    try:
+        datetime.fromisoformat(pattern["recorded"][:-1])
+    except ValueError:
+        raise ValueError("feedback ledger pattern recorded must be YYYY-MM-DDTHH:MM:SSZ") from None
+    return dict(pattern)
+
+
+def _pattern_fingerprint(record: dict) -> str:
+    """Return the stable identity of one recorded pattern evidence record."""
+    encoded = json.dumps(record, sort_keys=True, ensure_ascii=False,
+                         separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()[:16]
+
+
+def _validate_ruling(ruling: object, entry_ids: set[str], pattern_records: list[dict]) -> dict:
     if not isinstance(ruling, dict) or not set(ruling).issubset(_RULING_FIELDS):
         raise ValueError("feedback ledger ruling has missing or unknown fields")
     required = {"item", "ruling", "by", "ruled"}
     if not required.issubset(ruling):
         raise ValueError("feedback ledger ruling has missing or unknown fields")
     accepted = ruling["ruling"] == "accept"
+    pattern_ids = {pattern["id"] for pattern in pattern_records}
+    pattern_item = ruling.get("item") in pattern_ids
     expected = required | ({"proposal", "kind"} if accepted else set())
+    if pattern_item:
+        expected.add("evidence")
     if set(ruling) != expected:
         raise ValueError("feedback ledger ruling has missing or unknown fields")
     if not all(isinstance(ruling[field], str) and ruling[field].strip() for field in expected):
         raise ValueError("feedback ledger ruling fields must be non-empty strings")
-    if ruling["item"] not in entry_ids:
+    if ruling["item"] not in entry_ids | pattern_ids:
         raise ValueError(f"feedback ledger ruling names unknown item {ruling['item']!r}")
     if ruling["ruling"] not in _RULINGS:
         raise ValueError("feedback ledger ruling is invalid")
@@ -180,16 +224,28 @@ def _validate_ruling(ruling: object, entry_ids: set[str]) -> dict:
             raise ValueError("feedback ledger ruling proposal is invalid")
         if ruling["kind"] not in _PROPOSAL_KINDS:
             raise ValueError("feedback ledger ruling kind is invalid")
+    if pattern_item:
+        evidence = ruling["evidence"]
+        if (not isinstance(evidence, str) or not _PATTERN_FINGERPRINT.fullmatch(evidence)
+                or not any(pattern["id"] == ruling["item"]
+                           and _pattern_fingerprint(pattern) == evidence
+                           for pattern in pattern_records)):
+            raise ValueError("feedback ledger ruling evidence is invalid")
     return dict(ruling)
 
 
 def _validate_ledger(value: object) -> dict:
-    if not isinstance(value, dict) or set(value) - {"schema", "entries", "drafts", "rulings"}:
+    if not isinstance(value, dict) or set(value) - {"schema", "entries", "drafts", "rulings", "patterns"}:
         raise ValueError("feedback ledger must contain schema, entries, and optional drafts or rulings")
     if not {"schema", "entries"}.issubset(value):
         raise ValueError("feedback ledger must contain schema and entries")
-    if value["schema"] != SCHEMA or not isinstance(value["entries"], list):
-        raise ValueError("feedback ledger has an unsupported schema")
+    schema = value["schema"]
+    if (isinstance(schema, bool) or not isinstance(schema, int) or schema not in {1, 2}
+            or not isinstance(value["entries"], list)):
+        raise ValueError("feedback ledger has an unsupported schema; it may come from a newer "
+                         "vizzer and the engine should be updated")
+    if schema == 1 and "patterns" in value:
+        raise ValueError("feedback ledger schema 1 must not carry patterns")
     entries = [_validate_entry(entry) for entry in value["entries"]]
     ids = [entry["id"] for entry in entries]
     if len(ids) != len(set(ids)):
@@ -197,16 +253,25 @@ def _validate_ledger(value: object) -> dict:
     drafts = value.get("drafts", [])
     if not isinstance(drafts, list):
         raise ValueError("feedback ledger drafts must be a list")
-    result = {"schema": SCHEMA, "entries": entries}
+    result = {"schema": schema, "entries": entries}
     if drafts:
         result["drafts"] = [_validate_draft(draft, set(ids)) for draft in drafts]
+    patterns = value.get("patterns", [])
+    if not isinstance(patterns, list):
+        raise ValueError("feedback ledger patterns must be a list")
+    if patterns:
+        result["patterns"] = [_validate_pattern(pattern) for pattern in patterns]
     rulings = value.get("rulings", [])
     if not isinstance(rulings, list):
         raise ValueError("feedback ledger rulings must be a list")
     if rulings:
         drafted = {draft["item"] for draft in result.get("drafts", [])}
-        result["rulings"] = [_validate_ruling(ruling, set(ids)) for ruling in rulings]
-        undrafted = [r["item"] for r in result["rulings"] if r["item"] not in drafted]
+        pattern_records = result.get("patterns", [])
+        pattern_ids = {pattern["id"] for pattern in pattern_records}
+        result["rulings"] = [_validate_ruling(ruling, set(ids), pattern_records)
+                             for ruling in rulings]
+        undrafted = [r["item"] for r in result["rulings"]
+                     if r["item"] not in drafted and r["item"] not in pattern_ids]
         if undrafted:
             raise ValueError(f"feedback ledger rules on {undrafted[0]!r}, which has no draft")
     return result
@@ -244,7 +309,9 @@ def _atomic_write(path: Path, data: bytes) -> None:
 
 
 def _write_ledger(cfg, root: Path, ledger: dict) -> None:
-    checked = _validate_ledger(ledger)
+    candidate = dict(ledger)
+    candidate["schema"] = 2 if candidate.get("patterns") else 1
+    checked = _validate_ledger(candidate)
     _atomic_write(ledger_path(cfg, root), (
         json.dumps(checked, sort_keys=True, ensure_ascii=False, indent=2) + "\n"
     ).encode("utf-8"))
@@ -354,6 +421,29 @@ def latest_rulings(ledger: dict) -> dict[str, dict]:
     return _newest(ledger.get("rulings", []), "ruled")
 
 
+def latest_patterns(ledger: dict) -> dict[str, dict]:
+    """Newest evidence record per deterministic friction pattern id."""
+    latest: dict[str, dict] = {}
+    for pattern in ledger.get("patterns", []):
+        current = latest.get(pattern["id"])
+        if current is None or pattern["recorded"] >= current["recorded"]:
+            latest[pattern["id"]] = pattern
+    return latest
+
+
+def patterns_awaiting_ruling(ledger: dict) -> list[dict]:
+    """Active pattern evidence with no ruling on its latest recorded state."""
+    patterns = latest_patterns(ledger)
+    rulings = latest_rulings(ledger)
+    return [
+        pattern for pattern_id, pattern in sorted(patterns.items())
+        if pattern["active"] and (
+            pattern_id not in rulings
+            or rulings[pattern_id].get("evidence") != _pattern_fingerprint(pattern)
+        )
+    ]
+
+
 def _proposal_kind(draft: dict) -> str:
     if draft["spec"] == "defect":
         return "bug-gap"
@@ -369,6 +459,7 @@ def rule_feedback(cfg, root: Path, *, by: str, accept=(), park=(), decline=(),
         ledger = read_ledger(cfg, root)
         entries = {entry["id"] for entry in ledger["entries"]}
         drafts = latest_drafts(ledger)
+        patterns = latest_patterns(ledger)
         existing = {
             ruling["proposal"]: ruling["kind"]
             for ruling in ledger.get("rulings", []) if ruling["ruling"] == "accept"
@@ -382,9 +473,9 @@ def rule_feedback(cfg, root: Path, *, by: str, accept=(), park=(), decline=(),
             if item in seen:
                 raise ValueError(f"feedback item {item!r} appears more than once in this batch")
             seen.add(item)
-            if item not in entries:
+            if item not in entries and item not in patterns:
                 raise ValueError(f"unknown feedback item {item!r}")
-            if item not in drafts:
+            if item not in patterns and item not in drafts:
                 raise ValueError(f"feedback item {item!r} has no draft")
             planned.append((item, ruling, proposal))
 
@@ -404,10 +495,18 @@ def rule_feedback(cfg, root: Path, *, by: str, accept=(), park=(), decline=(),
         proposal_kinds = dict(existing)
         for item, ruling, target in planned:
             record = {"item": item, "ruling": ruling, "by": by, "ruled": _stamp(today)}
+            if item in patterns:
+                record["evidence"] = _pattern_fingerprint(patterns[item])
             if ruling == "accept":
-                verdict = drafts[item]["verdict"]
-                if verdict in {"conflicts", "outside"}:
-                    raise ValueError(f"cannot accept a {verdict} verdict; park or decline it")
+                if item in patterns:
+                    if not patterns[item]["active"]:
+                        raise ValueError(f"cannot accept retired friction pattern {item!r}")
+                    own = patterns[item]["proposes"]
+                else:
+                    verdict = drafts[item]["verdict"]
+                    if verdict in {"conflicts", "outside"}:
+                        raise ValueError(f"cannot accept a {verdict} verdict; park or decline it")
+                    own = _proposal_kind(drafts[item])
                 if target is None:
                     for _ in range(8):
                         target = f"fp-{secrets.token_hex(4)}"
@@ -415,12 +514,11 @@ def rule_feedback(cfg, root: Path, *, by: str, accept=(), park=(), decline=(),
                             break
                     else:
                         raise ValueError("could not choose an unused feedback proposal id")
-                    kind = _proposal_kind(drafts[item])
+                    kind = own
                 else:
                     if target not in proposal_kinds:
                         raise ValueError(f"unknown feedback proposal {target!r}")
                     kind = proposal_kinds[target]
-                    own = _proposal_kind(drafts[item])
                     if own != kind:
                         raise ValueError(f"cannot attach a {own} report to {kind} proposal "
                                          f"{target}; accept it on its own")
@@ -428,7 +526,7 @@ def rule_feedback(cfg, root: Path, *, by: str, accept=(), park=(), decline=(),
                 record.update({"proposal": target, "kind": kind})
             batch.append(record)
 
-        checked = [_validate_ruling(record, entries) for record in batch]
+        checked = [_validate_ruling(record, entries, ledger.get("patterns", [])) for record in batch]
         if checked:
             ledger.setdefault("rulings", []).extend(checked)
             _write_ledger(cfg, root, ledger)
@@ -464,6 +562,11 @@ def proposals(cfg, root: Path) -> list[dict]:
     ledger = read_ledger(cfg, root)
     latest = latest_rulings(ledger)
     drafts = latest_drafts(ledger)
+    patterns = latest_patterns(ledger)
+
+    def pattern_at_ruling(item: str, evidence: str) -> dict | None:
+        return next((pattern for pattern in ledger.get("patterns", [])
+                     if pattern["id"] == item and _pattern_fingerprint(pattern) == evidence), None)
     records: dict[str, dict] = {}
     for ruling in ledger.get("rulings", []):
         if ruling["ruling"] != "accept":
@@ -475,17 +578,34 @@ def proposals(cfg, root: Path) -> list[dict]:
                         "created": ruling["ruled"], "by": ruling["by"]}
             records[proposal_id] = proposal
         if latest.get(ruling["item"]) is ruling:
-            proposal["items"].append(ruling["item"])
+            if (ruling["item"] not in patterns
+                    or pattern_at_ruling(ruling["item"], ruling["evidence"]) is not None):
+                proposal["items"].append(ruling["item"])
 
     result = []
     for proposal in records.values():
-        first = next((drafts[item] for item in proposal["items"] if item in drafts), None)
-        if first is None:  # no live item, or a merged ledger lost its drafts
+        first_item = next((item for item in proposal["items"]
+                           if item in drafts or item in patterns), None)
+        if first_item is None:  # no live item, or a merged ledger lost its source evidence
             continue
+        if first_item in patterns:
+            ruling = latest[first_item]
+            pattern = pattern_at_ruling(first_item, ruling["evidence"])
+            if pattern is None:
+                continue
+            capability = pattern["key"] if pattern["basis"] == "capability" else "none"
+            clause = "friction"
+            kind = pattern["proposes"]
+            summary = (f"{len(pattern['stories'])} Stories share {pattern['basis']} "
+                       f"{pattern['key']}: {', '.join(pattern['signals'])}")
+        else:
+            draft = drafts[first_item]
+            capability, clause, summary = draft["capability"], draft["clause"], draft["summary"]
+            kind = proposal["kind"]
         result.append({
-            "id": proposal["id"], "kind": proposal["kind"],
-            "capability": first["capability"], "clause": first["clause"],
-            "summary": first["summary"], "items": proposal["items"],
+            "id": proposal["id"], "kind": kind,
+            "capability": capability, "clause": clause,
+            "summary": summary, "items": proposal["items"],
             "count": len(proposal["items"]), "created": proposal["created"],
             "by": proposal["by"],
         })
@@ -719,9 +839,19 @@ def union_feedback_ledgers(ours: str, theirs: str) -> str:
             if key not in seen_drafts:
                 seen_drafts.add(key)
                 drafts.append(draft)
-    merged = {"schema": SCHEMA, "entries": entries}
+    merged = {"schema": 1, "entries": entries}
     if drafts:
         merged["drafts"] = drafts
+    patterns, seen_patterns = [], set()
+    for ledger in ledgers:
+        for pattern in ledger.get("patterns", []):
+            key = json.dumps(pattern, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+            if key not in seen_patterns:
+                seen_patterns.add(key)
+                patterns.append(pattern)
+    if patterns:
+        merged["patterns"] = patterns
+        merged["schema"] = 2
     rulings, seen_rulings = [], set()
     for ledger in ledgers:
         for ruling in ledger.get("rulings", []):
