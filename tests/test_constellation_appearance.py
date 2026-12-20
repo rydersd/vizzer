@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).parents[1] / 'src/vizzer/render/constellation'
 
 
-THEMES = ('cyper', 'rez', 'orange')
+THEMES = ('cyper', 'rez', 'orange', 'slate')
 
 
 def theme(name):
@@ -107,7 +107,7 @@ def test_named_themes_are_complete_and_keep_problems_outside_the_ramp():
 def test_theme_choice_persists_and_system_removes_override():
     options = re.findall(r'<option value="([^"]+)"', (ROOT/'shell.html').read_text()
                          .split('<select id="themechoice"', 1)[1].split('</select>', 1)[0])
-    assert options == ['system', 'light', 'dark', 'cyper', 'rez', 'orange']
+    assert options == ['system', 'light', 'dark', 'cyper', 'rez', 'orange', 'slate']
     source = (ROOT/'preferences.js').read_text().split('// ---- title-bar',1)[0]
     script = '''
 const assert=require('assert');const attrs={},store={};let change;
@@ -120,7 +120,7 @@ assert.equal(select.value,'system');
 for(const mode of ''' + json.dumps(options[1:]) + '''){
   pick(mode);assert.equal(attrs['data-theme'],mode);assert.equal(store['vizzer:color-mode'],mode);}
 pick('system');assert.equal(attrs['data-theme'],undefined);assert.equal(store['vizzer:color-mode'],'system');
-assert.equal(recolors,7);
+assert.equal(recolors,8);
 applyColorMode('matrix',{persist:true});assert.equal(attrs['data-theme'],'cyper');assert.equal(store['vizzer:color-mode'],'cyper');
 applyColorMode('retired-theme');assert.equal(attrs['data-theme'],undefined);assert.equal(select.value,'system');
 '''
@@ -290,3 +290,35 @@ nodeInsightMarkup(7);
 assert.match(nodeInspector.pages.questions(),/data-question-link/);
 """
     subprocess.run([shutil.which('node'), '-e', script], check=True, timeout=5)
+
+
+def test_slate_theme_uses_bold_yellow_bars_with_inverted_text():
+    """Owner 2026-12-20: gray and bright yellow on slate, bold yellow bars, inverted text."""
+    palette = theme('slate')
+    r, g, b = rgb(palette['bg'])
+    assert b > r and max(r, g, b) - min(r, g, b) <= 40, 'background is a blue gray'
+    r, g, b = rgb(palette['bar'])
+    assert r >= 0xE0 and g >= 0xC0 and b <= 0x40, 'bars are bright yellow'
+    assert ratio(rgb(palette['bar']), rgb(palette['bar-ink'])) >= 7, 'inverted text on bars'
+    layout = (ROOT/'layout.css').read_text()
+    slate = ''.join(re.findall(r'\[data-theme="slate"\][^{]*\{([^}]*)\}', layout))
+    assert 'var(--bar)' in slate and 'var(--bar-ink)' in slate
+
+
+def test_slate_bars_invert_every_token_their_contents_use():
+    """PR #65 review: chips, meter, runner notes and header buttons read --mut/--ink/--panel."""
+    palette = theme('slate')
+    layout = (ROOT/'layout.css').read_text()
+    rule = next(body for selector, body in re.findall(r'([^{}]+)\{([^{}]*)\}', layout)
+                if '[data-theme="slate"]' in selector and '#top' in selector and '--ink:' in body)
+    local = dict(re.findall(r'--([\w-]+):\s*([^;]+);', rule))
+    bar = rgb(palette['bar'])
+    for token in ('ink', 'mut', 'buggap', 'line'):
+        value = local[token].strip()
+        value = palette['bar-ink'] if value == 'var(--bar-ink)' else value
+        assert ratio(rgb(value), bar) >= (3 if token == 'line' else 4.5), token
+    panel = rgb(local['panel'].strip())
+    ink = palette['bar-ink'] if local['ink'].strip() == 'var(--bar-ink)' else local['ink'].strip()
+    assert ratio(rgb(ink), panel) >= 4.5
+    for header in ('#dossierhead', '.viewhead', '#background-panel>header', '#historydock>header'):
+        assert header in rule.join(re.findall(r'([^{}]+)\{[^{}]*--ink:', layout)), header

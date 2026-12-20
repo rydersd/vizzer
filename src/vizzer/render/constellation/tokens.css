@@ -215,3 +215,40 @@
   --agent-trail-6:#e1fbff;
   --sky-gradient:linear-gradient(180deg,var(--sky-top) 0%,var(--sky-mid) 89%,var(--sky-bottom) 100%);
 }
+:root[data-theme="slate"]{
+  color-scheme:dark;
+  --bg:#27303b;
+  --bg2:#303a46;
+  --panel:#36414e;
+  --ink:#f2f4f5;
+  --mut:#c6cdd5;
+  --line:#98a5b3;
+  --shipped:#ffe36a;
+  --progress-track:#46515e;
+  --progress-fill:#ffd400;
+  --active:#e9edf0;
+  --ready:#b7e7d0;
+  --buggap:#ff9aa2;
+  --specced:#c9b9ff;
+  --faint:#c1c9d2;
+  --parked:#a3b1c0;
+  --foundation:#a9d4ff;
+  --accent:#ffd400;
+  --owner-override:#ffa4ec;
+  --conflict:#ffad6b;
+  --lens-low:#c1c9d2;
+  --lens-mid:#ffd400;
+  --lens-high:#ff9aa2;
+  --sky-top:#27303b;
+  --sky-mid:#2b3541;
+  --sky-bottom:#1f2630;
+  --agent-trail-1:#a9d4ff;
+  --agent-trail-2:#b7e7d0;
+  --agent-trail-3:#e9edf0;
+  --agent-trail-4:#c9b9ff;
+  --agent-trail-5:#9ee0df;
+  --agent-trail-6:#c6cdd5;
+  --bar:#ffd400;
+  --bar-ink:#151515;
+  --sky-gradient:linear-gradient(180deg,var(--sky-top) 0%,var(--sky-mid) 89%,var(--sky-bottom) 100%);
+}

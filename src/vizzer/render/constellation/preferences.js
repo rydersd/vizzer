@@ -3,7 +3,7 @@ const themeStorageKey='vizzer:color-mode';
 const themeChoice=document.getElementById('themechoice');
 function applyColorMode(mode,{persist=false}={}){
   if(mode==='matrix')mode='cyper'; // Migrate existing saved preferences.
-  mode=['light','dark','cyper','rez','orange','system'].includes(mode)?mode:'system';
+  mode=['light','dark','cyper','rez','orange','slate','system'].includes(mode)?mode:'system';
   if(mode==='system')document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme',mode);
   if(themeChoice)themeChoice.value=mode;
