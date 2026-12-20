@@ -6,6 +6,7 @@ from pathlib import Path
 
 from ..config import Config
 from ..model import Graph, Item
+from ..release_dates import forecast_anchor, release_forecasts, release_targets
 
 
 def _stories(graph: Graph) -> list[Item]:
@@ -61,13 +62,16 @@ def build_story_map(graph: Graph, cfg: Config) -> dict:
 
 def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     """Render a deterministic, script-free HTML stage/release matrix."""
-    del root
     if not cfg.stages():
         return {}
     story_map = build_story_map(graph, cfg)
     by_id = graph.item_map()
     esc = lambda value: html.escape(str(value), quote=True)
     headers = "".join(f"<th>{esc(stage['title'])}</th>" for stage in story_map["stages"])
+    targets = release_targets(cfg)
+    anchor = forecast_anchor(graph, cfg, root)
+    forecasts = (release_forecasts(graph, cfg, root, today=anchor)
+                 if anchor is not None else {})
     rows = []
     for release in story_map["releases"]:
         added = ", ".join(story_map["added"].get(release, [])) or "—"
@@ -80,9 +84,23 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
                 for item_id in item_ids
             )
             cells.append(f"<td><ul>{stories}</ul></td>")
+        target_text = ""
+        if release in targets:
+            if anchor is None:
+                text = (f"Target {targets[release]['target']} "
+                        f"({targets[release]['state']}) · no history yet")
+                target_text = f"<br>{esc(text)}"
+            else:
+                forecast = forecasts[release]
+                detail = (f"Forecast {forecast['forecast']} ({forecast['note']})"
+                          if forecast["forecast"] is not None else forecast["note"])
+                text = f"Target {forecast['target']} ({forecast['state']}) · {detail}"
+                if forecast["slips"]:
+                    text += " · past the committed target"
+                target_text = f"<br>{esc(text)}"
         rows.append(
             f"<tr><th scope=\"row\">{esc(release)}<small>Added: {esc(added)}"
-            f"<br>Untouched: {esc(untouched)}</small></th>{''.join(cells)}</tr>"
+            f"<br>Untouched: {esc(untouched)}{target_text}</small></th>{''.join(cells)}</tr>"
         )
     page = (
         "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">"

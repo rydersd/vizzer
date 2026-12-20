@@ -20,6 +20,7 @@ from vizzer import release_dates
 from vizzer.cli import main
 from vizzer.config import DEFAULTS, Config, ConfigError, deep_merge
 from vizzer.model import Graph, Item
+from vizzer.progress_history import SCHEMA
 from vizzer.release_dates import release_forecasts, release_targets
 from vizzer.render import render_all
 
@@ -40,15 +41,15 @@ def _history(per_week: int, weeks: int, today: date = TODAY) -> dict:
     items = {}
     for week in range(weeks):
         for n in range(per_week):
-            shipped = today - timedelta(days=7 * week + 1 + n % 6)
+            shipped = today - timedelta(days=7 * week + n % 6)
             started = shipped - timedelta(days=2)
             items[f"story:done-{week}-{n}"] = {"status": "shipped", "events": [
                 {"kind": "lifecycle", "at": f"{started.isoformat()}T10:00:00Z",
-                 "detail": "ready → building"},
+                 "source": "test", "detail": "ready → building"},
                 {"kind": "lifecycle", "at": f"{shipped.isoformat()}T10:00:00Z",
-                 "detail": "building → shipped"},
+                 "source": "test", "detail": "building → shipped"},
             ]}
-    return {"updatedAt": f"{today.isoformat()}T12:00:00Z", "items": items}
+    return {"schema": SCHEMA, "updatedAt": f"{today.isoformat()}T12:00:00Z", "items": items}
 
 
 def _graph(remaining: int, release="R2", history: dict | None = None) -> Graph:
@@ -108,27 +109,37 @@ def test_slip_past_committed_target_flagged_in_check(tmp_path, make_repo, monkey
     assert release_forecasts(graph, committed, Path("."), today=TODAY)["R2"]["slips"] is True
     assert release_forecasts(graph, proposed, Path("."), today=TODAY)["R2"]["slips"] is False
 
-    # CLI: `check` reads the injectable clock and the configured history file.
+    # CLI: `check` prints the warning for any slipping release. The forecast
+    # arithmetic is covered above; refresh prunes history to graph items, so the
+    # fixture project cannot produce a real slip and the forecast is stubbed.
     repo = make_repo(tmp_path, "mixed_proj")
-    (repo / "vizzer" / "progress-history.json").write_text(
-        json.dumps(_history(per_week=1, weeks=8)))
     toml = repo / "vizzer" / "vizzer.toml"
     toml.write_text(toml.read_text() + '''
-[progress]
-history_path = "vizzer/progress-history.json"
+[render]
+releases = ["R0"]
 
 [[release]]
 id = "R0"
 target = "2026-12-21"
 state = "committed"
 ''')
+    seen = {}
+
+    def fake_forecasts(graph, cfg, root, *, today):
+        seen["today"] = today
+        return {"R0": {"target": "2026-12-21", "state": "committed",
+                       "forecast": "2027-01-17", "slips": True}}
+
     monkeypatch.setattr(release_dates, "today", lambda: TODAY)
     assert main(["refresh", "--root", str(repo)]) == 0
+    monkeypatch.setattr(release_dates, "release_forecasts", fake_forecasts)
     capsys.readouterr()
-    main(["check", "--root", str(repo)])
+    assert main(["check", "--root", str(repo)]) == 0
+    assert seen["today"] == TODAY
     out = capsys.readouterr().out
     line = next(l for l in out.splitlines() if "release R0" in l)
     assert "WARNING" in line and "2026-12-21" in line and "committed" in line
+    assert "2027-01-17" in line
 
 
 def test_commit_state_only_from_config():

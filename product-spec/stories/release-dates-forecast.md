@@ -1,6 +1,6 @@
 # Release dates and forecast
 
-> Status: specced
+> Status: shipped
 > Deps: [stage-story-map](stage-story-map.md)
 > Release: R2
 > Tags: product-loop, releases, velocity
@@ -31,8 +31,15 @@ Design: [Product loop design](../../docs/superpowers/specs/2026-12-20-product-lo
 
 ## Named tests
 
-- (planned) `tests/test_release_dates.py::test_bare_release_id_still_parses`
-- (planned) `tests/test_release_dates.py::test_forecast_shown_beside_target_never_replacing`
-- (planned) `tests/test_release_dates.py::test_slip_past_committed_target_flagged_in_check`
-- (planned) `tests/test_release_dates.py::test_commit_state_only_from_config`
-- (planned) `tests/test_release_dates.py::test_insufficient_history_says_so`
+- `tests/test_release_dates.py::test_bare_release_id_still_parses`
+- `tests/test_release_dates.py::test_forecast_shown_beside_target_never_replacing`
+- `tests/test_release_dates.py::test_slip_past_committed_target_flagged_in_check`
+- `tests/test_release_dates.py::test_commit_state_only_from_config`
+- `tests/test_release_dates.py::test_insufficient_history_says_so`
+
+## Validation
+
+- 2026-12-20: `tests/test_release_dates.py` (5 tests) green with `test_velocity`,
+  `test_stage_map`, `test_cli` and `test_config` (106 passed). Views take "today"
+  from the newest recorded history event, never the wall clock, so a refresh
+  is deterministic; `check` takes it from `vizzer.release_dates.today()`.

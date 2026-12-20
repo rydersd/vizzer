@@ -53,6 +53,7 @@ from .progress_history import ProgressHistory, prepare_progress_history
 from .reconcile import build_graph
 from .render import render_all
 from .render.velocity import stage_merge_ledger
+from . import release_dates
 from .planning import (
     PlanningError,
     StaleRevisionError,
@@ -2115,6 +2116,14 @@ def _check(root: Path, structural: bool) -> int:
         for relpath in sorted(stale):
             print(f"stale: {relpath}")
         return 1
+
+    for release_id, forecast in release_dates.release_forecasts(
+            expected_graph, cfg, root, today=release_dates.today()).items():
+        if forecast["slips"]:
+            print(
+                f"check: WARNING release {release_id} forecast {forecast['forecast']} "
+                f"passes its committed target {forecast['target']}"
+            )
 
     print("check: up to date")
     return 0
