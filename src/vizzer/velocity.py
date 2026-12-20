@@ -368,6 +368,7 @@ def merge_ledger_text(merges: list[Merge], ref: str | None) -> str:
         "    " + json.dumps({
             "pr": merge.number, "at": _merge_stamp(merge.at),
             "visible": merge.visible, "stories": list(merge.stories),
+            **({"paths": list(merge.paths)} if merge.paths else {}),
             **({"reverts": merge.reverts} if merge.reverts is not None else {}),
         }, separators=(", ", ": "))
         for merge in merges

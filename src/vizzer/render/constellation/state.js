@@ -22,6 +22,7 @@ function recolor(){
   C.fuiMode=mode==='cyper'||mode==='rez'?mode:null;
   contrastColors.clear(); for (const g of ['shipped','active','ready','buggap','specced','faint','parked','foundation']){ C[g]=css(g); RGB[g]=rgbOf(C[g]); }
   C.owner=css('owner-override'); RGB.owner=rgbOf(C.owner);
+  C.conflict=css('conflict'); RGB.conflict=rgbOf(C.conflict);
   C.trails=Array.from({length:6},(_,i)=>css(`agent-trail-${i+1}`));
   RGB.fade = rgbOf(css('faint'));
   RGB.ink=rgbOf(css('ink'));

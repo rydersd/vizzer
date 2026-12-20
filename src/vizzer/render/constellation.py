@@ -47,6 +47,7 @@ FRONTEND_RESOURCES = (
     ("__VIZZER_WORK_NAVIGATION_JS__", "work_navigation.js"),
     ("__VIZZER_QUESTION_NAVIGATION_JS__", "question_navigation.js"),
     ("__VIZZER_RUNNERS_JS__", "runners.js"),
+    ("__VIZZER_FRICTION_JS__", "friction.js"),
     ("__VIZZER_CANVAS_JS__", "canvas.js"),
     ("__VIZZER_NODE_MENU_JS__", "node_menu.js"),
     ("__VIZZER_SESSION_HISTORY_JS__", "session_history.js"),
@@ -588,6 +589,16 @@ def _feedback_counts(cfg: Config, root: Path) -> dict:
     return {capability.split(":", 1)[-1]: entry for capability, entry in counts.items()}
 
 
+def _friction_patterns(cfg: Config, root: Path) -> list[dict]:
+    """Latest recorded pattern evidence, if the optional feedback ledger is readable."""
+    from ..feedback import latest_patterns, read_ledger
+    try:
+        patterns = latest_patterns(read_ledger(cfg, root))
+    except (OSError, UnicodeError, ValueError, RecursionError):
+        return []
+    return [patterns[pattern_id] for pattern_id in sorted(patterns)]
+
+
 def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     # Manual highlights remain supported; deterministic recommendations augment
     # them when the priority engine is enabled.
@@ -1033,6 +1044,9 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
         "now": max((n["ts"] for n in nodes), default=0),
         "velocity": velocity_payload(velocity_summary(graph, cfg, root)),
     }
+    friction_patterns = _friction_patterns(cfg, root)
+    if friction_patterns:
+        data["friction"] = {"patterns": friction_patterns}
     if cluster_level:
         data["clusterTitles"] = cluster_titles
         data["clusterLevel"] = cluster_level

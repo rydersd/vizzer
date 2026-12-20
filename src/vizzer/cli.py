@@ -41,6 +41,7 @@ from .activity import (
 )
 from .config import Config, ConfigError
 from .friction import friction_signals
+from .friction_patterns import friction_patterns, record_patterns
 from .session_history import HISTORY_DATABASE, history_cache_dir
 from .session_touches import local_session_touches, merge_session_touches
 from .developer_store import ensure_developer_store, prepare_developer_store
@@ -1584,7 +1585,9 @@ def _friction(root: Path) -> int:
     graph = _read_graph(root)
     if graph is None:
         return 2
-    print(json.dumps(friction_signals(graph, cfg, root), indent=2, sort_keys=True))
+    signals = friction_signals(graph, cfg, root)
+    signals["patterns"] = friction_patterns(graph, cfg, root, signals)
+    print(json.dumps(signals, indent=2, sort_keys=True))
     return 0
 
 
@@ -1885,6 +1888,13 @@ def _refresh(root: Path, guard=nullcontext) -> int:
         if result is None:
             return 2
         cfg, graph, progress = result
+    try:
+        patterns = friction_patterns(graph, cfg, root)
+        record_patterns(cfg, root, patterns)
+    except Exception as exc:
+        # Pattern evidence is supplemental: a broken optional input must not
+        # prevent the graph and its ordinary views from refreshing.
+        print(f"refresh: warning: friction patterns not recorded ({exc})")
     prepared = _refresh_entries(root, cfg, graph, progress)
     if prepared is None:
         return 2
