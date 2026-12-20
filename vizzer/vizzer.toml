@@ -56,3 +56,10 @@ enabled = true
 
 [radar]
 enabled = true
+
+# Owner questions raised by agents; answered from the served UI.
+[activity]
+path = "vizzer/active-work.json"
+
+[questions]
+answers_path = "vizzer/question-answers.json"
