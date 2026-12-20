@@ -158,8 +158,32 @@ function sizeEpicSphere(c,spread,sigma){
   }
   return {radius,slotOf};
 }
+function orderedStageLayoutTargets(nodes,stageOrder,enabled){
+  if(!enabled)return null;
+  const stages=Array.isArray(stageOrder)?stageOrder.filter(stage=>typeof stage==='string'):[];
+  const stageIndex=new Map(stages.map((stage,index)=>[stage,index]));
+  const slots=nodes.map(node=>stageIndex.has(node.stage)?stageIndex.get(node.stage):stages.length);
+  const hasUnstaged=slots.includes(stages.length);
+  const slotCount=stages.length+(hasUnstaged?1:0);
+  const members=Array.from({length:slotCount},()=>[]);
+  slots.forEach((slot,index)=>members[slot].push(index));
+  const targets=new Array(nodes.length);
+  const pathHalf=CAP_SPHERE_MIN_R*.7;
+  for(let slot=0;slot<slotCount;slot++){
+    const t=slotCount<2?.5:slot/(slotCount-1);
+    const centre={x:pathHalf*(2*t-1),y:42*Math.sin(Math.PI*t),z:28*Math.cos(Math.PI*t)};
+    const group=members[slot];
+    group.forEach((nodeIndex,index)=>{
+      const angle=2*Math.PI*index/group.length;
+      const radius=group.length<2?0:24*Math.sqrt(index/(group.length-1));
+      targets[nodeIndex]={x:centre.x+radius*Math.cos(angle),y:centre.y+radius*Math.sin(angle),z:centre.z};
+    });
+  }
+  return targets;
+}
 function layout(){
   const mul = sizeMode==='time' ? 1.6 : 1;
+  const orderedTargets=orderedStageLayoutTargets(DATA.nodes,DATA.stageOrder,DATA.orderedStageLayout);
   const members={};
   DATA.nodes.forEach((n,i)=>{ (members[epicKey(n)]=members[epicKey(n)]||[]).push(i); });
   // Pass 1: provisional anchors from story counts; the relaxation then shows
@@ -173,7 +197,7 @@ function layout(){
   }
   placeCapabilities(CAP_SPHERE_MIN_R);
   placeEpicAnchors(provisional);
-  scatterAndRelax(members,mul);
+  scatterAndRelax(members,mul,orderedTargets);
   // Measured spread: the median member distance from the epic centroid,
   // floored at the packing radius and capped at three times it plus a node.
   const spread={};
@@ -205,7 +229,7 @@ function layout(){
   }
   placeCapabilities(sphere);
   placeEpicAnchors(sized);
-  scatterAndRelax(members,mul);
+  scatterAndRelax(members,mul,orderedTargets);
   // Cluster-focus radius per capability: the median member distance. The max
   // was tried first and let one or two flung stories (epic-less scatter, a
   // cross-capability pull) push six small capabilities to the 1.25 zoom floor.
@@ -228,13 +252,14 @@ function placeEpicAnchors(sized){
     }
   }
 }
-function scatterAndRelax(members,mul){
+function scatterAndRelax(members,mul,orderedTargets){
   // 2. stories gaussian around their epic anchor; epic-less nodes around the capability
   const home = new Array(DATA.nodes.length);
   DATA.nodes.forEach((n,i)=>{
-    const key=epicKey(n), anchor=n.e?epicAnchor[key]:capPos[n.c];
-    const spread=n.e ? (8+6*Math.sqrt(layoutEpicTotals[key]))*mul
-                     : (26+13*Math.sqrt(layoutTotals[n.c]))*mul;
+    const key=epicKey(n), target=orderedTargets&&orderedTargets[i];
+    const anchor=target?[target.x,target.y,target.z]:(n.e?epicAnchor[key]:capPos[n.c]);
+    const spread=target?0:(n.e ? (8+6*Math.sqrt(layoutEpicTotals[key]))*mul
+                                 : (26+13*Math.sqrt(layoutTotals[n.c]))*mul);
     home[i]=anchor;
     n.x=anchor[0]+n.ox*spread; n.y=anchor[1]+n.oy*spread; n.z=anchor[2]+n.oz*spread;
   });
@@ -270,7 +295,7 @@ function scatterAndRelax(members,mul){
     for (let i=0; i<count; i++){
       // Without named epics, preserve the generic capability scatter rather
       // than contracting the entire project into one tiny pseudo-epic.
-      if(!DATA.nodes[i].e)continue;
+      if(!DATA.nodes[i].e&&!orderedTargets)continue;
       xs[i]+=(hx[i]-xs[i])*EPIC_PULL; ys[i]+=(hy[i]-ys[i])*EPIC_PULL; zs[i]+=(hz[i]-zs[i])*EPIC_PULL; }
     // 3c. within-epic repulsion: separate any pair closer than 2.2x the pair's mean radius
     // (sqrt/cos/sin are bound locally: the hot loop must not resolve globals per pair)
