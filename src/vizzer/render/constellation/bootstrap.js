@@ -77,3 +77,4 @@ renderQuestionAttention();
 openRequestedStory();
 frame();
 window.__vizzerBoot.ready();
+startCyperGlitches();

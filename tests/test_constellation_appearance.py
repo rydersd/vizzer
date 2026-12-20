@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).parents[1] / 'src/vizzer/render/constellation'
 
 
-THEMES = ('matrix', 'orange')
+THEMES = ('cyper', 'rez', 'orange')
 
 
 def theme(name):
@@ -107,7 +107,7 @@ def test_named_themes_are_complete_and_keep_problems_outside_the_ramp():
 def test_theme_choice_persists_and_system_removes_override():
     options = re.findall(r'<option value="([^"]+)"', (ROOT/'shell.html').read_text()
                          .split('<select id="themechoice"', 1)[1].split('</select>', 1)[0])
-    assert options == ['system', 'light', 'dark', 'matrix', 'orange']
+    assert options == ['system', 'light', 'dark', 'cyper', 'rez', 'orange']
     source = (ROOT/'preferences.js').read_text().split('// ---- title-bar',1)[0]
     script = '''
 const assert=require('assert');const attrs={},store={};let change;
@@ -120,7 +120,8 @@ assert.equal(select.value,'system');
 for(const mode of ''' + json.dumps(options[1:]) + '''){
   pick(mode);assert.equal(attrs['data-theme'],mode);assert.equal(store['vizzer:color-mode'],mode);}
 pick('system');assert.equal(attrs['data-theme'],undefined);assert.equal(store['vizzer:color-mode'],'system');
-assert.equal(recolors,6);
+assert.equal(recolors,7);
+applyColorMode('matrix',{persist:true});assert.equal(attrs['data-theme'],'cyper');assert.equal(store['vizzer:color-mode'],'cyper');
 applyColorMode('retired-theme');assert.equal(attrs['data-theme'],undefined);assert.equal(select.value,'system');
 '''
     subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
@@ -168,3 +169,66 @@ console.log(JSON.stringify(results));
 """
     result=subprocess.run([shutil.which('node'),'-e',script],capture_output=True,text=True,check=True)
     assert json.loads(result.stdout)==[True,False,True,False,True,False]
+
+
+def test_fui_readout_uses_only_direct_hard_dependencies_and_escapes_labels():
+    source = (ROOT / 'fui.js').read_text()
+    script = """
+const assert=require('assert');
+const DATA={nodes:[
+  {t:'Finished',g:'shipped'},
+  {t:'<open prerequisite>',g:'ready'},
+  {t:'Focus',g:'active',aw:[0,1]},
+  {t:'Pending child',g:'active'},
+  {t:'Completed child',g:'shipped'},
+  {t:'Soft relation',g:'ready'}
+],work:[{active:true,checkpoint:'<checkpoint>'},{active:false}]};
+const nbr=[{}, {}, {up:[0,1],dn:[3,4]}];
+const relNbr=[{}, {}, {out:[[5,'related']]}];
+const ownerQuestions=i=>i===2?[{}]:[];
+const freshWork=w=>w.active;
+const esc=s=>String(s).replace(/</g,'&lt;').replace(/>/g,'&gt;');
+""" + source + """
+const before=JSON.stringify(DATA);
+const markup=nodeFlowMarkup(2);
+assert(markup.includes('Prereqs shipped')&&markup.includes('1/2'));
+assert(markup.includes('Dependents unshipped')&&markup.includes('--fraction:50%'));
+assert(markup.includes('&lt;open prerequisite&gt;'));
+assert(markup.includes('1 unanswered owner question'));
+assert(markup.includes('1 active work record')&&markup.includes('&lt;checkpoint&gt;'));
+assert(!markup.includes('Soft relation')&&!markup.includes('<open prerequisite>'));
+assert.equal(JSON.stringify(DATA),before);
+nbr[2]={up:[],dn:[]};
+const isolated=nodeFlowMarkup(2);
+assert.equal(isolated.split('0/0').length-1,2);
+assert(!isolated.includes('Unshipped prerequisite'));
+"""
+    subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
+                   text=True, check=True, timeout=5)
+
+
+def test_cyper_glitch_schedule_respects_theme_visibility_and_reduced_motion():
+    source = (ROOT / 'fui.js').read_text()
+    script = """
+const assert=require('assert');
+let mode='dark',timer=null,changed,visibility;
+const motion={matches:false,addEventListener(k,f){this.change=f}};
+const forced={matches:false,addEventListener(k,f){this.change=f}};
+const mediaQuery=q=>q.includes('reduced-motion')?motion:forced;
+const document={documentElement:{getAttribute:()=>mode},hidden:false,
+  addEventListener(k,f){visibility=f}};
+const setTimeout=(fn,delay)=>{assert(delay>=5000&&delay<=13500);timer=fn;return 1};
+const clearTimeout=()=>{timer=null};
+class MutationObserver{constructor(fn){changed=fn}observe(){}}
+""" + source + """
+startCyperGlitches();assert.equal(timer,null);
+mode='cyper';changed();assert.equal(typeof timer,'function');
+mode='rez';changed();assert.equal(timer,null);
+mode='cyper';motion.matches=true;changed();assert.equal(timer,null);
+motion.matches=false;motion.change();assert.equal(typeof timer,'function');
+document.hidden=true;visibility();assert.equal(timer,null);
+document.hidden=false;visibility();assert.equal(typeof timer,'function');
+forced.matches=true;forced.change();assert.equal(timer,null);
+"""
+    subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
+                   text=True, check=True, timeout=5)

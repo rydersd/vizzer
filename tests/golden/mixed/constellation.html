@@ -113,7 +113,7 @@
    Ordinary states use the theme's own ramp; bug gaps, conflicts and owner
    overrides keep a hue outside it. tests/test_constellation_appearance.py pins
    completeness, contrast and colour distance. */
-:root[data-theme="matrix"]{
+:root[data-theme="cyper"]{
   color-scheme:dark;
   --bg:#000000;
   --bg2:#020a05;
@@ -181,6 +181,42 @@
   --agent-trail-4:#d9825a;
   --agent-trail-5:#b4b4ba;
   --agent-trail-6:#a0a0a8;
+  --sky-gradient:linear-gradient(180deg,var(--sky-top) 0%,var(--sky-mid) 89%,var(--sky-bottom) 100%);
+}
+
+:root[data-theme="rez"]{
+  color-scheme:dark;
+  --bg:#030913;
+  --bg2:#071222;
+  --panel:#09192b;
+  --ink:#e1fbff;
+  --mut:#8aeaff;
+  --line:#427d9f;
+  --shipped:#e1fbff;
+  --progress-track:#17364b;
+  --progress-fill:#00d9ff;
+  --active:#00d9ff;
+  --ready:#8aeaff;
+  --buggap:#ff6c6c;
+  --specced:#82a7ff;
+  --faint:#6ba8c2;
+  --parked:#8c9db0;
+  --foundation:#557dff;
+  --accent:#b5f5ff;
+  --owner-override:#f478f6;
+  --conflict:#ffc14a;
+  --lens-low:#6ba8c2;
+  --lens-mid:#b5f5ff;
+  --lens-high:#ff6c6c;
+  --sky-top:#030913;
+  --sky-mid:#051222;
+  --sky-bottom:#071a31;
+  --agent-trail-1:#00d9ff;
+  --agent-trail-2:#8aeaff;
+  --agent-trail-3:#82a7ff;
+  --agent-trail-4:#b5f5ff;
+  --agent-trail-5:#557dff;
+  --agent-trail-6:#e1fbff;
   --sky-gradient:linear-gradient(180deg,var(--sky-top) 0%,var(--sky-mid) 89%,var(--sky-bottom) 100%);
 }
 
@@ -627,6 +663,170 @@ mark.storycommentmark{background:color-mix(in srgb,var(--accent) 35%,transparent
 .storycommentactions{display:flex;gap:8px;margin-top:8px}
 @media(max-width:820px){.storyreaderlayout{flex-direction:column}.storycomments{width:auto;border-left:0;border-top:1px solid var(--line);max-height:40%}}
 
+/* Screen graphics for Cyper and Rez. All decoration is painted by CSS; the
+   map's existing animation cadence and pointer geometry remain independent. */
+:root:is([data-theme="cyper"],[data-theme="rez"]){
+  --fui-glow:color-mix(in srgb,var(--active) 36%,transparent);
+  --fui-trace:color-mix(in srgb,var(--active) 12%,transparent);
+  --fui-grid:color-mix(in srgb,var(--active) 5%,transparent);
+  --fui-corner:color-mix(in srgb,var(--active) 65%,transparent);
+  --font-mono:Menlo,Consolas,"Liberation Mono",monospace;
+}
+:root[data-theme="cyper"]{--fui-mode:cyper;--sans:var(--font-mono)}
+:root[data-theme="rez"]{--fui-mode:rez;--fui-grid:color-mix(in srgb,var(--active) 8%,transparent)}
+:root[data-theme="cyper"] body{
+  font-family:var(--font-mono);font-weight:500;
+  text-shadow:.35px 0 color-mix(in srgb,currentColor 27%,transparent),0 0 2px var(--fui-glow);
+}
+:root[data-theme="cyper"] :is(button,input,select,textarea,summary,#title,#meterlab,.capcount,.caplabel small,.viewhead h1,.railhead){
+  font-family:var(--font-mono);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) :is(#title b,.viewhead h1,.railhead){
+  text-shadow:0 0 5px var(--fui-glow);
+}
+:root[data-theme="cyper"] #title b{font-weight:700}
+:root[data-theme="rez"] #title b{font-weight:700;letter-spacing:.19em}
+
+/* A fine phosphor raster, without a filter or animated full-screen pass. */
+:root[data-theme="cyper"] body::after{
+  content:"";position:fixed;inset:0;z-index:100;pointer-events:none;
+  background:repeating-linear-gradient(0deg,#00000005 0 1px,transparent 1px 3px);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) #top{
+  background:linear-gradient(180deg,var(--bg) 58%,var(--bg2));
+  border-bottom:1px solid var(--line);
+  box-shadow:inset 0 -1px var(--fui-trace);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) #title{
+  border-left:3px solid var(--active);padding-left:9px;
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) #top :is(button,select,summary,.seg,.chip),
+:root:is([data-theme="cyper"],[data-theme="rez"]) :is(#searchinput,#searchclear,.railcapability,.cap,.railstory,.viewcard,.viewcolumn,.metric,.velocitystat,.structuregroup,#historydock,#background-panel,#tip,.pill){
+  border-radius:2px;
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) #meterbar,
+:root:is([data-theme="cyper"],[data-theme="rez"]) .capbar{border-radius:0}
+:root:is([data-theme="cyper"],[data-theme="rez"]) #meterfill{
+  background:repeating-linear-gradient(90deg,var(--progress-fill) 0 6px,var(--progress-track) 6px 8px);
+  box-shadow:0 0 5px var(--fui-glow);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) #rail{
+  background:linear-gradient(90deg,var(--bg),var(--bg2));
+  border-right:1px solid var(--line);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) .railhead{
+  display:flex;align-items:center;gap:8px;color:var(--ink);font-weight:700;
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) .railhead::after{
+  content:"";flex:1;height:6px;
+  background:repeating-linear-gradient(90deg,var(--fui-corner) 0 1px,transparent 1px 5px);
+  border-bottom:1px solid var(--fui-corner);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) .railcapability{
+  border-bottom:1px solid var(--fui-trace);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) .railcapability[open]{
+  border-color:var(--line);border-left:2px solid var(--active);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) .capbar{
+  background:var(--progress-track);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) :is(#dossierhead,.viewhead){
+  border-bottom:1px solid var(--line);box-shadow:inset 0 -2px var(--fui-trace);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) .viewhead{padding-bottom:12px}
+:root:is([data-theme="cyper"],[data-theme="rez"]) :is(.viewcard,.metric,.velocitystat,.viewcolumn){
+  border-left:2px solid var(--line);
+  background:linear-gradient(135deg,var(--fui-grid),transparent 44%),var(--panel);
+}
+:root[data-theme="rez"] :is(.metric strong,.velocitystat strong,.viewhead h1){
+  color:var(--accent);text-shadow:0 0 7px var(--fui-glow);
+}
+:root[data-theme="rez"] :is(.chip.on,.seg button.on,#viewmenu[open] summary){
+  box-shadow:inset 0 -2px var(--active);
+}
+
+/* Reticle and circuit grid under the constellation. Eight corner strokes
+   occupy one static layer, independent of canvas rendering and hit testing. */
+#fui-field{display:none}
+:root:is([data-theme="cyper"],[data-theme="rez"])[data-view="constellation"] #fui-field{
+  display:block;position:fixed;inset:calc(var(--rail-top) + 8px) 12px 24px calc(var(--rail-width) + 12px);
+  pointer-events:none;
+  background:
+    radial-gradient(circle at center,transparent 0 17%,var(--fui-trace) 17.1% 17.3%,transparent 17.4% 32%,var(--fui-trace) 32.1% 32.3%,transparent 32.4% 46%,var(--fui-trace) 46.1% 46.3%,transparent 46.4%),
+    linear-gradient(90deg,transparent calc(50% - .5px),var(--fui-trace) 50%,transparent calc(50% + .5px)),
+    linear-gradient(0deg,transparent calc(50% - .5px),var(--fui-trace) 50%,transparent calc(50% + .5px)),
+    linear-gradient(var(--fui-grid) 1px,transparent 1px) center/32px 32px,
+    linear-gradient(90deg,var(--fui-grid) 1px,transparent 1px) center/32px 32px;
+}
+:root[data-theme="rez"][data-view="constellation"] #fui-field{
+  background:
+    radial-gradient(circle at center,transparent 0 24%,var(--fui-corner) 24.1% 24.25%,transparent 24.4% 40%,var(--fui-trace) 40.1% 40.35%,transparent 40.5%),
+    linear-gradient(var(--fui-trace) 1px,transparent 1px) center/96px 96px,
+    linear-gradient(90deg,var(--fui-trace) 1px,transparent 1px) center/96px 96px,
+    radial-gradient(circle,var(--fui-trace) 1px,transparent 1.5px) center/24px 24px;
+}
+#fui-field::after{
+  content:"";position:absolute;inset:0;
+  background:
+    linear-gradient(var(--fui-corner),var(--fui-corner)) left top/22px 2px,
+    linear-gradient(var(--fui-corner),var(--fui-corner)) left top/2px 22px,
+    linear-gradient(var(--fui-corner),var(--fui-corner)) right top/22px 2px,
+    linear-gradient(var(--fui-corner),var(--fui-corner)) right top/2px 22px,
+    linear-gradient(var(--fui-corner),var(--fui-corner)) left bottom/22px 2px,
+    linear-gradient(var(--fui-corner),var(--fui-corner)) left bottom/2px 22px,
+    linear-gradient(var(--fui-corner),var(--fui-corner)) right bottom/22px 2px,
+    linear-gradient(var(--fui-corner),var(--fui-corner)) right bottom/2px 22px;
+  background-repeat:no-repeat;
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]).dossier-open[data-view="constellation"] #fui-field{right:calc(var(--dossier-width) + 12px)}
+@media(max-width:760px){:root:is([data-theme="cyper"],[data-theme="rez"])[data-view="constellation"] #fui-field{left:12px}}
+/* Dependency readout: actual hard edges, readiness and outstanding impact. */
+.fui-node-flow{display:none}
+:root:is([data-theme="cyper"],[data-theme="rez"]) .fui-node-flow{
+  display:block;min-width:0;margin:0 0 10px;padding:8px;
+  border:1px solid var(--line);border-left:2px solid var(--active);
+  background:linear-gradient(120deg,var(--fui-grid),transparent 55%),var(--bg2);
+  font:11px/1.35 var(--font-mono);color:var(--ink);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) #tip:has(.fui-node-flow){
+  max-width:min(340px,calc(100vw - 20px));backdrop-filter:none;
+  box-shadow:0 0 0 1px var(--fui-trace);
+}
+#tip .fui-node-flow{margin:8px 0 0}
+.fui-flow-grid{display:grid;grid-template-columns:minmax(0,1fr) 20px minmax(0,1fr);align-items:center;gap:5px}
+.fui-flow-side{min-width:0}
+.fui-flow-side:last-child{text-align:right}
+.fui-flow-side strong{display:block;color:var(--ink);font-size:17px;line-height:1.2;letter-spacing:-.05em}
+.fui-flow-label{display:block;color:var(--mut);font-size:9px;letter-spacing:.04em;text-transform:uppercase;overflow-wrap:anywhere}
+.fui-flow-track{display:block;height:4px;margin-top:5px;background:var(--progress-track)}
+.fui-flow-track i{display:block;height:100%;width:var(--fraction);background:var(--active)}
+.fui-flow-side:last-child .fui-flow-track i{margin-left:auto}
+.fui-flow-node{width:12px;height:12px;margin:auto;transform:rotate(45deg);border:1px solid var(--active);background:var(--fui-trace);box-shadow:0 0 5px var(--fui-glow)}
+.fui-flow-note{margin-top:7px;overflow-wrap:anywhere;color:var(--mut)}
+.fui-flow-note b{font-weight:700;color:var(--ink)}
+.fui-flow-questions{color:var(--owner-override)}
+.fui-flow-work{color:var(--active)}
+
+/* Only the visual clone skitters. The original label remains in the DOM,
+   and the clone exists for a few short steps at a time. */
+:root[data-theme="cyper"] #title b{display:inline-block}
+:root[data-theme="cyper"] .cyper-glitching{position:relative;-webkit-text-fill-color:transparent;text-shadow:none}
+.cyper-glyphs{display:none}
+:root[data-theme="cyper"] .cyper-glitching>.cyper-glyphs{
+  display:block;position:absolute;inset:0;pointer-events:none;
+  font:inherit;letter-spacing:inherit;text-transform:inherit;white-space:inherit;
+  -webkit-text-fill-color:currentColor;text-shadow:1px 0 var(--fui-glow),-1px 0 var(--fui-trace);
+}
+.cyper-glyphs::after{content:attr(data-glyphs)}
+@media(prefers-reduced-motion:reduce),(forced-colors:active){
+  :root[data-theme="cyper"] .cyper-glitching{-webkit-text-fill-color:currentColor}
+  :root[data-theme="cyper"] .cyper-glitching>.cyper-glyphs{display:none}
+}
+@media(forced-colors:active){
+  :root[data-theme="cyper"] body::after,#fui-field{display:none!important}
+}
+
 </style>
 <svg class="symbol-defs" aria-hidden="true">
   <symbol id="sym-xmark" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9m0-9-9 9"/></symbol>
@@ -634,6 +834,7 @@ mark.storycommentmark{background:color-mix(in srgb,var(--accent) 35%,transparent
   <symbol id="sym-arrow-up-right" viewBox="0 0 16 16"><path d="M4 12 12 4m-6 0h6v6"/></symbol>
 </svg>
 <img id="cluster-background" alt="" hidden>
+<div id="fui-field" aria-hidden="true"></div>
 <canvas id="bgcv" aria-hidden="true"></canvas>
 <canvas id="cv" role="application" tabindex="0" aria-label="Interactive Vizzer story constellation"></canvas>
 <div id="top">
@@ -647,7 +848,8 @@ mark.storycommentmark{background:color-mix(in srgb,var(--accent) 35%,transparent
     <option value="system">System</option>
     <option value="light">Light</option>
     <option value="dark">Dark</option>
-    <option value="matrix">Matrix</option>
+    <option value="cyper">Cyper</option>
+    <option value="rez">Rez</option>
     <option value="orange">Orange</option>
   </select>
   <button id="background-open" type="button" aria-expanded="false" aria-controls="background-panel">Background</button>
@@ -791,7 +993,7 @@ globalThis.VizzerViewQuery=Object.freeze({
   },
 });
 
-const DATA={"projectId":"project","projectIdConfigured":false,"storyAliases":{},"historicalQuestions":[],"warnings":[],"engineVersion":"0.8.40","renderId":"3822e19dd83155ce","nodes":[{"id":"doc:docs/design/tokens","s":"tokens","t":"Design tokens","summary":"Color tokens.","st":"shipped","g":"shipped","c":"docs/design","e":"","r":"","role":"reference","tags":["reference"],"facets":{},"group":"folder:docs/design","p":"docs/design/tokens.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/design/tokens","title":"Design tokens","summary":"Color tokens.","status":"shipped","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":["reference"],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/design/tokens.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/design/tokens.md","w":1.22,"ac":1,"am":1,"ts":1767323045,"q":"Design tokens doc:docs/design/tokens Color tokens. shipped reference reference folder:docs/design docs/design docs/design/tokens.md ","pg":{"events":[]}},{"id":"doc:docs/roadmap-notes","s":"roadmap-notes","t":"Roadmap notes","summary":"Where we're heading.","st":"unknown","g":"faint","c":"docs","e":"","r":"","role":"reference","tags":[],"facets":{},"group":"folder:docs","p":"docs/roadmap-notes.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/roadmap-notes","title":"Roadmap notes","summary":"Where we're heading.","status":"unknown","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/roadmap-notes.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/roadmap-notes.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Roadmap notes doc:docs/roadmap-notes Where we're heading. unknown reference folder:docs docs docs/roadmap-notes.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/01-phase-1-extract-widget-core","s":"01-phase-1-extract-widget-core","t":"Phase 1: Extract widget core","summary":"","st":"shipped","g":"shipped","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/01-phase-1-extract-widget-core","title":"Phase 1: Extract widget core","summary":"","status":"shipped","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 1: Extract widget core phase:widget-refactor/01-phase-1-extract-widget-core shipped evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/02-phase-2-port-call-sites","s":"02-phase-2-port-call-sites","t":"Phase 2: Port call sites","summary":"","st":"building","g":"active","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/02-phase-2-port-call-sites","title":"Phase 2: Port call sites","summary":"","status":"building","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 2: Port call sites phase:widget-refactor/02-phase-2-port-call-sites building evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","s":"03-phase-3-delete-legacy-shims","t":"Phase 3: Delete legacy shims","summary":"","st":"backlog","g":"faint","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","title":"Phase 3: Delete legacy shims","summary":"","status":"backlog","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 3: Delete legacy shims phase:widget-refactor/03-phase-3-delete-legacy-shims backlog evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"story:canvas-core","s":"canvas-core","t":"Canvas core","summary":"Core canvas surface with pan and zoom.","st":"shipped","g":"shipped","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/canvas-core.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:canvas-core","title":"Canvas core","summary":"Core canvas surface with pan and zoom.","status":"shipped","sections":{},"core":{"role":"delivery","release":"R0","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/canvas-core.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/canvas-core.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Canvas core story:canvas-core Core canvas surface with pan and zoom. shipped R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/canvas-core.md ","pg":{"events":[]}},{"id":"story:snap-to-grid","s":"snap-to-grid","t":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","st":"building","g":"active","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/snap-to-grid.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:snap-to-grid","title":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","status":"building","sections":{},"core":{"role":"delivery","release":"R0","appetite":"medium","tags":[],"flags":["debt"],"facets":{}},"relationships":{"dependsOn":["story:canvas-core"],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/snap-to-grid.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/snap-to-grid.md","w":1.4,"ac":1,"am":0,"ts":1767323045,"q":"Snap to grid story:snap-to-grid Dragging an object snaps its edges to the configured grid. building R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/snap-to-grid.md ","pg":{"events":[]}},{"id":"todo:todo/01-set-up-ci","s":"01-set-up-ci","t":"Set up CI","summary":"","st":"shipped","g":"shipped","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/01-set-up-ci","title":"Set up CI","summary":"","status":"shipped","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Set up CI todo:todo/01-set-up-ci shipped delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}},{"id":"todo:todo/02-write-install-docs","s":"02-write-install-docs","t":"Write install docs","summary":"","st":"backlog","g":"faint","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/02-write-install-docs","title":"Write install docs","summary":"","status":"backlog","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Write install docs todo:todo/02-write-install-docs backlog delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}}],"projectDocuments":[],"tagColors":{},"groups":[{"id":"capability:drawing","kind":"capability","title":"Drawing","parent":"","purpose":"# Capability: Drawing\n","p":"spec/drawing/drawing.md","h":"../../spec/drawing/drawing.md"},{"id":"epic:drawing/tools","kind":"epic","title":"Drawing tools","parent":"capability:drawing","purpose":"# Epic: Drawing tools\n","p":"spec/drawing/epics/tools/tools.md","h":"../../spec/drawing/epics/tools/tools.md"},{"id":"folder:docs","kind":"folder","title":"docs","parent":""},{"id":"folder:docs/design","kind":"folder","title":"docs/design","parent":""},{"id":"ledger:widget-refactor","kind":"ledger","title":"Widget Refactor","parent":""},{"id":"todo-file:TODO.md","kind":"folder","title":"TODO.md","parent":""}],"edges":[[5,6]],"relations":[],"work":[],"workLinks":[],"agentTrails":[],"testReviews":[],"questions":[],"unlistedQuestions":[],"questionAttention":null,"decisions":[],"planning":{"baseTargets":[],"effectiveTargets":[]},"workstreams":{},"caps":{"drawing":{"total":2,"shipped":1},"TODO.md":{"total":2,"shipped":1}},"areas":[],"sourceAreas":[],"now":1767323045,"velocity":{"windowDays":28,"rollingDays":7,"anchor":null,"updatedAt":null,"currentHost":null,"window":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"recent":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"wip":[],"days":[],"hosts":[],"mergeRef":null,"logPath":"vizzer/velocity-log.jsonl","warnings":[]}};
+const DATA={"projectId":"project","projectIdConfigured":false,"storyAliases":{},"historicalQuestions":[],"warnings":[],"engineVersion":"0.8.40","renderId":"86525b4af7628e42","nodes":[{"id":"doc:docs/design/tokens","s":"tokens","t":"Design tokens","summary":"Color tokens.","st":"shipped","g":"shipped","c":"docs/design","e":"","r":"","role":"reference","tags":["reference"],"facets":{},"group":"folder:docs/design","p":"docs/design/tokens.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/design/tokens","title":"Design tokens","summary":"Color tokens.","status":"shipped","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":["reference"],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/design/tokens.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/design/tokens.md","w":1.22,"ac":1,"am":1,"ts":1767323045,"q":"Design tokens doc:docs/design/tokens Color tokens. shipped reference reference folder:docs/design docs/design docs/design/tokens.md ","pg":{"events":[]}},{"id":"doc:docs/roadmap-notes","s":"roadmap-notes","t":"Roadmap notes","summary":"Where we're heading.","st":"unknown","g":"faint","c":"docs","e":"","r":"","role":"reference","tags":[],"facets":{},"group":"folder:docs","p":"docs/roadmap-notes.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/roadmap-notes","title":"Roadmap notes","summary":"Where we're heading.","status":"unknown","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/roadmap-notes.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/roadmap-notes.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Roadmap notes doc:docs/roadmap-notes Where we're heading. unknown reference folder:docs docs docs/roadmap-notes.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/01-phase-1-extract-widget-core","s":"01-phase-1-extract-widget-core","t":"Phase 1: Extract widget core","summary":"","st":"shipped","g":"shipped","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/01-phase-1-extract-widget-core","title":"Phase 1: Extract widget core","summary":"","status":"shipped","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 1: Extract widget core phase:widget-refactor/01-phase-1-extract-widget-core shipped evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/02-phase-2-port-call-sites","s":"02-phase-2-port-call-sites","t":"Phase 2: Port call sites","summary":"","st":"building","g":"active","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/02-phase-2-port-call-sites","title":"Phase 2: Port call sites","summary":"","status":"building","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 2: Port call sites phase:widget-refactor/02-phase-2-port-call-sites building evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","s":"03-phase-3-delete-legacy-shims","t":"Phase 3: Delete legacy shims","summary":"","st":"backlog","g":"faint","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","title":"Phase 3: Delete legacy shims","summary":"","status":"backlog","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 3: Delete legacy shims phase:widget-refactor/03-phase-3-delete-legacy-shims backlog evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"story:canvas-core","s":"canvas-core","t":"Canvas core","summary":"Core canvas surface with pan and zoom.","st":"shipped","g":"shipped","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/canvas-core.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:canvas-core","title":"Canvas core","summary":"Core canvas surface with pan and zoom.","status":"shipped","sections":{},"core":{"role":"delivery","release":"R0","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/canvas-core.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/canvas-core.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Canvas core story:canvas-core Core canvas surface with pan and zoom. shipped R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/canvas-core.md ","pg":{"events":[]}},{"id":"story:snap-to-grid","s":"snap-to-grid","t":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","st":"building","g":"active","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/snap-to-grid.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:snap-to-grid","title":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","status":"building","sections":{},"core":{"role":"delivery","release":"R0","appetite":"medium","tags":[],"flags":["debt"],"facets":{}},"relationships":{"dependsOn":["story:canvas-core"],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/snap-to-grid.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/snap-to-grid.md","w":1.4,"ac":1,"am":0,"ts":1767323045,"q":"Snap to grid story:snap-to-grid Dragging an object snaps its edges to the configured grid. building R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/snap-to-grid.md ","pg":{"events":[]}},{"id":"todo:todo/01-set-up-ci","s":"01-set-up-ci","t":"Set up CI","summary":"","st":"shipped","g":"shipped","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/01-set-up-ci","title":"Set up CI","summary":"","status":"shipped","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Set up CI todo:todo/01-set-up-ci shipped delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}},{"id":"todo:todo/02-write-install-docs","s":"02-write-install-docs","t":"Write install docs","summary":"","st":"backlog","g":"faint","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/02-write-install-docs","title":"Write install docs","summary":"","status":"backlog","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Write install docs todo:todo/02-write-install-docs backlog delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}}],"projectDocuments":[],"tagColors":{},"groups":[{"id":"capability:drawing","kind":"capability","title":"Drawing","parent":"","purpose":"# Capability: Drawing\n","p":"spec/drawing/drawing.md","h":"../../spec/drawing/drawing.md"},{"id":"epic:drawing/tools","kind":"epic","title":"Drawing tools","parent":"capability:drawing","purpose":"# Epic: Drawing tools\n","p":"spec/drawing/epics/tools/tools.md","h":"../../spec/drawing/epics/tools/tools.md"},{"id":"folder:docs","kind":"folder","title":"docs","parent":""},{"id":"folder:docs/design","kind":"folder","title":"docs/design","parent":""},{"id":"ledger:widget-refactor","kind":"ledger","title":"Widget Refactor","parent":""},{"id":"todo-file:TODO.md","kind":"folder","title":"TODO.md","parent":""}],"edges":[[5,6]],"relations":[],"work":[],"workLinks":[],"agentTrails":[],"testReviews":[],"questions":[],"unlistedQuestions":[],"questionAttention":null,"decisions":[],"planning":{"baseTargets":[],"effectiveTargets":[]},"workstreams":{},"caps":{"drawing":{"total":2,"shipped":1},"TODO.md":{"total":2,"shipped":1}},"areas":[],"sourceAreas":[],"now":1767323045,"velocity":{"windowDays":28,"rollingDays":7,"anchor":null,"updatedAt":null,"currentHost":null,"window":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"recent":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"wip":[],"days":[],"hosts":[],"mergeRef":null,"logPath":"vizzer/velocity-log.jsonl","warnings":[]}};
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon = (name,fill=false) => `<svg class="symbol${fill?' fill':''}" aria-hidden="true"><use href="#sym-${name}"/></svg>`;
 
@@ -810,7 +1012,10 @@ function rgbOf(col){ col=col.trim(); const m=col.match(/^#([0-9a-f]{6})\b/i);
   const mm=col.match(/(\d+)[, ]+(\d+)[, ]+(\d+)/); return mm?[+mm[1],+mm[2],+mm[3]]:[128,128,128]; }
 const mixA = (a,b,t)=> a.map((v,i)=>Math.round(v+(b[i]-v)*t));
 const rgbCss = a => 'rgb('+a.join(',')+')';
-function recolor(){ contrastColors.clear(); for (const g of ['shipped','active','ready','buggap','specced','faint','parked','foundation']){ C[g]=css(g); RGB[g]=rgbOf(C[g]); }
+function recolor(){
+  const mode=css('fui-mode');
+  C.fuiMode=mode==='cyper'||mode==='rez'?mode:null;
+  contrastColors.clear(); for (const g of ['shipped','active','ready','buggap','specced','faint','parked','foundation']){ C[g]=css(g); RGB[g]=rgbOf(C[g]); }
   C.owner=css('owner-override'); RGB.owner=rgbOf(C.owner);
   C.trails=Array.from({length:6},(_,i)=>css(`agent-trail-${i+1}`));
   RGB.fade = rgbOf(css('faint'));
@@ -1430,7 +1635,8 @@ function syncChromeMetrics(){
 const themeStorageKey='vizzer:color-mode';
 const themeChoice=document.getElementById('themechoice');
 function applyColorMode(mode,{persist=false}={}){
-  mode=['light','dark','matrix','orange','system'].includes(mode)?mode:'system';
+  if(mode==='matrix')mode='cyper'; // Migrate existing saved preferences.
+  mode=['light','dark','cyper','rez','orange','system'].includes(mode)?mode:'system';
   if(mode==='system')document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme',mode);
   if(themeChoice)themeChoice.value=mode;
@@ -1438,7 +1644,7 @@ function applyColorMode(mode,{persist=false}={}){
   if(persist){try{localStorage.setItem(themeStorageKey,mode);}catch(_){}}
 }
 let storedColorMode='system';try{storedColorMode=localStorage.getItem(themeStorageKey)||'system';}catch(_){}
-applyColorMode(storedColorMode);
+applyColorMode(storedColorMode,{persist:storedColorMode==='matrix'});
 themeChoice?.addEventListener('change',()=>applyColorMode(themeChoice.value,{persist:true}));
 
 // ---- title-bar reading preferences and left-sidebar geometry ----
@@ -4523,10 +4729,10 @@ function openNode(i,{inPlace=false}={}){
   if(!inPlace&&typeof revealNodeInRail==='function')revealNodeInRail(n);
   const dep = (list,label)=> list.length ? `<h4>${esc(label)}</h4>`+list.map(j=>{
     const m = DATA.nodes[j];
-    return `<button data-j="${j}"><i style="background:${C[m.g]}"></i>${esc(m.t)}</button>`;}).join('') : '';
+    return `<button data-j="${j}"><i style="background:var(--${esc(m.g)},var(--faint))"></i>${esc(m.t)}</button>`;}).join('') : '';
   const rel = (list,label,incoming=false)=> list.length ? `<h4>${esc(label)}</h4>`+list.map(([j,k])=>{
     const m=DATA.nodes[j], kind=k.replace(/_/g,' ');
-    return `<button data-j="${j}"><i style="background:${C[m.g]}"></i>${esc(incoming?kind+' by: '+m.t:kind+': '+m.t)}</button>`;
+    return `<button data-j="${j}"><i style="background:var(--${esc(m.g)},var(--faint))"></i>${esc(incoming?kind+' by: '+m.t:kind+': '+m.t)}</button>`;
   }).join('') : '';
   const agentWork = lens.activity ? (n.aw||[]).map(wi=>{
     const w=DATA.work[wi], stale=Date.now()>=Date.parse(w.staleAt);
@@ -4563,7 +4769,7 @@ function openNode(i,{inPlace=false}={}){
     ?(assessment.unknowns||[]).slice(0,4).join(' · '):'';
   const facetText=Object.entries(n.facets||{}).map(([name,values])=>`${name}: ${(values||[]).join(', ')}`).join(' · ');
   const pinnedSummary=n.summary||trail||'';
-  dossierIdentity.innerHTML=`${dossierLocationMarkup(n)}${questionNavigatorMarkup(questionNavigatorState(i))}<h2>${esc(n.t)}</h2><div class="dossierpills"><span class="pill" style="background:${C[n.g]}">${esc(n.st)}</span>${n.rec?'<span class="pill" style="background:var(--accent)">'+icon('star-fill',true)+' next step</span>':''}</div>${pinnedSummary?`<p class="dossiersummary">${esc(pinnedSummary)}</p>`:''}${workNavigationHint()}`;
+  dossierIdentity.innerHTML=`${dossierLocationMarkup(n)}${questionNavigatorMarkup(questionNavigatorState(i))}<h2>${esc(n.t)}</h2><div class="dossierpills"><span class="pill" style="background:var(--${esc(n.g)},var(--faint))">${esc(n.st)}</span>${n.rec?'<span class="pill" style="background:var(--accent)">'+icon('star-fill',true)+' next step</span>':''}</div>${pinnedSummary?`<p class="dossiersummary">${esc(pinnedSummary)}</p>`:''}${workNavigationHint()}`;
   dbody.innerHTML = `<div class="kv"><span>role</span><b>${esc(ROLE_LABELS[n.role||'delivery']||n.role||'delivery')}</b>
       <span>area</span><b>${esc((n.c||'uncategorized').replace(/-/g,' '))}</b>
       ${facetText?`<span>facets</span><b>${esc(facetText)}</b>`:''}
@@ -4603,6 +4809,7 @@ function openNode(i,{inPlace=false}={}){
     dbody.innerHTML=storyFullBodyMarkup(n)+storyDeepLinkMarkup(n)
       +(n.h?`<a class="story" href="${esc(n.h)}" target="_blank" rel="noopener">Open source document</a>`:'');
   }
+  dbody.innerHTML=nodeFlowMarkup(i)+dbody.innerHTML;
   dossierFooter.innerHTML=n.role==='reference'?'':storyActions;
   if(SERVED&&n.id?.startsWith('story:')){
     const edit=document.createElement('button');edit.type='button';edit.className='story';edit.dataset.editStory=n.id;edit.textContent='Edit story';edit.onclick=()=>openStoryEditor(n);
@@ -5257,6 +5464,7 @@ function project(){
 // canvas bounds, and optional hierarchy titles are inputs.
 const HULL_ALPHA=.07, HULL_LABEL_ALPHA=.55, HULL_MIN_NODES=4, HULL_MIN_WIDTH=60, HULL_DIM_TIER=.25;
 const HULL_LABEL_FONT='11px ui-monospace,monospace', HULL_LABEL_LINE=16;
+const hullLabelFont=()=>C.fuiMode?'600 11px Menlo,Consolas,monospace':HULL_LABEL_FONT;
 // A hull edge longer than this many mean member spacings (sqrt of the bounding
 // area per member) is dug inward toward the members; shorter edges already hug them.
 const HULL_DIG_SPACINGS=3.5;
@@ -5518,7 +5726,7 @@ function computeCapabilityHulls(){
     if(hull.length<3)continue;
     hulls.push({c,title:capabilityTitle(c),members:list.length,hull,pad,reach:reach.get(c),minX,maxX,minY,maxY});
   }
-  bgctx.font=HULL_LABEL_FONT;
+  bgctx.font=hullLabelFont();
   hullLabelGrid=null;
   placeHullLabels(hulls,nodeBoxes,hullLabelBounds());
   hullComputeMs=performance.now()-started;
@@ -5527,7 +5735,7 @@ function computeCapabilityHulls(){
 function capabilityHulls(){
   let onCount=0,onSum=0;
   for(let i=0;i<P.length;i++)if(P[i].on){onCount++;onSum+=i;}
-  const key=[rx,ry,zoom,panX,panY,cc.x,cc.y,cc.z,W,H,sizeMode,clusterFocus,clusterSpread,onCount,onSum].join(',');
+  const key=[rx,ry,zoom,panX,panY,cc.x,cc.y,cc.z,W,H,sizeMode,clusterFocus,clusterSpread,onCount,onSum,C.fuiMode].join(',');
   if(key!==hullCache.key)hullCache={key,hulls:computeCapabilityHulls()};
   return hullCache.hulls;
 }
@@ -5557,15 +5765,16 @@ const hullTier = c => clusterFocus&&c!==clusterFocus?HULL_DIM_TIER:1;
 function drawCapabilityRegions(){
   const hulls=capabilityHulls();
   if(!hulls.length)return;
-  ctx.font=HULL_LABEL_FONT;ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.font=hullLabelFont();ctx.textAlign='center';ctx.textBaseline='middle';
   for(const {c,title,hull,pad,label} of hulls){
     const tier=hullTier(c);
     // A third toward the ink so the fill reads on the sky in either theme.
-    const color=rgbCss(mixA(capabilityColor(c),RGB.ink,.3));
+    const color=rgbCss(mixA(capabilityColor(c),RGB.ink,C.fuiMode?.65:.3));
     ctx.globalAlpha=HULL_ALPHA*tier;ctx.fillStyle=color;
     traceExpandedHull(hull,pad);ctx.fill();
+    if(C.fuiMode){ctx.globalAlpha=.27*tier;ctx.strokeStyle=color;ctx.lineWidth=1;ctx.stroke();}
     if(!label)continue;
-    ctx.globalAlpha=HULL_LABEL_ALPHA*tier;
+    ctx.globalAlpha=(C.fuiMode?.9:HULL_LABEL_ALPHA)*tier;
     ctx.fillText(title,label.x,label.y);
     if(!label.leader)continue;
     ctx.globalAlpha=HULL_LABEL_ALPHA*tier*.6;ctx.strokeStyle=color;ctx.lineWidth=1;
@@ -6004,9 +6213,9 @@ function presentPointerState(x,y){
       const trailText=lens.progress&&progressText(n)?` · ${progressText(n)}`:'';
       const opacityText=` · ${Math.round(progressOpacity(n)*100)}% progress fill · ${Math.round(versionOpacity(n)*100)}% version ${versionChannelName(n)}`;
       const courseText=ownerCourseText(best)?` · owner ${ownerCourseText(best)}`:(puntedBy[best].length?` · affected by ${puntedBy[best].length} punt${puntedBy[best].length===1?'':'s'}`:'');
-      tip.innerHTML=`${lens.delivery&&n.rec?icon('star-fill',true)+' ':''}${esc(n.t)}<small>${esc(n.st)} · ${esc(n.c.replace(/-/g,' '))}${esc(opacityText)}${esc(courseText)}${esc(liveText)}${esc(trailText)}</small>`;
+      tip.innerHTML=`${lens.delivery&&n.rec?icon('star-fill',true)+' ':''}${esc(n.t)}<small>${esc(n.st)} · ${esc(n.c.replace(/-/g,' '))}${esc(opacityText)}${esc(courseText)}${esc(liveText)}${esc(trailText)}</small>${nodeFlowMarkup(best)}`;
     }
-    tip.style.display='block';tip.style.left=(x+14)+'px';tip.style.top=(y+10)+'px';
+    tip.style.display='block';positionNodeTip(tip,x,y,presentedHover!==best);
     cv.classList.add('hover-target');
   }else{
     tip.style.display='none';cv.classList.remove('hover-target');
@@ -6512,6 +6721,103 @@ if(historyDock){
   enqueue(async()=>{const record=canPersist?await storage('readonly'):null;if(initial!==revision)return;if(record){apply(record);status.textContent='Saved for this project: '+record.name;}else{apply(null);if(!canPersist)status.textContent='Set a unique project.id to save images between visits.';}});
 })();
 
+// Direct dependency flow for a node. All quantities come from hard edges;
+// soft relations and current graph visibility cannot change the result.
+function nodeFlowMarkup(index){
+  const {up,dn}=nbr[index];
+  const upstream=up.map(i=>DATA.nodes[i]);
+  const downstream=dn.map(i=>DATA.nodes[i]);
+  const pending=upstream.filter(n=>n.g!=='shipped');
+  const affected=downstream.filter(n=>n.g!=='shipped');
+  const complete=upstream.length-pending.length;
+  const questions=ownerQuestions(index).length;
+  const work=(DATA.nodes[index].aw||[]).map(i=>DATA.work[i]).filter(freshWork);
+  const fraction=(count,total)=>total?Math.round(100*count/total):0;
+  const side=(label,count,total)=>`<div class="fui-flow-side"><span class="fui-flow-label">${label}</span>
+    <strong>${count}/${total}</strong><span class="fui-flow-track" aria-hidden="true"><i style="--fraction:${fraction(count,total)}%"></i></span></div>`;
+  return `<section class="fui-node-flow" aria-label="Direct dependency flow">
+    <div class="fui-flow-grid">${side('Prereqs shipped',complete,upstream.length)}
+      <span class="fui-flow-node" aria-hidden="true"></span>${side('Dependents unshipped',affected.length,downstream.length)}</div>
+    ${pending.length?`<div class="fui-flow-note"><b>Unshipped prerequisite</b> · ${esc(pending[0].t)}${pending.length>1?` +${pending.length-1} more`:''}</div>`:''}
+    ${questions?`<div class="fui-flow-note fui-flow-questions">${questions} unanswered owner question${questions===1?'':'s'}</div>`:''}
+    ${work.length?`<div class="fui-flow-note fui-flow-work">${work.length} active work record${work.length===1?'':'s'} · ${esc(work[0].checkpoint||work[0].task||work[0].agent||'')}</div>`:''}
+  </section>`;
+}
+
+let flowTipBounds=null;
+function positionNodeTip(tip,x,y,changed){
+  if(C.fuiMode){
+    const key=[C.fuiMode,innerWidth,innerHeight].join(',');
+    if(changed||flowTipBounds?.key!==key){
+      flowTipBounds={key,width:tip.offsetWidth,height:tip.offsetHeight};
+    }
+    x=Math.min(x+14,innerWidth-flowTipBounds.width-8);
+    y=Math.min(y+10,innerHeight-flowTipBounds.height-8);
+    tip.style.left=Math.max(8,x)+'px';tip.style.top=Math.max(8,y)+'px';
+  }else{
+    tip.style.left=(x+14)+'px';tip.style.top=(y+10)+'px';
+  }
+}
+
+// One short glitch at a time. No frame loop or timers in other themes,
+// background tabs, reduced motion, or forced-colour mode.
+function startCyperGlitches(){
+  const root=document.documentElement;
+  const motion=mediaQuery('(prefers-reduced-motion: reduce)');
+  const forced=mediaQuery('(forced-colors: active)');
+  let timer=0,target=null,clone=null;
+  const allowed=()=>root.getAttribute('data-theme')==='cyper'&&!document.hidden&&!motion.matches&&!forced.matches;
+  const reading=()=>Boolean(document.getSelection?.()?.toString())||document.activeElement?.isContentEditable||
+    ['INPUT','TEXTAREA'].includes(document.activeElement?.tagName);
+  function reset(){
+    clearTimeout(timer);
+    if(target)target.classList.remove('cyper-glitching');
+    clone?.remove();target=null;clone=null;
+  }
+  function schedule(){
+    reset();
+    if(allowed())timer=setTimeout(glitch,5000+Math.random()*8500);
+  }
+  function glitch(){
+    if(!allowed()||reading()){schedule();return;}
+    const candidates=[...document.querySelectorAll('#title b,.railhead,.viewhead h1')].filter(el=>{
+      const r=el.getBoundingClientRect();
+      return !el.childElementCount&&el.textContent.length>=4&&el.textContent.length<=80&&
+        r.width>0&&r.height>0&&r.top>=0&&r.bottom<=innerHeight;
+    });
+    if(!candidates.length){schedule();return;}
+    target=candidates[Math.floor(Math.random()*candidates.length)];
+    const chars=Array.from(target.textContent);
+    const letters=chars.map((char,i)=>/[\p{L}\p{N}]/u.test(char)?i:-1).filter(i=>i>=0);
+    if(letters.length<3){schedule();return;}
+    const start=Math.floor(Math.random()*Math.max(1,letters.length-4));
+    const corrupt=letters.slice(start,start+5);
+    const glyphs='0X1#%/+=?';
+    clone=document.createElement('span');
+    clone.className='cyper-glyphs';clone.setAttribute('aria-hidden','true');
+    target.classList.add('cyper-glitching');target.appendChild(clone);
+    let step=0;
+    function retype(){
+      if(!allowed()||reading()||!target.isConnected||step>corrupt.length){schedule();return;}
+      const text=chars.slice();
+      for(const i of corrupt.slice(step))text[i]=glyphs[Math.floor(Math.random()*glyphs.length)];
+      clone.dataset.glyphs=text.join('');
+      clone.style.transform=`translateX(${step%2?1:0}px)`;
+      step++;timer=setTimeout(retype,65);
+    }
+    retype();
+  }
+  // The VM renderer fixtures do not implement browser selection/visibility.
+  if(typeof MutationObserver!=='function'||typeof document.addEventListener!=='function')return;
+  new MutationObserver(schedule).observe(root,{attributes:true,attributeFilter:['data-theme']});
+  document.addEventListener('visibilitychange',schedule);
+  for(const query of [motion,forced]){
+    if(typeof query.addEventListener==='function')query.addEventListener('change',schedule);
+    else query.addListener?.(schedule);
+  }
+  schedule();
+}
+
 let restartCsrfToken='';
 const restartServiceButton=document.getElementById('restart-service');
 const restartServiceStatus=document.getElementById('restart-service-status');
@@ -6591,5 +6897,6 @@ renderQuestionAttention();
 openRequestedStory();
 frame();
 window.__vizzerBoot.ready();
+startCyperGlitches();
 
 </script>

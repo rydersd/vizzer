@@ -2,7 +2,8 @@
 const themeStorageKey='vizzer:color-mode';
 const themeChoice=document.getElementById('themechoice');
 function applyColorMode(mode,{persist=false}={}){
-  mode=['light','dark','matrix','orange','system'].includes(mode)?mode:'system';
+  if(mode==='matrix')mode='cyper'; // Migrate existing saved preferences.
+  mode=['light','dark','cyper','rez','orange','system'].includes(mode)?mode:'system';
   if(mode==='system')document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme',mode);
   if(themeChoice)themeChoice.value=mode;
@@ -10,7 +11,7 @@ function applyColorMode(mode,{persist=false}={}){
   if(persist){try{localStorage.setItem(themeStorageKey,mode);}catch(_){}}
 }
 let storedColorMode='system';try{storedColorMode=localStorage.getItem(themeStorageKey)||'system';}catch(_){}
-applyColorMode(storedColorMode);
+applyColorMode(storedColorMode,{persist:storedColorMode==='matrix'});
 themeChoice?.addEventListener('change',()=>applyColorMode(themeChoice.value,{persist:true}));
 
 // ---- title-bar reading preferences and left-sidebar geometry ----

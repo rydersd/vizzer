@@ -112,6 +112,7 @@ function project(){
 // canvas bounds, and optional hierarchy titles are inputs.
 const HULL_ALPHA=.07, HULL_LABEL_ALPHA=.55, HULL_MIN_NODES=4, HULL_MIN_WIDTH=60, HULL_DIM_TIER=.25;
 const HULL_LABEL_FONT='11px ui-monospace,monospace', HULL_LABEL_LINE=16;
+const hullLabelFont=()=>C.fuiMode?'600 11px Menlo,Consolas,monospace':HULL_LABEL_FONT;
 // A hull edge longer than this many mean member spacings (sqrt of the bounding
 // area per member) is dug inward toward the members; shorter edges already hug them.
 const HULL_DIG_SPACINGS=3.5;
@@ -373,7 +374,7 @@ function computeCapabilityHulls(){
     if(hull.length<3)continue;
     hulls.push({c,title:capabilityTitle(c),members:list.length,hull,pad,reach:reach.get(c),minX,maxX,minY,maxY});
   }
-  bgctx.font=HULL_LABEL_FONT;
+  bgctx.font=hullLabelFont();
   hullLabelGrid=null;
   placeHullLabels(hulls,nodeBoxes,hullLabelBounds());
   hullComputeMs=performance.now()-started;
@@ -382,7 +383,7 @@ function computeCapabilityHulls(){
 function capabilityHulls(){
   let onCount=0,onSum=0;
   for(let i=0;i<P.length;i++)if(P[i].on){onCount++;onSum+=i;}
-  const key=[rx,ry,zoom,panX,panY,cc.x,cc.y,cc.z,W,H,sizeMode,clusterFocus,clusterSpread,onCount,onSum].join(',');
+  const key=[rx,ry,zoom,panX,panY,cc.x,cc.y,cc.z,W,H,sizeMode,clusterFocus,clusterSpread,onCount,onSum,C.fuiMode].join(',');
   if(key!==hullCache.key)hullCache={key,hulls:computeCapabilityHulls()};
   return hullCache.hulls;
 }
@@ -412,15 +413,16 @@ const hullTier = c => clusterFocus&&c!==clusterFocus?HULL_DIM_TIER:1;
 function drawCapabilityRegions(){
   const hulls=capabilityHulls();
   if(!hulls.length)return;
-  ctx.font=HULL_LABEL_FONT;ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.font=hullLabelFont();ctx.textAlign='center';ctx.textBaseline='middle';
   for(const {c,title,hull,pad,label} of hulls){
     const tier=hullTier(c);
     // A third toward the ink so the fill reads on the sky in either theme.
-    const color=rgbCss(mixA(capabilityColor(c),RGB.ink,.3));
+    const color=rgbCss(mixA(capabilityColor(c),RGB.ink,C.fuiMode?.65:.3));
     ctx.globalAlpha=HULL_ALPHA*tier;ctx.fillStyle=color;
     traceExpandedHull(hull,pad);ctx.fill();
+    if(C.fuiMode){ctx.globalAlpha=.27*tier;ctx.strokeStyle=color;ctx.lineWidth=1;ctx.stroke();}
     if(!label)continue;
-    ctx.globalAlpha=HULL_LABEL_ALPHA*tier;
+    ctx.globalAlpha=(C.fuiMode?.9:HULL_LABEL_ALPHA)*tier;
     ctx.fillText(title,label.x,label.y);
     if(!label.leader)continue;
     ctx.globalAlpha=HULL_LABEL_ALPHA*tier*.6;ctx.strokeStyle=color;ctx.lineWidth=1;
@@ -859,9 +861,9 @@ function presentPointerState(x,y){
       const trailText=lens.progress&&progressText(n)?` · ${progressText(n)}`:'';
       const opacityText=` · ${Math.round(progressOpacity(n)*100)}% progress fill · ${Math.round(versionOpacity(n)*100)}% version ${versionChannelName(n)}`;
       const courseText=ownerCourseText(best)?` · owner ${ownerCourseText(best)}`:(puntedBy[best].length?` · affected by ${puntedBy[best].length} punt${puntedBy[best].length===1?'':'s'}`:'');
-      tip.innerHTML=`${lens.delivery&&n.rec?icon('star-fill',true)+' ':''}${esc(n.t)}<small>${esc(n.st)} · ${esc(n.c.replace(/-/g,' '))}${esc(opacityText)}${esc(courseText)}${esc(liveText)}${esc(trailText)}</small>`;
+      tip.innerHTML=`${lens.delivery&&n.rec?icon('star-fill',true)+' ':''}${esc(n.t)}<small>${esc(n.st)} · ${esc(n.c.replace(/-/g,' '))}${esc(opacityText)}${esc(courseText)}${esc(liveText)}${esc(trailText)}</small>${nodeFlowMarkup(best)}`;
     }
-    tip.style.display='block';tip.style.left=(x+14)+'px';tip.style.top=(y+10)+'px';
+    tip.style.display='block';positionNodeTip(tip,x,y,presentedHover!==best);
     cv.classList.add('hover-target');
   }else{
     tip.style.display='none';cv.classList.remove('hover-target');

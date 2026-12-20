@@ -109,7 +109,7 @@
    Ordinary states use the theme's own ramp; bug gaps, conflicts and owner
    overrides keep a hue outside it. tests/test_constellation_appearance.py pins
    completeness, contrast and colour distance. */
-:root[data-theme="matrix"]{
+:root[data-theme="cyper"]{
   color-scheme:dark;
   --bg:#000000;
   --bg2:#020a05;
@@ -177,5 +177,41 @@
   --agent-trail-4:#d9825a;
   --agent-trail-5:#b4b4ba;
   --agent-trail-6:#a0a0a8;
+  --sky-gradient:linear-gradient(180deg,var(--sky-top) 0%,var(--sky-mid) 89%,var(--sky-bottom) 100%);
+}
+
+:root[data-theme="rez"]{
+  color-scheme:dark;
+  --bg:#030913;
+  --bg2:#071222;
+  --panel:#09192b;
+  --ink:#e1fbff;
+  --mut:#8aeaff;
+  --line:#427d9f;
+  --shipped:#e1fbff;
+  --progress-track:#17364b;
+  --progress-fill:#00d9ff;
+  --active:#00d9ff;
+  --ready:#8aeaff;
+  --buggap:#ff6c6c;
+  --specced:#82a7ff;
+  --faint:#6ba8c2;
+  --parked:#8c9db0;
+  --foundation:#557dff;
+  --accent:#b5f5ff;
+  --owner-override:#f478f6;
+  --conflict:#ffc14a;
+  --lens-low:#6ba8c2;
+  --lens-mid:#b5f5ff;
+  --lens-high:#ff6c6c;
+  --sky-top:#030913;
+  --sky-mid:#051222;
+  --sky-bottom:#071a31;
+  --agent-trail-1:#00d9ff;
+  --agent-trail-2:#8aeaff;
+  --agent-trail-3:#82a7ff;
+  --agent-trail-4:#b5f5ff;
+  --agent-trail-5:#557dff;
+  --agent-trail-6:#e1fbff;
   --sky-gradient:linear-gradient(180deg,var(--sky-top) 0%,var(--sky-mid) 89%,var(--sky-bottom) 100%);
 }
