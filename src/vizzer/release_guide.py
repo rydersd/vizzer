@@ -31,51 +31,73 @@ def _staged_log_path(cfg: Config, root: Path) -> Path:
     return Path(root) / str(cfg.get("reviews.staged_log"))
 
 
+def _open_log_folder(root: Path, parts: tuple[str, ...]) -> int:
+    """Open the log's folder one component at a time, never following a link.
+
+    Each step is opened relative to the previous descriptor with O_NOFOLLOW, so
+    a folder swapped for a symlink after any check still cannot redirect the
+    write out of the project.
+    """
+    directory = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(Path(root).resolve(), directory)
+    try:
+        for part in parts:
+            try:
+                os.mkdir(part, 0o755, dir_fd=fd)
+            except FileExistsError:
+                pass
+            try:
+                child = os.open(part, directory, dir_fd=fd)
+            except OSError as exc:
+                raise OSError(f"staged build log folder {part!r} may not be a symlink "
+                              f"or a file: {exc.strerror or exc}") from exc
+            os.close(fd)
+            fd = child
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    while data:
+        written = os.write(fd, data)
+        if written <= 0:
+            raise OSError("staged build log write made no progress")
+        data = data[written:]
+
+
 def record_staged(cfg: Config, root: Path, record: dict) -> None:
     """Append one durable staged-build record while holding its sibling lock."""
     if fcntl is None:
         raise OSError("staged build records need a POSIX file lock")
-    path = _staged_log_path(cfg, root)
-    project = Path(root).resolve()
-    # Never follow a link out of the project: check every existing folder on
-    # the way down before creating any, then confirm where it landed.
-    folder = Path(root)
-    for part in Path(str(cfg.get("reviews.staged_log"))).parts[:-1]:
-        folder = folder / part
-        if folder.is_symlink():
-            raise OSError(f"staged build log folder {folder} may not be a symlink")
-    path.parent.mkdir(parents=True, exist_ok=True)
+    relative = Path(str(cfg.get("reviews.staged_log")))
+    folder_fd = _open_log_folder(root, relative.parts[:-1])
     try:
-        path.parent.resolve().relative_to(project)
-    except ValueError as exc:
-        raise OSError("staged build log must stay inside the project") from exc
-    if path.is_symlink():
-        raise OSError("staged build log may not be a symlink")
-    lock_path = path.with_name(".staged-builds.lock")
-    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
-    lock_fd = os.open(lock_path, flags, 0o600)
-    try:
-        if fcntl is not None:
-            fcntl.flock(lock_fd, fcntl.LOCK_EX)
-        if path.is_symlink():
-            raise OSError("staged build log may not be a symlink")
-        log_flags = os.O_CREAT | os.O_WRONLY | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
-        log_fd = os.open(path, log_flags, 0o600)
+        nofollow = getattr(os, "O_NOFOLLOW", 0)
+        lock_fd = os.open(".staged-builds.lock", os.O_CREAT | os.O_RDWR | nofollow, 0o600,
+                          dir_fd=folder_fd)
         try:
-            if not stat.S_ISREG(os.fstat(log_fd).st_mode):
-                raise OSError("staged build log must be a regular file")
-            data = (json.dumps(record, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
-            while data:
-                written = os.write(log_fd, data)
-                if written <= 0:
-                    raise OSError("staged build log write made no progress")
-                data = data[written:]
+            fcntl.flock(lock_fd, fcntl.LOCK_EX)
+            log_fd = os.open(relative.name, os.O_CREAT | os.O_RDWR | os.O_APPEND | nofollow,
+                             0o600, dir_fd=folder_fd)
+            try:
+                metadata = os.fstat(log_fd)
+                if not stat.S_ISREG(metadata.st_mode):
+                    raise OSError("staged build log must be a regular file")
+                data = (json.dumps(record, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
+                # A write that failed midway left a line with no end; close it
+                # so this record starts on a line of its own.
+                if metadata.st_size and os.pread(log_fd, 1, metadata.st_size - 1) != b"\n":
+                    data = b"\n" + data
+                _write_all(log_fd, data)
+            finally:
+                os.close(log_fd)
         finally:
-            os.close(log_fd)
-    finally:
-        if fcntl is not None:
             fcntl.flock(lock_fd, fcntl.LOCK_UN)
-        os.close(lock_fd)
+            os.close(lock_fd)
+    finally:
+        os.close(folder_fd)
 
 
 def staged_builds(cfg: Config, root: Path, release: str | None = None) -> dict[str, dict]:

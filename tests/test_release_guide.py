@@ -223,3 +223,13 @@ def test_the_later_of_two_same_second_launches_wins(tmp_path, make_repo):
             "stagedAt": "2026-12-20T10:00:00Z", "build": {"id": build, "branch": "main"},
         })
     assert staged_builds(Config.load(repo), repo)["story:ink-pass"]["build"]["id"] == "second"
+
+
+def test_a_record_after_a_torn_line_still_counts(tmp_path, make_repo):
+    """Review round 2: a write that failed midway left no newline behind it."""
+    repo = _repo(tmp_path, make_repo)
+    log = repo / "vizzer" / "reviews" / "staged-builds.jsonl"
+    log.parent.mkdir(parents=True)
+    log.write_text('{"story": "story:ink-pa')
+    _stage(repo)
+    assert staged_builds(Config.load(repo), repo)["story:ink-pass"]["build"]["id"] == "b-42"
