@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .config import Config
 from .model import Graph
-from .render.velocity import _history, velocity_summary
+from .render.velocity import _history, _zone, velocity_summary
 from .velocity import lifecycle_transitions
 
 
@@ -34,11 +34,15 @@ def forecast_anchor(graph: Graph, cfg: Config, root: Path) -> date | None:
 def release_forecasts(graph: Graph, cfg: Config, root: Path, *, today: date) -> dict[str, dict]:
     """Forecast all rendered releases without modifying their authored config."""
     targets = release_targets(cfg)
+    # Days are counted in the velocity timezone, the zone its anchor ("today"
+    # in views) is taken in.
+    zone = _zone(cfg)
     transitions = [
         transition for transition in lifecycle_transitions(_history(graph, cfg, root))
-        if transition.at.date() <= today
+        if transition.at.astimezone(zone).date() <= today
     ]
-    history_days = (today - transitions[0].at.date()).days if transitions else 0
+    history_days = ((today - transitions[0].at.astimezone(zone).date()).days
+                    if transitions else 0)
     done_statuses = cfg.done_statuses()
     forecasts: dict[str, dict] = {}
 
@@ -72,7 +76,7 @@ def release_forecasts(graph: Graph, cfg: Config, root: Path, *, today: date) -> 
             first_shipped: dict[str, date] = {}
             for transition in transitions:
                 if transition.shipped and transition.item_id not in first_shipped:
-                    first_shipped[transition.item_id] = transition.at.date()
+                    first_shipped[transition.item_id] = transition.at.astimezone(zone).date()
             shipped = sum(window_start < shipped_day <= today
                           for shipped_day in first_shipped.values())
             rate = shipped / weeks

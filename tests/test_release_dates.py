@@ -165,3 +165,19 @@ def test_insufficient_history_says_so():
     line = next(l for l in roadmap.splitlines() if l.startswith("Target"))
     assert "Target 2027-01-31 (proposed)" in line and "fewer than four weeks" in line
     assert "Forecast 20" not in line
+
+
+def test_shipments_counted_on_the_velocity_timezone_day():
+    """Review PR #62: a ship late on TODAY in Los Angeles is TODAY+1 in UTC."""
+    cfg = _cfg({"id": "R2", "target": "2027-01-31"})
+    cfg.data.setdefault("velocity", {})["timezone"] = "America/Los_Angeles"
+    history = _history(per_week=1, weeks=8)
+    late = (TODAY + timedelta(days=1)).isoformat()
+    history["items"]["story:late"] = {"status": "shipped", "events": [
+        {"kind": "lifecycle", "at": f"{TODAY.isoformat()}T18:00:00Z",
+         "source": "test", "detail": "ready → building"},
+        {"kind": "lifecycle", "at": f"{late}T01:00:00Z",
+         "source": "test", "detail": "building → shipped"},
+    ]}
+    graph = _graph(remaining=4, history=history)
+    assert release_forecasts(graph, cfg, Path("."), today=TODAY)["R2"]["rate"] == pytest.approx(9 / 8)
