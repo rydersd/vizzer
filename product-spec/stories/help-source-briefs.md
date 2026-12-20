@@ -1,6 +1,6 @@
 # Help source briefs and drift
 
-> Status: draft
+> Status: specced
 > Deps: [interface-copy-inventory](interface-copy-inventory.md), [feedback-app-store-connect](feedback-app-store-connect.md)
 > Release: R3
 > Tags: product-loop, docs
@@ -23,3 +23,7 @@ create faq's / wiki's for the products. as well as tips and tricks."
 
 - (planned) `tests/test_help_briefs.py::test_brief_includes_only_shipped_behavior`
 - (planned) `tests/test_help_briefs.py::test_source_change_marks_page_stale`
+
+## Approval
+
+- 2026-12-20: promoted to specced by Ryder ("promote all 6", answering question:docs-and-react-drafts).

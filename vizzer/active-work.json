@@ -33,40 +33,6 @@
       "evidence": [
         "product-spec/stories/journey-readiness-gates.md:14"
       ]
-    },
-    {
-      "id": "question:docs-and-react-drafts",
-      "storyId": "story:react-view-platform",
-      "owner": "Ryder",
-      "raisedAt": "2026-12-20T17:10:48Z",
-      "prompt": "Six draft Stories are written from today's chat: App Store Connect feedback, interface copy inventory, help source briefs, product wiki, React view platform, React view migration (constellation last, one Story per view once the platform ships). Promote them to specced so they can be built in that order after the friction work?",
-      "options": [
-        {
-          "id": "promote-all",
-          "label": "Promote all six",
-          "tradeoff": "Build starts with the React platform, then copy inventory and feedback, then briefs and wiki."
-        },
-        {
-          "id": "docs-first",
-          "label": "Promote the four documentation Stories, hold the React two",
-          "tradeoff": "Docs views would be built on today's plain HTML and migrated later (double work)."
-        },
-        {
-          "id": "edit-first",
-          "label": "Hold all; I'll edit the drafts first",
-          "tradeoff": "Nothing in this set starts until you've edited them."
-        }
-      ],
-      "recommendation": {
-        "optionId": "promote-all",
-        "rationale": "The copy table and wiki depend on the React platform; building them first on plain HTML would be rewritten."
-      },
-      "falsifier": "You want the docs set to ship before any React work.",
-      "evidence": [
-        "product-spec/stories/react-view-platform.md:1",
-        "product-spec/stories/interface-copy-inventory.md:1",
-        "product-spec/stories/product-wiki.md:1"
-      ]
     }
   ]
 }

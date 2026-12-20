@@ -1,6 +1,6 @@
 # Product wiki
 
-> Status: draft
+> Status: specced
 > Deps: [help-source-briefs](help-source-briefs.md), [react-view-platform](react-view-platform.md)
 > Release: R3
 > Tags: product-loop, docs, wiki
@@ -33,3 +33,7 @@ interlinked." And: "the wiki's are always keyword searchable."
 - (planned) `tests/test_product_wiki.py::test_search_index_is_deterministic`
 - (planned) `web/tests/wiki-search.test.tsx::theme_phrasing_finds_its_section`
 - (planned) `web/tests/wiki-search.test.tsx::no_match_suggests_near_terms`
+
+## Approval
+
+- 2026-12-20: promoted to specced by Ryder ("promote all 6", answering question:docs-and-react-drafts).

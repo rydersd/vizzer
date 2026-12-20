@@ -1,6 +1,6 @@
 # TestFlight and App Store feedback capture
 
-> Status: draft
+> Status: specced
 > Deps: [feedback-capture](feedback-capture.md)
 > Release: R2
 > Tags: product-loop, feedback, docs
@@ -34,3 +34,7 @@ projects that need it. part of the config."
 - (planned) `tests/test_feedback_asc.py::test_private_text_stays_in_cache`
 - (planned) `tests/test_feedback_asc.py::test_manual_import_matches_api_shape`
 - (planned) `tests/test_feedback_asc.py::test_confirmed_themes_match_new_items`
+
+## Approval
+
+- 2026-12-20: promoted to specced by Ryder ("promote all 6", answering question:docs-and-react-drafts).
