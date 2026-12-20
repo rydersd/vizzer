@@ -284,3 +284,74 @@ def test_refresh_survives_a_corrupt_feedback_ledger(tmp_path, make_repo, capsys)
     assert main(["refresh", "--root", str(repo)]) == 0
     out = capsys.readouterr().out
     assert "refresh: feedback capture failed:" in out
+
+
+def test_cache_dir_with_tracked_files_is_refused(tmp_path, make_repo):
+    """Review PR #58: a self-ignore cannot untrack files git already tracks."""
+    repo = _repo(tmp_path, make_repo)
+    cache = repo / "vizzer" / ".feedback-cache" / "issues"
+    cache.mkdir(parents=True)
+    (cache / "12.json").write_text("{}")
+    subprocess.run(["git", "-C", str(repo), "add", "-f", "."], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "track cache"], check=True)
+    statuses = capture(Config.load(repo), repo, runner=_runner(ISSUES), today="2026-12-20")
+    issues = next(s for s in statuses if s["id"] == "issues")
+    assert issues["ok"] is False and "tracked" in issues["reason"]
+    assert (cache / "12.json").read_text() == "{}"
+    with pytest.raises(ValueError, match="tracked"):
+        add_manual(Config.load(repo), repo, "notes", "x", today="2026-12-20")
+
+
+def test_symlinked_cache_outside_project_is_refused(tmp_path, make_repo):
+    """Review PR #58: path checks resolve symlinks."""
+    repo = _repo(tmp_path, make_repo)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (repo / "private-cache").symlink_to(outside)
+    toml = repo / "vizzer" / "vizzer.toml"
+    toml.write_text(toml.read_text() + '\n[feedback]\ncache_dir = "private-cache"\n')
+    with pytest.raises(ValueError, match="inside the project"):
+        add_manual(Config.load(repo), repo, "notes", "x", today="2026-12-20")
+    assert list(outside.iterdir()) == []
+
+
+def test_concurrent_manual_adds_all_survive(tmp_path, make_repo):
+    """Review PR #58: ledger read-modify-write is locked."""
+    repo = _repo(tmp_path, make_repo)
+    cfg = Config.load(repo)
+    errors = []
+
+    def add(n):
+        try:
+            add_manual(cfg, repo, "notes", f"note {n}", today="2026-12-20")
+        except Exception as exc:  # pragma: no cover - reported below
+            errors.append(exc)
+    threads = [threading.Thread(target=add, args=(n,)) for n in range(16)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []
+    assert len(read_ledger(cfg, repo)["entries"]) == 16
+
+
+def test_identical_manual_notes_are_distinct_items(tmp_path, make_repo):
+    """Review PR #58: two people saying the same thing are two reports."""
+    repo = _repo(tmp_path, make_repo)
+    cfg = Config.load(repo)
+    first = add_manual(cfg, repo, "notes", "Same words.", today="2026-12-20")
+    second = add_manual(cfg, repo, "notes", "Same words.", summary="Second.",
+                        today="2026-12-20")
+    assert first["id"] != second["id"]
+    assert len(read_ledger(cfg, repo)["entries"]) == 2
+
+
+def test_issue_limit_reached_is_reported(tmp_path, make_repo):
+    """Review PR #58: hitting gh's limit is not a silent success."""
+    import vizzer.feedback as feedback
+    repo = _repo(tmp_path, make_repo)
+    many = [dict(ISSUES[0], number=n) for n in range(1, feedback.ISSUE_LIMIT + 1)]
+    statuses = capture(Config.load(repo), repo, runner=_runner(many), today="2026-12-20")
+    issues = next(s for s in statuses if s["id"] == "issues")
+    assert issues["ok"] is False and "limit" in issues["reason"]
+    assert len(read_ledger(Config.load(repo), repo)["entries"]) == feedback.ISSUE_LIMIT

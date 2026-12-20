@@ -1,12 +1,14 @@
 """Capture private raw feedback alongside a small tracked verdict ledger."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import date
-import hashlib
+import fcntl
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shlex
 import subprocess
 import tempfile
@@ -16,14 +18,55 @@ SCHEMA = 1
 DRIVER = "vizzer-feedback"
 _ENTRY_FIELDS = {"id", "source", "sourceId", "captured", "summary"}
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
+# gh returns at most this many issues; reaching it means some may be missing.
+ISSUE_LIMIT = 1000
+
+
+def _inside(root: Path, relative: str) -> Path:
+    """Resolve symlinks so a configured path cannot lead outside the project."""
+    base = Path(root).resolve()
+    path = (base / relative).resolve()
+    try:
+        path.relative_to(base)
+    except ValueError:
+        raise ValueError(f"feedback path {relative!r} must stay inside the project") from None
+    return path
 
 
 def ledger_path(cfg, root: Path) -> Path:
-    return Path(root) / cfg.get("feedback.ledger_path")
+    return _inside(root, cfg.get("feedback.ledger_path"))
 
 
 def _cache_dir(cfg, root: Path) -> Path:
-    return Path(root) / cfg.get("feedback.cache_dir")
+    return _inside(root, cfg.get("feedback.cache_dir"))
+
+
+def _check_cache_untracked(cfg, root: Path) -> Path:
+    """The cache ignores itself, but that cannot untrack files git already tracks."""
+    directory = _cache_dir(cfg, root)
+    try:
+        listed = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--", str(directory)],
+                                capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return directory
+    if listed.returncode == 0 and listed.stdout.strip(b"\0"):
+        raise ValueError(f"feedback cache {cfg.get('feedback.cache_dir')!r} holds files "
+                         "tracked by git; untrack them before capturing raw feedback")
+    return directory
+
+
+@contextmanager
+def _ledger_lock(cfg, root: Path):
+    """Serialise ledger read-modify-write across threads and processes."""
+    directory = _check_cache_untracked(cfg, root)
+    directory.mkdir(parents=True, exist_ok=True)
+    _ensure_cache_ignored(directory)
+    with (directory / ".ledger.lock").open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def _unique_keys(pairs: list[tuple[str, object]]) -> dict:
@@ -157,6 +200,18 @@ def capture(cfg, root: Path, *, runner=None, today: str | None = None) -> list[d
     """Capture each configured adapter, retaining raw content only in cache."""
     captured_on = _today(today)
     run = runner or (lambda argv: _default_runner(root, argv))
+    try:
+        _check_cache_untracked(cfg, root)
+    except ValueError as exc:
+        return [{"id": source["id"], "adapter": source["adapter"],
+                 "ok": source["adapter"] == "manual",
+                 "reason": "" if source["adapter"] == "manual" else str(exc), "captured": 0}
+                for source in cfg.feedback_sources()]
+    with _ledger_lock(cfg, root):
+        return _capture_locked(cfg, root, run, captured_on)
+
+
+def _capture_locked(cfg, root: Path, run, captured_on: str) -> list[dict]:
     ledger = read_ledger(cfg, root)
     known = {entry["id"] for entry in ledger["entries"]}
     changed = False
@@ -170,7 +225,7 @@ def capture(cfg, root: Path, *, runner=None, today: str | None = None) -> list[d
         argv = ["gh", "issue", "list"]
         if source.get("query"):
             argv.extend(["--search", source["query"]])
-        argv.extend(["--state", "all", "--limit", "200", "--json",
+        argv.extend(["--state", "all", "--limit", str(ISSUE_LIMIT), "--json",
                      "number,title,body,author,url,updatedAt"])
         try:
             issues = json.loads(run(argv))
@@ -189,6 +244,12 @@ def capture(cfg, root: Path, *, runner=None, today: str | None = None) -> list[d
                                               "sourceId": item_id, "captured": captured_on})
                     known.add(identifier)
                     changed = True
+            if len(issues) >= ISSUE_LIMIT:
+                statuses.append({"id": source_id, "adapter": adapter, "ok": False,
+                                 "reason": f"gh returned its {ISSUE_LIMIT}-issue limit; narrow "
+                                           "the query so no issue is missed",
+                                 "captured": len(issues)})
+                continue
             statuses.append({"id": source_id, "adapter": adapter, "ok": True,
                              "reason": "", "captured": len(issues)})
         except (RuntimeError, ValueError, TypeError, json.JSONDecodeError) as exc:
@@ -209,20 +270,19 @@ def add_manual(cfg, root: Path, source_id: str, text: str, *, summary: str | Non
     if not isinstance(text, str) or not text:
         raise ValueError("feedback text must be non-empty")
     captured_on = _today(today)
-    item_id = hashlib.sha256(f"{text}\n{captured_on}".encode("utf-8")).hexdigest()[:10]
+    # Random: two people reporting the same words are two reports.
+    item_id = secrets.token_hex(5)
     entry = {"id": f"{source_id}:{item_id}", "source": source_id,
              "sourceId": item_id, "captured": captured_on}
     if summary is not None and not isinstance(summary, str):
         raise ValueError("feedback summary must be a string")
     if summary is not None and summary.strip():
         entry["summary"] = summary
-    _write_cache(cfg, root, source_id, item_id, {"text": text})
-    ledger = read_ledger(cfg, root)
-    existing = next((row for row in ledger["entries"] if row["id"] == entry["id"]), None)
-    if existing is not None:
-        return existing
-    ledger["entries"].append(entry)
-    _write_ledger(cfg, root, ledger)
+    with _ledger_lock(cfg, root):
+        _write_cache(cfg, root, source_id, item_id, {"text": text})
+        ledger = read_ledger(cfg, root)
+        ledger["entries"].append(entry)
+        _write_ledger(cfg, root, ledger)
     return entry
 
 
