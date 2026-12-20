@@ -31,10 +31,13 @@ Design: [Product loop design](../../docs/superpowers/specs/2026-12-20-product-lo
 - `tests/test_feedback_rulings.py::test_accept_writes_proposal_not_spec_edit`
 - `tests/test_feedback_rulings.py::test_repeat_report_attaches_to_existing_proposal`
 - `tests/test_feedback_rulings.py::test_latest_ruling_is_by_time_not_merge_order`
+- `tests/test_feedback_rulings.py::test_attach_refuses_a_different_kind`
+- `tests/test_feedback_rulings.py::test_same_second_rulings_resolve_the_same_on_either_side`
+- `tests/test_feedback_rulings.py::test_ledger_refuses_a_ruling_without_a_draft`
 
 ## Validation — 2026-12-20
 
-All five pass; the first four were committed failing before the code existed,
+All eight pass; the first four were committed failing before the code existed,
 the fifth was added on reading it (the latest ruling was taken by list order,
 which a union merge does not preserve). The lead rules with `vizzer feedback
 rule --by NAME --accept ITEM[=PROPOSAL] --park ITEM --decline ITEM`; a batch is
@@ -49,3 +52,8 @@ Default taken without an owner ruling: a `conflicts` or `outside` verdict
 cannot be accepted. It stays under "Awaiting ruling" until it is parked or
 declined. Accepting work the vision rules out would need a vision amendment
 first.
+
+The PR #60 review (Codex terra) added the last three: a report attaches only
+to a proposal of its own kind; same-second rulings or drafts are ordered by
+content, never by merge order; a ledger cannot carry a ruling for an item
+without a draft.

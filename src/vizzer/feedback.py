@@ -204,7 +204,11 @@ def _validate_ledger(value: object) -> dict:
     if not isinstance(rulings, list):
         raise ValueError("feedback ledger rulings must be a list")
     if rulings:
+        drafted = {draft["item"] for draft in result.get("drafts", [])}
         result["rulings"] = [_validate_ruling(ruling, set(ids)) for ruling in rulings]
+        undrafted = [r["item"] for r in result["rulings"] if r["item"] not in drafted]
+        if undrafted:
+            raise ValueError(f"feedback ledger rules on {undrafted[0]!r}, which has no draft")
     return result
 
 
@@ -327,24 +331,27 @@ def _stamp(today: str | None) -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def latest_drafts(ledger: dict) -> dict[str, dict]:
-    """Newest draft per item by time; on a tie the later record wins."""
+def _newest(records: list[dict], stamp: str) -> dict[str, dict]:
+    """Newest record per item by time. Same-second records are ordered by their
+    content, never by list position, so both sides of a merge agree."""
     latest: dict[str, dict] = {}
-    for draft in ledger.get("drafts", []):
-        current = latest.get(draft["item"])
-        if current is None or draft["drafted"] >= current["drafted"]:
-            latest[draft["item"]] = draft
+    for record in records:
+        key = (record[stamp], json.dumps(record, sort_keys=True, ensure_ascii=False))
+        current = latest.get(record["item"])
+        if current is None or key > (current[stamp], json.dumps(
+                current, sort_keys=True, ensure_ascii=False)):
+            latest[record["item"]] = record
     return latest
+
+
+def latest_drafts(ledger: dict) -> dict[str, dict]:
+    """Newest draft per item (see `_newest`)."""
+    return _newest(ledger.get("drafts", []), "drafted")
 
 
 def latest_rulings(ledger: dict) -> dict[str, dict]:
-    """Newest ruling per item by time; on a tie the later record wins."""
-    latest: dict[str, dict] = {}
-    for ruling in ledger.get("rulings", []):
-        current = latest.get(ruling["item"])
-        if current is None or ruling["ruled"] >= current["ruled"]:
-            latest[ruling["item"]] = ruling
-    return latest
+    """Newest ruling per item (see `_newest`)."""
+    return _newest(ledger.get("rulings", []), "ruled")
 
 
 def _proposal_kind(draft: dict) -> str:
@@ -413,6 +420,10 @@ def rule_feedback(cfg, root: Path, *, by: str, accept=(), park=(), decline=(),
                     if target not in proposal_kinds:
                         raise ValueError(f"unknown feedback proposal {target!r}")
                     kind = proposal_kinds[target]
+                    own = _proposal_kind(drafts[item])
+                    if own != kind:
+                        raise ValueError(f"cannot attach a {own} report to {kind} proposal "
+                                         f"{target}; accept it on its own")
                 proposal_kinds[target] = kind
                 record.update({"proposal": target, "kind": kind})
             batch.append(record)
