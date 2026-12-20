@@ -17,6 +17,7 @@ import pytest
 from vizzer.cli import main
 from vizzer.config import Config
 from vizzer.feedback import add_draft, add_manual, proposals, read_ledger
+from vizzer.model import Graph
 
 VISION = """# Demo vision
 
@@ -67,8 +68,12 @@ def _item(repo, text, *, verdict="fits", clause="pillar:pen-feel", spec="defect"
     item = add_manual(cfg, repo, "notes", text, today="2026-12-20")["id"]
     add_draft(cfg, repo, item, capability=capability, verdict=verdict, clause=clause,
               spec=spec, reason="r", summary=summary or f"Summary for {item}.",
-              by="watcher", today="2026-12-20")
+              by="watcher", today="2026-12-20", graph=_graph(repo))
     return item
+
+
+def _graph(repo) -> Graph:
+    return Graph.from_dict(json.loads((repo / "vizzer" / "vizzer-graph.json").read_text()))
 
 
 def _queue(repo) -> str:
@@ -191,3 +196,19 @@ def test_repeat_report_attaches_to_existing_proposal(tmp_path, make_repo, capsys
     assert main(["feedback", "rule", "--root", str(repo), "--by", "lead",
                  "--accept", f"{fourth}=fp-00000000"]) == 1
     assert "fp-00000000" in capsys.readouterr().out
+
+
+def test_latest_ruling_is_by_time_not_merge_order(tmp_path, make_repo):
+    """A union merge can put an older ruling last; the newest ruling still wins."""
+    from vizzer.feedback import ledger_path, union_feedback_ledgers
+    repo = _repo(tmp_path, make_repo)
+    item = _item(repo, "lag")
+    cfg = Config.load(repo)
+    base = read_ledger(cfg, repo)
+    newer = {"item": item, "ruling": "decline", "by": "lead", "ruled": "2026-12-21T09:00:00Z"}
+    older = {"item": item, "ruling": "accept", "by": "lead", "ruled": "2026-12-20T09:00:00Z",
+             "proposal": "fp-0000abcd", "kind": "bug-gap"}
+    merged = union_feedback_ledgers(json.dumps(dict(base, rulings=[newer])),
+                                    json.dumps(dict(base, rulings=[older])))
+    ledger_path(cfg, repo).write_text(merged)
+    assert proposals(cfg, repo) == []
