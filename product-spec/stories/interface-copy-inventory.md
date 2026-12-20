@@ -1,0 +1,34 @@
+# Interface copy inventory
+
+> Status: draft
+> Deps: [react-view-platform](react-view-platform.md)
+> Release: R2
+> Tags: product-loop, docs, copy
+
+## Owner intent
+
+Ryder, 20 Dec 2026: "track interface messages and microcopy. e.g. store all the
+tool descriptions in illdraw, and interface messages e.g. drying the wet media
+resets the undos." And: "The info/error messages should be filterable and
+organized by category and displayed in a filterable datatable."
+
+## Acceptance
+
+- vizzer reads a project's interface copy through a configured adapter: an
+  Xcode String Catalog (`.xcstrings`) first. No adapter configured: shown as
+  unavailable.
+- Each entry carries its text, kind (info, warning, error, tool description,
+  label), category, owning Story or capability, and the rule it states, if any.
+  Ownership comes from a Story id in the catalog comment; an entry without one
+  is listed as unowned, never guessed.
+- A data table (TanStack Table on the React view platform) groups entries by
+  category and filters by kind, category, owner and "unowned", with keyword
+  search across the text.
+- A Story change flags the copy it owns, and a copy change flags its Story.
+
+## Named tests
+
+- (planned) `tests/test_copy_inventory.py::test_xcstrings_adapter_reads_entries`
+- (planned) `tests/test_copy_inventory.py::test_unowned_entries_are_listed_not_guessed`
+- (planned) `tests/test_copy_inventory.py::test_story_change_flags_owned_copy`
+- (planned) `web/tests/copy-table.test.tsx::filters_and_groups_by_category`

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import importlib
+import html
+import re
 from importlib.resources import files
 from pathlib import Path
 
@@ -38,6 +40,43 @@ RENDERERS = {
 }
 
 
+def view_title(cfg: Config, view: str | None = None) -> str:
+    """Return an escaped, project-scoped browser title for a rendered view."""
+    project = html.escape(str(cfg.get("project.name", "project")), quote=False)
+    if view is None:
+        configured = cfg.get("render.title", "")
+        view = configured.strip() if isinstance(configured, str) else ""
+    if not view:
+        return f"viz-{project}"
+    return f"viz-{project} · {html.escape(view, quote=False)}"
+
+
+def _existing_view_name(page: str, filename: str) -> str:
+    """Keep a page's human view name while replacing its browser chrome."""
+    if filename == "developer-flow.html":
+        return "Developer flow"
+    if filename == "evolution.html":
+        return "progress pathing"
+    match = re.search(r"<title>([^<]*)</title>", page)
+    if not match:
+        return ""
+    name = html.unescape(match.group(1)).strip()
+    return re.sub(r"^Vizzer(?:\s*[—-]\s*|\s+)", "", name, flags=re.IGNORECASE)
+
+
+def _with_view_titles(output: dict[str, str], cfg: Config) -> dict[str, str]:
+    """Apply the shared title format to every rendered HTML document."""
+    titled = dict(output)
+    for filename, page in output.items():
+        if not filename.endswith(".html") or "<title>" not in page:
+            continue
+        view = None if filename == "constellation.html" else _existing_view_name(page, filename)
+        element = f"<title>{view_title(cfg, view)}</title>"
+        # A callable keeps backslashes in project names literal.
+        titled[filename] = re.sub(r"<title>[^<]*</title>", lambda _match: element, page, count=1)
+    return titled
+
+
 def render_all(
     graph: Graph,
     cfg: Config,
@@ -63,4 +102,4 @@ def render_all(
         assets = frontend / "third-party"
         for name in ("milkdown.js", "milkdown.css", "THIRD-PARTY-NOTICES.txt", "about.html"):
             output[name] = (assets / name).read_text(encoding="utf-8")
-    return output
+    return _with_view_titles(output, cfg)

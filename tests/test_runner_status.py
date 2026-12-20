@@ -25,7 +25,6 @@ from vizzer import runner_status
 from vizzer.cli import _make_serve_server, _read_graph, main
 from vizzer.config import Config
 from vizzer.render import render_all
-from vizzer.render.constellation import render as render_constellation
 
 RUNNERS_JS = (Path(__file__).resolve().parents[1]
               / "src/vizzer/render/constellation/runners.js")
@@ -257,7 +256,8 @@ def test_rendered_views_never_read_runner_state(tmp_path, make_repo):
     assert main(["sync", "--root", str(repo)]) == 0
     cfg = Config.load(repo)
     graph = _read_graph(repo)
-    baseline = render_constellation(graph, cfg, repo)["constellation.html"]
+    # Same path both times: render_all also applies the shared viz-<project> title.
+    baseline = render_all(graph, cfg, repo, {"constellation"})["constellation.html"]
     with mock.patch.object(runner_status, "payload", side_effect=AssertionError("no runner reads")), \
             mock.patch.object(runner_status, "_run_gh", side_effect=AssertionError("no gh")):
         rendered = render_all(graph, cfg, repo, {"constellation"})["constellation.html"]

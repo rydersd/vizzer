@@ -71,3 +71,15 @@ candidate. Its fixture had copied only the HTML although the renderer also
 outputs the local editor assets. The corrected fixture writes the complete
 rendered output and opens that page, retaining the same keyboard assertions.
 The focused Chrome confirmation passed locally.
+
+## Owner refinement — 2026-12-20: Slate
+
+Ryder: "make a gray and bright yellow theme, with some bold use of yellow bars,
+and inverted text. slate (blue gray)." The Theme selector gains **Slate**
+after Orange: a blue-gray background, gray surfaces and bright yellow accents.
+Title and section bars are solid yellow with dark (inverted) text at 7:1 or
+better. Slate meets the same completeness and contrast tests as the other
+named themes.
+
+Focused test:
+- `tests/test_constellation_appearance.py::test_slate_theme_uses_bold_yellow_bars_with_inverted_text`
