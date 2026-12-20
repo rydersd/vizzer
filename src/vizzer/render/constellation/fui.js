@@ -94,3 +94,88 @@ function startCyperGlitches(){
   }
   schedule();
 }
+
+// Explore hard edges only when the dossier opens. Remember one shortest
+// route per story, so a diamond counts once and even a bad cycle terminates.
+function downstreamRoutes(root){
+  const parent=new Map([[root,null]]),queue=[root];
+  for(let k=0;k<queue.length;k++){
+    const from=queue[k];
+    for(const to of nbr[from].dn){
+      if(parent.has(to))continue;
+      parent.set(to,from);queue.push(to);
+    }
+  }
+  return parent;
+}
+let nodePathPreview=null,linkLabels=[];
+function nodeInsightMarkup(root){
+  nodePathPreview=null;linkLabels=[];
+  const nodes=DATA.nodes,n=nodes[root],open=i=>nodes[i].g!=='shipped';
+  const inputs=[...new Set(nbr[root].up)],outputs=[...new Set(nbr[root].dn)];
+  const pending=inputs.filter(open),children=outputs.filter(open);
+  const parents=downstreamRoutes(root);
+  const indirect=[...parents.keys()].filter(i=>i!==root&&parents.get(i)!==root&&open(i));
+  const otherInputs=i=>nbr[i].up.filter(j=>j!==root&&open(j)).length;
+  const questions=i=>ownerQuestions(i).length;
+  const work=i=>(nodes[i].aw||[]).map(j=>DATA.work[j]).filter(freshWork);
+  const rank=(a,b)=>otherInputs(a)-otherInputs(b)||questions(b)-questions(a);
+  const plural=(count,label)=>count+' '+label+(count===1?'':'s');
+  function row(i,kind){
+    const item=nodes[i],facts=[],others=otherInputs(i);
+    const route=[i];
+    if(kind==='out'){
+      if(!others&&open(root))facts.push('<em>Last open prerequisite is this story</em>');
+      else if(others)facts.push(plural(others,'other open input'));
+      else facts.push('All prerequisites shipped');
+    }else if(kind==='in'){
+      if(others)facts.push(plural(others,'open input'));
+      else if(!nbr[i].up.includes(root))facts.push('<em>No open prerequisites</em>');
+    }else if(kind==='far'){
+      while(route[0]!==root)route.unshift(parents.get(route[0]));
+      facts.push((route.length-1)+' links away via '+esc(nodes[route[1]].t));
+    }
+    if(kind==='in')route.push(root);
+    if(kind==='out')route.unshift(root);
+    if(questions(i))facts.push(plural(questions(i),'owner question'));
+    if(work(i).length)facts.push('Active work');
+    if(item.c!==n.c)facts.push(esc(capabilityTitle(item.c)));
+    if(!visible(item))facts.push('Outside filters');
+    facts.push(esc(item.st||item.g));
+    return `<button type="button" class="path-item" data-route="${route.join(',')}" data-target="${i}" title="${esc(item.t)}">
+      <span class="path-name">${esc(item.t)}</span><span class="path-fact">${facts.join(' · ')}</span></button>`;
+  }
+  const more=(label,items,kind)=>items.length?`<details><summary>${label}</summary><div class="path-overflow">${items.map(i=>row(i,kind)).join('')}</div></details>`:'';
+  const branch=(items,kind)=>items.length?`<div class="path-branch ${kind==='in'?'incoming':'outgoing'}">
+    ${row(items[0],kind)}${more('Show '+(items.length-1)+' more',items.slice(1),kind)}</div>`:'';
+  const label=text=>`<div class="path-label">${text}</div>`;
+  let content='';
+  if(inputs.length||outputs.length){
+    pending.sort(rank);children.sort(rank);
+    for(const i of pending)linkLabels.push({i,input:true,label:'NEEDS'});
+    for(const i of children)linkLabels.push({i,input:false,label:open(root)&&!otherInputs(i)?'LAST OPEN INPUT FOR':'PREREQUISITE FOR'});
+    if(pending.length)content+=label('Open prerequisites')+branch(pending,'in');
+    const summary=inputs.length?`Prerequisites shipped · ${inputs.length-pending.length} / ${inputs.length}`:'No recorded prerequisites';
+    content+=`<div class="path-root">${summary}</div>`;
+    if(outputs.length)content+=label('Unshipped dependents · '+children.length+' / '+outputs.length)+branch(children,'out');
+    content+=more(plural(indirect.length,'indirect unshipped dependent'),indirect,'far');
+  }else if(n.group&&!n.foundation&&n.role!=='reference'){
+    // Group membership is context, never evidence of a dependency.
+    const peers=nodes.flatMap((m,i)=>i!==root&&m.group===n.group&&!m.foundation&&
+      (questions(i)||work(i).length||m.g==='buggap')?[i]:[]);
+    if(peers.length)content+=more('In this group · work, bugs or questions ('+peers.length+')',peers,'peer');
+  }
+  if(questions(root))content+=`<div class="path-note path-questions">${plural(questions(root),'unanswered owner question')}</div>`;
+  const current=work(root)[0];
+  if(current)content+=`<div class="path-note">Active · ${esc(current.checkpoint||current.task||current.agent||'')}</div>`;
+  return content?`<section class="node-path" aria-label="Story connections">${content}</section>`:'';
+}
+function bindNodeInsights(){
+  dbody.querySelectorAll('.node-path [data-route]').forEach(button=>{
+    const preview=()=>{nodePathPreview=button.dataset.route.split(',').map(Number);};
+    const clear=()=>{nodePathPreview=null;};
+    button.onmouseenter=button.onfocus=preview;
+    button.onmouseleave=button.onblur=clear;
+    button.onclick=()=>{clear();openNode(Number(button.dataset.target));};
+  });
+}

@@ -40,3 +40,30 @@ filter; Ctrl-click; then repeat by keyboard.
 ## Named tests
 
 - `tests/test_node_menu.py::test_map_menu_targets_one_story_and_reveals_its_whole_dependency_chain`
+
+## Direct inspection and zoom · 2026-12-19
+
+Click a node to see its open prerequisites and the stories for which it is
+the last unshipped input. Expand indirect dependents for one shortest hard
+path per story. Hover or focus a row to trace the visible path. Click the row
+to open the linked story. Same-group work is labeled separately.
+
+Double-click a node to zoom beside the dossier. Check the left and right
+sides, including a node that the opening dossier covers. Escape restores
+the view. Reduced motion snaps to the same point. The sharp group is the
+story's epic, its direct neighborhood for ungrouped work, or the explicitly
+focused capability. In Cyper and Rez, compare the legibility of
+local story marks against the softened background.
+
+The first Chrome probe sampled before animation completion. Wait for camera
+settling. A route check then found that the first ranked edge could fall off
+screen. Labels now try the next visible edge and both sides of the target.
+A delayed right-side double-click exposed a separate timer race on d71db17
+with the working changes. Chrome delivered click detail 2 to the newly
+opened panel when the temporary pointer guard expired. Handle that native
+click in capture and verify zoom, target, bounds and row navigation on a
+point underneath the panel. An isolated graph test also needed a missing
+work-freshness fixture, corrected before its focused pass.
+
+Chrome confirmed that the covered node zooms to the available center, the
+visible route labels render, and focusing and opening a row follows its link.

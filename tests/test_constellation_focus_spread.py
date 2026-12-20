@@ -135,3 +135,50 @@ def test_focused_frame_paints_faded_background_clusters(tmp_path) -> None:
     # background-colour branch of nodePaintColor never runs.
     assert result["faded"], "a background cluster faded below FOCUS_BACKGROUND_TIER"
     assert result["error"] is None, result["error"]
+
+
+def test_double_click_keeps_first_pick_and_blurs_only_other_groups(tmp_path):
+    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"]
+    driver = _CONSTELLATION_COUNT_DOM_SHIM.split("const out={initial:")[0] + r"""
+const result=ev(`(()=>{
+  const at=id=>nodeById.get('story:'+id);
+  const target=at('shape-a'),peer=at('shape-b'),remote=at('asset-a');
+  const before=zoom;
+  const event={button:0,pointerId:12,clientX:500,clientY:370};
+  // Simulate a camera move underneath the second press.
+  const click=(i,detail)=>{
+    clearPointerState();
+    P.forEach((p,j)=>{p.on=j===i;p.x=500;p.y=370;});
+    cv.dispatch('pointerdown',event);cv.dispatch('mousedown',{...event,detail});
+    cv.dispatch('pointerup',event);
+  };
+  click(target,1);
+  const single=sel===target&&zoom===before;
+  click(remote,2);cv.dispatch('dblclick',event);
+  project();
+  const b=hullLabelBounds(),p=P[target];
+  const centered=Math.abs(p.x-(b.left+b.right)/2)<.1&&Math.abs(p.y-(b.top+b.bottom)/2)<.1;
+  const zoomed=zoom>before&&sel===target;
+  P[remote].on=true;P[peer].on=true;
+  const layer=depthOfField(b);
+  const depth=Boolean(layer)&&!P[target].distant&&!P[peer].distant&&P[remote].distant;
+  nodePathPreview=[remote,target];depthOfField(b);
+  const preview=!P[remote].distant;
+  dismissDossier();
+  const restored=zoom===before;
+  event.clientX=1010;
+  P.forEach((p,j)=>{p.on=j===target;p.x=1010;p.y=370;});
+  cv.dispatch('pointerdown',event);cv.dispatch('pointerup',event);
+  let stopped=false,prevented=false;
+  dossier.dispatch('mousedown',{...event,detail:2,preventDefault(){prevented=true;}});
+  dossier.dispatch('click',{...event,detail:2,stopImmediatePropagation(){stopped=true;}});
+  return {single,zoomed,centered,depth,preview,restored,covered:prevented&&stopped&&sel===target&&zoom>before};
+})()`);
+process.stdout.write(JSON.stringify(result));
+"""
+    run = subprocess.run([shutil.which("node"), "-e", driver], input=html,
+                         text=True, capture_output=True, timeout=10)
+    assert run.returncode == 0, run.stderr
+    assert json.loads(run.stdout) == dict(single=True, zoomed=True, centered=True,
+                                         depth=True, preview=True, restored=True, covered=True)

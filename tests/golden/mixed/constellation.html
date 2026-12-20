@@ -676,12 +676,12 @@ mark.storycommentmark{background:color-mix(in srgb,var(--accent) 35%,transparent
 :root[data-theme="rez"]{--fui-mode:rez;--fui-grid:color-mix(in srgb,var(--active) 8%,transparent)}
 :root[data-theme="cyper"] body{
   font-family:var(--font-mono);font-weight:500;
-  text-shadow:.35px 0 color-mix(in srgb,currentColor 27%,transparent),0 0 2px var(--fui-glow);
+  text-shadow:none;
 }
 :root[data-theme="cyper"] :is(button,input,select,textarea,summary,#title,#meterlab,.capcount,.caplabel small,.viewhead h1,.railhead){
   font-family:var(--font-mono);
 }
-:root:is([data-theme="cyper"],[data-theme="rez"]) :is(#title b,.viewhead h1,.railhead){
+:root[data-theme="rez"] :is(#title b,.viewhead h1,.railhead){
   text-shadow:0 0 5px var(--fui-glow);
 }
 :root[data-theme="cyper"] #title b{font-weight:700}
@@ -690,7 +690,8 @@ mark.storycommentmark{background:color-mix(in srgb,var(--accent) 35%,transparent
 /* A fine phosphor raster, without a filter or animated full-screen pass. */
 :root[data-theme="cyper"] body::after{
   content:"";position:fixed;inset:0;z-index:100;pointer-events:none;
-  background:repeating-linear-gradient(0deg,#00000005 0 1px,transparent 1px 3px);
+  /* A lit phosphor row followed by a dark gap. Integer stops keep type crisp. */
+  background:repeating-linear-gradient(to bottom,#59ff9410 0 1px,transparent 1px 3px,#0003 3px 4px);
 }
 :root:is([data-theme="cyper"],[data-theme="rez"]) #top{
   background:linear-gradient(180deg,var(--bg) 58%,var(--bg2));
@@ -827,6 +828,28 @@ mark.storycommentmark{background:color-mix(in srgb,var(--accent) 35%,transparent
   :root[data-theme="cyper"] body::after,#fui-field{display:none!important}
 }
 
+/* A vertical hard-edge diagram, with one branch per actual story. */
+.node-path{font:12px/1.4 var(--font-mono);margin:0 0 14px;min-width:0;color:var(--ink)}
+.node-path .path-label{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--mut);padding:5px 0}
+.node-path .path-label::after{content:"";height:1px;flex:1;background:var(--line);opacity:.55}
+.node-path .path-root{display:flex;gap:10px;align-items:center;background:var(--bg);color:var(--active);padding:7px 5px;font-weight:700}
+.path-root::before{content:"";width:8px;height:8px;flex:none;background:currentColor;transform:rotate(45deg)}
+.node-path .path-item{position:relative;display:block;width:100%;font:inherit;border:0;border-radius:0;background:none;text-align:left;cursor:pointer;color:var(--ink);padding:5px 6px 5px 25px;overflow-wrap:anywhere}
+.node-path .path-item:is(:hover,:focus-visible),.node-path summary:hover{background:color-mix(in srgb,var(--active) 11%,transparent);color:var(--active)}
+.node-path .path-item:focus-visible{outline:1px solid var(--active);outline-offset:-1px}
+.node-path .path-item::before{content:"";position:absolute;left:9px;top:12px;width:10px;height:1px;background:var(--line)}
+.path-branch{position:relative}
+.path-branch::before{content:"";position:absolute;left:9px;top:0;bottom:0;width:1px;background:var(--line)}
+.path-branch.incoming::before{top:12px}
+.path-branch.outgoing>.path-item:last-child::after{content:"";position:absolute;left:9px;top:13px;bottom:0;width:1px;background:var(--panel)}
+.node-path .path-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.node-path .path-fact{display:block;color:var(--mut);font-size:11px;margin-top:2px}
+.path-fact em{color:var(--active);font-style:normal;font-weight:600}
+.node-path summary{padding:5px 4px 5px 24px;color:var(--accent);cursor:pointer;font-size:11px}
+.node-path .path-overflow{max-height:220px;overflow:auto}
+.node-path .path-questions{color:var(--owner-override)}
+.node-path .path-note{margin-top:6px;font-size:11px;overflow-wrap:anywhere}
+
 </style>
 <svg class="symbol-defs" aria-hidden="true">
   <symbol id="sym-xmark" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9m0-9-9 9"/></symbol>
@@ -933,7 +956,7 @@ mark.storycommentmark{background:color-mix(in srgb,var(--accent) 35%,transparent
 <!-- Open questions repaired or unable to attach to a story stay visible on
      every constellation view instead of disappearing into refresh warnings. -->
 <details id="questionattention" hidden></details>
-<div id="hint"><span>drag orbit</span><span>two-finger orbit</span><span><kbd>&#8984;</kbd> + two-finger pan</span><span>pinch zoom</span><span>click node opens story + dependencies</span></div>
+<div id="hint"><span>drag orbit</span><span>two-finger orbit</span><span><kbd>&#8984;</kbd> + two-finger pan</span><span>pinch zoom</span><span>click to inspect · double-click to zoom</span></div>
 <div id="boot" role="status">loading constellation…</div>
 <script src="milkdown.js"></script>
 <script>
@@ -993,7 +1016,7 @@ globalThis.VizzerViewQuery=Object.freeze({
   },
 });
 
-const DATA={"projectId":"project","projectIdConfigured":false,"storyAliases":{},"historicalQuestions":[],"warnings":[],"engineVersion":"0.8.40","renderId":"86525b4af7628e42","nodes":[{"id":"doc:docs/design/tokens","s":"tokens","t":"Design tokens","summary":"Color tokens.","st":"shipped","g":"shipped","c":"docs/design","e":"","r":"","role":"reference","tags":["reference"],"facets":{},"group":"folder:docs/design","p":"docs/design/tokens.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/design/tokens","title":"Design tokens","summary":"Color tokens.","status":"shipped","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":["reference"],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/design/tokens.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/design/tokens.md","w":1.22,"ac":1,"am":1,"ts":1767323045,"q":"Design tokens doc:docs/design/tokens Color tokens. shipped reference reference folder:docs/design docs/design docs/design/tokens.md ","pg":{"events":[]}},{"id":"doc:docs/roadmap-notes","s":"roadmap-notes","t":"Roadmap notes","summary":"Where we're heading.","st":"unknown","g":"faint","c":"docs","e":"","r":"","role":"reference","tags":[],"facets":{},"group":"folder:docs","p":"docs/roadmap-notes.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/roadmap-notes","title":"Roadmap notes","summary":"Where we're heading.","status":"unknown","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/roadmap-notes.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/roadmap-notes.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Roadmap notes doc:docs/roadmap-notes Where we're heading. unknown reference folder:docs docs docs/roadmap-notes.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/01-phase-1-extract-widget-core","s":"01-phase-1-extract-widget-core","t":"Phase 1: Extract widget core","summary":"","st":"shipped","g":"shipped","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/01-phase-1-extract-widget-core","title":"Phase 1: Extract widget core","summary":"","status":"shipped","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 1: Extract widget core phase:widget-refactor/01-phase-1-extract-widget-core shipped evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/02-phase-2-port-call-sites","s":"02-phase-2-port-call-sites","t":"Phase 2: Port call sites","summary":"","st":"building","g":"active","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/02-phase-2-port-call-sites","title":"Phase 2: Port call sites","summary":"","status":"building","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 2: Port call sites phase:widget-refactor/02-phase-2-port-call-sites building evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","s":"03-phase-3-delete-legacy-shims","t":"Phase 3: Delete legacy shims","summary":"","st":"backlog","g":"faint","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","title":"Phase 3: Delete legacy shims","summary":"","status":"backlog","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 3: Delete legacy shims phase:widget-refactor/03-phase-3-delete-legacy-shims backlog evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"story:canvas-core","s":"canvas-core","t":"Canvas core","summary":"Core canvas surface with pan and zoom.","st":"shipped","g":"shipped","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/canvas-core.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:canvas-core","title":"Canvas core","summary":"Core canvas surface with pan and zoom.","status":"shipped","sections":{},"core":{"role":"delivery","release":"R0","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/canvas-core.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/canvas-core.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Canvas core story:canvas-core Core canvas surface with pan and zoom. shipped R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/canvas-core.md ","pg":{"events":[]}},{"id":"story:snap-to-grid","s":"snap-to-grid","t":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","st":"building","g":"active","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/snap-to-grid.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:snap-to-grid","title":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","status":"building","sections":{},"core":{"role":"delivery","release":"R0","appetite":"medium","tags":[],"flags":["debt"],"facets":{}},"relationships":{"dependsOn":["story:canvas-core"],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/snap-to-grid.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/snap-to-grid.md","w":1.4,"ac":1,"am":0,"ts":1767323045,"q":"Snap to grid story:snap-to-grid Dragging an object snaps its edges to the configured grid. building R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/snap-to-grid.md ","pg":{"events":[]}},{"id":"todo:todo/01-set-up-ci","s":"01-set-up-ci","t":"Set up CI","summary":"","st":"shipped","g":"shipped","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/01-set-up-ci","title":"Set up CI","summary":"","status":"shipped","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Set up CI todo:todo/01-set-up-ci shipped delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}},{"id":"todo:todo/02-write-install-docs","s":"02-write-install-docs","t":"Write install docs","summary":"","st":"backlog","g":"faint","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/02-write-install-docs","title":"Write install docs","summary":"","status":"backlog","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Write install docs todo:todo/02-write-install-docs backlog delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}}],"projectDocuments":[],"tagColors":{},"groups":[{"id":"capability:drawing","kind":"capability","title":"Drawing","parent":"","purpose":"# Capability: Drawing\n","p":"spec/drawing/drawing.md","h":"../../spec/drawing/drawing.md"},{"id":"epic:drawing/tools","kind":"epic","title":"Drawing tools","parent":"capability:drawing","purpose":"# Epic: Drawing tools\n","p":"spec/drawing/epics/tools/tools.md","h":"../../spec/drawing/epics/tools/tools.md"},{"id":"folder:docs","kind":"folder","title":"docs","parent":""},{"id":"folder:docs/design","kind":"folder","title":"docs/design","parent":""},{"id":"ledger:widget-refactor","kind":"ledger","title":"Widget Refactor","parent":""},{"id":"todo-file:TODO.md","kind":"folder","title":"TODO.md","parent":""}],"edges":[[5,6]],"relations":[],"work":[],"workLinks":[],"agentTrails":[],"testReviews":[],"questions":[],"unlistedQuestions":[],"questionAttention":null,"decisions":[],"planning":{"baseTargets":[],"effectiveTargets":[]},"workstreams":{},"caps":{"drawing":{"total":2,"shipped":1},"TODO.md":{"total":2,"shipped":1}},"areas":[],"sourceAreas":[],"now":1767323045,"velocity":{"windowDays":28,"rollingDays":7,"anchor":null,"updatedAt":null,"currentHost":null,"window":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"recent":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"wip":[],"days":[],"hosts":[],"mergeRef":null,"logPath":"vizzer/velocity-log.jsonl","warnings":[]}};
+const DATA={"projectId":"project","projectIdConfigured":false,"storyAliases":{},"historicalQuestions":[],"warnings":[],"engineVersion":"0.8.40","renderId":"4004b3f452987b5b","nodes":[{"id":"doc:docs/design/tokens","s":"tokens","t":"Design tokens","summary":"Color tokens.","st":"shipped","g":"shipped","c":"docs/design","e":"","r":"","role":"reference","tags":["reference"],"facets":{},"group":"folder:docs/design","p":"docs/design/tokens.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/design/tokens","title":"Design tokens","summary":"Color tokens.","status":"shipped","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":["reference"],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/design/tokens.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/design/tokens.md","w":1.22,"ac":1,"am":1,"ts":1767323045,"q":"Design tokens doc:docs/design/tokens Color tokens. shipped reference reference folder:docs/design docs/design docs/design/tokens.md ","pg":{"events":[]}},{"id":"doc:docs/roadmap-notes","s":"roadmap-notes","t":"Roadmap notes","summary":"Where we're heading.","st":"unknown","g":"faint","c":"docs","e":"","r":"","role":"reference","tags":[],"facets":{},"group":"folder:docs","p":"docs/roadmap-notes.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/roadmap-notes","title":"Roadmap notes","summary":"Where we're heading.","status":"unknown","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/roadmap-notes.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/roadmap-notes.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Roadmap notes doc:docs/roadmap-notes Where we're heading. unknown reference folder:docs docs docs/roadmap-notes.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/01-phase-1-extract-widget-core","s":"01-phase-1-extract-widget-core","t":"Phase 1: Extract widget core","summary":"","st":"shipped","g":"shipped","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/01-phase-1-extract-widget-core","title":"Phase 1: Extract widget core","summary":"","status":"shipped","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 1: Extract widget core phase:widget-refactor/01-phase-1-extract-widget-core shipped evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/02-phase-2-port-call-sites","s":"02-phase-2-port-call-sites","t":"Phase 2: Port call sites","summary":"","st":"building","g":"active","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/02-phase-2-port-call-sites","title":"Phase 2: Port call sites","summary":"","status":"building","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 2: Port call sites phase:widget-refactor/02-phase-2-port-call-sites building evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","s":"03-phase-3-delete-legacy-shims","t":"Phase 3: Delete legacy shims","summary":"","st":"backlog","g":"faint","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","title":"Phase 3: Delete legacy shims","summary":"","status":"backlog","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 3: Delete legacy shims phase:widget-refactor/03-phase-3-delete-legacy-shims backlog evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"story:canvas-core","s":"canvas-core","t":"Canvas core","summary":"Core canvas surface with pan and zoom.","st":"shipped","g":"shipped","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/canvas-core.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:canvas-core","title":"Canvas core","summary":"Core canvas surface with pan and zoom.","status":"shipped","sections":{},"core":{"role":"delivery","release":"R0","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/canvas-core.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/canvas-core.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Canvas core story:canvas-core Core canvas surface with pan and zoom. shipped R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/canvas-core.md ","pg":{"events":[]}},{"id":"story:snap-to-grid","s":"snap-to-grid","t":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","st":"building","g":"active","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/snap-to-grid.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:snap-to-grid","title":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","status":"building","sections":{},"core":{"role":"delivery","release":"R0","appetite":"medium","tags":[],"flags":["debt"],"facets":{}},"relationships":{"dependsOn":["story:canvas-core"],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/snap-to-grid.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/snap-to-grid.md","w":1.4,"ac":1,"am":0,"ts":1767323045,"q":"Snap to grid story:snap-to-grid Dragging an object snaps its edges to the configured grid. building R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/snap-to-grid.md ","pg":{"events":[]}},{"id":"todo:todo/01-set-up-ci","s":"01-set-up-ci","t":"Set up CI","summary":"","st":"shipped","g":"shipped","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/01-set-up-ci","title":"Set up CI","summary":"","status":"shipped","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Set up CI todo:todo/01-set-up-ci shipped delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}},{"id":"todo:todo/02-write-install-docs","s":"02-write-install-docs","t":"Write install docs","summary":"","st":"backlog","g":"faint","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/02-write-install-docs","title":"Write install docs","summary":"","status":"backlog","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Write install docs todo:todo/02-write-install-docs backlog delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}}],"projectDocuments":[],"tagColors":{},"groups":[{"id":"capability:drawing","kind":"capability","title":"Drawing","parent":"","purpose":"# Capability: Drawing\n","p":"spec/drawing/drawing.md","h":"../../spec/drawing/drawing.md"},{"id":"epic:drawing/tools","kind":"epic","title":"Drawing tools","parent":"capability:drawing","purpose":"# Epic: Drawing tools\n","p":"spec/drawing/epics/tools/tools.md","h":"../../spec/drawing/epics/tools/tools.md"},{"id":"folder:docs","kind":"folder","title":"docs","parent":""},{"id":"folder:docs/design","kind":"folder","title":"docs/design","parent":""},{"id":"ledger:widget-refactor","kind":"ledger","title":"Widget Refactor","parent":""},{"id":"todo-file:TODO.md","kind":"folder","title":"TODO.md","parent":""}],"edges":[[5,6]],"relations":[],"work":[],"workLinks":[],"agentTrails":[],"testReviews":[],"questions":[],"unlistedQuestions":[],"questionAttention":null,"decisions":[],"planning":{"baseTargets":[],"effectiveTargets":[]},"workstreams":{},"caps":{"drawing":{"total":2,"shipped":1},"TODO.md":{"total":2,"shipped":1}},"areas":[],"sourceAreas":[],"now":1767323045,"velocity":{"windowDays":28,"rollingDays":7,"anchor":null,"updatedAt":null,"currentHost":null,"window":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"recent":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"wip":[],"days":[],"hosts":[],"mergeRef":null,"logPath":"vizzer/velocity-log.jsonl","warnings":[]}};
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon = (name,fill=false) => `<svg class="symbol${fill?' fill':''}" aria-hidden="true"><use href="#sym-${name}"/></svg>`;
 
@@ -4616,7 +4639,7 @@ addEventListener('resize',()=>{
 });
 function dismissDossier({focusCanvas=true}={}){
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
-  sel=-1;clearDependencyFocus({restoreCamera:true});
+  leaveNodeZoom();sel=-1;clearDependencyFocus({restoreCamera:true});
   if(typeof clearRailContext==='function')clearRailContext();
   // A closed panel has no counted question: reopening starts at the top.
   leaveOwnerQuestions();
@@ -4722,6 +4745,7 @@ function openNode(i,{inPlace=false}={}){
   activePlanningArea=null;areaRequest++;
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
   if(!Number.isInteger(i)||i<0||i>=DATA.nodes.length)return;
+  if(sel!==i)leaveNodeZoom();
   if(dependencyFocus&&dependencyFocus.root!==i)clearDependencyFocus({restoreCamera:true});
   const previousScroll=inPlace&&sel===i?dbody.scrollTop:0;
   const previousScrollExtent=inPlace&&sel===i?(dbody.scrollHeight||0):0;
@@ -4809,7 +4833,7 @@ function openNode(i,{inPlace=false}={}){
     dbody.innerHTML=storyFullBodyMarkup(n)+storyDeepLinkMarkup(n)
       +(n.h?`<a class="story" href="${esc(n.h)}" target="_blank" rel="noopener">Open source document</a>`:'');
   }
-  dbody.innerHTML=nodeFlowMarkup(i)+dbody.innerHTML;
+  dbody.innerHTML=nodeInsightMarkup(i)+dbody.innerHTML;
   dossierFooter.innerHTML=n.role==='reference'?'':storyActions;
   if(SERVED&&n.id?.startsWith('story:')){
     const edit=document.createElement('button');edit.type='button';edit.className='story';edit.dataset.editStory=n.id;edit.textContent='Edit story';edit.onclick=()=>openStoryEditor(n);
@@ -4822,6 +4846,7 @@ function openNode(i,{inPlace=false}={}){
     dossierFooter.querySelector('[data-chat-primary]')?.click();
   }));
 
+  bindNodeInsights();
   dbody.querySelectorAll('#deps button').forEach(b=> b.onclick = ()=> openNode(+b.dataset.j));
   dbody.querySelectorAll('[data-open-item]').forEach(b=> b.onclick = async ()=>{
     b.disabled = true;
@@ -5391,8 +5416,9 @@ const questionRingRadii = i => {
 };
 function canvasInteractionBounds(){
   const compact=W<=760,drawerOpen=dossier.classList.contains('open');
-  return {left:compact?0:236,top:106,
-    right:drawerOpen?(compact?0:Math.max(236,dossier.getBoundingClientRect().left)):W,bottom:H};
+  const left=compact?0:railWidth;
+  return {left,top:106,
+    right:drawerOpen?(compact?0:Math.max(left,dossier.getBoundingClientRect().left)):W,bottom:H};
 }
 const insideCanvasInteractionBounds=(x,y,bounds=canvasInteractionBounds())=>
   x>=bounds.left&&x<=bounds.right&&y>=bounds.top&&y<=bounds.bottom;
@@ -5767,7 +5793,7 @@ function drawCapabilityRegions(){
   if(!hulls.length)return;
   ctx.font=hullLabelFont();ctx.textAlign='center';ctx.textBaseline='middle';
   for(const {c,title,hull,pad,label} of hulls){
-    const tier=hullTier(c);
+    const tier=depthCluster!=null&&c!==depthCluster ? .16 : hullTier(c);
     // A third toward the ink so the fill reads on the sky in either theme.
     const color=rgbCss(mixA(capabilityColor(c),RGB.ink,C.fuiMode?.65:.3));
     ctx.globalAlpha=HULL_ALPHA*tier;ctx.fillStyle=color;
@@ -5782,6 +5808,110 @@ function drawCapabilityRegions(){
   }
   ctx.globalAlpha=1;
 }
+// Paint distant glyphs through the same renderer into a small depth layer.
+// The blur runs at 1/25 pixel count (1/100 on Retina), once per painted
+// frame, regardless of how many icons there are. No per-node filters.
+let depthLayer=null,depthBlur=null,depthCluster=null,wheelCluster=null;
+function depthOfField(bounds){
+  depthCluster=dependencyFocus?null:clusterFocus??(zoom>=1.55?(DATA.nodes[sel]?.c??wheelCluster):null);
+  const preview=sel>=0?nodePathPreview:null;
+  // A grouped story focuses its epic. Ungrouped maps may put everything
+  // under an empty capability, where only the actual graph defines locality.
+  const focus=clusterFocus===null&&depthCluster!=null?DATA.nodes[sel]:null;
+  const neighbors=focus&&!focus.group&&!focus.c?new Set([...nbr[sel].up,...nbr[sel].dn]):null;
+  let distant=false;
+  for(let i=0;i<P.length;i++){
+    const p=P[i];
+    const outside=neighbors?!neighbors.has(i):focus?.group?DATA.nodes[i].group!==focus.group:DATA.nodes[i].c!==depthCluster;
+    p.distant=depthCluster!=null&&p.on&&outside&&i!==sel&&i!==hover&&!preview?.includes(i);
+    distant||=p.distant;
+  }
+  if(!distant||typeof nodeCtx.drawImage!=='function')return null;
+  const width=Math.ceil((bounds.right-bounds.left)/5),height=Math.ceil((bounds.bottom-bounds.top)/5);
+  if(width<=0||height<=0)return null;
+  // Reuse the same two backing stores across zoom, orbit and pan.
+  depthLayer??=document.createElement('canvas');
+  depthBlur??=document.createElement('canvas');
+  if(depthLayer.width!==width||depthLayer.height!==height){
+    for(const layer of [depthLayer,depthBlur]){
+      layer.width=width;layer.height=height;
+    }
+  }
+  const small=depthLayer.getContext('2d');
+  small.setTransform(.2,0,0,.2,-bounds.left/5,-bounds.top/5);
+  small.clearRect(bounds.left,bounds.top,width*5,height*5);
+  return small;
+}
+function compositeDepth(bounds){
+  const soft=depthBlur.getContext('2d');
+  soft.clearRect(0,0,depthBlur.width,depthBlur.height);
+  // Bilinear magnification also softens the layer on older Safari.
+  soft.filter='blur(1px)';soft.drawImage(depthLayer,0,0);
+  nodeCtx.save();nodeCtx.globalAlpha=.46;nodeCtx.globalCompositeOperation='destination-over';
+  nodeCtx.drawImage(depthBlur,bounds.left,bounds.top,depthBlur.width*5,depthBlur.height*5);
+  nodeCtx.restore();
+}
+// Reading a row temporarily brings the corresponding route into focus.
+// Arrows follow the stored edge direction, including for upstream rows.
+function drawNodePath(){
+  if(sel<0||!nodePathPreview)return;
+  ctx.save();ctx.lineWidth=2;ctx.strokeStyle=C.active;ctx.fillStyle=C.active;ctx.globalAlpha=1;
+  ctx.setLineDash([]);
+  for(const [k,i] of nodePathPreview.entries()){
+    const b=P[i];if(!b.on)continue;
+    const r=nodeRadius(i)*1.65+4;
+    ctx.beginPath();ctx.arc(b.x,b.y,r,0,7);ctx.stroke();
+    const j=nodePathPreview[k-1],a=P[j];if(!a?.on)continue;
+    const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy),start=nodeRadius(j)*1.65+4;
+    if(d<=r+start+8)continue;
+    ctx.save();ctx.translate(a.x,a.y);ctx.rotate(Math.atan2(dy,dx));
+    ctx.beginPath();ctx.moveTo(start,0);ctx.lineTo(d-r,0);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(d-r,0);ctx.lineTo(d-r-8,-4);ctx.lineTo(d-r-8,4);ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+// Label one real input and one direct consequence. Keep the rest in the
+// dossier. Never put a caption over a sharp glyph, or imply an off-map edge.
+function drawLinkLabels(bounds,order){
+  if(sel<0||!P[sel].on||!zoomReturn||dependencyFocus||!linkLabels.length)return;
+  const width=Math.min(212,Math.floor((bounds.right-bounds.left)/2)-40);
+  if(width<125)return;
+  const placed=[];
+  ctx.save();ctx.textAlign='left';ctx.textBaseline='middle';ctx.setLineDash([]);
+  let incoming=false,outgoing=false;
+  for(const {i,label,input} of linkLabels){
+    if(incoming&&outgoing)break;
+    if(input?incoming:outgoing)continue;
+    const p=P[i];
+    if(!p.on||p.distant||nodePathPreview&&!nodePathPreview.includes(i))continue;
+    const preferred=p.x<P[sel].x?-1:1;
+    place:for(const side of [preferred,-preferred])for(const offset of [-48,48,-104,104]){
+      const y=p.y+offset-19,x=side===1?p.x+36:p.x-width-36;
+      if(x<bounds.left+6||x+width>bounds.right-6||y<bounds.top+6||y+38>bounds.bottom-6||
+        placed.some(box=>Math.abs(box.y-y)<44&&Math.abs(box.x-x)<width+8))continue;
+      if(order.some(j=>{
+        const q=P[j];if(q.distant)return false;
+        const r=nodeRadius(j)*1.7+5;
+        return q.x+r>x&&q.x-r<x+width&&q.y+r>y&&q.y-r<y+38;
+      }))continue;
+      if(input)incoming=true;else outgoing=true;
+      placed.push({x,y});
+      const end=side===1?x:x+width;
+      ctx.strokeStyle=C.active;ctx.lineWidth=1;ctx.globalAlpha=.8;
+      ctx.beginPath();ctx.moveTo(p.x,p.y+Math.sign(offset)*nodeRadius(i));
+      ctx.lineTo(p.x+side*22,y+19);ctx.lineTo(end,y+19);ctx.stroke();
+      ctx.globalAlpha=.94;ctx.fillStyle=rgbCss(RGB.bg);ctx.fillRect(x,y,width,38);
+      ctx.globalAlpha=1;ctx.fillStyle=C.active;ctx.fillRect(end-1,y,2,38);
+      ctx.font='bold 10px Menlo,monospace';ctx.fillText(label,x+9,y+10);
+      ctx.fillStyle=rgbCss(RGB.ink);ctx.font='12px Menlo,monospace';
+      const title=DATA.nodes[i].t,limit=Math.floor((width-18)/ctx.measureText('M').width);
+      ctx.fillText(title.length>limit?title.slice(0,limit-1)+'…':title,x+9,y+26,width-18);
+      break place;
+    }
+  }
+  ctx.restore();
+}
 function draw(){
   bgctx.clearRect(0,0,W,H);nodeCtx.clearRect(0,0,W,H);ctx=bgctx;
   const bounds=canvasInteractionBounds();
@@ -5789,6 +5919,7 @@ function draw(){
     context.save();context.beginPath();context.rect(bounds.left,bounds.top,
       Math.max(0,bounds.right-bounds.left),Math.max(0,bounds.bottom-bounds.top));context.clip();
   }
+  const distantLayer=depthOfField(bounds);
   drawCapabilityRegions(bounds);
   const activeWave=reducedMotion?.5:.5+.5*Math.sin(performance.now()/300);
   const pulse=reducedMotion?.78:.55+.45*activeWave;
@@ -5810,6 +5941,7 @@ function draw(){
     ctx.strokeStyle = lit ? C.shipped : C.active;
     const searchEdgeDim=searchTerms.length>0&&!searchMatches[a]&&!searchMatches[b]&&!(chain&&lit);
     ctx.globalAlpha = (lit ? .9 : (activeCount===2?.62:.27))*(searchEdgeDim?.16:1)*Math.min(clusterTier(DATA.nodes[a].c),clusterTier(DATA.nodes[b].c));
+    if(P[a].distant||P[b].distant)ctx.globalAlpha*=.22;
     ctx.beginPath(); ctx.moveTo(P[a].x,P[a].y); ctx.lineTo(P[b].x,P[b].y); ctx.stroke();
   }
   // Nonblocking relations remain dashed, including their active endpoint context.
@@ -5822,6 +5954,7 @@ function draw(){
     ctx.lineWidth=lit?1.5:(activeCount===2?2:1);
     const searchEdgeDim=searchTerms.length>0&&!searchMatches[a]&&!searchMatches[b];
     ctx.strokeStyle = C.active; ctx.globalAlpha = (lit?.75:(activeCount===2?.55:.22))*(searchEdgeDim?.16:1)*Math.min(clusterTier(DATA.nodes[a].c),clusterTier(DATA.nodes[b].c));
+    if(P[a].distant||P[b].distant)ctx.globalAlpha*=.22;
     ctx.beginPath(); ctx.moveTo(P[a].x,P[a].y); ctx.lineTo(P[b].x,P[b].y); ctx.stroke();
   }
   // Straight agent trails connect only explicit chronological checkpoints.
@@ -5886,6 +6019,7 @@ function draw(){
   // pointer-transparent backdrop makes that architectural fact inspectable,
   // instead of relying on every future hit-test author to remember it.
   for(const i of order){
+    if(P[i].distant)continue;
     const p=P[i],n=DATA.nodes[i],rr=nodeRadius(i);
     const searchDim=searchTerms.length>0&&!searchMatches[i]&&!inDependencyFocus(i);
     const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||focusBackground(i);
@@ -5915,6 +6049,7 @@ function draw(){
   ctx=nodeCtx;
   for (let position=0;position<order.length;position++){
     const i=order[position],p=P[i];
+    ctx=p.distant&&distantLayer?distantLayer:nodeCtx;
     const n = DATA.nodes[i];
     const searchDim = searchTerms.length>0 && !searchMatches[i] && !inDependencyFocus(i);
     const dim = (sel>=0 && !selSet.has(i)) || searchDim || outsideCluster(n) || focusBackground(i);
@@ -6044,6 +6179,7 @@ function draw(){
   // Pulses and offset badges made the signal look like a neighboring Story;
   // letting ordinary nodes paint over the X made its advertised target lie.
   for(const i of order){
+    ctx=P[i].distant&&distantLayer?distantLayer:nodeCtx;
     const p=P[i],rr=nodeRadius(i),unresolved=ownerQuestions(i);
     const searchDim=searchTerms.length>0&&!searchMatches[i]&&!inDependencyFocus(i);
     const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||focusBackground(i);
@@ -6052,7 +6188,10 @@ function draw(){
     xPath(p.x,p.y,Math.max(4,rr*.72));ctx.stroke();
     if(unresolved.length>1){ctx.fillStyle=C.owner;ctx.font=`${Math.max(6,rr*.52)}px ui-monospace,monospace`;ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(String(unresolved.length),p.x+rr*.82,p.y);}
   }
-  ctx.globalAlpha = 1;ctx=nodeCtx;
+  ctx=nodeCtx;ctx.globalAlpha=1;
+  if(distantLayer)compositeDepth(bounds);
+  drawNodePath();
+  if(zoomReturn)drawLinkLabels(zoomReturn.bounds,order);
   for(const context of [bgctx,nodeCtx])context.restore();
 }
 const snapCam = reducedMotion;
@@ -6078,13 +6217,13 @@ const cameraSettling=()=>Math.abs(vx)+Math.abs(vy)>1e-5
   ||Math.abs(clusterSpreadTarget-clusterSpread)>1e-3
   ||Math.abs(ct.x-cc.x)+Math.abs(ct.y-cc.y)+Math.abs(ct.z-cc.z)>1e-3;
 function frame(now=performance.now()){
-  const idle=!pointerDown&&!cameraSettling()&&now-lastInteractionAt>IDLE_AFTER_MS;
+  const idle=!pointerDown&&!nodeFlight&&!cameraSettling()&&now-lastInteractionAt>IDLE_AFTER_MS;
   if(idle&&now-lastPaintAt<IDLE_FRAME_MS){requestAnimationFrame(frame);return;}
   lastPaintAt=now;
   ry+=vy; rx+=vx; vx*=.9; vy*=.9;
   const e = snapCam ? 1 : .07; // ease the camera centre toward the visible centroid
   cc.x += (ct.x-cc.x)*e; cc.y += (ct.y-cc.y)*e; cc.z += (ct.z-cc.z)*e;
-  stepClusterSpread();
+  stepClusterSpread();stepNodeFlight(now);
   project(); if(pointerActive&&!orbiting)updatePointerAt(pointerX,pointerY); draw(); requestAnimationFrame(frame); }
 // ---- input ----
 let pointerDown=false, orbiting=false, downTarget=-1, lx=0, ly=0, downX=0, downY=0,
@@ -6239,6 +6378,83 @@ function cancelCanvasPress(e){
   pointerDown=false;orbiting=false;downTarget=-1;downHistoryTarget=null;cv.classList.remove('drag');
   releasePointer(e);
 }
+// The first release opens the dossier immediately. Preserve that pick across
+// camera motion and the panel appearing under the pointer between clicks.
+let lastNodePick=null,nodeFlight=null,zoomReturn=null;
+function rememberNodePick(i,e){
+  lastNodePick={i,x:e.clientX,y:e.clientY,covered:e.clientX>=dossier.getBoundingClientRect().left};
+}
+function repeatsPick(e){
+  return lastNodePick&&lastNodePick.i===sel&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&
+    Math.hypot(e.clientX-lastNodePick.x,e.clientY-lastNodePick.y)<=orbitThreshold;
+}
+// A native second click can land on a control the first click just revealed.
+// Consume only that exact gesture, without disabling the panel or using a timer.
+const coveredPick=e=>e.detail===2&&lastNodePick?.covered&&repeatsPick(e);
+dossier.addEventListener('mousedown',e=>{
+  // Suppress native word selection under the second press.
+  if(coveredPick(e))e.preventDefault();
+},true);
+dossier.addEventListener('click',e=>{
+  const zoomAgain=coveredPick(e);
+  lastNodePick=null;
+  if(!zoomAgain)return;
+  e.preventDefault();e.stopImmediatePropagation();zoomPickedNode(sel);
+},true);
+addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!e.defaultPrevented&&zoomReturn&&!dossier.classList.contains('open')){
+    e.preventDefault();dismissDossier();
+  }
+});
+cv.addEventListener('mousedown',e=>{
+  if(e.detail===2&&e.button===0&&repeatsPick(e)){
+    downTarget=sel;downHistoryTarget=null;
+  }
+});
+function zoomPickedNode(i){
+  if(i!==sel||i<0)return;
+  const bounds=hullLabelBounds();
+  // A compact dossier occupies the entire map. Give the gesture the canvas
+  // while retaining the selected story, so Escape still restores the view.
+  if(bounds.right<=bounds.left&&W<=760){
+    dossier.classList.remove('open');dossier.setAttribute('aria-hidden','true');
+    document.documentElement.classList.remove('dossier-open');
+    Object.assign(bounds,hullLabelBounds());
+    cv.focus();
+  }
+  const top=document.getElementById('top')?.getBoundingClientRect?.().bottom;
+  if(top>bounds.top&&top<bounds.bottom)bounds.top=top;
+  if(bounds.right<=bounds.left)return;
+  if(!zoomReturn)zoomReturn={zoom,panX,panY,ct:{...ct},cluster:clusterFocus};
+  zoomReturn.bounds=bounds;
+  const start={zoom,panX,panY,cc:{...cc}};
+  const target=Math.min(8,Math.max(DATA.nodes[i].group?3.8:2.6,zoom*1.7));
+  const point=spreadPos(DATA.nodes[i]);
+  ct={x:point.x,y:point.y,z:point.z};
+  nodeFlight={i,start,target,at:performance.now(),
+    x:(bounds.left+bounds.right)/2-(W/2+40),y:(bounds.top+bounds.bottom)/2-H/2};
+  clearPointerState();stepNodeFlight(nodeFlight.at);
+}
+function stepNodeFlight(now){
+  if(!nodeFlight)return;
+  const {i,start,target,at,x,y}=nodeFlight;
+  if(sel!==i||zoomReturn.cluster!==clusterFocus){nodeFlight=null;return;}
+  const t=reducedMotion?1:Math.min(1,Math.max(0,(now-at)/330)),ease=1-(1-t)**3;
+  const lerp=(a,b)=>a+(b-a)*ease,point=spreadPos(DATA.nodes[i]);
+  zoom=lerp(start.zoom,target);panX=lerp(start.panX,x);panY=lerp(start.panY,y);
+  for(const axis of ['x','y','z']){
+    ct[axis]=point[axis];cc[axis]=lerp(start.cc[axis],point[axis]);
+  }
+  if(t===1)nodeFlight=null;
+}
+function leaveNodeZoom(){
+  lastNodePick=null;nodeFlight=null;
+  if(zoomReturn&&zoomReturn.cluster===clusterFocus){
+    ({zoom,panX,panY,ct}=zoomReturn);
+    if(reducedMotion)cc={...ct};
+  }
+  zoomReturn=null;
+}
 cv.addEventListener('pointerdown',e=>{
   // Only a primary press opens a story or orbits; others belong to the menu.
   if(e.button>0)return;
@@ -6272,6 +6488,7 @@ cv.addEventListener('pointermove',e=>{
 cv.addEventListener('pointerleave',()=>{if(!pointerDown){clearPointerState();document.getElementById('tip').style.display='none';}});
 cv.addEventListener('pointerup',e=>{
   if(!pointerDown)return;
+  lastNodePick=null;
   const wasOrbiting=orbiting;
   pointerDown=false;orbiting=false;cv.classList.remove('drag');
   releasePointer(e);
@@ -6286,7 +6503,7 @@ cv.addEventListener('pointerup',e=>{
     // press between pointer-down and pointer-up.
     if(downHistoryTarget){
       historyQueueClick(downHistoryTarget,e.clientX,e.clientY);downHistoryTarget=null;
-    }else if(target>=0)openNode(target);
+    }else if(target>=0){if(openNode(target))rememberNodePick(target,e);}
     else if(typeof hitSessionHistory==='function'){
       const segment=hitSessionHistory(e.clientX,e.clientY);
       if(segment)historyQueueClick(segment,e.clientX,e.clientY);
@@ -6302,14 +6519,26 @@ cv.addEventListener('pointercancel',e=>{
   cancelCanvasPress(e);clearPointerState();
 });
 cv.addEventListener('dblclick',e=>{
-  updatePointerState(e.clientX,e.clientY);
-  if(typeof historyDoubleClick==='function'&&historyDoubleClick(e.clientX,e.clientY,hover)){
-    e.preventDefault();
+  if(e.ctrlKey||e.metaKey||e.shiftKey||e.button>0)return;
+  if(repeatsPick(e)){
+    e.preventDefault();zoomPickedNode(sel);return;
   }
+  updatePointerState(e.clientX,e.clientY);
+  if(typeof historyDoubleClick==='function'&&historyDoubleClick(e.clientX,e.clientY,hover))e.preventDefault();
 });
 cv.addEventListener('wheel',e=>{ e.preventDefault();
+  nodeFlight=null;
   if (e.ctrlKey){ // trackpad pinch arrives as ctrl+wheel
-    zoom = Math.min(clusterFocus?8:3.4, Math.max(.45, zoom * (e.deltaY<0?1.06:.94)));
+    if(sel<0&&!clusterFocus&&(wheelCluster==null||zoom<1.55)){
+      let nearest=hover,best=Infinity;
+      if(nearest<0)for(let i=0;i<P.length;i++){
+        const p=P[i];if(!p.on)continue;
+        const distance=(p.x-e.clientX)**2+(p.y-e.clientY)**2;
+        if(distance<best){best=distance;nearest=i;}
+      }
+      wheelCluster=DATA.nodes[nearest]?.c;
+    }
+    zoom = Math.min(clusterFocus||zoomReturn?8:3.4, Math.max(.45, zoom * (e.deltaY<0?1.06:.94)));
   } else if (e.metaKey){ // Command + two-finger scroll pans in screen space
     panX -= e.deltaX; panY -= e.deltaY;
   } else { // two-finger scroll orbits
@@ -6816,6 +7045,91 @@ function startCyperGlitches(){
     else query.addListener?.(schedule);
   }
   schedule();
+}
+
+// Explore hard edges only when the dossier opens. Remember one shortest
+// route per story, so a diamond counts once and even a bad cycle terminates.
+function downstreamRoutes(root){
+  const parent=new Map([[root,null]]),queue=[root];
+  for(let k=0;k<queue.length;k++){
+    const from=queue[k];
+    for(const to of nbr[from].dn){
+      if(parent.has(to))continue;
+      parent.set(to,from);queue.push(to);
+    }
+  }
+  return parent;
+}
+let nodePathPreview=null,linkLabels=[];
+function nodeInsightMarkup(root){
+  nodePathPreview=null;linkLabels=[];
+  const nodes=DATA.nodes,n=nodes[root],open=i=>nodes[i].g!=='shipped';
+  const inputs=[...new Set(nbr[root].up)],outputs=[...new Set(nbr[root].dn)];
+  const pending=inputs.filter(open),children=outputs.filter(open);
+  const parents=downstreamRoutes(root);
+  const indirect=[...parents.keys()].filter(i=>i!==root&&parents.get(i)!==root&&open(i));
+  const otherInputs=i=>nbr[i].up.filter(j=>j!==root&&open(j)).length;
+  const questions=i=>ownerQuestions(i).length;
+  const work=i=>(nodes[i].aw||[]).map(j=>DATA.work[j]).filter(freshWork);
+  const rank=(a,b)=>otherInputs(a)-otherInputs(b)||questions(b)-questions(a);
+  const plural=(count,label)=>count+' '+label+(count===1?'':'s');
+  function row(i,kind){
+    const item=nodes[i],facts=[],others=otherInputs(i);
+    const route=[i];
+    if(kind==='out'){
+      if(!others&&open(root))facts.push('<em>Last open prerequisite is this story</em>');
+      else if(others)facts.push(plural(others,'other open input'));
+      else facts.push('All prerequisites shipped');
+    }else if(kind==='in'){
+      if(others)facts.push(plural(others,'open input'));
+      else if(!nbr[i].up.includes(root))facts.push('<em>No open prerequisites</em>');
+    }else if(kind==='far'){
+      while(route[0]!==root)route.unshift(parents.get(route[0]));
+      facts.push((route.length-1)+' links away via '+esc(nodes[route[1]].t));
+    }
+    if(kind==='in')route.push(root);
+    if(kind==='out')route.unshift(root);
+    if(questions(i))facts.push(plural(questions(i),'owner question'));
+    if(work(i).length)facts.push('Active work');
+    if(item.c!==n.c)facts.push(esc(capabilityTitle(item.c)));
+    if(!visible(item))facts.push('Outside filters');
+    facts.push(esc(item.st||item.g));
+    return `<button type="button" class="path-item" data-route="${route.join(',')}" data-target="${i}" title="${esc(item.t)}">
+      <span class="path-name">${esc(item.t)}</span><span class="path-fact">${facts.join(' · ')}</span></button>`;
+  }
+  const more=(label,items,kind)=>items.length?`<details><summary>${label}</summary><div class="path-overflow">${items.map(i=>row(i,kind)).join('')}</div></details>`:'';
+  const branch=(items,kind)=>items.length?`<div class="path-branch ${kind==='in'?'incoming':'outgoing'}">
+    ${row(items[0],kind)}${more('Show '+(items.length-1)+' more',items.slice(1),kind)}</div>`:'';
+  const label=text=>`<div class="path-label">${text}</div>`;
+  let content='';
+  if(inputs.length||outputs.length){
+    pending.sort(rank);children.sort(rank);
+    for(const i of pending)linkLabels.push({i,input:true,label:'NEEDS'});
+    for(const i of children)linkLabels.push({i,input:false,label:open(root)&&!otherInputs(i)?'LAST OPEN INPUT FOR':'PREREQUISITE FOR'});
+    if(pending.length)content+=label('Open prerequisites')+branch(pending,'in');
+    const summary=inputs.length?`Prerequisites shipped · ${inputs.length-pending.length} / ${inputs.length}`:'No recorded prerequisites';
+    content+=`<div class="path-root">${summary}</div>`;
+    if(outputs.length)content+=label('Unshipped dependents · '+children.length+' / '+outputs.length)+branch(children,'out');
+    content+=more(plural(indirect.length,'indirect unshipped dependent'),indirect,'far');
+  }else if(n.group&&!n.foundation&&n.role!=='reference'){
+    // Group membership is context, never evidence of a dependency.
+    const peers=nodes.flatMap((m,i)=>i!==root&&m.group===n.group&&!m.foundation&&
+      (questions(i)||work(i).length||m.g==='buggap')?[i]:[]);
+    if(peers.length)content+=more('In this group · work, bugs or questions ('+peers.length+')',peers,'peer');
+  }
+  if(questions(root))content+=`<div class="path-note path-questions">${plural(questions(root),'unanswered owner question')}</div>`;
+  const current=work(root)[0];
+  if(current)content+=`<div class="path-note">Active · ${esc(current.checkpoint||current.task||current.agent||'')}</div>`;
+  return content?`<section class="node-path" aria-label="Story connections">${content}</section>`:'';
+}
+function bindNodeInsights(){
+  dbody.querySelectorAll('.node-path [data-route]').forEach(button=>{
+    const preview=()=>{nodePathPreview=button.dataset.route.split(',').map(Number);};
+    const clear=()=>{nodePathPreview=null;};
+    button.onmouseenter=button.onfocus=preview;
+    button.onmouseleave=button.onblur=clear;
+    button.onclick=()=>{clear();openNode(Number(button.dataset.target));};
+  });
 }
 
 let restartCsrfToken='';

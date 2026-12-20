@@ -1159,12 +1159,12 @@ def test_constellation_excludes_interactive_chrome_from_canvas_targets(tmp_path)
                       only={"constellation"})["constellation.html"]
 
     assert "function canvasInteractionBounds()" in html
-    assert "return {left:compact?0:236,top:106" in html
-    assert "right:drawerOpen?(compact?0:Math.max(236,dossier.getBoundingClientRect().left)):W" in html
+    assert "const left=compact?0:railWidth;" in html
+    assert "right:drawerOpen?(compact?0:Math.max(left,dossier.getBoundingClientRect().left)):W" in html
     assert "p.on = canvasVisible(n)&&insideCanvasInteractionBounds" in html
     assert "context.rect(bounds.left,bounds.top" in html
     assert "for(const context of [bgctx,nodeCtx])context.restore()" in html
-    assert "if(target>=0)openNode(target)" in html
+    assert "if(target>=0){if(openNode(target))rememberNodePick(target,e);}" in html
     assert "if(target>=0&&P[target].on)" not in html
     assert "#hint{" in html and "pointer-events:none" in html.split("#hint{", 1)[1].split("}", 1)[0]
 
@@ -1898,7 +1898,7 @@ def test_constellation_separates_progress_version_opacity_and_has_proximity_hit_
     assert "i===hover||i===sel?1.7:1" not in html
     assert "distance<bestDistance-.25" in html
     assert "let pointerDown=false, orbiting=false, downTarget=-1" in html
-    assert "if(target>=0)openNode(target)" in html
+    assert "if(target>=0){if(openNode(target))rememberNodePick(target,e);}" in html
     assert "const orbitThreshold=6" in html
     assert "Math.hypot(e.clientX-downX,e.clientY-downY)>orbitThreshold" in html
     assert "project();updatePointerAt(e.clientX,e.clientY)" in html
