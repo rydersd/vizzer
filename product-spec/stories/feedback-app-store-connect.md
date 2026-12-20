@@ -38,3 +38,10 @@ projects that need it. part of the config."
 ## Approval
 
 - 2026-12-20: promoted to specced by Ryder ("promote all 6", answering question:docs-and-react-drafts).
+
+## Test contract (proposed)
+
+- `[feedback.app_store_connect]` has `app_id`, `issuer_id`, `key_id`, an absolute external `key_path`, and `sources` containing `testflight` and/or `reviews`.
+- `capture(cfg, root, *, runner=None, app_store_fetcher=None, today=None)` accepts an injected `app_store_fetcher(endpoint) -> API-shaped dict`; it reports unconfigured App Store sources with `state = "not configured"` and `captured = None`.
+- App Store items use ledger sources `app-store-testflight` and `app-store-reviews`; `import_app_store_export(cfg, root, *, documents, today=None)` accepts the same endpoint-to-document shape without App Store configuration and returns the normalized new ledger entries.
+- `add_theme_proposal(cfg, root, *, item, capability, label, by, today=None)`, `confirm_theme(cfg, root, *, proposal_id, by, today=None)`, and `match_confirmed_themes(cfg, root, *, item, capability, candidates)` record owner-confirmed themes and return matching `{id, label, state}` rows without raw feedback text.
