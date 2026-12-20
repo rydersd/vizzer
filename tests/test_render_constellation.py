@@ -823,7 +823,7 @@ def test_constellation_exposes_interactive_views_and_separate_markdown_exports(t
                       only={"constellation"})["constellation.html"]
 
     assert '<details id="viewmenu"><summary>Views</summary>' in html
-    for route in ("constellation", "dashboard", "roadmap", "features",
+    for route in ("constellation", "dashboard", "journeys", "roadmap", "features",
                   "completion", "ledgers"):
         assert f'href="#{route}" data-view="{route}"' in html
     assert '#viewmenu a[aria-current="page"]' in html

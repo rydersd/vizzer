@@ -315,7 +315,7 @@ function openNode(i,{inPlace=false}={}){
     dbody.innerHTML=storyFullBodyMarkup(n)+storyDeepLinkMarkup(n)
       +(n.h?`<a class="story" href="${esc(n.h)}" target="_blank" rel="noopener">Open source document</a>`:'');
   }
-  dbody.innerHTML=nodeInsightMarkup(i)+dbody.innerHTML;
+  dbody.innerHTML=nodeInsightMarkup(i)+storyJourneys(i)+dbody.innerHTML;
   dossierFooter.innerHTML=n.role==='reference'?'':storyActions;
   if(SERVED&&n.id?.startsWith('story:')){
     const edit=document.createElement('button');edit.type='button';edit.className='story';edit.dataset.editStory=n.id;edit.textContent='Edit story';edit.onclick=()=>openStoryEditor(n);
@@ -329,6 +329,10 @@ function openNode(i,{inPlace=false}={}){
   }));
 
   bindNodeInsights();
+  dbody.querySelectorAll('.jm-uses a').forEach(link=>link.onclick=e=>{
+    if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+    if(dismissDossier({focusCanvas:false})===false)e.preventDefault();
+  });
   dbody.querySelectorAll('#deps button').forEach(b=> b.onclick = ()=> openNode(+b.dataset.j));
   dbody.querySelectorAll('[data-open-item]').forEach(b=> b.onclick = async ()=>{
     b.disabled = true;

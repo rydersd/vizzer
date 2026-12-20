@@ -241,6 +241,7 @@ function renderCurrentView(){
   viewPanel.hidden=false;
   viewPanel.innerHTML=currentView==='dashboard'?renderDashboard(entries)
     :currentView==='velocity'?renderVelocityView()
+    :currentView==='journeys'?renderJourneys(entries)
     :currentView==='roadmap'?renderRoadmap(entries)
     :currentView==='structure'?renderStructure(entries)
     :currentView==='features'?renderFeatures(entries)

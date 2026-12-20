@@ -1,0 +1,67 @@
+/* A route describes an ordered sequence. The numbered stops and open counts
+   carry the same information without colour or animation. */
+.jm,.jm-uses{--jm-line:color-mix(in srgb,var(--ink) 20%,var(--bg));--jm-gap:color-mix(in srgb,var(--issue,var(--buggap)) 80%,var(--ink));--jm-ok:color-mix(in srgb,var(--ready) 78%,var(--ink));line-height:1.48;overflow-wrap:anywhere}
+.jm{max-width:1500px;margin:auto;container-type:inline-size;font-size:var(--reading-size,14px)}
+.jm :is(a,button),.jm-uses a{color:var(--ink);text-decoration:none}
+.jm :is(a,button):hover,.jm-uses a:hover{color:var(--active);text-decoration:underline;text-underline-offset:3px}
+.jm :is(a,button):focus-visible,.jm-uses a:focus-visible{outline:2px solid var(--active);outline-offset:2px}
+.jm-head,.jm-tools,.jm-head nav,.jm-tools nav{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.jm-head,.jm-tools{gap:12px;justify-content:space-between}
+.jm h1{font-size:1.5em;letter-spacing:-.03em}
+.jm-head nav a,.jm-tools nav a{padding:.5em .8em;border-radius:4px;font-weight:600;font-size:.9em;color:var(--mut)}
+.jm-head nav a[aria-current]{background:var(--ink);color:var(--bg)}
+.jm-goal{margin:1.35em 0;max-width:58ch;font-size:clamp(1.2em,2.2cqi,1.75em);line-height:1.3;letter-spacing:-.02em}
+.jm-tools{border-bottom:1px solid var(--jm-line);font-size:.95em}
+.jm-tools nav a{border-radius:0;border-bottom:2px solid transparent}
+.jm-tools nav a[aria-current]{border-color:var(--active);color:var(--ink)}
+.jm-tools div{padding:5px 0;color:var(--jm-ok)}
+.jm-tools div a{color:var(--jm-gap);font-weight:600}
+.jm-line{display:flex;isolation:isolate;overflow:auto;padding:1.6em 4px 1.25em;scrollbar-width:thin}
+.jm-stop{flex:1 0 8.5em;display:flex;align-items:center;flex-direction:column;position:relative;text-align:center;gap:.4em;padding:1em .55em;border-radius:6px}
+.jm-stop:is(:hover,[aria-current]){background:color-mix(in srgb,var(--active) 9%,transparent)}
+.jm-stop[aria-current]{box-shadow:inset 0 0 0 1px var(--active)}
+.jm-stop:not(:last-child)::after{content:"";position:absolute;height:2px;left:50%;right:-50%;top:calc(2.3em - 1px);background:var(--jm-line);z-index:-1}
+.jm [data-state]{--jm-signal:var(--jm-gap)}
+.jm [data-state="covered"]{--jm-signal:var(--jm-ok)}
+.jm-dot{display:grid;place-items:center;border-radius:50%;width:2.6em;height:2.6em;background:var(--bg);border:2px solid var(--jm-signal);font:600 1em var(--font-mono,monospace);box-sizing:border-box}
+.jm-stop[aria-current] .jm-dot{color:var(--bg);background:var(--jm-signal)}
+.jm-stop b{font-size:.95em;line-height:1.32;max-width:20ch}
+.jm-stop small{margin-top:auto;color:var(--jm-signal)}
+.jm-detail{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:2em;border-top:1px solid var(--jm-line);padding:1.5em 0}
+.jm-outcome small,.jm h3,.jm-status{display:block;font:600 .79em/1.4 var(--font-mono,monospace);letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
+.jm h2{margin:.42em 0;font-size:1.46em;line-height:1.17}
+.jm .jm-other{display:block;padding:.85em 0;margin-top:1em;border-top:1px solid var(--jm-line);color:var(--active)}
+.jm-other small{margin-bottom:.35em}
+.jm ul{list-style:none;padding:0;margin:0}
+.jm-check{display:grid;grid-template-columns:1.4fr 1fr;align-items:start;gap:1em;padding:1em 0}
+.jm-check+.jm-check{border-top:1px solid var(--jm-line)}
+.jm-status{color:var(--jm-signal);margin-bottom:.3em}
+.jm-check p,.jm-also,.jm-unlinked{margin-top:.4em;color:var(--mut);font-size:.93em}
+.jm-check p.jm-test{color:var(--ink)}
+.jm-test strong{color:var(--jm-gap)}
+.jm-also a,.jm-uses a{color:var(--active)}
+.jm .jm-story{border:1px solid var(--jm-line);border-radius:5px;background:var(--bg2);font:inherit;font-size:.92em;text-align:left;cursor:pointer;width:100%;padding:.72em}
+.jm-story small{display:block;margin-top:.4em;color:var(--mut)}
+.jm-key{border-top:1px solid var(--jm-line);padding:1em 0;color:var(--mut);font-size:.86em}
+.jm-uses{display:grid;gap:4px;margin:.9em 0;font-size:12px}
+@container (max-width:720px){
+  .jm-detail{grid-template-columns:1fr;gap:.6em}
+  .jm-tools,.jm-head{align-items:start;flex-direction:column;gap:5px}
+  .jm-stop{flex-basis:7.8em}
+  .jm-head nav a,.jm-tools nav a{padding:.45em}
+}
+@container (max-width:480px){
+  .jm-check{grid-template-columns:1fr;gap:.45em}
+  .jm-line{display:grid;padding:.8em 3px}
+  .jm-stop{display:grid;grid-template-columns:2.6em 1fr auto;padding:.48em;gap:.75em;text-align:left}
+  .jm-stop b{max-width:none}
+  .jm-stop small{margin:auto}
+  .jm-stop:not(:last-child)::after{top:50%;bottom:-50%;height:auto;width:2px;left:calc(1.78em - 1px)}
+}
+.jm-how{margin-bottom:1.1em}
+
+/* At narrow widths the search row sits above the content, not beside it. */
+:root[data-view="journeys"] #viewpanel{top:var(--search-top,118px)}
+@media(max-width:760px){
+  :root[data-view="journeys"] :is(#viewpanel,#dossier){top:var(--rail-top,166px)}
+}
