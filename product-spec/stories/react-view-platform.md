@@ -1,6 +1,6 @@
 # React view platform
 
-> Status: draft
+> Status: specced
 > Deps: []
 > Release: R2
 > Tags: views, platform
@@ -28,3 +28,7 @@ Same look and feel.
 - (planned) `tests/test_web_bundles.py::test_committed_bundles_match_source`
 - (planned) `web/tests/theme-tokens.test.ts::every_theme_maps_every_token`
 - (planned) `web/tests/parity.spec.ts::screenshots_match_per_theme`
+
+## Approval
+
+- 2026-12-20: promoted to specced by Ryder ("promote all 6", answering question:docs-and-react-drafts).

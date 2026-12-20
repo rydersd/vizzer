@@ -1,6 +1,6 @@
 # Migrate existing views to the React platform
 
-> Status: draft
+> Status: specced
 > Deps: [react-view-platform](react-view-platform.md)
 > Release: R3
 > Tags: views, platform
@@ -29,3 +29,7 @@ One Story per view when the platform ships (owner ruling needed).
 
 - (planned) `web/tests/parity.spec.ts::migrated_view_matches_per_theme`
 - (planned) `web/tests/constellation-perf.spec.ts::interactions_within_60ms`
+
+## Approval
+
+- 2026-12-20: promoted to specced by Ryder ("promote all 6", answering question:docs-and-react-drafts).

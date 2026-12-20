@@ -1,6 +1,6 @@
 # Journey readiness gates
 
-> Status: draft
+> Status: specced
 > Deps: [stage-story-map](stage-story-map.md), [release-guide](release-guide.md)
 > Release: R2
 > Tags: product-loop, stages, constellation, layout
@@ -43,3 +43,7 @@ Design: [Product loop design](../../docs/superpowers/specs/2026-12-20-product-lo
 - (planned) `tests/test_journey_gates.py::test_readiness_counts_earlier_releases`
 - (planned) `tests/test_journey_gates.py::test_every_stage_has_a_discussion_thread`
 - (planned) `tests/test_journey_gates.py::test_not_ready_stage_shows_unmet_conditions_on_map_and_guide`
+
+## Approval
+
+- 2026-12-20: Ryder confirmed the reading ("confirm", answering question:journey-readiness-reading): every stage stays reachable and workable, each stage has its own discussion thread, readiness counts everything shipped in this release and earlier, and a gate only reports "not ready yet" with its unmet conditions. It never locks or hides a stage.

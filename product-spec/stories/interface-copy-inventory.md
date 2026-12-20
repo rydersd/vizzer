@@ -1,6 +1,6 @@
 # Interface copy inventory
 
-> Status: draft
+> Status: specced
 > Deps: [react-view-platform](react-view-platform.md)
 > Release: R2
 > Tags: product-loop, docs, copy
@@ -32,3 +32,7 @@ organized by category and displayed in a filterable datatable."
 - (planned) `tests/test_copy_inventory.py::test_unowned_entries_are_listed_not_guessed`
 - (planned) `tests/test_copy_inventory.py::test_story_change_flags_owned_copy`
 - (planned) `web/tests/copy-table.test.tsx::filters_and_groups_by_category`
+
+## Approval
+
+- 2026-12-20: promoted to specced by Ryder ("promote all 6", answering question:docs-and-react-drafts).
