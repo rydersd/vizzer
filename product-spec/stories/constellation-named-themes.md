@@ -11,11 +11,11 @@ IllTool 10dc5f012, 22ecdb12c, 8c0fcdfcc.
 
 ## Acceptance
 
-- The title bar has one Theme selector: System, Light, Dark, Matrix and Orange.
+- The title bar has one Theme selector: System, Light, Dark, Cyper, Rez and Orange.
   It replaces the sun, moon and computer buttons. The choice persists in the
   existing local `vizzer:color-mode` key; an unknown stored value means System.
-- Matrix is green on black. Orange runs bright to dark orange on gray. Both are
-  dark themes and define every palette token.
+- Cyper is green on black, Rez is cyan on dark blue, and Orange runs bright to
+  dark orange on gray. All three dark themes define every palette token.
 - Text and state colors keep 4.5:1 contrast on every surface and across the sky
   gradient; control borders keep 3:1. IllTool's dimmest values were lifted to
   meet this existing Vizzer bar.
@@ -30,7 +30,7 @@ meaning. IllTool's review-sheet styling waits for
 
 ## Test plan (RC)
 
-Read every state chip, the dossier and the Story reader in both named themes on
+Read every state chip, the dossier and the Story reader in all named themes on
 a light-appearance and a dark-appearance computer.
 
 ## Named tests
@@ -38,3 +38,29 @@ a light-appearance and a dark-appearance computer.
 - `tests/test_constellation_appearance.py::test_named_themes_are_complete_and_keep_problems_outside_the_ramp`
 - `tests/test_constellation_appearance.py::test_text_and_control_palette_contrast_across_gradient`
 - `tests/test_constellation_appearance.py::test_theme_choice_persists_and_system_removes_override`
+
+## Owner refinement — 2026-12-19
+
+The green-on-black theme is now **Cyper**. The cyan-on-dark-blue film-interface
+theme is **Rez**. The earlier Matrix preference migrates to Cyper. Cyper uses
+chunkier monospaced type, a phosphor raster and intermittent glyph corruption
+that resolves in place. Rez uses crisp cyan circuit-grid and reticle geometry.
+Both use static CSS framing and cached canvas label geometry.
+
+On a node hover or selection, the dependency readout shows shipped direct
+prerequisites and unshipped direct dependents, an unshipped prerequisite by
+name, unanswered owner questions and fresh active work. These are drawn from
+hard edges and current work records. The readout survives theme switches and
+is visible in both cinematic themes. Glitches pause outside Cyper, in hidden
+tabs, with reduced motion or forced colours.
+
+References: [Ash Thorp's Ender's Game concepts](https://www.altcinc.com/projects/endersgame.html)
+and [Total Recall UI interview](https://motionographer.com/2012/08/06/total-recall-ui-in-depth-with-ash-thorp/).
+
+Focused tests:
+- `tests/test_constellation_appearance.py::test_fui_readout_uses_only_direct_hard_dependencies_and_escapes_labels`
+- `tests/test_constellation_appearance.py::test_cyper_glitch_schedule_respects_theme_visibility_and_reduced_motion`
+
+Owner check: select Cyper, hover a node with dependencies, open it and change
+to Rez. Compare the readout with the dossier's underlying hard edges. Observe
+one brief glitch in Cyper and enable reduced motion to suppress it.

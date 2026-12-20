@@ -1,0 +1,163 @@
+/* Screen graphics for Cyper and Rez. All decoration is painted by CSS; the
+   map's existing animation cadence and pointer geometry remain independent. */
+:root:is([data-theme="cyper"],[data-theme="rez"]){
+  --fui-glow:color-mix(in srgb,var(--active) 36%,transparent);
+  --fui-trace:color-mix(in srgb,var(--active) 12%,transparent);
+  --fui-grid:color-mix(in srgb,var(--active) 5%,transparent);
+  --fui-corner:color-mix(in srgb,var(--active) 65%,transparent);
+  --font-mono:Menlo,Consolas,"Liberation Mono",monospace;
+}
+:root[data-theme="cyper"]{--fui-mode:cyper;--sans:var(--font-mono)}
+:root[data-theme="rez"]{--fui-mode:rez;--fui-grid:color-mix(in srgb,var(--active) 8%,transparent)}
+:root[data-theme="cyper"] body{
+  font-family:var(--font-mono);font-weight:500;
+  text-shadow:.35px 0 color-mix(in srgb,currentColor 27%,transparent),0 0 2px var(--fui-glow);
+}
+:root[data-theme="cyper"] :is(button,input,select,textarea,summary,#title,#meterlab,.capcount,.caplabel small,.viewhead h1,.railhead){
+  font-family:var(--font-mono);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) :is(#title b,.viewhead h1,.railhead){
+  text-shadow:0 0 5px var(--fui-glow);
+}
+:root[data-theme="cyper"] #title b{font-weight:700}
+:root[data-theme="rez"] #title b{font-weight:700;letter-spacing:.19em}
+
+/* A fine phosphor raster, without a filter or animated full-screen pass. */
+:root[data-theme="cyper"] body::after{
+  content:"";position:fixed;inset:0;z-index:100;pointer-events:none;
+  background:repeating-linear-gradient(0deg,#00000005 0 1px,transparent 1px 3px);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) #top{
+  background:linear-gradient(180deg,var(--bg) 58%,var(--bg2));
+  border-bottom:1px solid var(--line);
+  box-shadow:inset 0 -1px var(--fui-trace);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) #title{
+  border-left:3px solid var(--active);padding-left:9px;
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) #top :is(button,select,summary,.seg,.chip),
+:root:is([data-theme="cyper"],[data-theme="rez"]) :is(#searchinput,#searchclear,.railcapability,.cap,.railstory,.viewcard,.viewcolumn,.metric,.velocitystat,.structuregroup,#historydock,#background-panel,#tip,.pill){
+  border-radius:2px;
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) #meterbar,
+:root:is([data-theme="cyper"],[data-theme="rez"]) .capbar{border-radius:0}
+:root:is([data-theme="cyper"],[data-theme="rez"]) #meterfill{
+  background:repeating-linear-gradient(90deg,var(--progress-fill) 0 6px,var(--progress-track) 6px 8px);
+  box-shadow:0 0 5px var(--fui-glow);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) #rail{
+  background:linear-gradient(90deg,var(--bg),var(--bg2));
+  border-right:1px solid var(--line);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) .railhead{
+  display:flex;align-items:center;gap:8px;color:var(--ink);font-weight:700;
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) .railhead::after{
+  content:"";flex:1;height:6px;
+  background:repeating-linear-gradient(90deg,var(--fui-corner) 0 1px,transparent 1px 5px);
+  border-bottom:1px solid var(--fui-corner);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) .railcapability{
+  border-bottom:1px solid var(--fui-trace);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) .railcapability[open]{
+  border-color:var(--line);border-left:2px solid var(--active);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) .capbar{
+  background:var(--progress-track);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) :is(#dossierhead,.viewhead){
+  border-bottom:1px solid var(--line);box-shadow:inset 0 -2px var(--fui-trace);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) .viewhead{padding-bottom:12px}
+:root:is([data-theme="cyper"],[data-theme="rez"]) :is(.viewcard,.metric,.velocitystat,.viewcolumn){
+  border-left:2px solid var(--line);
+  background:linear-gradient(135deg,var(--fui-grid),transparent 44%),var(--panel);
+}
+:root[data-theme="rez"] :is(.metric strong,.velocitystat strong,.viewhead h1){
+  color:var(--accent);text-shadow:0 0 7px var(--fui-glow);
+}
+:root[data-theme="rez"] :is(.chip.on,.seg button.on,#viewmenu[open] summary){
+  box-shadow:inset 0 -2px var(--active);
+}
+
+/* Reticle and circuit grid under the constellation. Eight corner strokes
+   occupy one static layer, independent of canvas rendering and hit testing. */
+#fui-field{display:none}
+:root:is([data-theme="cyper"],[data-theme="rez"])[data-view="constellation"] #fui-field{
+  display:block;position:fixed;inset:calc(var(--rail-top) + 8px) 12px 24px calc(var(--rail-width) + 12px);
+  pointer-events:none;
+  background:
+    radial-gradient(circle at center,transparent 0 17%,var(--fui-trace) 17.1% 17.3%,transparent 17.4% 32%,var(--fui-trace) 32.1% 32.3%,transparent 32.4% 46%,var(--fui-trace) 46.1% 46.3%,transparent 46.4%),
+    linear-gradient(90deg,transparent calc(50% - .5px),var(--fui-trace) 50%,transparent calc(50% + .5px)),
+    linear-gradient(0deg,transparent calc(50% - .5px),var(--fui-trace) 50%,transparent calc(50% + .5px)),
+    linear-gradient(var(--fui-grid) 1px,transparent 1px) center/32px 32px,
+    linear-gradient(90deg,var(--fui-grid) 1px,transparent 1px) center/32px 32px;
+}
+:root[data-theme="rez"][data-view="constellation"] #fui-field{
+  background:
+    radial-gradient(circle at center,transparent 0 24%,var(--fui-corner) 24.1% 24.25%,transparent 24.4% 40%,var(--fui-trace) 40.1% 40.35%,transparent 40.5%),
+    linear-gradient(var(--fui-trace) 1px,transparent 1px) center/96px 96px,
+    linear-gradient(90deg,var(--fui-trace) 1px,transparent 1px) center/96px 96px,
+    radial-gradient(circle,var(--fui-trace) 1px,transparent 1.5px) center/24px 24px;
+}
+#fui-field::after{
+  content:"";position:absolute;inset:0;
+  background:
+    linear-gradient(var(--fui-corner),var(--fui-corner)) left top/22px 2px,
+    linear-gradient(var(--fui-corner),var(--fui-corner)) left top/2px 22px,
+    linear-gradient(var(--fui-corner),var(--fui-corner)) right top/22px 2px,
+    linear-gradient(var(--fui-corner),var(--fui-corner)) right top/2px 22px,
+    linear-gradient(var(--fui-corner),var(--fui-corner)) left bottom/22px 2px,
+    linear-gradient(var(--fui-corner),var(--fui-corner)) left bottom/2px 22px,
+    linear-gradient(var(--fui-corner),var(--fui-corner)) right bottom/22px 2px,
+    linear-gradient(var(--fui-corner),var(--fui-corner)) right bottom/2px 22px;
+  background-repeat:no-repeat;
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]).dossier-open[data-view="constellation"] #fui-field{right:calc(var(--dossier-width) + 12px)}
+@media(max-width:760px){:root:is([data-theme="cyper"],[data-theme="rez"])[data-view="constellation"] #fui-field{left:12px}}
+/* Dependency readout: actual hard edges, readiness and outstanding impact. */
+.fui-node-flow{display:none}
+:root:is([data-theme="cyper"],[data-theme="rez"]) .fui-node-flow{
+  display:block;min-width:0;margin:0 0 10px;padding:8px;
+  border:1px solid var(--line);border-left:2px solid var(--active);
+  background:linear-gradient(120deg,var(--fui-grid),transparent 55%),var(--bg2);
+  font:11px/1.35 var(--font-mono);color:var(--ink);
+}
+:root:is([data-theme="cyper"],[data-theme="rez"]) #tip:has(.fui-node-flow){
+  max-width:min(340px,calc(100vw - 20px));backdrop-filter:none;
+  box-shadow:0 0 0 1px var(--fui-trace);
+}
+#tip .fui-node-flow{margin:8px 0 0}
+.fui-flow-grid{display:grid;grid-template-columns:minmax(0,1fr) 20px minmax(0,1fr);align-items:center;gap:5px}
+.fui-flow-side{min-width:0}
+.fui-flow-side:last-child{text-align:right}
+.fui-flow-side strong{display:block;color:var(--ink);font-size:17px;line-height:1.2;letter-spacing:-.05em}
+.fui-flow-label{display:block;color:var(--mut);font-size:9px;letter-spacing:.04em;text-transform:uppercase;overflow-wrap:anywhere}
+.fui-flow-track{display:block;height:4px;margin-top:5px;background:var(--progress-track)}
+.fui-flow-track i{display:block;height:100%;width:var(--fraction);background:var(--active)}
+.fui-flow-side:last-child .fui-flow-track i{margin-left:auto}
+.fui-flow-node{width:12px;height:12px;margin:auto;transform:rotate(45deg);border:1px solid var(--active);background:var(--fui-trace);box-shadow:0 0 5px var(--fui-glow)}
+.fui-flow-note{margin-top:7px;overflow-wrap:anywhere;color:var(--mut)}
+.fui-flow-note b{font-weight:700;color:var(--ink)}
+.fui-flow-questions{color:var(--owner-override)}
+.fui-flow-work{color:var(--active)}
+
+/* Only the visual clone skitters. The original label remains in the DOM,
+   and the clone exists for a few short steps at a time. */
+:root[data-theme="cyper"] #title b{display:inline-block}
+:root[data-theme="cyper"] .cyper-glitching{position:relative;-webkit-text-fill-color:transparent;text-shadow:none}
+.cyper-glyphs{display:none}
+:root[data-theme="cyper"] .cyper-glitching>.cyper-glyphs{
+  display:block;position:absolute;inset:0;pointer-events:none;
+  font:inherit;letter-spacing:inherit;text-transform:inherit;white-space:inherit;
+  -webkit-text-fill-color:currentColor;text-shadow:1px 0 var(--fui-glow),-1px 0 var(--fui-trace);
+}
+.cyper-glyphs::after{content:attr(data-glyphs)}
+@media(prefers-reduced-motion:reduce),(forced-colors:active){
+  :root[data-theme="cyper"] .cyper-glitching{-webkit-text-fill-color:currentColor}
+  :root[data-theme="cyper"] .cyper-glitching>.cyper-glyphs{display:none}
+}
+@media(forced-colors:active){
+  :root[data-theme="cyper"] body::after,#fui-field{display:none!important}
+}

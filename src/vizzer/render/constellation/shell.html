@@ -10,6 +10,7 @@ __VIZZER_NODE_MENU_CSS__
 __VIZZER_BACKGROUND_CSS__
 __VIZZER_SESSION_HISTORY_CSS__
 __VIZZER_STORY_READER_CSS__
+__VIZZER_FUI_CSS__
 </style>
 <svg class="symbol-defs" aria-hidden="true">
   <symbol id="sym-xmark" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9m0-9-9 9"/></symbol>
@@ -17,6 +18,7 @@ __VIZZER_STORY_READER_CSS__
   <symbol id="sym-arrow-up-right" viewBox="0 0 16 16"><path d="M4 12 12 4m-6 0h6v6"/></symbol>
 </svg>
 <img id="cluster-background" alt="" hidden>
+<div id="fui-field" aria-hidden="true"></div>
 <canvas id="bgcv" aria-hidden="true"></canvas>
 <canvas id="cv" role="application" tabindex="0" aria-label="Interactive Vizzer story constellation"></canvas>
 <div id="top">
@@ -30,7 +32,8 @@ __VIZZER_STORY_READER_CSS__
     <option value="system">System</option>
     <option value="light">Light</option>
     <option value="dark">Dark</option>
-    <option value="matrix">Matrix</option>
+    <option value="cyper">Cyper</option>
+    <option value="rez">Rez</option>
     <option value="orange">Orange</option>
   </select>
   <button id="background-open" type="button" aria-expanded="false" aria-controls="background-panel">Background</button>
@@ -141,5 +144,6 @@ __VIZZER_CANVAS_JS__
 __VIZZER_NODE_MENU_JS__
 __VIZZER_SESSION_HISTORY_JS__
 __VIZZER_BACKGROUND_JS__
+__VIZZER_FUI_JS__
 __VIZZER_BOOTSTRAP_JS__
 </script>
