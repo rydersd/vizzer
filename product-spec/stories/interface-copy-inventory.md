@@ -1,6 +1,6 @@
 # Interface copy inventory
 
-> Status: specced
+> Status: shipped
 > Deps: [react-view-platform](react-view-platform.md)
 > Release: R2
 > Tags: product-loop, docs, copy
@@ -37,6 +37,8 @@ organized by category and displayed in a filterable datatable."
   variations, scoped Story lookup, concurrent confirmation, and symlink-race
   resistance.
 - `web/tests/copy-table.test.tsx::filters_and_groups_by_category`
+- `web/tests/copy-table.test.tsx::keyword_search_ignores_host_locale_casing`
+- `web/tests/copy-empty-state.test.tsx::empty_catalog_shows_a_message_instead_of_a_blank_table`
 - `tests/test_copy_view.py::test_copy_view_renders_react_bundle_with_escaped_props`
 - `tests/test_copy_view.py::test_copy_view_without_adapter_is_unavailable`
 - `tests/test_copy_view.py::test_copy_view_is_read_only`
