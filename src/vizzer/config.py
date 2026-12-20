@@ -161,6 +161,7 @@ DEFAULTS = {
         # programs declared in [[review_operation]], and nothing else.
         "run_operations": False,
         "staging_dir": "vizzer/reviews/staging",
+        "staged_log": "vizzer/reviews/staged-builds.jsonl",
         "build_branches": [],
     },
     "review_operation": [],
@@ -634,6 +635,18 @@ class Config:
                     raise ConfigError(
                         "review plan, run, evidence, and staging directories must not overlap"
                     )
+        staged_log = self.get("reviews.staged_log")
+        if not isinstance(staged_log, str) or not staged_log.strip():
+            raise ConfigError("reviews.staged_log must be a non-empty string")
+        staged_log_path = Path(staged_log)
+        if staged_log_path.is_absolute() or ".." in staged_log_path.parts:
+            raise ConfigError("reviews.staged_log must stay inside the project")
+        # prune empties staging, and plan/run/evidence files are read as JSON:
+        # an appended log line in any of them loses or corrupts data.
+        if any(folder == staged_log_path or folder in staged_log_path.parents
+               for folder in review_paths):
+            raise ConfigError("reviews.staged_log must stay outside the review plan, run, "
+                              "evidence and staging directories")
         adapters_path = self.get("reviews.adapters_path")
         if not isinstance(adapters_path, str):
             raise ConfigError("reviews.adapters_path must be a string")

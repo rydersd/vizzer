@@ -30,6 +30,7 @@ from .review_operations import (
     require_operation, run_bounded, start_group,
 )
 from .review_service import _configured_directory, _regular_json, load_review_plan, review_paths
+from .release_guide import record_staged, staged_record_for_launch
 
 try:
     import fcntl
@@ -361,6 +362,7 @@ def launch(cfg: Config, root: Path, *, plan_id: object, row_id: object, step_id:
     inputs = other_inputs(cfg, root, row, step, declared.get("fixture_input", ""))
     prune(cfg, root)
     build = build_identity(cfg, root, declared, enforce=True)
+    staged_record_error = ""
     with launch_folder(cfg, root, plan, row, "staging") as (folder, record):
         process = None
         try:
@@ -396,6 +398,10 @@ def launch(cfg: Config, root: Path, *, plan_id: object, row_id: object, step_id:
                 )
             record["state"] = "open" if process.returncode is None else "handed-off"
             write_record(folder, record)
+            try:
+                record_staged(cfg, root, staged_record_for_launch(root, row, record, build))
+            except OSError as exc:
+                staged_record_error = f"not saved: {exc.strerror or str(exc)}"
         except BaseException:
             # Keep the copy if anything we started might still be using it.
             if process is None or (process.poll() is not None and not group_alive(process.pid)):
@@ -411,4 +417,6 @@ def launch(cfg: Config, root: Path, *, plan_id: object, row_id: object, step_id:
         result["copy"] = fixture.relative_to(root.resolve()).as_posix()
     if build is not None:
         result["build"] = build
+    if staged_record_error:
+        result["stagedRecord"] = staged_record_error
     return result

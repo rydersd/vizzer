@@ -1,6 +1,6 @@
 # Release guide
 
-> Status: specced
+> Status: shipped
 > Deps: [stage-story-map](stage-story-map.md), [intake-review-launch](intake-review-launch.md), [release-dates-forecast](release-dates-forecast.md)
 > Release: R2
 > Tags: product-loop, releases, testing, served
@@ -35,15 +35,19 @@ Design: [Product loop design](../../docs/superpowers/specs/2026-12-20-product-lo
 
 ## Named tests
 
-- (planned) `tests/test_release_guide.py::test_testable_only_after_staging_event`
-- (planned) `tests/test_release_guide.py::test_items_grouped_by_stage_then_capability`
-- (planned) `tests/test_release_guide.py::test_untestable_item_names_what_it_waits_on`
-- (planned) `tests/test_release_guide.py::test_staged_record_survives_prune`
-- (planned) `tests/test_release_guide.py::test_no_stages_groups_by_capability_alone`
-- (planned) `tests/test_release_guide.py::test_testable_item_names_launcher_target_and_check`
-- (planned) `tests/test_release_guide.py::test_item_links_to_review_launch_action`
+- `tests/test_release_guide.py::test_testable_only_after_staging_event`
+- `tests/test_release_guide.py::test_items_grouped_by_stage_then_capability`
+- `tests/test_release_guide.py::test_untestable_item_names_what_it_waits_on`
+- `tests/test_release_guide.py::test_staged_record_survives_prune`
+- `tests/test_release_guide.py::test_no_stages_groups_by_capability_alone`
+- `tests/test_release_guide.py::test_testable_item_names_launcher_target_and_check`
+- `tests/test_release_guide.py::test_item_links_to_review_launch_action`
 
 ## Not included
 
 Choosing or inviting testers: the owner shares the guide with the testers they
 pick. A file export for testers off this machine can come later.
+
+## Validation
+
+`tests/test_release_guide.py`
