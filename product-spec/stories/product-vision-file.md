@@ -1,6 +1,6 @@
 # Project vision file
 
-> Status: specced
+> Status: shipped
 > Deps: []
 > Release: R2
 > Tags: product-loop, configuration, vision
@@ -41,8 +41,17 @@ Editing the vision from the served view.
 
 ## Named tests
 
-- (planned) `tests/test_vision_file.py::test_sections_and_clause_ids_parse`
-- (planned) `tests/test_vision_file.py::test_missing_file_or_section_warns_with_path`
-- (planned) `tests/test_vision_file.py::test_no_setting_no_warning_no_change`
-- (planned) `tests/test_vision_file.py::test_duplicate_clause_id_warns`
-- (planned) `tests/test_vision_file.py::test_vision_view_renders_read_only`
+- `tests/test_vision_file.py::test_sections_and_clause_ids_parse`
+- `tests/test_vision_file.py::test_missing_file_or_section_warns_with_path`
+- `tests/test_vision_file.py::test_no_setting_no_warning_no_change`
+- `tests/test_vision_file.py::test_duplicate_clause_id_warns`
+- `tests/test_vision_file.py::test_vision_view_renders_read_only`
+- `tests/test_vision_file.py::test_unknown_heading_ends_the_section_above`
+
+## Validation — 2026-12-20
+
+All six pass. The first five were committed failing before the code existed;
+the sixth was added in review and fails against the first implementation,
+which let an unrecognised `##` heading run into the section above it.
+`check` prints vision warnings and never changes its exit code. illtool's
+vision file is seeded in an illtool PR, not here.

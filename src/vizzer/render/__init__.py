@@ -27,6 +27,7 @@ RENDERERS = {
     "ledger_table": "ledger_table",
     "agent_ops": "agent_ops",
     "story_comments": "story_comments",
+    "vision": "vision",
     "manifest": "manifest",
     "developer_flow": "developer_flow",
     "constellation": "constellation",

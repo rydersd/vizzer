@@ -113,3 +113,11 @@ def test_vision_view_renders_read_only(tmp_path, make_repo):
     lowered = page.lower()
     for tag in ("<script", "<form", "<input", "<textarea", "<button", "contenteditable"):
         assert tag not in lowered
+
+
+def test_unknown_heading_ends_the_section_above():
+    text = VISION.replace("## Anti-patterns", "## Notes\n\n- `pillar:stray` Not a pillar.\n\n## Anti-patterns")
+    vision, warnings = parse_vision(text, "product-spec/vision.md")
+    assert warnings == []
+    assert vision.clause("pillar:stray") is None
+    assert [c.id for c in vision.clauses("pillars")] == ["pillar:limited-palette", "pillar:pen-feel"]
