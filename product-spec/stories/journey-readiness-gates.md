@@ -36,14 +36,33 @@ Design: [Product loop design](../../docs/superpowers/specs/2026-12-20-product-lo
 
 ## Named tests
 
-- (planned) `tests/test_journey_gates.py::test_journey_breaks_at_first_unmet_stage`
-- (planned) `tests/test_journey_gates.py::test_not_ready_stage_still_reachable_and_workable`
-- (planned) `tests/test_journey_gates.py::test_ordered_layout_places_stages_in_order`
-- (planned) `tests/test_journey_gates.py::test_exit_conditions_parse_to_stories`
-- (planned) `tests/test_journey_gates.py::test_readiness_counts_earlier_releases`
-- (planned) `tests/test_journey_gates.py::test_every_stage_has_a_discussion_thread`
-- (planned) `tests/test_journey_gates.py::test_not_ready_stage_shows_unmet_conditions_on_map_and_guide`
+- `tests/test_journey_gates.py::test_journey_breaks_at_first_unmet_stage`
+- `tests/test_journey_gates.py::test_not_ready_stage_still_reachable_and_workable`
+- `tests/test_journey_layout.py::test_ordered_layout_places_stages_in_order`
+- `tests/test_journey_gates.py::test_exit_conditions_parse_to_stories`
+- `tests/test_journey_gates.py::test_readiness_counts_earlier_releases`
+- `tests/test_journey_gates.py::test_every_stage_has_a_discussion_thread`
+- `tests/test_journey_gates.py::test_not_ready_stage_shows_unmet_conditions_on_map_and_guide`
+
+## Test contract
+
+`tests/test_journey_layout.py::test_ordered_layout_places_stages_in_order`
+owns the ordered-layout acceptance because it is a constellation rendering
+contract, rather than a readiness-gate test. `render.ordered_stage_layout` is
+a boolean opt-in and defaults to `false`. The constellation DATA payload
+contains `orderedStageLayout` (boolean), `stageOrder` (the configured
+`[[stage]]` IDs in authored order), and each node's `stage` (its ID or `""`).
+`src/vizzer/render/constellation/state.js` exposes the pure
+`orderedStageLayoutTargets(nodes, stageOrder, enabled)` function before the
+first layout run. It returns one `{x, y, z}` target per input node when enabled
+and `null` when disabled, so the existing sphere layout remains unchanged.
 
 ## Approval
 
 - 2026-12-20: Ryder confirmed the reading ("confirm", answering question:journey-readiness-reading): every stage stays reachable and workable, each stage has its own discussion thread, readiness counts everything shipped in this release and earlier, and a gate only reports "not ready yet" with its unmet conditions. It never locks or hides a stage.
+
+## Validation
+
+- Added configured stage exit-condition parsing and cumulative per-release journey readiness.
+- Added stage discussion-thread catalog rows and directory creation for new stage conversations.
+- Added non-blocking readiness notes to the story map and release guide without changing their existing story grouping data.
