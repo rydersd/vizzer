@@ -236,3 +236,27 @@ def test_missing_source_language_text_is_a_catalog_error_naming_the_key(tmp_path
 
     with pytest.raises(CopyInventoryError, match="missing-text"):
         read_interface_copy(repo)
+
+
+def test_confirmation_refuses_story_swapped_for_symlink_after_lookup(tmp_path, make_repo, monkeypatch):
+    repo = make_repo(tmp_path, "mixed_proj")
+    _configure(repo)
+    _story(repo, "wet-media-undo", "> Status: specced · Release: R2")
+    story = repo / STORIES / "wet-media-undo.md"
+    _catalog(repo, {"wet.undo": _entry("story:wet-media-undo; kind:warning")})
+    outside = tmp_path / "outside.md"
+    outside.write_text("external content")
+
+    import vizzer.copy_inventory as inventory
+
+    original_sources = inventory._story_sources
+
+    def swap_after_lookup(*args, **kwargs):
+        sources = original_sources(*args, **kwargs)
+        story.unlink()
+        story.symlink_to(outside)
+        return sources
+
+    monkeypatch.setattr(inventory, "_story_sources", swap_after_lookup)
+    with pytest.raises(inventory.CopyInventoryError):
+        inventory.confirm_interface_copy(repo, "story:wet-media-undo")

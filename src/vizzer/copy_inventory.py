@@ -255,6 +255,17 @@ def _story_sources(root: Path, cfg: Config) -> dict[str, Path]:
     return sources
 
 
+def _story_sha256(root: Path, source: Path) -> str:
+    """Hash a Story through descriptors so no component can be swapped for a link."""
+    relative = source.relative_to(root)
+    folder_fd = _open_directory(root, relative.parts[:-1], "Story source", create=False)
+    try:
+        data = _read_regular_file(folder_fd, relative.name, "Story source")
+    finally:
+        os.close(folder_fd)
+    return hashlib.sha256(data).hexdigest()
+
+
 def _copy_hash(entries: list[dict]) -> str:
     records = []
     for entry in entries:
@@ -354,7 +365,7 @@ def read_interface_copy(root: Path) -> dict:
         source = sources.get(owner)
         story_changed = bool(
             baseline is not None and source is not None
-            and baseline.get("story_sha256") != hashlib.sha256(source.read_bytes()).hexdigest()
+            and baseline.get("story_sha256") != _story_sha256(root, source)
         )
         copy_changed = bool(
             baseline is not None
@@ -387,7 +398,7 @@ def confirm_interface_copy(root: Path, story_id: str) -> None:
                 raise CopyInventoryError(f"Story {story_id} has no source file")
             ledger = _read_ledger(folder_fd, name)
             ledger["confirmations"][story_id] = {
-                "story_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+                "story_sha256": _story_sha256(root, source),
                 "copy_sha256": _copy_hash(owner_entries),
             }
             _write_ledger(folder_fd, name, ledger)
