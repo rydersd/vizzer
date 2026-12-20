@@ -1,6 +1,6 @@
 # Project vision file
 
-> Status: specced
+> Status: shipped
 > Deps: []
 > Release: R2
 > Tags: product-loop, configuration, vision
@@ -41,8 +41,24 @@ Editing the vision from the served view.
 
 ## Named tests
 
-- (planned) `tests/test_vision_file.py::test_sections_and_clause_ids_parse`
-- (planned) `tests/test_vision_file.py::test_missing_file_or_section_warns_with_path`
-- (planned) `tests/test_vision_file.py::test_no_setting_no_warning_no_change`
-- (planned) `tests/test_vision_file.py::test_duplicate_clause_id_warns`
-- (planned) `tests/test_vision_file.py::test_vision_view_renders_read_only`
+- `tests/test_vision_file.py::test_sections_and_clause_ids_parse`
+- `tests/test_vision_file.py::test_missing_file_or_section_warns_with_path`
+- `tests/test_vision_file.py::test_no_setting_no_warning_no_change`
+- `tests/test_vision_file.py::test_duplicate_clause_id_warns`
+- `tests/test_vision_file.py::test_vision_view_renders_read_only`
+- `tests/test_vision_file.py::test_unknown_heading_ends_the_section_above`
+- `tests/test_vision_file.py::test_fenced_headings_ignored_and_repeated_section_warns`
+- `tests/test_vision_file.py::test_nested_bullets_are_not_clauses`
+
+## Validation — 2026-12-20
+
+All eight pass. The first five were committed failing before the code existed;
+the sixth was added in review and fails against the first implementation,
+which let an unrecognised `##` heading run into the section above it. The
+last two come from the PR #56 review: fenced `##` lines are ignored, a repeated
+section is reported, and nested bullets are not clauses.
+
+Known limit (review, not fixed): the intent is the first non-blank line under
+`## Intent`, so a leading HTML comment would be read as the intent.
+`check` prints vision warnings and never changes its exit code. illtool's
+vision file is seeded in an illtool PR, not here.

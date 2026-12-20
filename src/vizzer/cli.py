@@ -93,6 +93,7 @@ from .story_comments import (
 )
 from .render.story_comments import render as _render_story_comments
 from .story_files import story_payload
+from .vision import load_vision
 
 
 GRAPH_RELPATH = Path("vizzer/vizzer-graph.json")
@@ -1916,6 +1917,9 @@ def _check(root: Path, structural: bool) -> int:
     except Exception as exc:
         print(f"check: could not build current graph: {exc}")
         return 2
+    _, vision_warnings = load_vision(cfg, root)
+    for warning in vision_warnings:
+        print(f"check: WARNING {warning}")
     # A story note the answer ledger does not hold (an answer interrupted
     # between its two writes) would tell an agent a decision the owner never
     # recorded. Reported, never a gate.
