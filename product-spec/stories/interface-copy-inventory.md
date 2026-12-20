@@ -28,16 +28,18 @@ organized by category and displayed in a filterable datatable."
 
 ## Named tests
 
-- (planned) `tests/test_copy_inventory.py::test_xcstrings_adapter_reads_entries`
-- (planned) `tests/test_copy_inventory.py::test_unowned_entries_are_listed_not_guessed`
-- (planned) `tests/test_copy_inventory.py::test_story_change_flags_owned_copy`
+- `tests/test_copy_inventory.py::test_xcstrings_adapter_reads_entries`
+- `tests/test_copy_inventory.py::test_unowned_entries_are_listed_not_guessed`
+- `tests/test_copy_inventory.py::test_story_change_flags_owned_copy`
+- `tests/test_copy_inventory.py::test_no_adapter_is_unavailable`
+- `tests/test_copy_inventory.py::test_confirming_a_story_clears_both_flags`
 - (planned) `web/tests/copy-table.test.tsx::filters_and_groups_by_category`
 
 ## Approval
 
 - 2026-12-20: promoted to specced by Ryder ("promote all 6", answering question:docs-and-react-drafts).
 
-## Test contract (proposed)
+## Test contract
 
 - `read_interface_copy(root: Path) -> dict` reads `[interface_copy]` from
   `vizzer/vizzer.toml`: `adapter = "xcstrings"`, `catalog_path`, and
