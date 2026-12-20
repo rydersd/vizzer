@@ -576,6 +576,18 @@ def _test_review_packets(workstreams: object, node_indexes: dict[str, int]) -> l
             })
     return packets
 
+def _feedback_counts(cfg: Config, root: Path) -> dict:
+    """Feedback per capability tail for the rail; nothing when there is none."""
+    from ..feedback import feedback_by_capability, ledger_path
+    try:
+        if not cfg.feedback_sources() and not ledger_path(cfg, root).exists():
+            return {}
+        counts = feedback_by_capability(cfg, root)
+    except (OSError, UnicodeError, ValueError, RecursionError):
+        return {}  # the feedback page reports an unreadable ledger
+    return {capability.split(":", 1)[-1]: entry for capability, entry in counts.items()}
+
+
 def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     # Manual highlights remain supported; deterministic recommendations augment
     # them when the priority engine is enabled.
@@ -993,6 +1005,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
             if item.role == "reference" and item.source.get("path") == path
         ],
         "tagColors": cfg.get("render.tag_colors", {}),
+        "feedback": _feedback_counts(cfg, root),
         "groups": rendered_groups,
         "edges": edges,
         "relations": relations,

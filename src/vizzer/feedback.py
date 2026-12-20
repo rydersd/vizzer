@@ -424,6 +424,26 @@ def rule_feedback(cfg, root: Path, *, by: str, accept=(), park=(), decline=(),
         return checked
 
 
+def feedback_by_capability(cfg, root: Path) -> dict[str, dict]:
+    """Per capability: ruled items by their draft's verdict, plus unruled drafts.
+
+    Unruled drafts are only "proposed" and never counted as verdicts. Items
+    drafted against no capability, and capabilities without feedback, are absent.
+    """
+    ledger = read_ledger(cfg, root)
+    ruled = latest_rulings(ledger)
+    counts: dict[str, dict] = {}
+    for item, draft in latest_drafts(ledger).items():
+        if draft["capability"] == "none":
+            continue
+        entry = counts.setdefault(draft["capability"], {"verdicts": {}, "proposed": 0})
+        if item in ruled:
+            entry["verdicts"][draft["verdict"]] = entry["verdicts"].get(draft["verdict"], 0) + 1
+        else:
+            entry["proposed"] += 1
+    return counts
+
+
 def proposals(cfg, root: Path) -> list[dict]:
     """Derive live proposals from the latest ruling for each drafted item."""
     ledger = read_ledger(cfg, root)
