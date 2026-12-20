@@ -355,3 +355,56 @@ def test_issue_limit_reached_is_reported(tmp_path, make_repo):
     issues = next(s for s in statuses if s["id"] == "issues")
     assert issues["ok"] is False and "limit" in issues["reason"]
     assert len(read_ledger(Config.load(repo), repo)["entries"]) == feedback.ISSUE_LIMIT
+
+
+def test_cache_check_treats_path_literally_and_fails_closed(tmp_path, make_repo, monkeypatch):
+    """Review round 2: glob characters are literal; a git error inside a repo refuses."""
+    import vizzer.feedback as feedback
+    repo = _repo(tmp_path, make_repo)
+    toml = repo / "vizzer" / "vizzer.toml"
+    toml.write_text(toml.read_text() + '\n[feedback]\ncache_dir = "cache[1]"\n')
+    cache = repo / "cache[1]" / "notes"
+    cache.mkdir(parents=True)
+    (cache / "x.json").write_text("{}")
+    subprocess.run(["git", "-C", str(repo), "add", "-f", "--", ":(literal)cache[1]"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "track"], check=True)
+    with pytest.raises(ValueError, match="tracked"):
+        add_manual(Config.load(repo), repo, "notes", "x", today="2026-12-20")
+
+    real_run = feedback.subprocess.run
+
+    def broken_ls_files(argv, *a, **k):
+        if "ls-files" in argv:
+            return subprocess.CompletedProcess(argv, 128, b"", b"fatal: index file corrupt")
+        return real_run(argv, *a, **k)
+    monkeypatch.setattr(feedback.subprocess, "run", broken_ls_files)
+    toml.write_text(toml.read_text().replace('cache_dir = "cache[1]"', 'cache_dir = "fresh-cache"'))
+    with pytest.raises(ValueError, match="index file corrupt"):
+        add_manual(Config.load(repo), repo, "notes", "x", today="2026-12-20")
+
+
+def test_symlink_inside_cache_is_refused(tmp_path, make_repo):
+    """Review round 2: a child symlink cannot redirect raw writes out of the cache."""
+    repo = _repo(tmp_path, make_repo)
+    target = repo / "docs"
+    before = sorted(p.name for p in target.iterdir())
+    cache = repo / "vizzer" / ".feedback-cache"
+    cache.mkdir(parents=True)
+    (cache / "notes").symlink_to(target)
+    with pytest.raises(ValueError, match="inside the feedback cache"):
+        add_manual(Config.load(repo), repo, "notes", "x", today="2026-12-20")
+    assert sorted(p.name for p in target.iterdir()) == before
+
+
+def test_manual_id_collision_is_retried(tmp_path, make_repo, monkeypatch):
+    """Review round 2: a colliding random id never overwrites an earlier report."""
+    import vizzer.feedback as feedback
+    repo = _repo(tmp_path, make_repo)
+    cfg = Config.load(repo)
+    ids = iter(["aaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"])
+    monkeypatch.setattr(feedback.secrets, "token_hex", lambda n: next(ids))
+    first = add_manual(cfg, repo, "notes", "first", today="2026-12-20")
+    second = add_manual(cfg, repo, "notes", "second", today="2026-12-20")
+    assert first["id"] != second["id"]
+    cache = repo / "vizzer" / ".feedback-cache" / "notes"
+    assert json.loads((cache / "aaaaaaaaaaaaaaaa.json").read_text())["text"] == "first"

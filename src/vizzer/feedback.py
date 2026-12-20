@@ -44,12 +44,23 @@ def _cache_dir(cfg, root: Path) -> Path:
 def _check_cache_untracked(cfg, root: Path) -> Path:
     """The cache ignores itself, but that cannot untrack files git already tracks."""
     directory = _cache_dir(cfg, root)
+    relative = directory.relative_to(Path(root).resolve()).as_posix()
     try:
-        listed = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--", str(directory)],
+        listed = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--",
+                                 f":(literal){relative}"], capture_output=True, timeout=30)
+    except OSError:
+        return directory  # no git at all, so nothing can be tracked
+    except subprocess.TimeoutExpired:
+        raise ValueError("git ls-files timed out; cannot confirm the feedback cache "
+                         "is untracked") from None
+    if listed.returncode:
+        inside = subprocess.run(["git", "-C", str(root), "rev-parse", "--is-inside-work-tree"],
                                 capture_output=True, timeout=30)
-    except (OSError, subprocess.TimeoutExpired):
+        if inside.returncode == 0:  # a repository, but git could not answer: fail closed
+            reason = listed.stderr.decode("utf-8", "replace").strip()
+            raise ValueError(f"cannot confirm the feedback cache is untracked: {reason}")
         return directory
-    if listed.returncode == 0 and listed.stdout.strip(b"\0"):
+    if listed.stdout.strip(b"\0"):
         raise ValueError(f"feedback cache {cfg.get('feedback.cache_dir')!r} holds files "
                          "tracked by git; untrack them before capturing raw feedback")
     return directory
@@ -163,7 +174,15 @@ def _write_cache(cfg, root: Path, source: str, source_id: str, payload: dict) ->
     directory = _cache_dir(cfg, root)
     directory.mkdir(parents=True, exist_ok=True)
     _ensure_cache_ignored(directory)
-    target = directory / source / f"{source_id}.json"
+    folder = directory / source
+    folder.mkdir(exist_ok=True)
+    target = folder / f"{source_id}.json"
+    try:
+        folder.resolve().relative_to(directory.resolve())
+    except ValueError:
+        raise ValueError("feedback cache writes must stay inside the feedback cache") from None
+    if folder.is_symlink() or target.is_symlink():
+        raise ValueError("feedback cache writes must stay inside the feedback cache")
     _atomic_write(target, (
         json.dumps(payload, sort_keys=True, ensure_ascii=False, indent=2) + "\n"
     ).encode("utf-8"))
@@ -270,17 +289,26 @@ def add_manual(cfg, root: Path, source_id: str, text: str, *, summary: str | Non
     if not isinstance(text, str) or not text:
         raise ValueError("feedback text must be non-empty")
     captured_on = _today(today)
-    # Random: two people reporting the same words are two reports.
-    item_id = secrets.token_hex(5)
-    entry = {"id": f"{source_id}:{item_id}", "source": source_id,
-             "sourceId": item_id, "captured": captured_on}
     if summary is not None and not isinstance(summary, str):
         raise ValueError("feedback summary must be a string")
-    if summary is not None and summary.strip():
-        entry["summary"] = summary
     with _ledger_lock(cfg, root):
-        _write_cache(cfg, root, source_id, item_id, {"text": text})
         ledger = read_ledger(cfg, root)
+        known = {row["id"] for row in ledger["entries"]}
+        cache = _cache_dir(cfg, root) / source_id
+        # Random: two people reporting the same words are two reports. A
+        # collision is retried so it never overwrites an earlier report.
+        for _ in range(8):
+            item_id = secrets.token_hex(8)
+            if (f"{source_id}:{item_id}" not in known
+                    and not (cache / f"{item_id}.json").exists()):
+                break
+        else:
+            raise ValueError("could not choose an unused feedback id")
+        entry = {"id": f"{source_id}:{item_id}", "source": source_id,
+                 "sourceId": item_id, "captured": captured_on}
+        if summary is not None and summary.strip():
+            entry["summary"] = summary
+        _write_cache(cfg, root, source_id, item_id, {"text": text})
         ledger["entries"].append(entry)
         _write_ledger(cfg, root, ledger)
     return entry

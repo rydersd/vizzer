@@ -62,10 +62,13 @@ read-only App Store Connect key and has named which apps are live. Triage
 - `tests/test_feedback_capture.py::test_concurrent_manual_adds_all_survive`
 - `tests/test_feedback_capture.py::test_identical_manual_notes_are_distinct_items`
 - `tests/test_feedback_capture.py::test_issue_limit_reached_is_reported`
+- `tests/test_feedback_capture.py::test_cache_check_treats_path_literally_and_fails_closed`
+- `tests/test_feedback_capture.py::test_symlink_inside_cache_is_refused`
+- `tests/test_feedback_capture.py::test_manual_id_collision_is_retried`
 
 ## Validation — 2026-12-20
 
-Sixteen pass. Not yet shipped: the served view has no paste box yet (the
+Nineteen pass. Not yet shipped: the served view has no paste box yet (the
 `POST /api/feedback` endpoint exists and is tested); it lands with the feedback
 page in [Feedback triage drafts](feedback-triage-drafts.md). The first nine were committed failing before the code
 existed. The last two were added on reading the implementation: a hung `gh`
@@ -80,3 +83,4 @@ The PR #58 review (Codex sol) added the last five: a cache directory holding
 files git already tracks is refused; paths resolve symlinks and must stay in
 the project; ledger writes are locked; identical manual notes stay distinct
 items; reaching `gh`'s 1000-issue limit is reported, not treated as complete.
+Round two added the last three; see the [review record](../../docs/reviews/2026-12-20-pr58-feedback-capture-review.md).
