@@ -1,6 +1,6 @@
 # Stages and the story map
 
-> Status: specced
+> Status: shipped
 > Deps: []
 > Release: R2
 > Tags: product-loop, configuration, served, releases
@@ -38,10 +38,22 @@ Stage exit conditions and journey readiness
 
 ## Named tests
 
-- (planned) `tests/test_stage_map.py::test_stage_field_parses_and_orders_by_config`
-- (planned) `tests/test_stage_map.py::test_undeclared_stage_reported_with_path`
-- (planned) `tests/test_stage_map.py::test_cells_group_stories_by_stage_and_release`
-- (planned) `tests/test_stage_map.py::test_project_without_stages_unchanged`
-- (planned) `tests/test_stage_map.py::test_unstaged_story_in_unstaged_column`
-- (planned) `tests/test_stage_map.py::test_release_row_marks_added_and_untouched_stages`
-- (planned) `tests/test_stage_map.py::test_story_map_view_renders_cells_with_status`
+- `tests/test_stage_map.py::test_stage_field_parses_and_orders_by_config`
+- `tests/test_stage_map.py::test_undeclared_stage_reported_with_path`
+- `tests/test_stage_map.py::test_cells_group_stories_by_stage_and_release`
+- `tests/test_stage_map.py::test_project_without_stages_unchanged`
+- `tests/test_stage_map.py::test_unstaged_story_in_unstaged_column`
+- `tests/test_stage_map.py::test_release_row_marks_added_and_untouched_stages`
+- `tests/test_stage_map.py::test_story_map_view_renders_cells_with_status`
+- `tests/test_stage_map.py::test_story_naming_two_stages_is_reported`
+- `tests/test_stage_map.py::test_stage_read_from_header_line_only`
+- `tests/test_stage_map.py::test_reserved_stage_and_release_ids_refused`
+
+## Validation — 2026-12-20
+
+All ten pass. The first seven were committed failing before the code
+existed; the eighth was added on reading the implementation, which silently
+kept the first of two named stages. The last two come from the PR #57
+review: `Stage:` is read only from `>` header lines (case-insensitive), and
+the ids `unstaged` (stage) and `unscheduled` (release) are reserved. Stages are a `[[stage]]` table array with
+`id` and `title`; a Story's stage is stored as its `stage` facet.

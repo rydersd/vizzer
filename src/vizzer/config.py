@@ -241,6 +241,29 @@ def _validate_statuses(statuses: object) -> None:
                 )
 
 
+def _validate_stages(stages: object) -> None:
+    """Validate the optional ordered story-map backbone."""
+    if not isinstance(stages, list):
+        raise ConfigError("stage declarations must be a table array")
+
+    ids: set[str] = set()
+    for index, stage in enumerate(stages, 1):
+        label = f"stage #{index}"
+        if not isinstance(stage, dict):
+            raise ConfigError(f"{label} must be a table")
+        stage_id = stage.get("id")
+        if not isinstance(stage_id, str) or not re.fullmatch(r"[a-z0-9-]+", stage_id):
+            raise ConfigError(f"{label} id must be a lowercase slug")
+        if stage_id in ids:
+            raise ConfigError(f"duplicate stage id {stage_id!r}")
+        if stage_id == "unstaged":
+            raise ConfigError("stage id 'unstaged' is reserved for Stories without a stage")
+        ids.add(stage_id)
+        title = stage.get("title")
+        if not isinstance(title, str) or not title.strip():
+            raise ConfigError(f"stage {stage_id!r} title must be a non-empty string")
+
+
 def _strip_comment(line: str) -> str:
     out, in_quotes = [], False
     for ch in line:
@@ -356,6 +379,10 @@ class Config:
         """
         statuses = self.data["status"] if "status" in self.data else DEFAULT_STATUSES
         _validate_statuses(statuses)
+        _validate_stages(self.data.get("stage", []))
+        if self.data.get("stage") and "unscheduled" in (self.get("render.releases") or []):
+            raise ConfigError(
+                "render.releases 'unscheduled' is reserved for the story map's unscheduled row")
         server_port = self.get("server.port", 0)
         if (isinstance(server_port, bool) or not isinstance(server_port, int)
                 or not 0 <= server_port <= 65535):
@@ -639,6 +666,13 @@ class Config:
         if not isinstance(groups, list):
             return []
         return [dict(group) for group in groups if isinstance(group, dict)]
+
+    def stages(self) -> list[dict]:
+        """Return declared story-map stages in authored order."""
+        return [
+            {"id": stage["id"], "title": stage["title"]}
+            for stage in self.data.get("stage", [])
+        ]
 
     def _validate_review_operations(self) -> None:
         """Check the programs a project allows Vizzer to start for a review."""
