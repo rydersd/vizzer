@@ -59,3 +59,9 @@
   .jm-stop:not(:last-child)::after{top:50%;bottom:-50%;height:auto;width:2px;left:calc(1.78em - 1px)}
 }
 .jm-how{margin-bottom:1.1em}
+
+/* At narrow widths the search row sits above the content, not beside it. */
+:root[data-view="journeys"] #viewpanel{top:var(--search-top,118px)}
+@media(max-width:760px){
+  :root[data-view="journeys"] :is(#viewpanel,#dossier){top:var(--rail-top,166px)}
+}
