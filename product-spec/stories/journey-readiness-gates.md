@@ -38,11 +38,24 @@ Design: [Product loop design](../../docs/superpowers/specs/2026-12-20-product-lo
 
 - `tests/test_journey_gates.py::test_journey_breaks_at_first_unmet_stage`
 - `tests/test_journey_gates.py::test_not_ready_stage_still_reachable_and_workable`
-- (planned, part 2) `tests/test_journey_gates.py::test_ordered_layout_places_stages_in_order`
+- `tests/test_journey_layout.py::test_ordered_layout_places_stages_in_order`
 - `tests/test_journey_gates.py::test_exit_conditions_parse_to_stories`
 - `tests/test_journey_gates.py::test_readiness_counts_earlier_releases`
 - `tests/test_journey_gates.py::test_every_stage_has_a_discussion_thread`
 - `tests/test_journey_gates.py::test_not_ready_stage_shows_unmet_conditions_on_map_and_guide`
+
+## Test contract
+
+`tests/test_journey_layout.py::test_ordered_layout_places_stages_in_order`
+owns the ordered-layout acceptance because it is a constellation rendering
+contract, rather than a readiness-gate test. `render.ordered_stage_layout` is
+a boolean opt-in and defaults to `false`. The constellation DATA payload
+contains `orderedStageLayout` (boolean), `stageOrder` (the configured
+`[[stage]]` IDs in authored order), and each node's `stage` (its ID or `""`).
+`src/vizzer/render/constellation/state.js` exposes the pure
+`orderedStageLayoutTargets(nodes, stageOrder, enabled)` function before the
+first layout run. It returns one `{x, y, z}` target per input node when enabled
+and `null` when disabled, so the existing sphere layout remains unchanged.
 
 ## Approval
 
