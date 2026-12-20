@@ -1,6 +1,6 @@
 # Feedback on the map
 
-> Status: specced
+> Status: shipped
 > Deps: [feedback-rulings-proposals](feedback-rulings-proposals.md)
 > Release: R2
 > Tags: product-loop, feedback, constellation
@@ -21,5 +21,17 @@ Design: [Product loop design](../../docs/superpowers/specs/2026-12-20-product-lo
 
 ## Named tests
 
-- (planned) `tests/test_feedback_map.py::test_counts_by_ruled_verdict_ignore_proposed`
-- (planned) `tests/test_feedback_map.py::test_no_feedback_shows_no_badge`
+- `tests/test_feedback_map.py::test_counts_by_ruled_verdict_ignore_proposed`
+- `tests/test_feedback_map.py::test_no_feedback_shows_no_badge`
+- `tests/test_feedback_map.py::test_project_without_feedback_has_empty_map_data`
+
+## Validation — 2026-12-20
+
+All three pass; the first two were committed failing before the code existed.
+The map is the constellation's capability rail: each capability's summary row
+gets a line such as `Feedback: 2 fits · 1 conflicts · 2 proposed`. Ruled items
+(any latest ruling) count under their latest draft's verdict; drafted, unruled
+items count only as proposed. Items drafted against no capability are not on
+the map. The counts reach the page as `DATA.feedback`, keyed by capability tail;
+the badge text comes from `feedbackBadgeText` in `filters.js`, run in Node by
+the tests. Seeing the badge in a served browser page is on the owner's test list.
