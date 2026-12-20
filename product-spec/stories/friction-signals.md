@@ -1,6 +1,6 @@
 # Friction signals
 
-> Status: specced
+> Status: building
 > Deps: []
 > Release: R2
 > Tags: product-loop, friction, activity
@@ -31,12 +31,22 @@ Design: [Product loop design](../../docs/superpowers/specs/2026-12-20-product-lo
 
 ## Named tests
 
-- (planned) `tests/test_friction.py::test_loops_signal`
-- (planned) `tests/test_friction.py::test_dwell_signal`
-- (planned) `tests/test_friction.py::test_rework_signal`
-- (planned) `tests/test_friction.py::test_waiting_signal`
-- (planned) `tests/test_friction.py::test_missing_attempts_adapter_shows_unavailable`
-- (planned) `tests/test_friction.py::test_insufficient_history_not_zero`
+- `tests/test_friction.py::test_dwell_signal`
+- `tests/test_friction.py::test_rework_signal`
+- `tests/test_friction.py::test_missing_attempts_adapter_shows_unavailable`
+- `tests/test_friction.py::test_attempts_signal_from_configured_log`
+- `tests/test_friction.py::test_insufficient_history_not_zero`
+- `tests/test_friction_gaps.py::test_loops_signal_from_session_ledger`
+- `tests/test_friction_gaps.py::test_loops_unavailable_without_a_session_ledger`
+- `tests/test_friction_gaps.py::test_session_touches_are_hashed_and_union_across_machines`
+- `tests/test_friction_gaps.py::test_refresh_records_touches_from_the_local_history_cache`
+- `tests/test_friction_gaps.py::test_refresh_never_creates_a_history_cache`
+- `tests/test_friction_gaps.py::test_waiting_signal_from_question_times`
+- `tests/test_friction_gaps.py::test_waiting_needs_four_answered_questions`
+- `tests/test_friction_gaps.py::test_blocked_since_is_read_from_the_activity_feed`
+- `tests/test_friction_gaps.py::test_blocked_work_older_than_median_answer_time_fires`
+- `tests/test_friction_gaps.py::test_merge_log_records_reverts_and_paths`
+- `tests/test_friction_gaps.py::test_rework_fires_for_a_story_whose_merge_was_reverted`
 
 ## Gaps (spike, 2026-12-20)
 
@@ -54,5 +64,19 @@ acceptance line, signals without a project-level source are not faked:
   (a JSONL log of `{story, at, kind, outcome}`); with none configured the signal
   is unavailable.
 
-Gaps show as `gap` with their reason, never as zero. Closing them needs new
-inputs, proposed separately.
+Gaps show as `gap` with their reason, never as zero.
+
+## Gaps closed (owner 2026-12-20: "close gaps now")
+
+- **loops**: refresh copies story touches from the machine-local session
+  history cache, only when that cache already exists, into a project ledger
+  (`friction.sessions_path`, default `vizzer/session-touches.json`). Session ids
+  are stored hashed; ledgers from several machines union, keeping the earliest
+  touch. Loops fire at three or more sessions after the Story's last lifecycle
+  change, for Stories not done. No ledger yet: unavailable, never zero.
+- **waiting**: asked time is the question's `raisedAt` in the activity feed,
+  else the commit that introduced it; answered time is the answer ledger's
+  `answeredAt`. The median needs four answered questions. Blocked work carries
+  an optional `blockedSince` in the activity feed.
+- **reverted merges**: the merge ledger records, per merge, the Stories whose
+  files it changed and the PR a revert merge reverted.

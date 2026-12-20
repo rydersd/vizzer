@@ -39,6 +39,7 @@ from .activity import (
     unresolved_blocker_records,
 )
 from .config import Config, ConfigError
+from .friction import friction_signals
 from .developer_store import ensure_developer_store, prepare_developer_store
 from .decision_journal import (
     DecisionJournalError, append_application_event, append_evolution_events,
@@ -1572,6 +1573,18 @@ def _load_config(root: Path, command: str) -> Config | None:
         return None
 
 
+def _friction(root: Path) -> int:
+    """Print persisted friction signals from the current rendered graph."""
+    cfg = _load_config(root, "friction")
+    if cfg is None:
+        return 2
+    graph = _read_graph(root)
+    if graph is None:
+        return 2
+    print(json.dumps(friction_signals(graph, cfg, root), indent=2, sort_keys=True))
+    return 0
+
+
 class _AnswerNotRecorded(Exception):
     """Nothing was recorded: the story note or the ledger could not be written."""
 
@@ -2859,6 +2872,10 @@ def _parser() -> argparse.ArgumentParser:
     refresh.add_argument("--root", default=".")
     refresh.set_defaults(handler=lambda args: _refresh(
         Path(args.root), lambda: _mutation_guard(Path(args.root))))
+
+    friction = subparsers.add_parser("friction", help="show persisted project friction signals")
+    friction.add_argument("--root", default=".")
+    friction.set_defaults(handler=lambda args: _friction(Path(args.root)))
 
     open_parser = subparsers.add_parser("open", help="open an item's canonical source file")
     open_parser.add_argument("item_id")

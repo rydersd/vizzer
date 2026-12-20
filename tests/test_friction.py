@@ -140,29 +140,11 @@ def test_attempts_signal_from_configured_log(tmp_path):
     assert "attempts" not in _signals(result, "story:c")
 
 
-def test_loops_signal():
-    """Spike: no project-level session source. Reported as a gap, never as zero."""
-    stories = {"story:a": {"status": "building"}}
-    result = friction_signals(_graph(stories, {"story:a": _lifecycle((1, "ready → building"))}),
-                              _cfg(), Path("."))
-    assert result["state"]["loops"] == "gap"
-    assert "machine-local" in result["gaps"]["loops"]
-    assert "loops" not in _signals(result, "story:a")
-
-
-def test_waiting_signal():
-    """Spike: owner questions record no asked time. Reported as a gap."""
-    stories = {"story:a": {"status": "building"}}
-    result = friction_signals(_graph(stories, {"story:a": _lifecycle((1, "ready → building"))}),
-                              _cfg(), Path("."))
-    assert result["state"]["waiting"] == "gap"
-    assert "asked" in result["gaps"]["waiting"]
-
-
 def test_insufficient_history_not_zero(tmp_path):
     # Only two finished peers in the epic: no dwell baseline yet.
     stories = {"story:done-0": {"status": "shipped"}, "story:done-1": {"status": "shipped"},
-               "story:stuck": {"status": "building"}}
+               "story:stuck": {"status": "building"},
+               "story:later": {"status": "building", "group": "epic:paint"}}
     history = {"story:done-0": _built(1, 2), "story:done-1": _built(3, 4),
                "story:stuck": _lifecycle((5, "ready → building"), )}
     history["story:later"] = _lifecycle((30, "ready → building"))
@@ -176,3 +158,12 @@ def test_insufficient_history_not_zero(tmp_path):
     result = friction_signals(_graph(stories, history),
                               _cfg(friction={"attempts_path": "attempts.jsonl"}), tmp_path)
     assert result["state"]["attempts"] == "not enough history"
+
+
+def test_friction_cli_prints_all_signal_states(tmp_path, make_repo, capsys):
+    repo = make_repo(tmp_path, "mixed_proj")
+    assert main(["refresh", "--root", str(repo)]) == 0
+    capsys.readouterr()
+    assert main(["friction", "--root", str(repo)]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert set(result["state"]) == {"loops", "dwell", "rework", "waiting", "attempts"}

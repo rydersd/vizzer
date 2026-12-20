@@ -72,6 +72,7 @@ DEFAULTS = {
                  "log_path": "vizzer/velocity-log.jsonl",
                  "owner_builds_path": "vizzer/owner-builds.jsonl",
                  "merges_path": "vizzer/velocity-merges.json"},
+    "friction": {"attempts_path": ""},
     "render": {"output_dir": "vizzer/views", "foundation_tiers_path": "",
                "releases": ["R0", "R1", "R2", "R3"],
                "story_aliases": "", "background_project_id": "",
@@ -559,6 +560,13 @@ class Config:
         history_path = self.get("progress.history_path", "")
         if not isinstance(history_path, str):
             raise ConfigError("progress.history_path must be a string")
+        attempts_path = self.get("friction.attempts_path", "")
+        if not isinstance(attempts_path, str):
+            raise ConfigError("friction.attempts_path must be a string")
+        if attempts_path:
+            attempts_relative = Path(attempts_path)
+            if attempts_relative.is_absolute() or ".." in attempts_relative.parts:
+                raise ConfigError("friction.attempts_path must stay inside the project")
         for key in ("hot_window_days", "stalled_after_days", "stall_max_days",
                     "backfill_days", "backfill_max_commits_per_story"):
             value = self.get(f"progress.{key}")
