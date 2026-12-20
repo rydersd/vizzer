@@ -132,3 +132,22 @@ def test_project_without_feedback_has_empty_map_data(tmp_path, make_repo):
     cfg = Config.load(repo)
     html = render_all(_graph(repo), cfg, repo, only={"constellation"})["constellation.html"]
     assert _data(html)["feedback"] == {}
+
+
+def test_counts_do_not_depend_on_ledger_record_order(tmp_path, make_repo):
+    """Review PR #61: a merged ledger holds the same records in another order."""
+    from vizzer.feedback import ledger_path
+    repo = _repo(tmp_path, make_repo)
+    first = _drafted(repo, "3d please", "conflicts", "anti:3d")
+    second = _drafted(repo, "lag", "fits", "pillar:pen-feel")
+    cfg = Config.load(repo)
+    rule_feedback(cfg, repo, by="lead", accept=[second], decline=[first], today="2026-12-20")
+    html = render_all(_graph(repo), cfg, repo, only={"constellation"})["constellation.html"]
+
+    path = ledger_path(cfg, repo)
+    ledger = json.loads(path.read_text())
+    for key in ("entries", "drafts", "rulings"):
+        ledger[key] = list(reversed(ledger[key]))
+    path.write_text(json.dumps(ledger, indent=2) + "\n")
+    reordered = render_all(_graph(repo), cfg, repo, only={"constellation"})["constellation.html"]
+    assert reordered == html

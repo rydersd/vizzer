@@ -452,7 +452,11 @@ def feedback_by_capability(cfg, root: Path) -> dict[str, dict]:
             entry["verdicts"][draft["verdict"]] = entry["verdicts"].get(draft["verdict"], 0) + 1
         else:
             entry["proposed"] += 1
-    return counts
+    # Sorted, so a merged ledger holding the same records in another order
+    # renders the same page.
+    return {capability: {"verdicts": dict(sorted(entry["verdicts"].items())),
+                         "proposed": entry["proposed"]}
+            for capability, entry in sorted(counts.items())}
 
 
 def proposals(cfg, root: Path) -> list[dict]:
