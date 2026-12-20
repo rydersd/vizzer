@@ -330,12 +330,24 @@ def union_merges(recorded: list[Merge], observed: list[Merge],
                  keep_days: int) -> list[Merge]:
     """Recorded merges plus newly observed ones, one per PR, oldest pruned.
 
-    A PR already recorded keeps its recorded entry, so a re-read can never
-    rewrite history. Pruning is relative to the newest merge in the ledger,
-    not the wall clock, so the result depends only on its inputs.
+    Recorded number, timestamp, and visibility remain authoritative. An
+    observed row may fill only missing optional recorded metadata (revert,
+    paths, and Stories). Pruning is relative to the newest merge in the
+    ledger, not the wall clock, so the result depends only on its inputs.
     """
     by_number = {merge.number: merge for merge in observed}
-    by_number.update({merge.number: merge for merge in recorded})
+    for merge in recorded:
+        observed_merge = by_number.get(merge.number)
+        if observed_merge is not None:
+            merge = Merge(
+                merge.number,
+                merge.at,
+                merge.visible,
+                merge.reverts if merge.reverts is not None else observed_merge.reverts,
+                merge.paths or observed_merge.paths,
+                merge.stories or observed_merge.stories,
+            )
+        by_number[merge.number] = merge
     merges = sorted(by_number.values(), key=lambda m: (m.at, m.number))
     if merges:
         horizon = merges[-1].at - timedelta(days=keep_days)

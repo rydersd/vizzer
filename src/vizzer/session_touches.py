@@ -4,10 +4,18 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import secrets
 import sqlite3
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - this writer requires POSIX locking
+    fcntl = None
+
+from .release_guide import _open_log_folder
 
 
 DEFAULT_SESSIONS_PATH = "vizzer/session-touches.json"
@@ -18,9 +26,26 @@ def _ledger_path(cfg, root: Path) -> Path:
     if not isinstance(configured, str) or not configured:
         raise ValueError("friction.sessions_path must be a non-empty string")
     relative = Path(configured)
-    if relative.is_absolute() or ".." in relative.parts:
+    if relative.is_absolute() or ".." in relative.parts or not relative.name:
         raise ValueError("friction.sessions_path must stay inside the project")
-    return Path(root) / relative
+    project = Path(root).resolve()
+    parent = project / relative.parent
+    try:
+        resolved_parent = parent.resolve()
+        resolved_parent.relative_to(project)
+    except (OSError, ValueError) as exc:
+        raise ValueError("friction.sessions_path must stay inside the project") from exc
+    current = project
+    for part in relative.parts[:-1]:
+        current /= part
+        if current.is_symlink():
+            raise ValueError("friction.sessions_path may not contain symlinks")
+        if current.exists() and not current.is_dir():
+            raise ValueError("friction.sessions_path parent must be a directory")
+    path = resolved_parent / relative.name
+    if path.is_symlink():
+        raise ValueError("session touches ledger may not be a symlink")
+    return path
 
 
 def local_session_touches(history) -> list[tuple[str, str, str]]:
@@ -30,8 +55,8 @@ def local_session_touches(history) -> list[tuple[str, str, str]]:
     path as well lets refresh read an already-existing cache without constructing
     ``History`` (whose constructor intentionally creates the cache directory).
     """
-    database = Path(getattr(history, "db", history))
-    connection = sqlite3.connect(database)
+    database = Path(getattr(history, "db", history)).resolve()
+    connection = sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True)
     try:
         rows = connection.execute(
             """SELECT s.id, r.story, e.timestamp
@@ -84,41 +109,90 @@ def _read_ledger(path: Path) -> dict[str, dict[str, str]]:
     return cleaned
 
 
-def _atomic_write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
-    temporary = Path(name)
+def _atomic_write(path: Path, text: str, folder_fd: int | None = None) -> None:
+    """Replace the ledger durably, optionally relative to an open folder."""
+    if folder_fd is None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+        temporary = Path(name)
+    else:
+        name = f".{path.name}.{secrets.token_hex(16)}"
+        descriptor = os.open(
+            name,
+            os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+            dir_fd=folder_fd,
+        )
+        temporary = None
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, path)
+        if folder_fd is None:
+            os.replace(temporary, path)
+            directory_fd = os.open(
+                path.parent,
+                os.O_RDONLY | getattr(os, "O_DIRECTORY", 0),
+            )
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        else:
+            os.replace(name, path.name, src_dir_fd=folder_fd, dst_dir_fd=folder_fd)
+            os.fsync(folder_fd)
     except BaseException:
-        temporary.unlink(missing_ok=True)
+        if folder_fd is None:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+        else:
+            try:
+                os.unlink(name, dir_fd=folder_fd)
+            except FileNotFoundError:
+                pass
         raise
 
 
 def merge_session_touches(cfg, root: Path,
                           touches: list[tuple[str, str, str]]) -> None:
     """Union local touches into the portable, pseudonymous project ledger."""
-    path = _ledger_path(cfg, Path(root))
-    stories = _read_ledger(path)
-    for session_id, story, stamp in touches:
-        if not all(isinstance(value, str) and value for value in (session_id, story, stamp)):
-            continue
-        session_hash = hashlib.sha256(session_id.encode("utf-8")).hexdigest()[:16]
-        existing = stories.setdefault(story, {}).get(session_hash)
-        if existing is None or stamp < existing:
-            stories[story][session_hash] = stamp
-    payload = {
-        "schema": 1,
-        "stories": {
-            story: {session: stories[story][session] for session in sorted(stories[story])}
-            for story in sorted(stories)
-        },
-    }
-    _atomic_write(path, json.dumps(payload, indent=2, sort_keys=True) + "\n")
+    if fcntl is None:
+        raise OSError("session touches need a POSIX file lock")
+    root = Path(root).resolve()
+    path = _ledger_path(cfg, root)
+    relative = path.relative_to(root)
+    folder_fd = _open_log_folder(root, relative.parts[:-1])
+    try:
+        lock_fd = os.open(
+            ".session-touches.lock",
+            os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+            dir_fd=folder_fd,
+        )
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX)
+            stories = _read_ledger(path)
+            for session_id, story, stamp in touches:
+                if not all(isinstance(value, str) and value for value in (session_id, story, stamp)):
+                    continue
+                session_hash = hashlib.sha256(session_id.encode("utf-8")).hexdigest()[:16]
+                existing = stories.setdefault(story, {}).get(session_hash)
+                if existing is None or stamp < existing:
+                    stories[story][session_hash] = stamp
+            payload = {
+                "schema": 1,
+                "stories": {
+                    story: {session: stories[story][session] for session in sorted(stories[story])}
+                    for story in sorted(stories)
+                },
+            }
+            _atomic_write(path, json.dumps(payload, indent=2, sort_keys=True) + "\n", folder_fd)
+        finally:
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            os.close(lock_fd)
+    finally:
+        os.close(folder_fd)
 
 
 def read_session_touches(cfg, root: Path) -> dict[str, dict[str, str]] | None:

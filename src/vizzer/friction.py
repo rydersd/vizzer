@@ -221,7 +221,7 @@ def _loops_signals(graph: Graph, cfg: Config, root: Path,
 
 
 def _waiting_signals(graph: Graph, cfg: Config, root: Path,
-                     transitions: list[Transition]) -> tuple[str, dict[str, dict]]:
+                     transitions: list[Transition], history: dict) -> tuple[str, dict[str, dict]]:
     ledger, _ = read_answers(cfg, root, strict=False)
     if ledger is None:
         return "not enough history", {}
@@ -234,6 +234,10 @@ def _waiting_signals(graph: Graph, cfg: Config, root: Path,
 
     answered: list[tuple[datetime, datetime]] = []
     evidence = [transition.at for transition in transitions]
+    if isinstance(history, dict):
+        updated_at = parse_stamp(history.get("updatedAt"))
+        if updated_at is not None:
+            evidence.append(updated_at)
     for question_id, answer in latest_answers.items():
         raised, _ = _raised_at(question_id, overrides, activity_path, root)
         asked_at = parse_stamp(raised)
@@ -342,12 +346,18 @@ def _attempt_signals(graph: Graph, cfg: Config, root: Path) -> tuple[str, str | 
         return "unavailable", f"attempts adapter path {configured!r} is unavailable", {}
 
     stories = {item.id for item in graph.items}
+    population: set[str] = set()
     failures: dict[str, int] = defaultdict(int)
     for row in rows:
         story = row.get("story")
-        if story in stories and row.get("outcome") == "fail":
+        if (story not in stories or parse_stamp(row.get("at")) is None
+                or row.get("kind") not in {"test", "build"}
+                or row.get("outcome") not in {"pass", "fail"}):
+            continue
+        population.add(story)
+        if row["outcome"] == "fail":
             failures[story] += 1
-    values = list(failures.values())
+    values = [failures[story] for story in population]
     if len(values) < 4:
         return "not enough history", None, {}
     baseline = median(values)
@@ -367,11 +377,12 @@ def _attempt_signals(graph: Graph, cfg: Config, root: Path) -> tuple[str, str | 
 def friction_signals(graph: Graph, cfg: Config, root: Path) -> dict:
     """Return deterministic friction signals from persisted project inputs only."""
     root = Path(root)
-    transitions = lifecycle_transitions(_history(graph, cfg, root))
+    history = _history(graph, cfg, root)
+    transitions = lifecycle_transitions(history)
     loops_state, loops = _loops_signals(graph, cfg, root, transitions)
     dwell_state, dwell = _dwell_signals(graph, cfg, transitions)
     rework = _rework_signals(graph, cfg, root, transitions)
-    waiting_state, waiting = _waiting_signals(graph, cfg, root, transitions)
+    waiting_state, waiting = _waiting_signals(graph, cfg, root, transitions, history)
     attempts_state, attempts_gap, attempts = _attempt_signals(graph, cfg, root)
     gaps = {}
     if attempts_gap is not None:
