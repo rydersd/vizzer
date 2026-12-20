@@ -31,6 +31,8 @@
   --agent-trail-4:#e2b4f2;
   --agent-trail-5:#99e1d8;
   --agent-trail-6:#ffb1a5;
+  --bar:#f0cf8e;
+  --bar-ink:#f2f4ff;
   --sky-gradient:linear-gradient(180deg,var(--sky-top) 0%,var(--sky-mid) 89%,var(--sky-bottom) 100%);
 }
 @media(prefers-color-scheme:light){:root:not([data-theme="dark"]){
@@ -65,6 +67,8 @@
   --agent-trail-4:#734083;
   --agent-trail-5:#245e59;
   --agent-trail-6:#8c303b;
+  --bar:#72501c;
+  --bar-ink:#18223e;
   --sky-gradient:linear-gradient(180deg,var(--sky-top) 0%,var(--sky-mid) 89%,var(--sky-bottom) 100%);
 }
 }
@@ -100,6 +104,8 @@
   --agent-trail-4:#734083;
   --agent-trail-5:#245e59;
   --agent-trail-6:#8c303b;
+  --bar:#72501c;
+  --bar-ink:#18223e;
   --sky-gradient:linear-gradient(180deg,var(--sky-top) 0%,var(--sky-mid) 89%,var(--sky-bottom) 100%);
 }
 :root[data-theme="light"]{color-scheme:light}
@@ -142,6 +148,8 @@
   --agent-trail-4:#c8ff2e;
   --agent-trail-5:#3fd97a;
   --agent-trail-6:#a0ffd0;
+  --bar:#c8ff2e;
+  --bar-ink:#00ff41;
   --sky-gradient:linear-gradient(180deg,var(--sky-top) 0%,var(--sky-mid) 89%,var(--sky-bottom) 100%);
 }
 :root[data-theme="orange"]{
@@ -177,6 +185,8 @@
   --agent-trail-4:#d9825a;
   --agent-trail-5:#b4b4ba;
   --agent-trail-6:#a0a0a8;
+  --bar:#ffb347;
+  --bar-ink:#ededef;
   --sky-gradient:linear-gradient(180deg,var(--sky-top) 0%,var(--sky-mid) 89%,var(--sky-bottom) 100%);
 }
 
@@ -213,6 +223,8 @@
   --agent-trail-4:#b5f5ff;
   --agent-trail-5:#557dff;
   --agent-trail-6:#e1fbff;
+  --bar:#b5f5ff;
+  --bar-ink:#e1fbff;
   --sky-gradient:linear-gradient(180deg,var(--sky-top) 0%,var(--sky-mid) 89%,var(--sky-bottom) 100%);
 }
 :root[data-theme="slate"]{

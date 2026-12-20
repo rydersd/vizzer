@@ -4,6 +4,8 @@ A project names a structured vision file in config. vizzer parses its fixed
 sections and clause ids, warns in `check` when the file or a section is missing
 or an id repeats, and renders it read-only. Without the setting nothing changes.
 """
+from html.parser import HTMLParser
+import json
 from pathlib import Path
 
 from vizzer.cli import main
@@ -109,10 +111,27 @@ def test_vision_view_renders_read_only(tmp_path, make_repo):
     assert "A drawing tool for limited-palette illustration." in page
     for clause in ("pillar:limited-palette", "pillar:pen-feel", "anti:3d", "non:photo"):
         assert clause in page
-    assert "&lt;script&gt;" in page
-    lowered = page.lower()
-    for tag in ("<script", "<form", "<input", "<textarea", "<button", "contenteditable"):
-        assert tag not in lowered
+    # The React view inlines its bundle and an escaped JSON props block
+    # (react-view-platform story); authored text must stay inert data.
+    assert "editing</script>" not in page
+    assert "Photo <script>editing<\\/script>." in page
+    props_block = page.split('<script id="vizzer-props" type="application/json">', 1)[1]
+    props = json.loads(props_block.split("</script>", 1)[0])
+    non_goals = next(section for section in props["sections"] if section["key"] == "non-goals")
+    assert non_goals["clauses"][0]["text"] == "Photo <script>editing</script>."
+    tags = []
+    editable = []
+
+    class Tags(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            tags.append(tag)
+            editable.extend(name for name, _ in attrs if name == "contenteditable")
+
+    Tags().feed(page)
+    assert tags.count("script") == 2  # the JSON props block and the bundle
+    for tag in ("form", "input", "textarea", "button"):
+        assert tag not in tags
+    assert editable == []
 
 
 def test_unknown_heading_ends_the_section_above():

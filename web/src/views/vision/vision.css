@@ -1,0 +1,17 @@
+body {
+  max-width: 860px;
+  margin: 48px auto;
+  padding: 0 24px;
+  background: #0b0d13;
+  color: #e7e9ef;
+  font: 16px/1.6 system-ui, sans-serif;
+}
+
+#vizzer-root {
+  display: contents;
+}
+
+h1 { font-size: 30px; }
+h2 { margin-top: 32px; font-size: 21px; }
+li { margin: 8px 0; }
+code { color: #b5f9ba; }

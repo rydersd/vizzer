@@ -25,10 +25,57 @@ Same look and feel.
 
 ## Named tests
 
-- (planned) `tests/test_web_bundles.py::test_committed_bundles_match_source`
-- (planned) `web/tests/theme-tokens.test.ts::every_theme_maps_every_token`
-- (planned) `web/tests/parity.spec.ts::screenshots_match_per_theme`
+- `tests/test_web_bundles.py::test_committed_bundles_match_source`
+- `web/tests/theme-tokens.test.ts::every_theme_maps_every_token`
+- `web/tests/parity.spec.ts::screenshots_match_per_theme`
 
 ## Approval
 
 - 2026-12-20: promoted to specced by Ryder ("promote all 6", answering question:docs-and-react-drafts).
+
+## Test contract
+
+### Contract
+
+- `web/src/views/<view>/` owns one React entry and its view components. `vision`
+  is first because it is the smallest existing standalone HTML renderer;
+  constellation remains last. Shared copied shadcn components live in
+  `web/src/components/ui/`, use Base UI primitives, and are restyled only with
+  Vizzer variables—no shadcn package or default theme CSS is shipped.
+- `web/src/theme-tokens.ts` exports `THEME_NAMES` and
+  `SHADCN_TOKEN_MAP: Readonly<Record<string, string>>`. The names include
+  `dark`, `light`, `cyper`, `orange`, `rez`, and `slate`; the map has exactly
+  one Tailwind/shadcn custom-property target for every palette property defined
+  by every theme in `src/vizzer/render/constellation/tokens.css`, and
+  `web/src/styles/theme.css` must materialize every entry as
+  `<target>: var(<source>)`.
+- `npm --prefix web run build` builds deterministic `<view>.js` and
+  `<view>.css` files into `web/dist/`; the release copy is committed under
+  `src/vizzer/render/web/` with `THIRD_PARTY_NOTICES.txt`. Python exposes
+  `verify_committed_bundles(*, source_dir: Path, committed_dir: Path) -> list[str]`;
+  it invokes that build into a temporary directory and returns sorted differing
+  relative paths, with `[]` meaning byte-for-byte current.
+- Python's view renderer reads the committed `<view>.js` and `<view>.css`,
+  serializes view props as escaped JSON, and inlines all three into the returned
+  `<view>.html`; there are no runtime URLs, so the same document opens from
+  disk and through `vizzer serve`. The rendered root carries
+  `data-vizzer-view="<view>"` for parity selection.
+- No new `vizzer.toml` key is introduced: the existing `render.output_dir`
+  continues to choose where standalone HTML is written, while committed
+  bundles remain package data at the fixed path above.
+- `web/playwright.config.ts` starts a fixture server that serves `/legacy/vision.html`
+  (today's Python renderer) and `/vision.html` (the React bundle) rendered from one
+  deterministic fixture. Parity compares the two live in the same browser for every
+  theme (at most 0.5% of pixels may differ, for anti-aliasing), so no OS-specific
+  baselines are committed. The legacy renderer stays until the migration Story
+  removes it after parity passes.
+- CI runs `npm --prefix web ci`, the Python bundle test (which performs the
+  isolated build), `npm --prefix web run test:theme`, and
+  `npm --prefix web run test:parity`. Thus `web/node_modules` exists in CI; the
+  Python test skips with a specific reason only for contributor checkouts
+  without Node or that directory.
+
+## Contributor setup
+
+Run `npm --prefix web ci`, then `npm --prefix web run build` to compile the
+views and refresh the committed bundles.

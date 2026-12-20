@@ -6,6 +6,9 @@ __pycache__/
 node_modules/
 dist/*
 !dist/README.md
+web/dist/
+web/test-results/
+web/playwright-report/
 
 # Local Vizzer dogfood runtime and regenerated views.
 .vizzer/
