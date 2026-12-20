@@ -1,5 +1,72 @@
 {
   "schema": 1,
   "work": [],
-  "questions": []
+  "questions": [
+    {
+      "id": "question:wiki-concepts-source",
+      "storyId": "story:product-wiki",
+      "owner": "Ryder",
+      "prompt": "Product wiki: where do concepts like \"wet media\" and \"undo\" (with their search aliases) come from? Nothing in vizzer models concepts today.",
+      "options": [
+        {
+          "id": "concept-files",
+          "label": "One markdown file per concept in the wiki folder",
+          "tradeoff": "Front matter holds title, aliases and the capabilities it links to; reviewable in git, and the page body is the concept page. Needs someone to write each file."
+        },
+        {
+          "id": "config-table",
+          "label": "A [wiki.concepts] table in vizzer.toml",
+          "tradeoff": "One place to list concepts and aliases; fast to add, but config grows with prose-adjacent data and the page still lives elsewhere."
+        },
+        {
+          "id": "story-tags",
+          "label": "Derive concepts from Story tags",
+          "tradeoff": "Zero authoring, but tags are coarse (product-loop, docs) and carry no user-facing aliases, so search quality suffers."
+        }
+      ],
+      "recommendation": {
+        "optionId": "concept-files",
+        "rationale": "Concepts need aliases and prose anyway; a file per concept is the page and its metadata in one reviewable place. Drafting assumption: an agent session writes drafts into an internal drafts folder from the help brief, and only an owner approval in vizzer moves a page to the user-facing wiki. Default if no answer: concept files."
+      },
+      "falsifier": "If most concepts turn out to need no page of their own (aliases only), a config table would be lighter.",
+      "evidence": [
+        "product-spec/stories/product-wiki.md:16",
+        "src/vizzer/help_briefs.py:169"
+      ],
+      "raisedAt": "2026-12-20T23:40:00Z"
+    },
+    {
+      "id": "question:interface-broken",
+      "storyId": "story:react-view-platform",
+      "owner": "Ryder",
+      "prompt": "You said the vizzer interface is \"kind of broken\" around promoting all 6 Stories. What did you see?",
+      "options": [
+        {
+          "id": "view-wont-load",
+          "label": "A view doesn't load or is blank",
+          "tradeoff": "I check served-view errors and bundle loading first."
+        },
+        {
+          "id": "looks-or-data-wrong",
+          "label": "Layout, statuses or counts look wrong",
+          "tradeoff": "I screenshot each view in Safari and diff the served graph against the Story files."
+        },
+        {
+          "id": "fixed-now",
+          "label": "It's fine now",
+          "tradeoff": "I close this and move on."
+        }
+      ],
+      "recommendation": {
+        "optionId": "view-wont-load",
+        "rationale": "The React platform bundles landed today and are the likeliest break; served vizzer was updated after each merge. Default if no answer: I run a Safari pass over every view after the next served update and report what I find."
+      },
+      "falsifier": "If every view renders and matches the Story files in a Safari pass, the break was transient.",
+      "evidence": [
+        "src/vizzer/render/web/",
+        "product-spec/stories/react-view-platform.md:1"
+      ],
+      "raisedAt": "2026-12-20T23:40:00Z"
+    }
+  ]
 }
