@@ -36,3 +36,26 @@ organized by category and displayed in a filterable datatable."
 ## Approval
 
 - 2026-12-20: promoted to specced by Ryder ("promote all 6", answering question:docs-and-react-drafts).
+
+## Test contract (proposed)
+
+- `read_interface_copy(root: Path) -> dict` reads `[interface_copy]` from
+  `vizzer/vizzer.toml`: `adapter = "xcstrings"`, `catalog_path`, and
+  `confirmation_ledger_path`. No adapter returns
+  `{"available": false, "entries": [], "stories": {}}`.
+- The `.xcstrings` catalog is JSON with `sourceLanguage` and `strings`; each
+  entry comment uses semicolon-separated fields such as
+  `story:wet-media-undo; kind:warning; category:wet-media; rule:...`.
+  `story:` is optional and becomes `owner: null` when absent; it is never
+  inferred. Returned entries have `key`, `text`, `kind`, `category`, `owner`,
+  `rule`, and `storyChanged`.
+- `confirmation_ledger_path` is a tracked schema-1 JSON file with
+  `confirmations[story-id].story_sha256` (the Story source bytes) and
+  `copy_sha256` (the SHA-256 of canonical JSON: sorted owned entry records
+  with `key`, `text`, `kind`, `category`, `owner`, and `rule`, using compact
+  sorted-key encoding). `storyChanged` compares the first; returned
+  `stories[story-id]["copyChanged"]` compares the second. An owner without a
+  confirmation baseline has neither change flag set.
+- `confirm_interface_copy(root, story_id)` records the current Story and copy
+  hashes for that owner in the confirmation ledger (atomic write), clearing both
+  flags until either changes again. Exposed as `vizzer copy confirm <story-id>`.
