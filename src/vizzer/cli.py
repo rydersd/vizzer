@@ -2866,6 +2866,43 @@ def _autosync(root: Path, dry_run: bool) -> int:
     return status
 
 
+def _copy_list(root: Path) -> int:
+    from .copy_inventory import CopyInventoryError, read_interface_copy
+
+    try:
+        inventory = read_interface_copy(root)
+    except (ConfigError, CopyInventoryError) as exc:
+        print(f"copy: {exc}", file=sys.stderr)
+        return 2
+    if not inventory["available"]:
+        print("copy: unavailable")
+        return 0
+    entries = inventory["entries"]
+    owned = [entry for entry in entries if entry["owner"] is not None]
+    for category in sorted({entry["category"] for entry in owned}):
+        print(category)
+        for entry in (entry for entry in owned if entry["category"] == category):
+            print(f"  {entry['key']}: {entry['text']} ({entry['owner']})")
+    unowned = [entry for entry in entries if entry["owner"] is None]
+    if unowned:
+        print("unowned")
+        for entry in unowned:
+            print(f"  {entry['key']}: {entry['text']} [{entry['category']}]")
+    return 0
+
+
+def _copy_confirm(root: Path, story_id: str) -> int:
+    from .copy_inventory import CopyInventoryError, confirm_interface_copy
+
+    try:
+        confirm_interface_copy(root, story_id)
+    except (ConfigError, CopyInventoryError) as exc:
+        print(f"copy confirm: {exc}", file=sys.stderr)
+        return 2
+    print(f"copy confirm: {story_id}")
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="vizzer")
     subparsers = parser.add_subparsers(dest="command")
@@ -2920,6 +2957,18 @@ def _parser() -> argparse.ArgumentParser:
     open_parser.add_argument("item_id")
     open_parser.add_argument("--root", default=".")
     open_parser.set_defaults(handler=lambda args: _open_item(Path(args.root), args.item_id))
+
+    copy_parser = subparsers.add_parser("copy", help="inspect and confirm interface copy")
+    copy_commands = copy_parser.add_subparsers(dest="copy_command", required=True)
+    copy_list = copy_commands.add_parser("list", help="list configured interface copy")
+    copy_list.add_argument("--root", default=".")
+    copy_list.set_defaults(handler=lambda args: _copy_list(Path(args.root)))
+    copy_confirm = copy_commands.add_parser("confirm", help="confirm a Story's interface copy")
+    copy_confirm.add_argument("story_id")
+    copy_confirm.add_argument("--root", default=".")
+    copy_confirm.set_defaults(
+        handler=lambda args: _copy_confirm(Path(args.root), args.story_id)
+    )
 
     answers = subparsers.add_parser("answers", help="merge owner answers recorded on two branches")
     answer_commands = answers.add_subparsers(dest="answers_command", required=True)

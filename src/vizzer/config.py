@@ -131,6 +131,13 @@ DEFAULTS = {
         "ledger_path": "vizzer/feedback-ledger.json",
         "cache_dir": "vizzer/.feedback-cache",
     },
+    # Interface-copy tracking is opt-in: projects without an adapter retain the
+    # lightweight core configuration and report the inventory as unavailable.
+    "interface_copy": {
+        "adapter": "",
+        "catalog_path": "",
+        "confirmation_ledger_path": "vizzer/interface-copy-confirmations.json",
+    },
     # One explicit `autosync` run merges remote/branch into this checkout, and
     # only while it sits on checkout_branch. The host schedules the runs.
     "autosync": {"enabled": False, "remote": "origin", "branch": "main",
@@ -465,6 +472,23 @@ class Config:
             if (not isinstance(value, str) or not value.strip() or relative.is_absolute()
                     or ".." in relative.parts):
                 raise ConfigError(f"feedback.{field} must stay inside the project")
+        copy_adapter = self.get("interface_copy.adapter", "")
+        if copy_adapter not in {"", "xcstrings"}:
+            raise ConfigError("interface_copy.adapter must be empty or 'xcstrings'")
+        for field in ("catalog_path", "confirmation_ledger_path"):
+            value = self.get(f"interface_copy.{field}")
+            if not isinstance(value, str):
+                raise ConfigError(f"interface_copy.{field} must be a string")
+            if value:
+                relative = Path(value)
+                if relative.is_absolute() or ".." in relative.parts:
+                    raise ConfigError(f"interface_copy.{field} must stay inside the project")
+        if copy_adapter == "xcstrings":
+            for field in ("catalog_path", "confirmation_ledger_path"):
+                if not self.get(f"interface_copy.{field}", "").strip():
+                    raise ConfigError(
+                        f"interface_copy.{field} is required for the xcstrings adapter"
+                    )
         seen_feedback_sources: set[str] = set()
         for index, source in enumerate(self.data.get("feedback_source", []), 1):
             if not isinstance(source, dict):
