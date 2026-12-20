@@ -136,3 +136,19 @@ test("filters_and_groups_by_category", () => {
     "export.failed",
   ]);
 });
+
+test("keyword_search_ignores_host_locale_casing", () => {
+  // A Turkish-locale browser lowercases "I" to dotless "ı"; search must not.
+  const original = String.prototype.toLocaleLowerCase;
+  String.prototype.toLocaleLowerCase = function (this: string) {
+    return original.call(this.replaceAll("I", "ı"), "en");
+  };
+  try {
+    expect(matchingKeys({ keyword: "interface" })).toEqual([]);
+    const shouted = [{ ...entries[0], key: "shout", text: "INTERFACE READY" }];
+    expect(createCopyTable(shouted, { keyword: "interface" }).getRowModel().rows
+      .flatMap((row) => row.subRows.map((child) => child.original.key))).toEqual(["shout"]);
+  } finally {
+    String.prototype.toLocaleLowerCase = original;
+  }
+});

@@ -67,6 +67,7 @@ body {
 .copy-table code { color: var(--vizzer-theme-accent); font-size: 0.9em; }
 .copy-category-row th { padding-top: 15px; background: var(--vizzer-theme-panel); color: var(--vizzer-theme-ink); text-transform: capitalize; }
 .copy-category-row span { margin-left: 8px; color: var(--vizzer-theme-mut); font-weight: normal; }
+.copy-empty-row td { padding: 24px 12px; text-align: center; color: var(--vizzer-theme-mut); }
 .copy-flags { display: inline-flex; flex-wrap: wrap; gap: 5px; margin-left: 7px; }
 .copy-badge { display: inline-block; padding: 1px 6px; border: 1px solid var(--vizzer-theme-active); border-radius: 999px; color: var(--vizzer-theme-active); font-size: 12px; white-space: nowrap; }
 

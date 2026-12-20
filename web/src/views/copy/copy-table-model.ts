@@ -48,8 +48,8 @@ function matches(entry: CopyEntry, filters: CopyTableFilters): boolean {
   if (filters.owner && entry.owner !== filters.owner) return false;
   if (filters.unowned && entry.owner !== null) return false;
 
-  const keyword = filters.keyword?.trim().toLocaleLowerCase();
-  return !keyword || entry.text.toLocaleLowerCase().includes(keyword);
+  const keyword = filters.keyword?.trim().toLowerCase();
+  return !keyword || entry.text.toLowerCase().includes(keyword);
 }
 
 /**

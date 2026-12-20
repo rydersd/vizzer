@@ -27,6 +27,7 @@ jobs:
       - run: npx --prefix web playwright install --with-deps chromium
       - run: python -m pytest tests/test_web_bundles.py -v
       - run: npm --prefix web run test:theme
+      - run: npm --prefix web run test:copy
       - run: npm --prefix web run test:parity
 
   test:

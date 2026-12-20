@@ -112,9 +112,15 @@ export function CopyView({ available, entries, stories, reason }: CopyProps) {
             </tr>
           </thead>
           <tbody>
-            {table.getRowModel().rows.map((group) => (
-              <GroupRows key={group.id} category={group.getValue<string>("category")} entries={group.subRows.map((row) => row.original)} stories={stories} />
-            ))}
+            {table.getRowModel().rows.length === 0 ? (
+              <tr className="copy-empty-row">
+                <td colSpan={5}>{entries.length === 0 ? "No interface copy in this catalog" : "No entries match these filters"}</td>
+              </tr>
+            ) : (
+              table.getRowModel().rows.map((group) => (
+                <GroupRows key={group.id} category={group.getValue<string>("category")} entries={group.subRows.map((row) => row.original)} stories={stories} />
+              ))
+            )}
           </tbody>
         </table>
       </section>
