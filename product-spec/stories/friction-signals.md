@@ -37,3 +37,22 @@ Design: [Product loop design](../../docs/superpowers/specs/2026-12-20-product-lo
 - (planned) `tests/test_friction.py::test_waiting_signal`
 - (planned) `tests/test_friction.py::test_missing_attempts_adapter_shows_unavailable`
 - (planned) `tests/test_friction.py::test_insufficient_history_not_zero`
+
+## Gaps (spike, 2026-12-20)
+
+The spike checked each signal's data source in vizzer's inputs. Per the first
+acceptance line, signals without a project-level source are not faked:
+
+- **loops**: gap. Session touches live only in the machine-local history cache
+  (`~/.cache/vizzer/history-*`), not in project files, so a view built from
+  them would differ per machine. Needs a project-level session ledger first.
+- **waiting**: gap. Owner answers carry `answeredAt`, but owner questions have
+  no durable asked time, so no answer-time median exists.
+- **rework, reverted merges**: gap. The merge ledger records no reverts.
+  Review rounds and reopenings are built.
+- **attempts**: no adapter exists yet. This story adds `friction.attempts_path`
+  (a JSONL log of `{story, at, kind, outcome}`); with none configured the signal
+  is unavailable.
+
+Gaps show as `gap` with their reason, never as zero. Closing them needs new
+inputs, proposed separately.
