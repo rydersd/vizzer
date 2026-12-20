@@ -176,7 +176,6 @@
 .path-branch{position:relative}
 .path-branch::before{content:"";position:absolute;left:9px;top:0;bottom:0;width:1px;background:var(--line)}
 .path-branch.incoming::before{top:12px}
-.path-branch.outgoing>.path-item:last-child::after{content:"";position:absolute;left:9px;top:13px;bottom:0;width:1px;background:var(--panel)}
 .node-path .path-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .node-path .path-fact{display:block;color:var(--mut);font-size:11px;margin-top:2px}
 .path-fact em{color:var(--active);font-style:normal;font-weight:600}
@@ -184,3 +183,38 @@
 .node-path .path-overflow{max-height:220px;overflow:auto}
 .node-path .path-questions{color:var(--owner-override)}
 .node-path .path-note{margin-top:6px;font-size:11px;overflow-wrap:anywhere}
+.node-path .path-tabs,.node-path .path-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-bottom:7px}
+.node-path .path-tabs{border-bottom:1px solid var(--line)}
+.node-path .path-tabs button,.node-path .path-actions button{
+  padding:7px 8px;color:var(--mut);background:transparent;cursor:pointer;
+  font:600 11px/1.3 var(--font-mono);border:0;border-bottom:2px solid transparent;
+}
+.node-path .path-tabs button[aria-pressed=true]{color:var(--active);border-color:currentColor;background:color-mix(in srgb,var(--active) 9%,transparent)}
+.node-path .path-actions{justify-content:space-between}
+.node-path .path-actions button,.node-path button:hover{color:var(--accent)}
+.node-path button:focus-visible{outline:1px solid var(--active);outline-offset:-1px}
+.node-path .path-actions button{border:1px solid var(--line)}
+.node-path .path-fields{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:8px 0 0}
+.path-fields dt,.path-timeline time{color:var(--mut)}
+.path-fields dd{margin:0;overflow-wrap:anywhere}
+.node-path .path-timeline{list-style:none;max-height:220px;overflow:auto;margin:0;padding:0 0 0 8px}
+.node-path .path-timeline li{position:relative;border-left:1px solid var(--line);padding:6px 10px 6px 15px}
+.node-path .path-timeline li::before{content:"";position:absolute;left:-4px;top:11px;width:7px;height:7px;background:var(--mut)}
+.node-path .path-timeline .current{color:var(--active);font-weight:600}
+.node-path .path-timeline .current::before{transform:rotate(45deg);background:currentColor}
+.node-path .path-item{padding-right:20px}
+.node-path .path-item::after{content:"›";position:absolute;right:5px;top:4px;font-size:15px;color:var(--accent)}
+
+:root:not([data-view="constellation"]) .path-caption,.path-caption[hidden]{display:none}
+.path-caption{position:fixed;top:0;left:0;z-index:2;height:38px;padding:4px 8px;
+  display:grid;align-content:center;gap:1px;cursor:pointer;text-align:left;
+  border:0;border-left:2px solid var(--active);background:var(--bg);color:var(--ink);
+  font:12px/1.25 var(--font-mono)}
+.path-caption strong{color:var(--active);font-size:10px}
+.path-caption span,.path-caption strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.path-caption:hover,.path-caption:focus-visible{outline:1px solid var(--active);background:var(--bg2)}
+
+.node-path button[data-display]{width:100%;cursor:pointer;text-align:left;border:0;
+  background-color:transparent;font-family:inherit;color:var(--accent)}
+.node-path button[data-display].path-root{background-color:var(--bg);color:var(--active)}
+.node-path button[data-display]:hover{background-color:color-mix(in srgb,var(--active) 12%,transparent)}

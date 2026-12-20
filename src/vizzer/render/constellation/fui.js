@@ -124,7 +124,8 @@ function nodeInsightMarkup(root){
   function row(i,kind){
     const item=nodes[i],facts=[],others=otherInputs(i);
     const route=[i];
-    if(kind==='out'){
+    if(!open(i))facts.push('<em>Shipped</em>');
+    else if(kind==='out'){
       if(!others&&open(root))facts.push('<em>Last open prerequisite is this story</em>');
       else if(others)facts.push(plural(others,'other open input'));
       else facts.push('All prerequisites shipped');
@@ -141,7 +142,7 @@ function nodeInsightMarkup(root){
     if(work(i).length)facts.push('Active work');
     if(item.c!==n.c)facts.push(esc(capabilityTitle(item.c)));
     if(!visible(item))facts.push('Outside filters');
-    facts.push(esc(item.st||item.g));
+    if(open(i))facts.push(esc(item.st||item.g));
     return `<button type="button" class="path-item" data-route="${route.join(',')}" data-target="${i}" title="${esc(item.t)}">
       <span class="path-name">${esc(item.t)}</span><span class="path-fact">${facts.join(' · ')}</span></button>`;
   }
@@ -156,26 +157,146 @@ function nodeInsightMarkup(root){
     for(const i of children)linkLabels.push({i,input:false,label:open(root)&&!otherInputs(i)?'LAST OPEN INPUT FOR':'PREREQUISITE FOR'});
     if(pending.length)content+=label('Open prerequisites')+branch(pending,'in');
     const summary=inputs.length?`Prerequisites shipped · ${inputs.length-pending.length} / ${inputs.length}`:'No recorded prerequisites';
-    content+=`<div class="path-root">${summary}</div>`;
-    if(outputs.length)content+=label('Unshipped dependents · '+children.length+' / '+outputs.length)+branch(children,'out');
+    content+=inputs.length?`<button type="button" class="path-root" data-display="inputs">${summary} →</button>`:
+      `<div class="path-root">${summary}</div>`;
+    if(outputs.length)content+=`<button type="button" class="path-label" data-display="impact">Unshipped dependents · ${children.length} / ${outputs.length} →</button>`+branch(children,'out');
     content+=more(plural(indirect.length,'indirect unshipped dependent'),indirect,'far');
   }else if(n.group&&!n.foundation&&n.role!=='reference'){
     // Group membership is context, never evidence of a dependency.
     const peers=nodes.flatMap((m,i)=>i!==root&&m.group===n.group&&!m.foundation&&
       (questions(i)||work(i).length||m.g==='buggap')?[i]:[]);
-    if(peers.length)content+=more('In this group · work, bugs or questions ('+peers.length+')',peers,'peer');
+    if(peers.length)content+=label('In this group · work, bugs or questions')+branch(peers,'peer');
   }
-  if(questions(root))content+=`<div class="path-note path-questions">${plural(questions(root),'unanswered owner question')}</div>`;
+  if(questions(root))content+=`<button type="button" data-display="questions" class="path-note path-questions">${plural(questions(root),'unanswered owner question')} →</button>`;
   const current=work(root)[0];
-  if(current)content+=`<div class="path-note">Active · ${esc(current.checkpoint||current.task||current.agent||'')}</div>`;
-  return content?`<section class="node-path" aria-label="Story connections">${content}</section>`:'';
+  if(current)content+=`<button type="button" data-display="activity" class="path-note">Active · ${esc(current.checkpoint||current.task||current.agent||'')} →</button>`;
+  // Only materialize the display in use. The main dossier, scrolling and
+  // draft inputs stay mounted while the card changes.
+  const tab=(key,title)=>`<button type="button" data-insight="${key}" aria-pressed="false">${title}</button>`;
+  const list=(title,indices,kind)=>indices.length?label(title+' · '+indices.length)+
+    `<div class="path-overflow">${indices.map(i=>row(i,kind)).join('')}</div>`:'';
+  const shipped=items=>items.filter(i=>!open(i));
+  const remaining=children.filter(i=>open(root)&&!otherInputs(i));
+  const records=(n.aw||[]).map(j=>DATA.work[j]).filter(Boolean);
+  const events=n.pg?.events||[];
+  const hasActivity=records.length||events.length||n.ts||n.ac||n.am;
+  const inGroup=!inputs.length&&!outputs.length&&n.group?nodes.flatMap((m,i)=>
+    i!==root&&m.group===n.group&&!m.foundation?[i]:[]):[];
+  const tabs=[];
+  const pages={};
+  if(content){pages.flow=()=>content;tabs.push(tab('flow','Overview'));}
+  if(inputs.length){
+    tabs.push(tab('inputs','Inputs · '+inputs.length));
+    pages.inputs=()=>list('Still open',pending,'in')+list('Shipped',shipped(inputs),'in');
+  }
+  if(outputs.length){
+    tabs.push(tab('impact','Impact · '+(children.length+indirect.length)));
+    pages.impact=()=>list('Only this input remains',remaining,'out')+
+      list(open(root)?'Other open inputs':'Direct · unshipped',children.filter(i=>!open(root)||otherInputs(i)),'out')+
+      list('Further downstream · unshipped',indirect,'far')+list('Already shipped',shipped(outputs),'out');
+  }
+  if(inGroup.length){
+    tabs.push(tab('group','Group · '+inGroup.length));
+    pages.group=()=>list('Unshipped peers',inGroup.filter(open),'peer')+list('Shipped peers',shipped(inGroup),'peer');
+  }
+  if(questions(root)){
+    tabs.push(tab('questions','Questions · '+questions(root)));
+    pages.questions=()=>ownerQuestions(root).map(q=>`<button class="path-item" type="button" data-question-link="${esc(q.id)}">${esc(q.prompt)}
+      <span class="path-fact">Go to decision →</span></button>`).join('');
+  }
+  if(hasActivity){
+    tabs.push(tab('activity','Activity'));
+    pages.activity=()=>activityDisplay(n,records,events);
+  }
+  if(!content||tabs.length===1){
+    tabs.push(tab('context','Details'));
+    pages.context=()=>storyFacts(n);
+  }
+  const first=pages.flow?'flow':pages.context?'context':Object.keys(pages)[0];
+  nodeInspector={root,pages,first};
+  // Even a standalone reference with no history can reveal its source.
+  return `<section class="node-path" aria-label="Story explorer">
+    <div class="path-tabs" role="group" aria-label="Explore this story">${tabs.join('')}</div>
+    <div class="path-body" aria-live="polite">${content}</div></section>`;
+}
+let nodeInspector=null;
+function storyFacts(n){
+  const fact=(name,value)=>value?`<dt>${name}</dt><dd>${esc(value)}</dd>`:'';
+  return `<dl class="path-fields">${fact('Status',n.st||n.g)}${fact('Release',n.r)}${fact('Group',n.e||n.c)}
+    ${fact('Next',n.nextAction)}${fact('Blockers',Array.isArray(n.blockers)?n.blockers.join(' · '):n.blockers)}
+    ${fact('Source',n.p||n.id)}</dl>`;
+}
+function activityDisplay(n,records,events){
+  const entries=records.map(w=>({at:w.updatedAt,title:[w.agent,w.state,freshWork(w)?'live':w.state==='active'?'stale':''].filter(Boolean).join(' · '),
+    detail:[w.task,w.checkpoint,w.total?w.done+'/'+w.total+' checkpoints':''].filter(Boolean).join(' · ')}));
+  for(const e of events)entries.push({at:e.at,title:e.kind,detail:[e.detail,e.source].filter(Boolean).join(' · ')});
+  if(n.ts)entries.push({at:new Date(n.ts*1000).toISOString(),title:'Last touched',detail:n.p});
+  const amount=(count,unit)=>count?count+' '+unit+(count===1?'':'s'):'';
+  const counts=[amount(n.ac,n.ga===false?'progress event':'source commit'),
+    amount(n.am,n.ga===false?'work record':'document mention')].filter(Boolean).join(' · ');
+  entries.sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
+  return `${counts?`<div class="path-label">${counts}</div>`:''}
+    <ol class="path-timeline">${entries.map(e=>`<li><time>${esc((e.at||'').slice(0,10))}</time> ${esc(e.title)}
+      <span class="path-fact">${esc(e.detail||'')}</span></li>`).join('')}</ol>`;
 }
 function bindNodeInsights(){
-  dbody.querySelectorAll('.node-path [data-route]').forEach(button=>{
-    const preview=()=>{nodePathPreview=button.dataset.route.split(',').map(Number);};
-    const clear=()=>{nodePathPreview=null;};
-    button.onmouseenter=button.onfocus=preview;
-    button.onmouseleave=button.onblur=clear;
-    button.onclick=()=>{clear();openNode(Number(button.dataset.target));};
-  });
+  const card=dbody.querySelector?.('.node-path');
+  if(!card||!nodeInspector)return;
+  const body=card.querySelector?.('.path-body');
+  if(!body)return;
+  const {root,pages,first}=nodeInspector;
+  let page=first,origin=null,pin=null;
+  const buttons=card.querySelectorAll('[data-insight]');
+  function display(key){
+    origin=null;pin=nodePathPreview=null;page=key;
+    for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.insight===key));
+    body.innerHTML=pages[key]();
+    bindRows();
+  }
+  function back(){
+    const target=origin;
+    display(page);
+    const row=body.querySelector(`[data-target="${target}"]`);
+    const details=row?.closest('details');if(details)details.open=true;
+    row?.focus();
+  }
+  function inspect(i,route){
+    origin=i;pin=nodePathPreview=route;
+    const story=DATA.nodes[i],via=route.length>1?route:[];
+    for(const b of buttons)b.setAttribute('aria-pressed','false');
+    const path=via.map(j=>`<li${j===root?' class="current"':''}>${esc(DATA.nodes[j].t)}</li>`).join('');
+    body.innerHTML=`<div class="path-actions"><button type="button" data-back>← Back</button>
+      <button type="button" data-open>Open story →</button></div>
+      ${path?`<ol class="path-timeline" aria-label="Dependency path">${path}</ol>`:`<strong>${esc(story.t)}</strong>`}
+      ${story.summary?`<div class="path-note">${esc(story.summary)}</div>`:''}${storyFacts(story)}`;
+    const close=body.querySelector('[data-back]');
+    close.onclick=back;close.focus();
+    body.querySelector('[data-open]').onclick=()=>openNode(i);
+  }
+  function bindRows(){
+    body.querySelectorAll('[data-display]').forEach(b=>b.onclick=()=>{
+      display(b.dataset.display);card.querySelector('[aria-pressed=true]')?.focus();
+    });
+    body.querySelectorAll('[data-route]').forEach(b=>{
+      const route=b.dataset.route.split(',').map(Number);
+      b.onmouseenter=b.onfocus=()=>{nodePathPreview=route;};
+      b.onmouseleave=b.onblur=()=>{nodePathPreview=pin;};
+      b.onclick=()=>inspect(Number(b.dataset.target),route);
+    });
+    body.querySelectorAll('[data-question-link]').forEach(b=>b.onclick=()=>{
+      const id=b.dataset.questionLink;
+      const form=[...dbody.querySelectorAll('form[data-question-id]')].find(f=>f.dataset.questionId===id);
+      form?.scrollIntoView({block:'center'});focusOwnerQuestionCard(id);
+    });
+  }
+  for(const b of buttons)b.onclick=()=>{
+    if(b.getAttribute('aria-pressed')==='true'&&origin==null){
+      b.setAttribute('aria-pressed','false');nodePathPreview=null;body.replaceChildren();
+    }else display(b.dataset.insight);
+  };
+  card.onkeydown=e=>{
+    if(e.key==='Escape'&&origin!=null){e.preventDefault();e.stopPropagation();back();}
+  };
+  nodeInspector.inspect=inspect;
+  display(first);
 }

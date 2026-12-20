@@ -434,19 +434,21 @@ function drawCapabilityRegions(){
 // Paint distant glyphs through the same renderer into a small depth layer.
 // The blur runs at 1/25 pixel count (1/100 on Retina), once per painted
 // frame, regardless of how many icons there are. No per-node filters.
-let depthLayer=null,depthBlur=null,depthCluster=null,wheelCluster=null;
+let depthLayer=null,depthBlur=null,depthCluster=null,wheelAnchor=-1;
 function depthOfField(bounds){
-  depthCluster=dependencyFocus?null:clusterFocus??(zoom>=1.55?(DATA.nodes[sel]?.c??wheelCluster):null);
+  // Start on selection, then deepen on zoom. For a pinch with no selection,
+  // use the item at the gesture instead of comparing empty cluster names.
+  const anchor=sel>=0?sel:wheelAnchor,story=DATA.nodes[anchor];
+  const active=sel>=0||zoom>1.08&&wheelAnchor>=0;
+  depthCluster=dependencyFocus?null:clusterFocus??(active?story?.c:null);
   const preview=sel>=0?nodePathPreview:null;
-  // A grouped story focuses its epic. Ungrouped maps may put everything
-  // under an empty capability, where only the actual graph defines locality.
-  const focus=clusterFocus===null&&depthCluster!=null?DATA.nodes[sel]:null;
-  const neighbors=focus&&!focus.group&&!focus.c?new Set([...nbr[sel].up,...nbr[sel].dn]):null;
+  const focus=clusterFocus===null&&depthCluster!=null?story:null;
+  const neighbors=focus&&!focus.group&&!focus.c?new Set([...nbr[anchor].up,...nbr[anchor].dn]):null;
   let distant=false;
   for(let i=0;i<P.length;i++){
     const p=P[i];
     const outside=neighbors?!neighbors.has(i):focus?.group?DATA.nodes[i].group!==focus.group:DATA.nodes[i].c!==depthCluster;
-    p.distant=depthCluster!=null&&p.on&&outside&&i!==sel&&i!==hover&&!preview?.includes(i);
+    p.distant=depthCluster!=null&&p.on&&outside&&i!==anchor&&i!==hover&&!preview?.includes(i);
     distant||=p.distant;
   }
   if(!distant||typeof nodeCtx.drawImage!=='function')return null;
@@ -469,8 +471,10 @@ function compositeDepth(bounds){
   const soft=depthBlur.getContext('2d');
   soft.clearRect(0,0,depthBlur.width,depthBlur.height);
   // Bilinear magnification also softens the layer on older Safari.
-  soft.filter='blur(1px)';soft.drawImage(depthLayer,0,0);
-  nodeCtx.save();nodeCtx.globalAlpha=.46;nodeCtx.globalCompositeOperation='destination-over';
+  const strong=clusterFocus!=null||zoom>1.15;
+  soft.filter=strong?'blur(1.55px)':'blur(.7px)';
+  soft.drawImage(depthLayer,0,0);
+  nodeCtx.save();nodeCtx.globalAlpha=strong ? .48 : .6;nodeCtx.globalCompositeOperation='destination-over';
   nodeCtx.drawImage(depthBlur,bounds.left,bounds.top,depthBlur.width*5,depthBlur.height*5);
   nodeCtx.restore();
 }
@@ -496,6 +500,32 @@ function drawNodePath(){
 }
 // Label one real input and one direct consequence. Keep the rest in the
 // dossier. Never put a caption over a sharp glyph, or imply an off-map edge.
+// At most two real buttons, positioned by the map. The paint loop only
+// writes a transform when the projected location actually changes.
+const captionButtons=[];
+function placeCaption(slot,x,y,width,i,label,input){
+  let button=captionButtons[slot];
+  if(!button){
+    button=document.createElement('button');button.type='button';button.className='path-caption';
+    button.innerHTML='<strong></strong><span></span>';
+    document.body.appendChild(button);captionButtons[slot]=button;
+  }
+  button.placed=true;
+  const key=[sel,i,label,input,width].join('/');
+  if(button.captionKey!==key){
+    button.captionKey=key;
+    button.style.width=width+'px';button.classList.toggle('input',input);
+    button.firstElementChild.textContent=label+' ↗';
+    button.lastElementChild.textContent=DATA.nodes[i].t;button.title=DATA.nodes[i].t;
+    const root=sel;
+    button.onclick=()=>{
+      if(sel===root&&nodeInspector?.root===root)nodeInspector.inspect?.(i,input?[i,root]:[root,i]);
+    };
+  }
+  if(button.hidden)button.hidden=false;
+  const position='translate('+Math.round(x)+'px,'+Math.round(y)+'px)';
+  if(button.position!==position){button.position=position;button.style.transform=position;}
+}
 function drawLinkLabels(bounds,order){
   if(sel<0||!P[sel].on||!zoomReturn||dependencyFocus||!linkLabels.length)return;
   const width=Math.min(212,Math.floor((bounds.right-bounds.left)/2)-40);
@@ -524,12 +554,7 @@ function drawLinkLabels(bounds,order){
       ctx.strokeStyle=C.active;ctx.lineWidth=1;ctx.globalAlpha=.8;
       ctx.beginPath();ctx.moveTo(p.x,p.y+Math.sign(offset)*nodeRadius(i));
       ctx.lineTo(p.x+side*22,y+19);ctx.lineTo(end,y+19);ctx.stroke();
-      ctx.globalAlpha=.94;ctx.fillStyle=rgbCss(RGB.bg);ctx.fillRect(x,y,width,38);
-      ctx.globalAlpha=1;ctx.fillStyle=C.active;ctx.fillRect(end-1,y,2,38);
-      ctx.font='bold 10px Menlo,monospace';ctx.fillText(label,x+9,y+10);
-      ctx.fillStyle=rgbCss(RGB.ink);ctx.font='12px Menlo,monospace';
-      const title=DATA.nodes[i].t,limit=Math.floor((width-18)/ctx.measureText('M').width);
-      ctx.fillText(title.length>limit?title.slice(0,limit-1)+'…':title,x+9,y+26,width-18);
+      placeCaption(placed.length-1,x,y,width,i,label,input);
       break place;
     }
   }
@@ -642,7 +667,15 @@ function draw(){
   // pointer-transparent backdrop makes that architectural fact inspectable,
   // instead of relying on every future hit-test author to remember it.
   for(const i of order){
-    if(P[i].distant)continue;
+    if(P[i].distant){
+      // Thin wire glyphs disappear under a wide blur. Spread their light
+      // over a soft disc in the reduced layer before compositing.
+      if(distantLayer){
+        distantLayer.globalAlpha=.32;distantLayer.fillStyle=rgbCss(nodeColor(DATA.nodes[i]));
+        distantLayer.beginPath();distantLayer.arc(P[i].x,P[i].y,Math.max(7,nodeRadius(i)*1.2),0,7);distantLayer.fill();
+      }
+      continue;
+    }
     const p=P[i],n=DATA.nodes[i],rr=nodeRadius(i);
     const searchDim=searchTerms.length>0&&!searchMatches[i]&&!inDependencyFocus(i);
     const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||focusBackground(i);
@@ -814,7 +847,9 @@ function draw(){
   ctx=nodeCtx;ctx.globalAlpha=1;
   if(distantLayer)compositeDepth(bounds);
   drawNodePath();
-  if(zoomReturn)drawLinkLabels(zoomReturn.bounds,order);
+  for(const button of captionButtons)button.placed=false;
+  if(zoomReturn&&dossier.classList.contains('open'))drawLinkLabels(zoomReturn.bounds,order);
+  for(const button of captionButtons)if(!button.placed&&!button.hidden)button.hidden=true;
   for(const context of [bgctx,nodeCtx])context.restore();
 }
 const snapCam = reducedMotion;
@@ -1152,14 +1187,14 @@ cv.addEventListener('dblclick',e=>{
 cv.addEventListener('wheel',e=>{ e.preventDefault();
   nodeFlight=null;
   if (e.ctrlKey){ // trackpad pinch arrives as ctrl+wheel
-    if(sel<0&&!clusterFocus&&(wheelCluster==null||zoom<1.55)){
+    if(sel<0&&!clusterFocus&&(wheelAnchor<0||zoom<=1.08||hover>=0)){
       let nearest=hover,best=Infinity;
       if(nearest<0)for(let i=0;i<P.length;i++){
         const p=P[i];if(!p.on)continue;
         const distance=(p.x-e.clientX)**2+(p.y-e.clientY)**2;
         if(distance<best){best=distance;nearest=i;}
       }
-      wheelCluster=DATA.nodes[nearest]?.c;
+      wheelAnchor=nearest;
     }
     zoom = Math.min(clusterFocus||zoomReturn?8:3.4, Math.max(.45, zoom * (e.deltaY<0?1.06:.94)));
   } else if (e.metaKey){ // Command + two-finger scroll pans in screen space

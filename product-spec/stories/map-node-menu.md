@@ -46,7 +46,7 @@ filter; Ctrl-click; then repeat by keyboard.
 Click a node to see its open prerequisites and the stories for which it is
 the last unshipped input. Expand indirect dependents for one shortest hard
 path per story. Hover or focus a row to trace the visible path. Click the row
-to open the linked story. Same-group work is labeled separately.
+to inspect its path in place, then choose Open story to navigate. Same-group work is labeled separately.
 
 Double-click a node to zoom beside the dossier. Check the left and right
 sides, including a node that the opening dossier covers. Escape restores
@@ -67,3 +67,17 @@ work-freshness fixture, corrected before its focused pass.
 
 Chrome confirmed that the covered node zooms to the available center, the
 visible route labels render, and focusing and opening a row follows its link.
+
+## Interactive story card · 2026-12-19
+
+Click Inputs to separate shipped and pending prerequisites. Impact groups the
+stories waiting only on this input separately from other dependents. Activity
+orders available evidence by date. Questions link to their existing answer
+forms. Standalone items can show group context or source details. Pick a
+visible caption or row to inspect the connection, then use Back or Escape.
+Keep the camera and original selection while exploring.
+
+Verify that selecting a story softens remote glyphs and zooming increases the
+blur. With an ungrouped map, pinch over a node and check that its hard
+neighbors stay sharp. A named cluster focus takes precedence over the local
+group. Connection labels remain real keyboard-accessible controls.
