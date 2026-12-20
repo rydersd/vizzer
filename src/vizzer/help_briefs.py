@@ -19,7 +19,15 @@ _METADATA_KEY = b"vizzer-help-sources: "
 
 
 def _configured_path(root: Path, cfg: Config, name: str) -> Path:
-    return root / cfg.get(f"help_briefs.{name}")
+    """Return a configured help directory only when it resolves inside root."""
+    try:
+        project = root.resolve()
+        configured = (project / cfg.get(f"help_briefs.{name}")).resolve()
+    except (OSError, TypeError, ValueError) as exc:
+        raise ValueError(f"help_briefs.{name} cannot be resolved inside the project") from exc
+    if not configured.is_relative_to(project):
+        raise ValueError(f"help_briefs.{name} resolves outside the project")
+    return configured
 
 
 def _scan(root: Path, cfg: Config) -> list[Item]:
@@ -160,7 +168,7 @@ def _sources(root: Path, cfg: Config, capability: str, stories: list[Item]) -> d
 
 def write_briefs(root: Path) -> list[Path]:
     """Write one deterministic source brief for every configured shipped capability."""
-    root = Path(root)
+    root = Path(root).resolve()
     cfg = Config.load(root)
     items = _scan(root, cfg)
     output = _configured_path(root, cfg, "output_dir")
@@ -186,19 +194,32 @@ def _metadata_line(sources: dict) -> bytes:
 
 def _with_sources(page: bytes, sources: dict) -> bytes:
     line = _metadata_line(sources)
-    if not page.startswith(b"---\n"):
-        return b"---\n" + line + b"\n---\n" + page
-    close = page.find(b"\n---\n", 4)
-    if close == -1:
-        return b"---\n" + line + b"\n---\n" + page
-    header = page[4:close].splitlines()
+    front_matter = _front_matter(page)
+    if front_matter is None:
+        newline = b"\r\n" if b"\r\n" in page else b"\n"
+        return b"---" + newline + line + newline + b"---" + newline + page
+    header, body, newline = front_matter
+    header = header.splitlines()
     header = [value for value in header if not value.startswith(_METADATA_KEY)]
-    return b"---\n" + b"\n".join([line, *header]) + b"\n---\n" + page[close + 5:]
+    return b"---" + newline + newline.join([line, *header]) + newline + b"---" + newline + body
+
+
+def _front_matter(page: bytes) -> tuple[bytes, bytes, bytes] | None:
+    """Return front-matter header, body, and original newline style when valid."""
+    for newline in (b"\r\n", b"\n"):
+        opening = b"---" + newline
+        if not page.startswith(opening):
+            continue
+        close_marker = newline + b"---" + newline
+        close = page.find(close_marker, len(opening))
+        if close != -1:
+            return page[len(opening):close], page[close + len(close_marker):], newline
+    return None
 
 
 def record_page_sources(root: Path, page: Path, capability: str) -> Path:
     """Atomically replace a page's single provenance entry without changing its body."""
-    root = Path(root)
+    root = Path(root).resolve()
     cfg = Config.load(root)
     grouped = _shipped_by_capability(_scan(root, cfg), cfg)
     if capability not in grouped:
@@ -210,12 +231,11 @@ def record_page_sources(root: Path, page: Path, capability: str) -> Path:
 
 def _recorded_sources(page: Path) -> dict | None:
     data = page.read_bytes()
-    if not data.startswith(b"---\n"):
+    front_matter = _front_matter(data)
+    if front_matter is None:
         return None
-    close = data.find(b"\n---\n", 4)
-    if close == -1:
-        return None
-    for line in data[4:close].splitlines():
+    header, _body, _newline = front_matter
+    for line in header.splitlines():
         if line.startswith(_METADATA_KEY):
             try:
                 value = json.loads(line[len(_METADATA_KEY):].decode("utf-8"))
@@ -230,20 +250,17 @@ def _is_current(recorded: dict, current: dict) -> bool:
         return False
     for key in ("stories", "copy"):
         recorded_values = recorded.get(key)
-        current_values = current[key]
-        if not isinstance(recorded_values, dict):
-            return False
-        if any(current_values.get(name) != digest for name, digest in recorded_values.items()):
+        if not isinstance(recorded_values, dict) or recorded_values != current[key]:
             return False
     return True
 
 
 def stale_pages(root: Path) -> list[Path]:
     """Return configured wiki pages whose recorded help sources are no longer current."""
-    root = Path(root)
+    root = Path(root).resolve()
     cfg = Config.load(root)
-    grouped = _shipped_by_capability(_scan(root, cfg), cfg)
     wiki = _configured_path(root, cfg, "wiki_dir")
+    grouped = _shipped_by_capability(_scan(root, cfg), cfg)
     stale = []
     if not wiki.is_dir():
         return stale

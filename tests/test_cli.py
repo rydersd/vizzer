@@ -274,7 +274,7 @@ next = ["not-configured"]
 ''')
 
     assert main(["refresh", "--root", str(repo)]) == 2
-    output = capsys.readouterr().out
+    output = capsys.readouterr().err
     assert "refresh: configuration error" in output
     assert "wrote" not in output
     assert graph_path.read_text() == previous_graph

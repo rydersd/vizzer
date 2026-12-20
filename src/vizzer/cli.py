@@ -1573,7 +1573,7 @@ def _load_config(root: Path, command: str) -> Config | None:
     try:
         return Config.load(root)
     except (ConfigError, OSError, UnicodeError) as exc:
-        print(f"{command}: configuration error: {exc}")
+        print(f"{command}: configuration error: {exc}", file=sys.stderr)
         return None
 
 
@@ -2907,6 +2907,9 @@ def _copy_confirm(root: Path, story_id: str) -> int:
 def _help_stale(root: Path) -> int:
     from .help_briefs import stale_pages
 
+    root = root.resolve()
+    if _load_config(root, "help stale") is None:
+        return 2
     for path in stale_pages(root):
         print(path.relative_to(root).as_posix())
     return 0

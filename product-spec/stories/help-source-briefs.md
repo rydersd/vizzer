@@ -23,6 +23,10 @@ create faq's / wiki's for the products. as well as tips and tricks."
 
 - `tests/test_help_briefs.py::test_brief_includes_only_shipped_behavior`
 - `tests/test_help_briefs.py::test_source_change_marks_page_stale`
+- `tests/test_help_briefs_review.py::test_crlf_front_matter_is_replaced_not_stacked`
+- `tests/test_help_briefs_review.py::test_page_is_stale_when_shipped_sources_change_membership`
+- `tests/test_help_briefs_review.py::test_output_and_wiki_dirs_must_not_escape_through_symlinks`
+- `tests/test_help_briefs_review.py::test_help_stale_reports_config_errors_with_exit_2`
 
 ## Test contract (proposed)
 
@@ -51,7 +55,8 @@ create faq's / wiki's for the products. as well as tips and tricks."
   brief. Changes outside those recorded sources do not stale it. `stale_pages`
   returns paths sorted relative to the project root. `vizzer help stale
   --root <root>` prints those project-relative paths, one per line, and exits
-  zero when none are stale.
+  zero when none are stale. A shipped Story or owned copy record that joins the
+  capability's brief after the page was recorded also stales it.
 
 ## Approval
 
