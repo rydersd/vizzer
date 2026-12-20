@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime, timezone
 import fcntl
 import json
 import os
@@ -13,11 +13,23 @@ import shlex
 import subprocess
 import tempfile
 
+from .vision import load_vision
+
 
 SCHEMA = 1
 DRIVER = "vizzer-feedback"
 _ENTRY_FIELDS = {"id", "source", "sourceId", "captured", "summary"}
+_DRAFT_FIELDS = {"item", "capability", "verdict", "clause", "spec", "reason",
+                 "summary", "by", "drafted"}
+_VERDICTS = {"fits", "extends", "conflicts", "outside"}
+_SPECS = {"defect", "new"}
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
+# Draft times: UTC to the second, so the newest draft is known after a merge.
+_STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
+# Ledger ids name cache files; the ledger is tracked input, so they stay plain.
+_SOURCE_ID = re.compile(r"[a-z0-9-]+\Z")
+_ITEM_ID = re.compile(r"[A-Za-z0-9]+\Z")
+_WATCHER_NAME = re.compile(r"[A-Za-z0-9._-]{1,64}\Z")
 # gh returns at most this many issues; reaching it means some may be missing.
 ISSUE_LIMIT = 1000
 
@@ -98,6 +110,8 @@ def _validate_entry(entry: object) -> dict:
     if not all(isinstance(entry[field], str) and entry[field]
                for field in required):
         raise ValueError("feedback ledger entry fields must be non-empty strings")
+    if not _SOURCE_ID.fullmatch(entry["source"]) or not _ITEM_ID.fullmatch(entry["sourceId"]):
+        raise ValueError("feedback ledger entry source and sourceId must be plain ids")
     if entry["id"] != f"{entry['source']}:{entry['sourceId']}":
         raise ValueError("feedback ledger entry id does not match its source")
     if not _DATE.fullmatch(entry["captured"]):
@@ -112,8 +126,31 @@ def _validate_entry(entry: object) -> dict:
     return dict(entry)
 
 
+def _validate_draft(draft: object, entry_ids: set[str]) -> dict:
+    if not isinstance(draft, dict) or set(draft) != _DRAFT_FIELDS:
+        raise ValueError("feedback ledger draft has missing or unknown fields")
+    if not all(isinstance(draft[field], str) and draft[field].strip()
+               for field in _DRAFT_FIELDS):
+        raise ValueError("feedback ledger draft fields must be non-empty strings")
+    if draft["item"] not in entry_ids:
+        raise ValueError(f"feedback ledger draft names unknown item {draft['item']!r}")
+    if draft["verdict"] not in _VERDICTS:
+        raise ValueError("feedback ledger draft verdict is invalid")
+    if draft["spec"] not in _SPECS:
+        raise ValueError("feedback ledger draft spec is invalid")
+    if not _STAMP.fullmatch(draft["drafted"]):
+        raise ValueError("feedback ledger draft drafted must be YYYY-MM-DDTHH:MM:SSZ")
+    try:
+        datetime.fromisoformat(draft["drafted"][:-1])
+    except ValueError:
+        raise ValueError("feedback ledger draft drafted must be YYYY-MM-DDTHH:MM:SSZ") from None
+    return dict(draft)
+
+
 def _validate_ledger(value: object) -> dict:
-    if not isinstance(value, dict) or set(value) != {"schema", "entries"}:
+    if not isinstance(value, dict) or set(value) - {"schema", "entries", "drafts"}:
+        raise ValueError("feedback ledger must contain schema, entries, and optional drafts")
+    if not {"schema", "entries"}.issubset(value):
         raise ValueError("feedback ledger must contain schema and entries")
     if value["schema"] != SCHEMA or not isinstance(value["entries"], list):
         raise ValueError("feedback ledger has an unsupported schema")
@@ -121,7 +158,13 @@ def _validate_ledger(value: object) -> dict:
     ids = [entry["id"] for entry in entries]
     if len(ids) != len(set(ids)):
         raise ValueError("feedback ledger has duplicate ids")
-    return {"schema": SCHEMA, "entries": entries}
+    drafts = value.get("drafts", [])
+    if not isinstance(drafts, list):
+        raise ValueError("feedback ledger drafts must be a list")
+    result = {"schema": SCHEMA, "entries": entries}
+    if drafts:
+        result["drafts"] = [_validate_draft(draft, set(ids)) for draft in drafts]
+    return result
 
 
 def read_ledger(cfg, root: Path) -> dict:
@@ -197,6 +240,33 @@ def _write_status(cfg, root: Path, statuses: list[dict]) -> None:
     ).encode("utf-8"))
 
 
+def _cache_payload(cfg, root: Path, source: str, source_id: str) -> dict | None:
+    if not _SOURCE_ID.fullmatch(source) or not _ITEM_ID.fullmatch(source_id):
+        raise ValueError("feedback cache ids must be plain ids")
+    directory = _cache_dir(cfg, root)
+    path = directory / source / f"{source_id}.json"
+    try:
+        path.resolve().relative_to(directory.resolve())
+    except ValueError:
+        raise ValueError("feedback cache reads must stay inside the feedback cache") from None
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_keys)
+    except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _raw_text(cfg, root: Path, entry: dict) -> str:
+    payload = _cache_payload(cfg, root, entry["source"], entry["sourceId"])
+    if payload is None:
+        return ""
+    if "text" in payload:
+        text = payload.get("text")
+        return text if isinstance(text, str) else ""
+    title, body = payload.get("title"), payload.get("body")
+    return f"{title if isinstance(title, str) else ''}\n{body if isinstance(body, str) else ''}"
+
+
 def _default_runner(root: Path, argv: list[str]) -> str:
     try:
         result = subprocess.run(argv, cwd=root, capture_output=True, text=True, timeout=60)
@@ -207,6 +277,23 @@ def _default_runner(root: Path, argv: list[str]) -> str:
     if result.returncode:
         raise RuntimeError((result.stderr or result.stdout).strip())
     return result.stdout
+
+
+def _stamp(today: str | None) -> str:
+    """UTC now to the second; a given day (tests, replays) is that day's midnight."""
+    if today is not None:
+        return f"{_today(today)}T00:00:00Z"
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def latest_drafts(ledger: dict) -> dict[str, dict]:
+    """Newest draft per item by time; on a tie the later record wins."""
+    latest: dict[str, dict] = {}
+    for draft in ledger.get("drafts", []):
+        current = latest.get(draft["item"])
+        if current is None or draft["drafted"] >= current["drafted"]:
+            latest[draft["item"]] = draft
+    return latest
 
 
 def _today(today: str | None) -> str:
@@ -314,6 +401,105 @@ def add_manual(cfg, root: Path, source_id: str, text: str, *, summary: str | Non
     return entry
 
 
+def _normalized(value: str) -> str:
+    # Words only: punctuation and spacing changes do not disguise copied text.
+    return " ".join(re.findall(r"\w+", value.casefold()))
+
+
+def _summary_copied_from_raw(summary: str, raw: str) -> bool:
+    normalized_summary, normalized_raw = _normalized(summary), _normalized(raw)
+    if normalized_summary and normalized_summary in normalized_raw:
+        return True
+    words, raw_words = normalized_summary.split(), normalized_raw.split()
+    if len(words) < 6:
+        return False
+    runs = {tuple(raw_words[index:index + 6]) for index in range(len(raw_words) - 5)}
+    return any(tuple(words[index:index + 6]) in runs for index in range(len(words) - 5))
+
+
+def _capability_ids(graph) -> set[str]:
+    if graph is None:
+        return set()
+    return {group.id for group in graph.groups if group.kind == "capability"}
+
+
+def add_draft(cfg, root: Path, item: str, *, capability: str, verdict: str, clause: str,
+              spec: str, reason: str, summary: str, by: str, today: str | None = None,
+              write: bool = True, graph=None) -> dict:
+    """Append a locally authored, vision-cited feedback proposal to the ledger."""
+    if not _WATCHER_NAME.fullmatch(by):
+        raise ValueError("drafter name must match [A-Za-z0-9._-]{1,64}")
+    if write:
+        with _ledger_lock(cfg, root):
+            return _add_draft(cfg, root, item, capability, verdict, clause, spec,
+                              reason, summary, by, today, True, graph)
+    return _add_draft(cfg, root, item, capability, verdict, clause, spec,
+                      reason, summary, by, today, False, graph)
+
+
+def _add_draft(cfg, root, item, capability, verdict, clause, spec, reason, summary,
+               by, today, write, graph) -> dict:
+    ledger = read_ledger(cfg, root)
+    if item not in {entry["id"] for entry in ledger["entries"]}:
+        raise ValueError(f"unknown feedback item {item!r}")
+    vision, _ = load_vision(cfg, root)
+    if vision is None:
+        raise ValueError("a verdict must cite a vision clause; no vision file is configured")
+    if vision.clause(clause) is None:
+        raise ValueError(f"unknown vision clause {clause!r}")
+    if capability != "none" and graph is None:
+        raise ValueError("no current graph to check the capability against; run "
+                         "refresh, or draft with --capability none")
+    if capability != "none" and capability not in _capability_ids(graph):
+        raise ValueError(f"unknown capability {capability!r}")
+    draft = {
+        "item": item, "capability": capability, "verdict": verdict, "clause": clause,
+        "spec": spec, "reason": reason, "summary": summary, "by": by,
+        "drafted": _stamp(today),
+    }
+    draft = _validate_draft(draft, {entry["id"] for entry in ledger["entries"]})
+    if _summary_copied_from_raw(summary, _raw_text(cfg, root, next(
+            entry for entry in ledger["entries"] if entry["id"] == item))):
+        raise ValueError("draft summary appears copied from raw feedback")
+    if write:
+        ledger.setdefault("drafts", []).append(draft)
+        _write_ledger(cfg, root, ledger)
+    return draft
+
+
+def triage_queue(cfg, root: Path, graph=None) -> dict:
+    """Return only local cache data a watcher needs to draft feedback proposals."""
+    ledger = read_ledger(cfg, root)
+    drafted = {draft["item"] for draft in ledger.get("drafts", [])}
+    vision, _ = load_vision(cfg, root)
+    clauses = [] if vision is None else [
+        clause.id for section in ("pillars", "anti-patterns", "non-goals")
+        for clause in vision.clauses(section)
+    ]
+    return {
+        "untriaged": [
+            {"id": entry["id"], "source": entry["source"], "sourceId": entry["sourceId"],
+             "captured": entry["captured"], "text": _raw_text(cfg, root, entry)}
+            for entry in ledger["entries"] if entry["id"] not in drafted
+        ],
+        "vision": {"path": None if vision is None else vision.path, "clauses": clauses},
+        "capabilities": sorted(_capability_ids(graph)),
+    }
+
+
+def record_watcher_sighting(cfg, root: Path, by: str) -> dict:
+    if not _WATCHER_NAME.fullmatch(by):
+        raise ValueError("watcher name must match [A-Za-z0-9._-]{1,64}")
+    sighting = {"by": by, "seen": datetime.now(timezone.utc).isoformat()}
+    directory = _cache_dir(cfg, root)
+    directory.mkdir(parents=True, exist_ok=True)
+    _ensure_cache_ignored(directory)
+    _atomic_write(directory / "watcher.json", (
+        json.dumps(sighting, sort_keys=True, ensure_ascii=False, indent=2) + "\n"
+    ).encode("utf-8"))
+    return sighting
+
+
 def union_feedback_ledgers(ours: str, theirs: str) -> str:
     """Union two append-only ledgers without silently resolving disagreement."""
     ledgers = []
@@ -330,7 +516,17 @@ def union_feedback_ledgers(ours: str, theirs: str) -> str:
                 raise ValueError(f"feedback id {entry['id']!r} has different content on each side")
             if existing is entry:
                 entries.append(entry)
-    return json.dumps({"schema": SCHEMA, "entries": entries}, sort_keys=True,
+    drafts, seen_drafts = [], set()
+    for ledger in ledgers:
+        for draft in ledger.get("drafts", []):
+            key = json.dumps(draft, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+            if key not in seen_drafts:
+                seen_drafts.add(key)
+                drafts.append(draft)
+    merged = {"schema": SCHEMA, "entries": entries}
+    if drafts:
+        merged["drafts"] = drafts
+    return json.dumps(merged, sort_keys=True,
                       ensure_ascii=False, indent=2) + "\n"
 
 

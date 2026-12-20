@@ -1,6 +1,6 @@
 # Feedback capture
 
-> Status: specced
+> Status: shipped
 > Deps: [product-vision-file](product-vision-file.md)
 > Release: R2
 > Tags: product-loop, feedback, adapters, privacy
@@ -65,12 +65,15 @@ read-only App Store Connect key and has named which apps are live. Triage
 - `tests/test_feedback_capture.py::test_cache_check_treats_path_literally_and_fails_closed`
 - `tests/test_feedback_capture.py::test_symlink_inside_cache_is_refused`
 - `tests/test_feedback_capture.py::test_manual_id_collision_is_retried`
+- `tests/test_feedback_capture.py::test_served_feedback_page_has_paste_box`
 
 ## Validation — 2026-12-20
 
-Nineteen pass. Not yet shipped: the served view has no paste box yet (the
-`POST /api/feedback` endpoint exists and is tested); it lands with the feedback
-page in [Feedback triage drafts](feedback-triage-drafts.md). The first nine were committed failing before the code
+Twenty pass. The paste box is on the served feedback page (`feedback.html`),
+added with [Feedback triage drafts](feedback-triage-drafts.md): it reads the
+manual sources and CSRF token from `GET /api/feedback` and saves through
+`POST /api/feedback`. The test checks the page markup and both routes; the
+in-browser submit is on the owner's test list. The first nine were committed failing before the code
 existed. The last two were added on reading the implementation: a hung `gh`
 escaped as an uncaught timeout, and a corrupt ledger would have stopped
 `refresh` instead of being reported. Sources are `[[feedback_source]]` tables

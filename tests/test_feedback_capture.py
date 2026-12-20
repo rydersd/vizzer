@@ -286,6 +286,30 @@ def test_refresh_survives_a_corrupt_feedback_ledger(tmp_path, make_repo, capsys)
     assert "refresh: feedback capture failed:" in out
 
 
+def test_served_feedback_page_has_paste_box(tmp_path, make_repo):
+    """Review PR #58: the served view carries the paste box, not only the endpoint."""
+    from vizzer.model import Graph
+    from vizzer.render import render_all
+    repo = _repo(tmp_path, make_repo)
+    assert main(["refresh", "--root", str(repo)]) == 0
+    graph = Graph.from_dict(json.loads((repo / "vizzer" / "vizzer-graph.json").read_text()))
+    html = render_all(graph, Config.load(repo), repo, only={"feedback"})["feedback.html"]
+    assert 'id="feedback-paste"' in html and "<textarea" in html
+    assert "/api/feedback" in html and "X-Vizzer-CSRF" in html
+
+    server, thread, host = _serve(repo)
+    try:
+        connection = http.client.HTTPConnection(host)
+        connection.request("GET", "/api/feedback")
+        response = connection.getresponse()
+        data = json.loads(response.read())
+        connection.close()
+    finally:
+        server.shutdown(); server.server_close(); thread.join()
+    assert response.status == 200
+    assert data["sources"] == ["notes"] and data["csrfToken"] == "test-token"
+
+
 def test_cache_dir_with_tracked_files_is_refused(tmp_path, make_repo):
     """Review PR #58: a self-ignore cannot untrack files git already tracks."""
     repo = _repo(tmp_path, make_repo)

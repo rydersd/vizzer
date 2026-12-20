@@ -1,6 +1,6 @@
 # Feedback triage drafts
 
-> Status: specced
+> Status: shipped
 > Deps: [feedback-capture](feedback-capture.md), [product-vision-file](product-vision-file.md)
 > Release: R2
 > Tags: product-loop, feedback, desktop-watcher
@@ -30,6 +30,31 @@ map counts ([Feedback on the map](feedback-map-counts.md)).
 
 ## Named tests
 
-- (planned) `tests/test_feedback_triage.py::test_new_item_untriaged_no_model_call`
-- (planned) `tests/test_feedback_triage.py::test_draft_verdict_marked_proposed_and_cites_clause`
-- (planned) `tests/test_feedback_triage.py::test_page_never_claims_agent_working`
+- `tests/test_feedback_triage.py::test_new_item_untriaged_no_model_call`
+- `tests/test_feedback_triage.py::test_draft_verdict_marked_proposed_and_cites_clause`
+- `tests/test_feedback_triage.py::test_page_never_claims_agent_working`
+- `tests/test_feedback_triage.py::test_draft_summary_is_neutral_not_copied_from_raw`
+- `tests/test_feedback_triage.py::test_drafts_merge_by_union`
+- `tests/test_feedback_triage.py::test_concurrent_drafts_and_adds_all_survive`
+- `tests/test_feedback_triage.py::test_ledger_source_ids_cannot_reach_outside_the_cache`
+- `tests/test_feedback_triage.py::test_copied_summary_check_ignores_punctuation`
+- `tests/test_feedback_triage.py::test_named_capability_needs_a_graph`
+- `tests/test_feedback_triage.py::test_latest_draft_is_by_time_not_merge_order`
+- `tests/test_feedback_triage.py::test_feedback_routes_refuse_a_stale_engine`
+
+## Validation — 2026-12-20
+
+All eleven pass; the first five were committed failing before the code existed,
+the sixth was added on reading it (draft writes did not take the ledger lock).
+The watcher reads `vizzer feedback queue [--by NAME]` (untriaged items with
+their raw text from the local cache, vision clause ids, capability ids, on
+stdout only) and writes `vizzer feedback draft --item --capability --verdict
+--clause --spec --reason --summary --by`. Drafts are appended to the ledger's
+`drafts` list; a summary copied from the raw text is refused. `feedback.html`
+shows each item's latest draft with a **Proposed** badge and says when a
+drafting agent was last seen (a local `watcher.json`), never that one is working.
+The last five come from the PR #59 review (Codex sol): ledger ids are plain
+ids, so a tracked ledger cannot steer cache reads; the copied-summary check
+compares words without punctuation; a named capability needs a current graph;
+each draft carries a UTC `drafted` time and the newest is shown after a merge;
+both feedback routes refuse a stale running engine.
