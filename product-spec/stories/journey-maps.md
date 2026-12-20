@@ -1,0 +1,31 @@
+# Journey maps
+
+> Status: specced
+> Release: R2
+> Tags: product-loop, journeys, constellation
+
+## Intent
+
+Follow an outcome from an input to a usable result. A user can switch between
+the actions they take and the technical work that makes each action possible.
+This view is separate from release readiness gates and changes no story state.
+
+## Acceptance
+
+- Views → Journeys lists ordered workflows authored in `vizzer/journeys.json`.
+  The same link restores the journey, step and perspective in the static or served map.
+- A step shows the desired result and the observable check for it. Every step stays
+  reachable. Show the first gap and let the reader inspect all gaps in order.
+- A technical requirement links to its actual story. Derive coverage from the
+  current project, distinguish unmatched references from unfinished work, and
+  keep explicit verification gaps open even when related stories ship.
+- Distinguish reused work from new requirements. Show the other steps that use
+  a story. Opening it in the dossier preserves journey context.
+- Reject malformed plans with a location. Render project text safely. An absent
+  plan never invents a workflow.
+
+## Named tests
+
+- `tests/test_journeys.py::test_linked_coverage_and_unverified_claims`
+- `tests/test_journeys.py::test_bad_plan_and_absent_plan`
+- `tests/test_journeys.py::test_journey_route_and_task_switch`

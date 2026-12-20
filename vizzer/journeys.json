@@ -1,0 +1,65 @@
+[
+  {
+    "id": "feedback",
+    "title": "Feedback to release",
+    "goal": "Turn a report into a product decision and find what to test in the release.",
+    "steps": [
+      {
+        "id": "collect",
+        "action": "Collect a report",
+        "task": "Capture feedback",
+        "outcome": "Retain the original report and identify where it came from.",
+        "checks": [
+          {
+            "name": "Capture GitHub issues or a manual note",
+            "story": "story:feedback-capture"
+          }
+        ]
+      },
+      {
+        "id": "triage",
+        "action": "Find the affected work",
+        "task": "Match stories",
+        "outcome": "Read the proposed matches and inspect the original evidence before deciding.",
+        "checks": [
+          {
+            "name": "Prepare a triage draft",
+            "story": "story:feedback-triage-drafts"
+          },
+          {
+            "name": "Locate reports on the map",
+            "story": "story:feedback-map-counts"
+          }
+        ]
+      },
+      {
+        "id": "decide",
+        "action": "Record a decision",
+        "task": "Apply the ruling",
+        "outcome": "Keep the owner’s decision distinct from the automatic suggestion.",
+        "checks": [
+          {
+            "name": "Record a ruling and queue proposals",
+            "story": "story:feedback-rulings-proposals"
+          }
+        ]
+      },
+      {
+        "id": "release",
+        "action": "Check the release",
+        "task": "Trace the result",
+        "outcome": "Find what ships, where to test it and which report motivated the change.",
+        "checks": [
+          {
+            "name": "Open the release guide",
+            "story": "story:release-guide"
+          },
+          {
+            "name": "Close the feedback loop",
+            "verify": "Follow one original report to a shipped fix and a passing owner check in the release."
+          }
+        ]
+      }
+    ]
+  }
+]

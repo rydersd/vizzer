@@ -16,6 +16,7 @@ from ..model import Graph, owner_question_fingerprint
 from ..story_sidebar import object_detail_provider
 from ..story_aliases import load_story_aliases
 from .common import priority_items, source_link_prefix
+from .journeys import load_journeys
 from .velocity import velocity_payload, velocity_summary
 
 FRONTEND_DIR = "constellation"
@@ -28,6 +29,8 @@ FRONTEND_RESOURCES = (
     ("__VIZZER_TOKENS_CSS__", "tokens.css"),
     ("__VIZZER_LAYOUT_CSS__", "layout.css"),
     ("__VIZZER_VIEWS_CSS__", "views.css"),
+    ("__VIZZER_JOURNEYS_CSS__", "journeys.css"),
+    ("__VIZZER_JOURNEYS_JS__", "journeys.js"),
     ("__VIZZER_RAIL_PRIORITY_CSS__", "rail_priority.css"),
     ("__VIZZER_NODE_MENU_CSS__", "node_menu.css"),
     ("__VIZZER_BOOT_JS__", "boot.js"),
@@ -999,6 +1002,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
         "engineVersion": __version__,
         "renderId": _current_render_id(),
         "nodes": nodes,
+        "journeys": load_journeys(root, nodes, story_aliases),
         "projectDocuments": [
             item.id for path in cfg.get("render.project_documents", [])
             for item in items
