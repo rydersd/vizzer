@@ -52,6 +52,7 @@ DEFAULT_STATUSES = [
 DEFAULTS = {
     "radar": {"enabled": False},
     "project": {"name": "project", "id": ""},
+    "vision": {"path": ""},
     # Zero preserves portable ephemeral binding; projects may pin a bookmarkable
     # loopback port without teaching every invocation the number.
     "server": {"port": 0},
@@ -362,6 +363,9 @@ class Config:
         activity_path = self.get("activity.path", "")
         if not isinstance(activity_path, str):
             raise ConfigError("activity.path must be a string")
+        vision_path = self.get("vision.path", "")
+        if not isinstance(vision_path, str):
+            raise ConfigError("vision.path must be a string")
         answers_path = self.get("questions.answers_path")
         if not isinstance(answers_path, str) or not answers_path:
             raise ConfigError("questions.answers_path must be a non-empty string")
