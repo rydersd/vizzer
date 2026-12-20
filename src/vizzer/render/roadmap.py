@@ -5,7 +5,7 @@ from pathlib import Path
 
 from ..config import Config
 from ..model import Graph, Item
-from ..release_dates import forecast_anchor, release_forecasts, release_targets
+from ..release_dates import forecast_anchor, release_forecasts, release_targets, target_line
 from .common import item_link, source_link_prefix, status_cell, topo
 
 
@@ -48,13 +48,6 @@ def _section(
     return lines
 
 
-def _target_line(forecast: dict) -> str:
-    detail = (f"Forecast {forecast['forecast']} ({forecast['note']})"
-              if forecast["forecast"] is not None else forecast["note"])
-    line = f"Target {forecast['target']} ({forecast['state']}) · {detail}"
-    return line + (" · past the committed target" if forecast["slips"] else "")
-
-
 def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     prefix = source_link_prefix(cfg, root)
     vocab = graph.vocab.get("statuses", cfg.vocab["statuses"])
@@ -79,12 +72,14 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     for release in releases:
         release_items = [item for item in planned if item.release == release]
         if release_items or release in targets:
-            target_line = (_target_line(forecasts[release]) if anchor is not None and release in targets
-                           else (f"Target {targets[release]['target']} "
-                                 f"({targets[release]['state']}) · no history yet")
-                           if release in targets else None)
+            release_target_line = (target_line(forecasts[release])
+                                   if anchor is not None and release in targets
+                                   else (f"Target {targets[release]['target']} "
+                                         f"({targets[release]['state']}) · no history yet")
+                                   if release in targets else None)
             lines.extend(
-                _section(release, release_items, graph, cfg, group_titles, prefix, target_line)
+                _section(release, release_items, graph, cfg, group_titles, prefix,
+                         release_target_line)
             )
 
     configured = set(releases)

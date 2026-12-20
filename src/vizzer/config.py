@@ -161,6 +161,7 @@ DEFAULTS = {
         # programs declared in [[review_operation]], and nothing else.
         "run_operations": False,
         "staging_dir": "vizzer/reviews/staging",
+        "staged_log": "vizzer/reviews/staged-builds.jsonl",
         "build_branches": [],
     },
     "review_operation": [],
@@ -634,6 +635,14 @@ class Config:
                     raise ConfigError(
                         "review plan, run, evidence, and staging directories must not overlap"
                     )
+        staged_log = self.get("reviews.staged_log")
+        if not isinstance(staged_log, str) or not staged_log.strip():
+            raise ConfigError("reviews.staged_log must be a non-empty string")
+        staged_log_path = Path(staged_log)
+        staging_path = Path(self.get("reviews.staging_dir"))
+        if (staged_log_path.is_absolute() or ".." in staged_log_path.parts
+                or staging_path == staged_log_path or staging_path in staged_log_path.parents):
+            raise ConfigError("reviews.staged_log must stay outside reviews.staging_dir")
         adapters_path = self.get("reviews.adapters_path")
         if not isinstance(adapters_path, str):
             raise ConfigError("reviews.adapters_path must be a string")

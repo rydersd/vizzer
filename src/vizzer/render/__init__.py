@@ -28,6 +28,7 @@ RENDERERS = {
     "agent_ops": "agent_ops",
     "story_comments": "story_comments",
     "story_map": "story_map",
+    "release-guide": "release_guide",
     "vision": "vision",
     "feedback": "feedback",
     "proposal_queue": "proposal_queue",

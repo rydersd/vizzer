@@ -26,6 +26,14 @@ def release_targets(cfg: Config) -> dict[str, dict[str, str]]:
     }
 
 
+def target_line(forecast: dict) -> str:
+    """Format the shared roadmap and release-guide target/forecast line."""
+    detail = (f"Forecast {forecast['forecast']} ({forecast['note']})"
+              if forecast["forecast"] is not None else forecast["note"])
+    line = f"Target {forecast['target']} ({forecast['state']}) · {detail}"
+    return line + (" · past the committed target" if forecast["slips"] else "")
+
+
 def forecast_anchor(graph: Graph, cfg: Config, root: Path) -> date | None:
     """The persisted-evidence clock shared with the velocity renderer."""
     return velocity_summary(graph, cfg, root)["anchor"]
