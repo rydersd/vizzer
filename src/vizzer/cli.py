@@ -1573,7 +1573,7 @@ def _load_config(root: Path, command: str) -> Config | None:
     try:
         return Config.load(root)
     except (ConfigError, OSError, UnicodeError) as exc:
-        print(f"{command}: configuration error: {exc}", file=sys.stderr)
+        print(f"{command}: configuration error: {exc}")
         return None
 
 
@@ -2910,7 +2910,12 @@ def _help_stale(root: Path) -> int:
     root = root.resolve()
     if _load_config(root, "help stale") is None:
         return 2
-    for path in stale_pages(root):
+    try:
+        stale = stale_pages(root)
+    except (ConfigError, ValueError) as exc:
+        print(f"help stale: configuration error: {exc}")
+        return 2
+    for path in stale:
         print(path.relative_to(root).as_posix())
     return 0
 

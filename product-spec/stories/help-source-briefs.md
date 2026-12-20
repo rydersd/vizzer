@@ -27,6 +27,9 @@ create faq's / wiki's for the products. as well as tips and tricks."
 - `tests/test_help_briefs_review.py::test_page_is_stale_when_shipped_sources_change_membership`
 - `tests/test_help_briefs_review.py::test_output_and_wiki_dirs_must_not_escape_through_symlinks`
 - `tests/test_help_briefs_review.py::test_help_stale_reports_config_errors_with_exit_2`
+- `tests/test_help_briefs_review.py::test_empty_front_matter_is_replaced_not_stacked`
+- `tests/test_help_briefs_review.py::test_help_stale_reports_symlinked_wiki_escape_with_exit_2`
+- `tests/test_help_briefs_review.py::test_symlink_loop_in_help_dir_is_refused_not_crashed`
 
 ## Test contract (proposed)
 

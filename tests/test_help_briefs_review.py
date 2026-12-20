@@ -114,8 +114,61 @@ def test_help_stale_reports_config_errors_with_exit_2(tmp_path, make_repo, capsy
     from vizzer.cli import main
 
     assert main(["help", "stale", "--root", str(repo)]) == 2
-    captured = capsys.readouterr()
-    assert captured.out == ""
-    assert captured.err.splitlines() == [
+    assert capsys.readouterr().out.splitlines() == [
         "help stale: configuration error: help_briefs.output_dir must stay inside the project",
     ]
+
+
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
+def test_empty_front_matter_is_replaced_not_stacked(tmp_path, make_repo, newline):
+    """An empty front-matter block gains the provenance line instead of a second block."""
+    repo, _shipped, _catalog = _brief_repo(tmp_path, make_repo)
+    from vizzer.help_briefs import record_page_sources
+
+    page = repo / WIKI / "drawing.md"
+    page.parent.mkdir()
+    body = b"# Drawing help" + newline
+    page.write_bytes(b"---" + newline + b"---" + newline + body)
+
+    record_page_sources(repo, page, "capability:drawing")
+
+    recorded = page.read_bytes()
+    assert recorded.count(b"---" + newline) == 2
+    assert recorded.count(b"vizzer-help-sources: ") == 1
+    assert recorded.endswith(body)
+
+
+def test_help_stale_reports_symlinked_wiki_escape_with_exit_2(tmp_path, make_repo, capsys):
+    """A wiki_dir that escapes through a symlink is a config error, not a traceback."""
+    repo, _shipped, _catalog = _brief_repo(tmp_path, make_repo)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    config = repo / "vizzer" / "vizzer.toml"
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + '\n[help_briefs]\noutput_dir = "vizzer/help-briefs"\nwiki_dir = "wiki-link"\n',
+        encoding="utf-8",
+    )
+    (repo / "wiki-link").symlink_to(outside, target_is_directory=True)
+
+    from vizzer.cli import main
+
+    assert main(["help", "stale", "--root", str(repo)]) == 2
+    output = capsys.readouterr().out
+    assert output.startswith("help stale: configuration error: help_briefs.wiki_dir")
+
+
+def test_symlink_loop_in_help_dir_is_refused_not_crashed(tmp_path, make_repo):
+    """A self-referential help directory is never a RuntimeError (Python 3.9-3.12)."""
+    repo, _shipped, _catalog = _brief_repo(tmp_path, make_repo)
+    config = repo / "vizzer" / "vizzer.toml"
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + '\n[help_briefs]\noutput_dir = "loop/briefs"\nwiki_dir = "wiki"\n',
+        encoding="utf-8",
+    )
+    (repo / "loop").symlink_to(repo / "loop")
+    from vizzer.help_briefs import write_briefs
+
+    with pytest.raises((ValueError, OSError)):
+        write_briefs(repo)

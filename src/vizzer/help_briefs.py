@@ -23,7 +23,7 @@ def _configured_path(root: Path, cfg: Config, name: str) -> Path:
     try:
         project = root.resolve()
         configured = (project / cfg.get(f"help_briefs.{name}")).resolve()
-    except (OSError, TypeError, ValueError) as exc:
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
         raise ValueError(f"help_briefs.{name} cannot be resolved inside the project") from exc
     if not configured.is_relative_to(project):
         raise ValueError(f"help_briefs.{name} resolves outside the project")
@@ -211,7 +211,7 @@ def _front_matter(page: bytes) -> tuple[bytes, bytes, bytes] | None:
         if not page.startswith(opening):
             continue
         close_marker = newline + b"---" + newline
-        close = page.find(close_marker, len(opening))
+        close = page.find(close_marker, len(opening) - len(newline))
         if close != -1:
             return page[len(opening):close], page[close + len(close_marker):], newline
     return None
