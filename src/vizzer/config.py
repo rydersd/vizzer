@@ -639,10 +639,14 @@ class Config:
         if not isinstance(staged_log, str) or not staged_log.strip():
             raise ConfigError("reviews.staged_log must be a non-empty string")
         staged_log_path = Path(staged_log)
-        staging_path = Path(self.get("reviews.staging_dir"))
-        if (staged_log_path.is_absolute() or ".." in staged_log_path.parts
-                or staging_path == staged_log_path or staging_path in staged_log_path.parents):
-            raise ConfigError("reviews.staged_log must stay outside reviews.staging_dir")
+        if staged_log_path.is_absolute() or ".." in staged_log_path.parts:
+            raise ConfigError("reviews.staged_log must stay inside the project")
+        # prune empties staging, and plan/run/evidence files are read as JSON:
+        # an appended log line in any of them loses or corrupts data.
+        if any(folder == staged_log_path or folder in staged_log_path.parents
+               for folder in review_paths):
+            raise ConfigError("reviews.staged_log must stay outside the review plan, run, "
+                              "evidence and staging directories")
         adapters_path = self.get("reviews.adapters_path")
         if not isinstance(adapters_path, str):
             raise ConfigError("reviews.adapters_path must be a string")

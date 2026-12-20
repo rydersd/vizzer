@@ -36,7 +36,19 @@ def record_staged(cfg: Config, root: Path, record: dict) -> None:
     if fcntl is None:
         raise OSError("staged build records need a POSIX file lock")
     path = _staged_log_path(cfg, root)
+    project = Path(root).resolve()
+    # Never follow a link out of the project: check every existing folder on
+    # the way down before creating any, then confirm where it landed.
+    folder = Path(root)
+    for part in Path(str(cfg.get("reviews.staged_log"))).parts[:-1]:
+        folder = folder / part
+        if folder.is_symlink():
+            raise OSError(f"staged build log folder {folder} may not be a symlink")
     path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        path.parent.resolve().relative_to(project)
+    except ValueError as exc:
+        raise OSError("staged build log must stay inside the project") from exc
     if path.is_symlink():
         raise OSError("staged build log may not be a symlink")
     lock_path = path.with_name(".staged-builds.lock")
@@ -52,8 +64,12 @@ def record_staged(cfg: Config, root: Path, record: dict) -> None:
         try:
             if not stat.S_ISREG(os.fstat(log_fd).st_mode):
                 raise OSError("staged build log must be a regular file")
-            line = json.dumps(record, sort_keys=True, ensure_ascii=False) + "\n"
-            os.write(log_fd, line.encode("utf-8"))
+            data = (json.dumps(record, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
+            while data:
+                written = os.write(log_fd, data)
+                if written <= 0:
+                    raise OSError("staged build log write made no progress")
+                data = data[written:]
         finally:
             os.close(log_fd)
     finally:
@@ -62,8 +78,13 @@ def record_staged(cfg: Config, root: Path, record: dict) -> None:
         os.close(lock_fd)
 
 
-def staged_builds(cfg: Config, root: Path) -> dict[str, dict]:
-    """Return the newest well-formed staging event for each Story."""
+def staged_builds(cfg: Config, root: Path, release: str | None = None) -> dict[str, dict]:
+    """Return the newest well-formed staging event for each Story.
+
+    With ``release``, only events staged for that release (or whose release was
+    unknown at launch) count. The log is append-only, so among events with the
+    same stamp the later line is the newer one.
+    """
     path = _staged_log_path(cfg, root)
     if not path.is_file() or path.is_symlink():
         return {}
@@ -80,9 +101,10 @@ def staged_builds(cfg: Config, root: Path) -> dict[str, dict]:
         if (not isinstance(record, dict)
                 or not all(isinstance(record.get(field), str) for field in _REQUIRED_RECORD_FIELDS)):
             continue
+        if release is not None and record.get("release") not in (None, release):
+            continue
         previous = latest.get(record["story"])
-        if previous is None or (record["stagedAt"], record["launchId"]) > (
-                previous["stagedAt"], previous["launchId"]):
+        if previous is None or record["stagedAt"] >= previous["stagedAt"]:
             latest[record["story"]] = record
     return latest
 
@@ -122,16 +144,17 @@ def staged_record_for_launch(root: Path, row: dict, record: dict, build: dict | 
     return event
 
 
-def _review_checks(cfg: Config, root: Path, story_id: str) -> list[str]:
+def _review_checks(cfg: Config, root: Path) -> dict[str, list[str]]:
+    """Definition-of-Done lines per Story, loading each review plan once."""
     if not cfg.get("reviews.enabled", False):
-        return []
+        return {}
     try:
         paths = review_paths(cfg, root)
         candidates = _plan_candidates(paths)
         registry = load_adapter_registry(cfg, root)
     except (OSError, ValueError, ReviewServiceError):
-        return []
-    checks: list[str] = []
+        return {}
+    checks: dict[str, list[str]] = {}
     for candidate in candidates:
         try:
             plan = _load_plan_file(candidate, registry, root)
@@ -139,8 +162,8 @@ def _review_checks(cfg: Config, root: Path, story_id: str) -> list[str]:
             continue
         for row in plan.get("rows", []):
             if (isinstance(row, dict) and isinstance(row.get("source"), dict)
-                    and row["source"].get("itemId") == story_id):
-                checks.extend(value for value in row.get("definitionOfDone", [])
+                    and isinstance(row["source"].get("itemId"), str)):
+                checks.setdefault(row["source"]["itemId"], []).extend(value for value in row.get("definitionOfDone", [])
                               if isinstance(value, str))
     return checks
 
@@ -162,20 +185,20 @@ def _acceptance_checks(item: Item, root: Path) -> list[str]:
             if line.startswith(("- ", "* ")) and line[2:].strip()]
 
 
-def _checks(item: Item, cfg: Config, root: Path) -> list[str]:
+def _checks(item: Item, root: Path, review_checks: dict[str, list[str]]) -> list[str]:
     result: list[str] = []
-    for value in _acceptance_checks(item, root) + _review_checks(cfg, root, item.id):
+    for value in _acceptance_checks(item, root) + review_checks.get(item.id, []):
         if value not in result:
             result.append(value)
     return result
 
 
 def _item_data(item: Item, graph: Graph, cfg: Config, root: Path,
-               staged: dict[str, dict]) -> dict:
+               staged: dict[str, dict], review_checks: dict[str, list[str]]) -> dict:
     record = staged.get(item.id)
     result = {"id": item.id, "title": item.title, "status": item.status,
               "testable": record is not None, "build": None, "where": "",
-              "check": _checks(item, cfg, root), "waitsOn": "", "reviewLink": ""}
+              "check": _checks(item, root, review_checks), "waitsOn": "", "reviewLink": ""}
     if record is not None:
         build = record.get("build")
         build_id = build.get("id") if isinstance(build, dict) and isinstance(build.get("id"), str) else None
@@ -212,12 +235,13 @@ def _target(graph: Graph, cfg: Config, root: Path, release_id: str) -> str | Non
 def build_release_guide(graph: Graph, cfg: Config, root: Path) -> dict:
     """Build deterministic renderer-neutral data for the owner release guide."""
     groups = {group.id: group for group in graph.groups}
-    staged = staged_builds(cfg, root)
+    review_checks = _review_checks(cfg, root)
     stories = _stories(graph)
     declared_stages = cfg.stages()
     releases = []
     for release_id in cfg.get("render.releases", []):
         release_stories = [item for item in stories if item.release == release_id]
+        staged = staged_builds(cfg, root, release_id)
         stage_buckets: list[tuple[dict | None, list[Item]]] = []
         if declared_stages:
             for stage in declared_stages:
@@ -242,7 +266,7 @@ def build_release_guide(graph: Graph, cfg: Config, root: Path) -> dict:
                 shipped = sum(item.status in cfg.done_statuses() for item in items)
                 capabilities.append({"id": capability_id, "title": title,
                                      "status": f"{shipped} of {len(items)} shipped",
-                                     "items": [_item_data(item, graph, cfg, root, staged)
+                                     "items": [_item_data(item, graph, cfg, root, staged, review_checks)
                                                for item in items]})
             if capabilities:
                 grouped.append({"stage": stage, "capabilities": capabilities})

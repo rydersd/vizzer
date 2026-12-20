@@ -167,3 +167,59 @@ def test_item_links_to_review_launch_action(tmp_path, make_repo):
     assert 'href="constellation.html#reviews?plan=ink-review&amp;row=ink-row"' in html
     assert "Testable now" in html and "b-42" in html
     assert "<script" not in html
+
+
+# ---- review of PR #63 ----
+
+def test_staged_log_never_writes_through_a_symlinked_parent(tmp_path, make_repo):
+    repo = _repo(tmp_path, make_repo)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (repo / "escape").symlink_to(outside)
+    toml = repo / "vizzer" / "vizzer.toml"
+    toml.write_text(toml.read_text() + '\n[reviews]\nstaged_log = "escape/log.jsonl"\n')
+    with pytest.raises(OSError):
+        _stage(repo)
+    assert not (outside / "log.jsonl").exists()
+
+
+@pytest.mark.parametrize("folder", ["plans", "runs", "evidence"])
+def test_staged_log_may_not_overlap_review_storage(tmp_path, make_repo, folder):
+    repo = _repo(tmp_path, make_repo)
+    toml = repo / "vizzer" / "vizzer.toml"
+    toml.write_text(toml.read_text()
+                    + f'\n[reviews]\nstaged_log = "vizzer/reviews/{folder}/staged.jsonl"\n')
+    with pytest.raises(ConfigError, match="staged_log"):
+        Config.load(repo)
+
+
+def test_a_short_write_is_completed(tmp_path, make_repo, monkeypatch):
+    import os
+    repo = _repo(tmp_path, make_repo)
+    real_write = os.write
+    monkeypatch.setattr(os, "write", lambda fd, data: real_write(fd, data[:5]))
+    _stage(repo)
+    monkeypatch.setattr(os, "write", real_write)
+    assert staged_builds(Config.load(repo), repo)["story:ink-pass"]["rowId"] == "ink-row"
+
+
+def test_a_build_staged_for_another_release_does_not_count(tmp_path, make_repo):
+    repo = _repo(tmp_path, make_repo)
+    record_staged(Config.load(repo), repo, {
+        "story": "story:ink-pass", "release": "R0", "planId": "ink-review",
+        "rowId": "ink-row", "launchId": "ink-review--ink-row--20261220T100000Z-0a1b2c3d",
+        "stagedAt": "2026-12-20T10:00:00Z", "build": {"id": "old", "branch": "main"},
+    })
+    guide, _ = _guide(repo)
+    assert _items(guide)["story:ink-pass"]["testable"] is False
+
+
+def test_the_later_of_two_same_second_launches_wins(tmp_path, make_repo):
+    repo = _repo(tmp_path, make_repo)
+    for suffix, build in (("ffffffff", "first"), ("00000000", "second")):
+        record_staged(Config.load(repo), repo, {
+            "story": "story:ink-pass", "release": "R1", "planId": "ink-review",
+            "rowId": "ink-row", "launchId": f"ink-review--ink-row--20261220T100000Z-{suffix}",
+            "stagedAt": "2026-12-20T10:00:00Z", "build": {"id": build, "branch": "main"},
+        })
+    assert staged_builds(Config.load(repo), repo)["story:ink-pass"]["build"]["id"] == "second"

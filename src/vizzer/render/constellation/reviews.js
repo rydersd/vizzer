@@ -47,7 +47,7 @@ async function openForReview(button){
     const body=await response.json();
     if(!response.ok)throw new Error(body.error||'the app did not open');
     output.className='saved';
-    output.textContent=`${body.state==='open'?'Opened':'Sent to the app'}${body.copy?`${body.state==='open'?' a copy':''}: ${body.copy}`:''}${body.build?` · build ${body.build.id} from ${body.build.branch}${body.build.reason?` (${body.build.reason})`:''}`:''}`;
+    output.textContent=`${body.state==='open'?'Opened':'Sent to the app'}${body.copy?`${body.state==='open'?' a copy':''}: ${body.copy}`:''}${body.build?` · build ${body.build.id} from ${body.build.branch}${body.build.reason?` (${body.build.reason})`:''}`:''}${body.stagedRecord?` · the release guide was not updated (${body.stagedRecord})`:''}`;
   }catch(error){output.textContent=`Not opened: ${error.message||String(error)}`;}
   finally{button.disabled=false;}
 }
@@ -56,7 +56,7 @@ function reviewRow(plan,row){
   const ownerCurrent=owner&&(!agent||owner.revision>agent.revision);
   const summary=ownerCurrent?'owner '+owner.verdict:agent?'awaiting owner · agent '+agent.verdict:'awaiting agent';
   const summaryVerdict=ownerCurrent?owner.verdict:agent?.verdict||'pending';
-  return `<details id="review-${esc(plan.id)}-${esc(row.id)}" class="reviewrow" open><summary><span><b>${esc(row.title)}</b><small>${esc(row.source.itemId)} · ${row.runCount} recorded run${row.runCount===1?'':'s'}</small></span><span class="reviewverdict ${esc(summaryVerdict)}">${esc(summary)}</span></summary>
+  return `<details class="reviewrow" data-review-plan="${esc(plan.id)}" data-review-row="${esc(row.id)}" open><summary><span><b>${esc(row.title)}</b><small>${esc(row.source.itemId)} · ${row.runCount} recorded run${row.runCount===1?'':'s'}</small></span><span class="reviewverdict ${esc(summaryVerdict)}">${esc(summary)}</span></summary>
     ${row.description?`<p>${esc(row.description)}</p>`:''}${row.setup?`<p><b>Setup ·</b> ${esc(row.setup)}</p>`:''}
     <section class="reviewdod"><h4>Definition of Done</h4><ul>${row.definitionOfDone.map(value=>`<li>${esc(value)}</li>`).join('')}</ul></section>
     <section class="reviewinstructions"><h4>Repeatable steps</h4><ol>${row.steps.map(step=>`<li><b>${esc(step.instruction)}</b><small>Expected · ${esc(step.expected)}</small><em>${esc(step.mode)}</em>${reviewLaunch(plan,row,step)}</li>`).join('')}</ol></section>
@@ -92,7 +92,9 @@ function reviewVerdict(outcomes){
 function bindReviewView(){
   const requestedPlan=requestedViewParams().get('plan'),requestedRow=requestedViewParams().get('row');
   if(requestedPlan&&requestedRow){
-    const requested=document.getElementById(`review-${requestedPlan}-${requestedRow}`);
+    // Compare the data values, never build a selector or id from the URL.
+    const requested=[...viewPanel.querySelectorAll('details.reviewrow')].find(row=>
+      row.dataset.reviewPlan===requestedPlan&&row.dataset.reviewRow===requestedRow);
     if(requested){requested.open=true;requested.scrollIntoView({block:'center'});}
   }
   viewPanel.querySelectorAll('[data-launch-step]').forEach(button=>button.onclick=()=>openForReview(button));
