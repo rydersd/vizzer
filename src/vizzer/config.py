@@ -130,6 +130,7 @@ DEFAULTS = {
     "feedback": {
         "ledger_path": "vizzer/feedback-ledger.json",
         "cache_dir": "vizzer/.feedback-cache",
+        "theme_ledger_path": "vizzer/feedback-themes.json",
     },
     # One explicit `autosync` run merges remote/branch into this checkout, and
     # only while it sits on checkout_branch. The host schedules the runs.
@@ -439,12 +440,29 @@ class Config:
             raise ConfigError("questions.age_budget_hours must be a positive integer")
         if not isinstance(self.get("questions.age_budget_hard_fail"), bool):
             raise ConfigError("questions.age_budget_hard_fail must be true or false")
-        for field in ("ledger_path", "cache_dir"):
+        for field in ("ledger_path", "cache_dir", "theme_ledger_path"):
             value = self.get(f"feedback.{field}")
             relative = Path(value) if isinstance(value, str) else None
             if (not isinstance(value, str) or not value.strip() or relative.is_absolute()
                     or ".." in relative.parts):
                 raise ConfigError(f"feedback.{field} must stay inside the project")
+        app_store_connect = self.get("feedback.app_store_connect")
+        if app_store_connect is not None:
+            expected = {"app_id", "issuer_id", "key_id", "key_path", "sources"}
+            if not isinstance(app_store_connect, dict) or set(app_store_connect) != expected:
+                raise ConfigError("feedback.app_store_connect has missing or unknown keys")
+            for field in ("app_id", "issuer_id", "key_id", "key_path"):
+                if (not isinstance(app_store_connect[field], str)
+                        or not app_store_connect[field].strip()):
+                    raise ConfigError(f"feedback.app_store_connect.{field} must be a non-empty string")
+            key_path = Path(app_store_connect["key_path"])
+            if not key_path.is_absolute():
+                raise ConfigError("feedback.app_store_connect.key_path must be absolute")
+            asc_sources = app_store_connect["sources"]
+            if (not isinstance(asc_sources, list) or not asc_sources
+                    or set(asc_sources) - {"testflight", "reviews"}
+                    or len(set(asc_sources)) != len(asc_sources)):
+                raise ConfigError("feedback.app_store_connect.sources must contain testflight and/or reviews")
         seen_feedback_sources: set[str] = set()
         for index, source in enumerate(self.data.get("feedback_source", []), 1):
             if not isinstance(source, dict):

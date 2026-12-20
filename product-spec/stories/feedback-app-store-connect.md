@@ -29,19 +29,28 @@ projects that need it. part of the config."
 
 ## Named tests
 
-- (planned) `tests/test_feedback_asc.py::test_unconfigured_source_is_not_zero`
-- (planned) `tests/test_feedback_asc.py::test_key_inside_project_is_refused`
-- (planned) `tests/test_feedback_asc.py::test_private_text_stays_in_cache`
-- (planned) `tests/test_feedback_asc.py::test_manual_import_matches_api_shape`
-- (planned) `tests/test_feedback_asc.py::test_confirmed_themes_match_new_items`
+- `tests/test_feedback_asc.py::test_unconfigured_source_is_not_zero`
+- `tests/test_feedback_asc.py::test_key_inside_project_is_refused`
+- `tests/test_feedback_asc.py::test_private_text_stays_in_cache`
+- `tests/test_feedback_asc.py::test_manual_import_matches_api_shape`
+- `tests/test_feedback_asc.py::test_confirmed_themes_match_new_items`
+- `tests/test_feedback_asc.py::test_api_token_is_signed_without_reading_the_key_into_vizzer`
+- `tests/test_feedback_asc.py::test_owner_can_merge_a_proposed_theme_into_a_confirmed_one`
 
 ## Approval
 
 - 2026-12-20: promoted to specced by Ryder ("promote all 6", answering question:docs-and-react-drafts).
 
-## Test contract (proposed)
+## Test contract
 
 - `[feedback.app_store_connect]` has `app_id`, `issuer_id`, `key_id`, an absolute external `key_path`, and `sources` containing `testflight` and/or `reviews`.
 - `capture(cfg, root, *, runner=None, app_store_fetcher=None, today=None)` accepts an injected `app_store_fetcher(endpoint) -> API-shaped dict`; it reports unconfigured App Store sources with `state = "not configured"` and `captured = None`.
 - App Store items use ledger sources `app-store-testflight` and `app-store-reviews`; `import_app_store_export(cfg, root, *, documents, today=None)` accepts the same endpoint-to-document shape without App Store configuration and returns the normalized new ledger entries.
 - `add_theme_proposal(cfg, root, *, item, capability, label, by, today=None)`, `confirm_theme(cfg, root, *, proposal_id, by, today=None)`, and `match_confirmed_themes(cfg, root, *, item, capability, candidates)` record owner-confirmed themes and return matching `{id, label, state}` rows without raw feedback text.
+
+## Validation
+
+The seven named tests are committed RED before implementation. They cover
+unconfigured source state, key placement, private-cache boundaries, export/API
+normalization, confirmed-theme matching, ES256 token shape, and theme alias
+merging. Status remains `specced` pending review.
