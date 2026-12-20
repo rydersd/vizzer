@@ -67,6 +67,39 @@
         "product-spec/stories/react-view-platform.md:1"
       ],
       "raisedAt": "2026-12-20T23:40:00Z"
+    },
+    {
+      "id": "question:react-migration-split",
+      "storyId": "story:react-view-migration",
+      "owner": "Ryder",
+      "prompt": "React view migration: the platform has shipped, so the Story's split needs your ruling. About 20 views move, simplest first, constellation last. How should they be tracked?",
+      "options": [
+        {
+          "id": "one-story-one-pr-per-view",
+          "label": "Keep one Story; one PR per view",
+          "tradeoff": "Least paperwork. The Story carries a per-view checklist and flips to shipped only when the constellation lands, so progress shows in the checklist, not in statuses."
+        },
+        {
+          "id": "story-per-view",
+          "label": "One Story per view",
+          "tradeoff": "Each view ships and shows on the board on its own, with its own named tests; about 20 new Stories for you to approve first."
+        },
+        {
+          "id": "tiers",
+          "label": "Three Stories by tier (simple tables, interactive views, constellation)",
+          "tradeoff": "A middle ground: three approvals, visible progress per tier, and the constellation's 60 ms perf gate isolated in its own Story."
+        }
+      ],
+      "recommendation": {
+        "optionId": "tiers",
+        "rationale": "Per-view Stories are mostly ceremony for small table views, but the constellation's perf gate deserves its own Story. Default if no answer: tiers; I draft the three Stories as proposals for your approval and start no migration until you approve them."
+      },
+      "falsifier": "If the simple views turn out to differ a lot in behaviour tests, per-view Stories would track them better.",
+      "evidence": [
+        "product-spec/stories/react-view-migration.md:22",
+        "src/vizzer/render/"
+      ],
+      "raisedAt": "2026-12-20T23:50:00Z"
     }
   ]
 }

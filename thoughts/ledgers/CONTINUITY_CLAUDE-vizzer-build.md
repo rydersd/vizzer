@@ -1,10 +1,16 @@
 # Continuity — vizzer build
 
 ## Goal
-Ship vizzer v0.1.0: public, stdlib-only tool that normalizes a project's work-tracking
-sources into a checked-in graph + 7 regenerable views, installing itself into target
-projects with CLAUDE.md/AGENTS.md registration. Done = all 15 plan tasks green,
-cross-vendor review passed, repo ready for public GitHub push.
+(Reset 2026-12-20; the v0.1.0 goal below shipped long ago.) Ship the specced product-loop
+queue with parallel lanes, each via BPAM, each Story flipped to shipped only on named-test
+evidence:
+1. journey-readiness-gates (part 1 readiness/marks/threads; part 2 ordered stage layout)
+2. react-view-platform (React 19 + Base UI + shadcn + Tailwind + TanStack, prebuilt bundles)
+3. feedback-app-store-connect (optional ASC config, private cache, themes)
+4. interface-copy-inventory (python adapter now; TanStack table after platform)
+5. help-source-briefs (after 3 and 4), product-wiki (after briefs + platform)
+6. react-view-migration (one view at a time, constellation last)
+Done = all of the above shipped with green CI, served vizzer updated, worktrees cleaned.
 
 ## Constraints
 - Spec: docs/superpowers/specs/2026-08-06-vizzer-portable-spec-views-design.md (approved)
@@ -42,3 +48,18 @@ cross-vendor review passed, repo ready for public GitHub push.
 - 33 tests green pre-T14; plan checkboxes NOT ticked in plan file (state tracked here + git log)
 - Codex lane pattern note: 3 lanes (T8/T10/T13) reported "killed" AFTER completing —
   always verify artifacts, not exit codes. T14 attempt 1 was a true empty death.
+
+## 2026-12-20 parallel lanes
+- [x] friction-patterns (PR #67) merged; docs/React/journey Stories promoted (PR #69)
+- [x] journey-readiness-gates part 1 merged (PR #70, 24036ba)
+- [x] journey-readiness-gates SHIPPED: part 2 PR #72 (6661909), status PR #74; 7 named tests pass on main
+- [x] interface-copy-inventory python half merged PR #71 (a3fa227); story stays specced until the copy table lands
+- [x] feedback-app-store-connect SHIPPED: PR #73 (35e2b6c), status PR #76; 13 named tests pass on main. Live ASC path for crash submissions unverified until a real capture
+- [x] react-view-platform SHIPPED: PR #75 (0f5194f), status PR #77 (d019988); 3 named selectors pass on main
+- [→] interface-copy-inventory: copy table PR #79 merged (454d5c1); all named selectors pass on main (py 17+1 skip, bundles 1, vitest 3); status PR #80 awaiting CI
+- [→] help-source-briefs PR #78: round-2 sol review fixed 3/4 test-first (f62b98d); reverted CLI-wide stderr move (broke test_cluster_level). Review cap reached. Awaiting CI
+- Deferred finding (no findings log in repo yet; noted on PR #78): help_briefs symlink-swap race between containment check and _atomic_write
+- [ ] Wave 3: product-wiki, react-view-migration
+- Open flake: dossier smoke test failed once under load; passes alone with and without the layout diff
+- Follow-up candidate: golden embeds a source-derived hash, so every src change drifts it (papercut 7c24b946)
+- Lane rule: Claude writes RED tests and verifies; Codex implements in its own worktree; T1/T2 review per tier.
