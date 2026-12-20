@@ -24,6 +24,11 @@ _DRAFT_FIELDS = {"item", "capability", "verdict", "clause", "spec", "reason",
 _VERDICTS = {"fits", "extends", "conflicts", "outside"}
 _SPECS = {"defect", "new"}
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
+# Draft times: UTC to the second, so the newest draft is known after a merge.
+_STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
+# Ledger ids name cache files; the ledger is tracked input, so they stay plain.
+_SOURCE_ID = re.compile(r"[a-z0-9-]+\Z")
+_ITEM_ID = re.compile(r"[A-Za-z0-9]+\Z")
 _WATCHER_NAME = re.compile(r"[A-Za-z0-9._-]{1,64}\Z")
 # gh returns at most this many issues; reaching it means some may be missing.
 ISSUE_LIMIT = 1000
@@ -105,6 +110,8 @@ def _validate_entry(entry: object) -> dict:
     if not all(isinstance(entry[field], str) and entry[field]
                for field in required):
         raise ValueError("feedback ledger entry fields must be non-empty strings")
+    if not _SOURCE_ID.fullmatch(entry["source"]) or not _ITEM_ID.fullmatch(entry["sourceId"]):
+        raise ValueError("feedback ledger entry source and sourceId must be plain ids")
     if entry["id"] != f"{entry['source']}:{entry['sourceId']}":
         raise ValueError("feedback ledger entry id does not match its source")
     if not _DATE.fullmatch(entry["captured"]):
@@ -131,12 +138,12 @@ def _validate_draft(draft: object, entry_ids: set[str]) -> dict:
         raise ValueError("feedback ledger draft verdict is invalid")
     if draft["spec"] not in _SPECS:
         raise ValueError("feedback ledger draft spec is invalid")
-    if not _DATE.fullmatch(draft["drafted"]):
-        raise ValueError("feedback ledger draft drafted must be YYYY-MM-DD")
+    if not _STAMP.fullmatch(draft["drafted"]):
+        raise ValueError("feedback ledger draft drafted must be YYYY-MM-DDTHH:MM:SSZ")
     try:
-        date.fromisoformat(draft["drafted"])
+        datetime.fromisoformat(draft["drafted"][:-1])
     except ValueError:
-        raise ValueError("feedback ledger draft drafted must be YYYY-MM-DD") from None
+        raise ValueError("feedback ledger draft drafted must be YYYY-MM-DDTHH:MM:SSZ") from None
     return dict(draft)
 
 
@@ -234,7 +241,14 @@ def _write_status(cfg, root: Path, statuses: list[dict]) -> None:
 
 
 def _cache_payload(cfg, root: Path, source: str, source_id: str) -> dict | None:
-    path = _cache_dir(cfg, root) / source / f"{source_id}.json"
+    if not _SOURCE_ID.fullmatch(source) or not _ITEM_ID.fullmatch(source_id):
+        raise ValueError("feedback cache ids must be plain ids")
+    directory = _cache_dir(cfg, root)
+    path = directory / source / f"{source_id}.json"
+    try:
+        path.resolve().relative_to(directory.resolve())
+    except ValueError:
+        raise ValueError("feedback cache reads must stay inside the feedback cache") from None
     try:
         value = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_keys)
     except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
@@ -263,6 +277,23 @@ def _default_runner(root: Path, argv: list[str]) -> str:
     if result.returncode:
         raise RuntimeError((result.stderr or result.stdout).strip())
     return result.stdout
+
+
+def _stamp(today: str | None) -> str:
+    """UTC now to the second; a given day (tests, replays) is that day's midnight."""
+    if today is not None:
+        return f"{_today(today)}T00:00:00Z"
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def latest_drafts(ledger: dict) -> dict[str, dict]:
+    """Newest draft per item by time; on a tie the later record wins."""
+    latest: dict[str, dict] = {}
+    for draft in ledger.get("drafts", []):
+        current = latest.get(draft["item"])
+        if current is None or draft["drafted"] >= current["drafted"]:
+            latest[draft["item"]] = draft
+    return latest
 
 
 def _today(today: str | None) -> str:
@@ -371,7 +402,8 @@ def add_manual(cfg, root: Path, source_id: str, text: str, *, summary: str | Non
 
 
 def _normalized(value: str) -> str:
-    return " ".join(value.casefold().split())
+    # Words only: punctuation and spacing changes do not disguise copied text.
+    return " ".join(re.findall(r"\w+", value.casefold()))
 
 
 def _summary_copied_from_raw(summary: str, raw: str) -> bool:
@@ -415,12 +447,15 @@ def _add_draft(cfg, root, item, capability, verdict, clause, spec, reason, summa
         raise ValueError("a verdict must cite a vision clause; no vision file is configured")
     if vision.clause(clause) is None:
         raise ValueError(f"unknown vision clause {clause!r}")
-    if graph is not None and capability != "none" and capability not in _capability_ids(graph):
+    if capability != "none" and graph is None:
+        raise ValueError("no current graph to check the capability against; run "
+                         "refresh, or draft with --capability none")
+    if capability != "none" and capability not in _capability_ids(graph):
         raise ValueError(f"unknown capability {capability!r}")
     draft = {
         "item": item, "capability": capability, "verdict": verdict, "clause": clause,
         "spec": spec, "reason": reason, "summary": summary, "by": by,
-        "drafted": _today(today),
+        "drafted": _stamp(today),
     }
     draft = _validate_draft(draft, {entry["id"] for entry in ledger["entries"]})
     if _summary_copied_from_raw(summary, _raw_text(cfg, root, next(
