@@ -15,7 +15,7 @@ function nodePaintColor(rgb,focusAlpha,tier){
   return contrastNodeColor(mixA(rgb,RGB.fade,1-focusAlpha),focusAlpha<.5?3.2:4.5);
 }
 const nodeRadius = i => Math.max(3,P[i].s*(sizeMode==='time' ? DATA.nodes[i].tw : (DATA.nodes[i].w||1)))
-  *(focusBackground(i)?FOCUS_BACKGROUND_SCALE:1);
+  *(focusBackground(i)&&!inDependencyFocus(i)?FOCUS_BACKGROUND_SCALE:1);
 // Canvas nodes are intentionally tiny, but their pointer target must not be.
 // Fourteen screen pixels keeps adjacent nodes distinguishable while making a
 // normal mouse click survive sub-pixel projection and hand jitter.
@@ -107,6 +107,47 @@ function project(){
     // visible-but-unclickable node is worse than a clipped node: it lies.
     p.on = canvasVisible(n)&&insideCanvasInteractionBounds(p.x,p.y,bounds);
   });
+  positionDependencyPeriphery(bounds);
+}
+function positionDependencyPeriphery(bounds){
+  const focus=dependencyPeriphery;if(!focus)return;
+  const indexes=[...focus.pulled];if(!indexes.length||bounds.right<=bounds.left)return;
+  const roots=[...focus.roots].map(index=>P[index]).filter(Boolean);
+  const centre=roots.length?roots.reduce((sum,point)=>({x:sum.x+point.x/roots.length,y:sum.y+point.y/roots.length}),{x:0,y:0})
+    :{x:(bounds.left+bounds.right)/2,y:(bounds.top+bounds.bottom)/2};
+  const rx=Math.max(56,(bounds.right-bounds.left)/2-42),ry=Math.max(44,(bounds.bottom-bounds.top)/2-48);
+  indexes.forEach((index,order)=>{
+    const angle=-Math.PI/2+2*Math.PI*order/indexes.length,point=P[index];
+    point.x=Math.max(bounds.left+24,Math.min(bounds.right-24,centre.x+Math.cos(angle)*rx));
+    point.y=Math.max(bounds.top+26,Math.min(bounds.bottom-26,centre.y+Math.sin(angle)*ry));
+    point.d=-Infinity;point.distant=false;point.on=true;point.periphery=true;
+  });
+}
+const peripheryLayer=document.getElementById('dependencyperiphery'),peripheryButtons=new Map();
+function syncDependencyPeriphery(){
+  if(!peripheryLayer)return; // pages and harnesses without the overlay (e.g. partial test shells)
+  const focus=dependencyPeriphery;
+  if(!focus){
+    peripheryLayer.hidden=true;peripheryButtons.clear();
+    while(peripheryLayer.firstChild)peripheryLayer.removeChild(peripheryLayer.firstChild);
+    return;
+  }
+  peripheryLayer.hidden=false;const wanted=new Set(focus.pulled);
+  for(const [index,button] of peripheryButtons)if(!wanted.has(index)){button.remove();peripheryButtons.delete(index);}
+  for(const index of wanted){
+    let button=peripheryButtons.get(index);
+    if(!button){
+      const title=document.createElement('b'),reason=document.createElement('span');
+      button=document.createElement('button');button.type='button';button.className='peripherynode';
+      button.dataset.peripheryNode=String(index);button.dataset.peripheryReason=focus.why[index]||'';
+      button.setAttribute('aria-label',`Open prerequisite: ${DATA.nodes[index].t}. ${focus.why[index]||''}`);
+      title.textContent=DATA.nodes[index].t;reason.textContent=focus.why[index]||'';
+      button.appendChild(title);button.appendChild(reason);
+      button.onclick=()=>openNode(index);peripheryLayer.appendChild(button);peripheryButtons.set(index,button);
+    }
+    const point=P[index],position=`translate(${Math.round(point.x)}px,${Math.round(point.y)}px)`;
+    if(button.position!==position){button.position=position;button.style.transform=position;}
+  }
 }
 // Derived, cached, concave capability regions. This is the generic extraction
 // of the downstream constellation algorithm: only projected nodes, the
@@ -626,7 +667,8 @@ function draw(){
   const xWave=reducedMotion?.5:.5+.5*Math.sin(performance.now()/620);
   questionRingFractions=reducedMotion?[.72,.9]:[.62+.12*activeWave,.82+.16*activeWave];
   // A shown chain is the selection's emphasis: every story and edge in it.
-  const chain=dependencyFocus?.root===sel?dependencyFocus.indices:null;
+  const chain=dependencyFocus?.root===sel?dependencyFocus.indices:
+    (dependencyPeriphery?.indices||null);
   const selSet = new Set(chain||[]);
   if (sel>=0&&!chain){ selSet.add(sel); nbr[sel].up.forEach(j=>selSet.add(j)); nbr[sel].dn.forEach(j=>selSet.add(j)); }
   if (sel>=0&&!chain){ relNbr[sel].out.forEach(([j])=>selSet.add(j)); relNbr[sel].inc.forEach(([j])=>selSet.add(j)); }
@@ -640,9 +682,16 @@ function draw(){
     ctx.setLineDash([]); ctx.lineWidth=lit?1.5:(activeCount===2?2:1);
     ctx.strokeStyle = lit ? C.shipped : C.active;
     const searchEdgeDim=searchTerms.length>0&&!searchMatches[a]&&!searchMatches[b]&&!(chain&&lit);
-    ctx.globalAlpha = (lit ? .9 : (activeCount===2?.62:.27))*(searchEdgeDim?.16:1)*Math.min(clusterTier(DATA.nodes[a].c),clusterTier(DATA.nodes[b].c));
+    const edgeTier=inDependencyFocus(a)||inDependencyFocus(b)?1:
+      Math.min(clusterTier(DATA.nodes[a].c),clusterTier(DATA.nodes[b].c));
+    ctx.globalAlpha = (lit ? .9 : (activeCount===2?.62:.27))*(searchEdgeDim?.16:1)*edgeTier;
     if(P[a].distant||P[b].distant)ctx.globalAlpha*=.22;
     ctx.beginPath(); ctx.moveTo(P[a].x,P[a].y); ctx.lineTo(P[b].x,P[b].y); ctx.stroke();
+    if(lit&&dependencyPeriphery&&(dependencyPeriphery.pulled.has(a)||dependencyPeriphery.pulled.has(b))){
+      ctx.save();ctx.globalAlpha=.92;ctx.fillStyle=C.active;ctx.font='10px system-ui';
+      ctx.textAlign='center';ctx.textBaseline='bottom';
+      ctx.fillText('Story waits for / dependency',(P[a].x+P[b].x)/2,(P[a].y+P[b].y)/2-4);ctx.restore();
+    }
   }
   // Nonblocking relations remain dashed, including their active endpoint context.
   ctx.setLineDash([4,4]);
@@ -723,7 +772,7 @@ function draw(){
     if(P[i].distant){paintDefocused(i);continue;}
     const p=P[i],n=DATA.nodes[i],rr=nodeRadius(i);
     const searchDim=searchTerms.length>0&&!searchMatches[i]&&!inDependencyFocus(i);
-    const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||focusBackground(i);
+    const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||(focusBackground(i)&&!inDependencyFocus(i));
     const rgb=nodeColor(n),rec=lens.delivery&&n.rec&&!dim;
     if(rec){
       ctx.globalAlpha=.16;ctx.fillStyle=rgbCss(mixA(rgb,[255,255,255],.5));
@@ -753,15 +802,15 @@ function draw(){
     if(p.distant)continue;
     const n = DATA.nodes[i];
     const searchDim = searchTerms.length>0 && !searchMatches[i] && !inDependencyFocus(i);
-    const dim = (sel>=0 && !selSet.has(i)) || searchDim || outsideCluster(n) || focusBackground(i);
+    const dim = (sel>=0 && !selSet.has(i)) || searchDim || outsideCluster(n) || (focusBackground(i)&&!inDependencyFocus(i));
     let rgb = nodeColor(n);
     const rec = lens.delivery && n.rec && !dim;
     if (rec) rgb = mixA(rgb, [255,255,255], .55); // ★ next: brighter lightness
     const clusterActive=Boolean(capFocus||groupFocus)&&!outsideCluster(n);
     rgb=contrastNodeColor(dim?RGB.fade:rgb,dim?3.1:(clusterActive?7:4.5));
-    if(focusBackground(i))rgb=nodePaintColor(rgb,clusterTier(n.c),clusterTier(n.c));
+    if(focusBackground(i)&&!inDependencyFocus(i))rgb=nodePaintColor(rgb,clusterTier(n.c),clusterTier(n.c));
     const col = rgbCss(rgb);
-    const focusAlpha=(dim?.18:1)*clusterTier(n.c);
+    const focusAlpha=(dim?.18:1)*(inDependencyFocus(i)?1:clusterTier(n.c));
     ctx.globalAlpha = progressOpacity(n)*focusAlpha;
     const rr = nodeRadius(i);
     if(frictionMarked.has(n.id)){
@@ -887,7 +936,7 @@ function draw(){
     if(P[i].distant)continue;
     const p=P[i],rr=nodeRadius(i),unresolved=ownerQuestions(i);
     const searchDim=searchTerms.length>0&&!searchMatches[i]&&!inDependencyFocus(i);
-    const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||focusBackground(i);
+    const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||(focusBackground(i)&&!inDependencyFocus(i));
     if(!unresolved.length||dim)continue;
     ctx.globalAlpha=.95;ctx.strokeStyle=C.owner;ctx.lineWidth=1.5;
     xPath(p.x,p.y,Math.max(4,rr*.72));ctx.stroke();
@@ -899,6 +948,7 @@ function draw(){
   if(zoomReturn&&dossier.classList.contains('open'))drawLinkLabels(zoomReturn.bounds,order);
   for(const button of captionButtons)if(!button.placed&&!button.hidden)button.hidden=true;
   for(const context of [bgctx,nodeCtx])context.restore();
+  syncDependencyPeriphery();
 }
 const snapCam = reducedMotion;
 function restZoom(){
@@ -993,7 +1043,7 @@ function updatePointerState(x,y){
     // In capability focus the rest of the constellation is scenery. It stays
     // visibly contextual but cannot steal a hover or a click through the
     // selected capability.
-    if(!p.on||focusBackground(i)){p.near=0;continue;}
+    if(!p.on||(focusBackground(i)&&!inDependencyFocus(i))){p.near=0;continue;}
     const distance=Math.hypot(p.x-x,p.y-y), hitRadius=nodeHitRadius(i);
     p.near=Math.max(0,1-Math.max(0,distance-hitRadius)/32);
     if(distance<=hitRadius&&(distance<bestDistance-.25||(Math.abs(distance-bestDistance)<=.25&&p.d<bestDepth))){best=i;bestDistance=distance;bestDepth=p.d;}

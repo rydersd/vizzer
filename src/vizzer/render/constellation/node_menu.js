@@ -4,6 +4,11 @@
 // functions. The menu holds no planning state and never changes source truth.
 let nodeMenu=null;
 const dependencyExit=document.getElementById('dependencyexit');
+function syncDependencyExit(){
+  const shown=dependencyFocus||dependencyPeriphery;
+  dependencyExit.hidden=!shown;
+  dependencyExit.textContent=dependencyFocus?'Show all nodes ×':'Hide open prerequisites ×';
+}
 
 function closeNodeMenu(restoreFocus=false){
   if(!nodeMenu)return false;
@@ -18,12 +23,12 @@ function navigateFromNodeMenu(i,after){
 function showDependencyChain(i){
   const indices=dependencyClosure(i),previous=dependencyFocus;
   // Set before the story opens, so its panel lists the same chain as the map.
-  dependencyFocus={root:i,indices,camera:null};
+  clearDependencyPeriphery({restoreCamera:true});dependencyFocus={root:i,indices,camera:null};
   if(openNode(i)!==true){dependencyFocus=previous;return;}
   if(clusterFocus!==null)exitClusterFocus();
   // A second chain still goes back to the framing before the first.
   dependencyFocus.camera=previous?.camera??{ct:{...ct},zoom,panX,panY};
-  dependencyExit.hidden=false;
+  syncDependencyExit();
   frameNodeIndices([...indices],{minZoom:.45});
 }
 function nodeMenuActions(i){
@@ -86,7 +91,7 @@ cv.addEventListener('contextmenu',event=>{
   event.preventDefault();openNodeMenu(target,event.clientX,event.clientY);
 });
 dependencyExit.addEventListener('click',()=>{
-  clearDependencyFocus({restoreCamera:true});refreshDossier();cv.focus({preventScroll:true});
+  clearDependencyFocus({restoreCamera:true});clearDependencyPeriphery({restoreCamera:true});refreshDossier();cv.focus({preventScroll:true});
 });
 addEventListener('pointerdown',event=>{
   if(nodeMenu&&!nodeMenu.host.contains(event.target))closeNodeMenu();

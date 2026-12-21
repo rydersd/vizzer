@@ -13,7 +13,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from vizzer.config import Config, DEFAULTS  # noqa: E402
-from vizzer.model import Graph  # noqa: E402
+from vizzer.model import Graph, Group, Item  # noqa: E402
+from vizzer.render import render_all  # noqa: E402
 from vizzer.render.vision import render, render_legacy  # noqa: E402
 
 
@@ -50,6 +51,29 @@ def fixture_config() -> Config:
     return Config(data=data)
 
 
+def constellation_fixture() -> Graph:
+    """A 400+ Story graph whose focused Story has two outside prerequisites."""
+    groups = [
+        Group(id="capability:focus", kind="capability", title="Focus"),
+        Group(id="epic:focus", kind="epic", title="Focused epic", parent="capability:focus"),
+        Group(id="capability:outside", kind="capability", title="Outside"),
+        Group(id="epic:outside", kind="epic", title="Outside epic", parent="capability:outside"),
+    ]
+    items = [
+        Item(id="story:external-root", title="External root", status="ready", group="epic:outside"),
+        Item(id="story:external-mid", title="External prerequisite", status="building",
+             group="epic:outside", deps=["story:external-root"]),
+        Item(id="story:focus-target", title="Focus target", status="ready", group="epic:focus",
+             deps=["story:external-mid"]),
+    ]
+    items.extend(
+        Item(id=f"story:fixture-{index}", title=f"Fixture story {index}", status="ready",
+             group="epic:focus" if index % 2 else "epic:outside")
+        for index in range(400)
+    )
+    return Graph(groups=groups, items=items, vocab=fixture_config().vocab)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("output_dir", type=Path)
@@ -69,6 +93,10 @@ def main() -> int:
 
     (legacy_dir / "vision.html").write_text(legacy, encoding="utf-8")
     (output_dir / "vision.html").write_text(migrated, encoding="utf-8")
+    constellation = render_all(constellation_fixture(), cfg, root, only={"constellation"})
+    (output_dir / "constellation.html").write_text(
+        constellation["constellation.html"], encoding="utf-8",
+    )
     return 0
 
 
