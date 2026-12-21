@@ -12,6 +12,89 @@ import '@milkdown/crepe/theme/common/list-item.css';
 import '@milkdown/crepe/theme/common/table.css';
 import '@milkdown/crepe/theme/classic-dark.css';
 
+const toolbarControls=[
+  ['Bold',0],['Italic',1],['Link',7],['Bulleted list',4],['Numbered list',5],['Inline code',3],
+  ['Checklist',6],['Quote',10],['Code block',9],['Strikethrough',2],['Table',8],['Divider',11],
+];
+const pointerDown=target=>target.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,view:window}));
+
+// Crepe owns the formatting commands. Keep its bar as the command source and
+// present responsive controls over it, so menu commands and row commands stay
+// exactly the same commands.
+function installResponsiveToolbar(root){
+  const sourceBar=root.querySelector('.milkdown-top-bar');
+  const sourceHeading=sourceBar?.querySelector('.top-bar-heading-button');
+  const sourceButtons=sourceBar?[...sourceBar.querySelectorAll('.top-bar-item')]:[];
+  if(!sourceBar||!sourceHeading||sourceButtons.length<12)return()=>{};
+  sourceBar.classList.add('vizzer-native-top-bar');
+  const bar=document.createElement('div');bar.className='vizzer-markdown-toolbar';bar.setAttribute('aria-label','Markdown formatting');
+  const row=document.createElement('div');row.className='vizzer-markdown-toolbar-row';
+  const more=document.createElement('button');more.type='button';more.className='vizzer-markdown-more';more.textContent='…';more.setAttribute('aria-label','More formatting');more.setAttribute('aria-expanded','false');
+  const menu=document.createElement('div');menu.className='vizzer-markdown-overflow';menu.hidden=true;menu.setAttribute('role','menu');menu.setAttribute('aria-label','More formatting');
+  bar.append(row,more,menu);sourceBar.before(bar);
+  const controls=[];
+  const makeControl=(name,source)=>{
+    source.setAttribute('aria-label',name);
+    const control=document.createElement('button');control.type='button';control.className='vizzer-markdown-control';control.dataset.formatControl=name;control.setAttribute('aria-label',name);control.innerHTML=source.innerHTML;
+    // A command run from the overflow menu closes it; Crepe keeps focus in the text.
+    const run=()=>{const fromMenu=Boolean(control.closest('.vizzer-markdown-overflow'));pointerDown(source);if(fromMenu)closeMenu();};
+    control.addEventListener('pointerdown',event=>{event.preventDefault();run();});
+    control.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();run();}});
+    return control;
+  };
+  for(const [name,index] of toolbarControls)controls.push(makeControl(name,sourceButtons[index]));
+  const headingWrap=document.createElement('div');headingWrap.className='vizzer-markdown-heading';headingWrap.dataset.formatControl='Heading style';
+  const heading=document.createElement('button');heading.type='button';heading.className='vizzer-markdown-control vizzer-markdown-heading-button';heading.setAttribute('aria-label','Heading style');heading.setAttribute('aria-haspopup','menu');heading.setAttribute('aria-expanded','false');
+  const headingMenu=document.createElement('div');headingMenu.className='vizzer-markdown-heading-menu';headingMenu.hidden=true;headingMenu.setAttribute('role','menu');headingMenu.setAttribute('aria-label','Heading style');headingWrap.append(heading,headingMenu);controls.push(headingWrap);
+  const updateHeadingLabel=()=>{heading.textContent=sourceHeading.textContent.trim()||'Paragraph';};updateHeadingLabel();
+  const headingObserver=new MutationObserver(updateHeadingLabel);headingObserver.observe(sourceHeading,{childList:true,characterData:true,subtree:true});
+  const closeHeading=()=>{headingMenu.hidden=true;heading.setAttribute('aria-expanded','false');};
+  const openHeading=()=>{
+    pointerDown(sourceHeading);
+    window.setTimeout(()=>{
+      const choices=[...sourceBar.querySelectorAll('.top-bar-heading-option')];if(!choices.length)return;
+      headingMenu.replaceChildren(...choices.map((choice,index)=>{
+        const option=document.createElement('button');option.type='button';option.className='vizzer-markdown-heading-option';option.setAttribute('role','menuitem');option.textContent=choice.textContent.trim();
+        const choose=()=>{pointerDown(choice);closeHeading();updateHeadingLabel();};
+        option.addEventListener('pointerdown',event=>{event.preventDefault();choose();});
+        option.addEventListener('keydown',event=>{
+          if(event.key==='Enter'||event.key===' '){event.preventDefault();choose();}
+          if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeHeading();heading.focus();}
+          if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();const options=[...headingMenu.querySelectorAll('[role="menuitem"]')];options[(index+(event.key==='ArrowDown'?1:options.length-1))%options.length]?.focus();}
+        });return option;
+      }));headingMenu.hidden=false;heading.setAttribute('aria-expanded','true');
+    },0);
+  };
+  heading.addEventListener('pointerdown',event=>{event.preventDefault();headingMenu.hidden?openHeading():closeHeading();});
+  heading.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();headingMenu.hidden?openHeading():closeHeading();}if(event.key==='Escape'&&!headingMenu.hidden){event.preventDefault();event.stopPropagation();closeHeading();}});
+  row.append(...controls);
+  let widths=[],menuOpen=false;
+  const menuItems=()=>[...menu.querySelectorAll('.vizzer-markdown-control,[data-format-control] > .vizzer-markdown-control')];
+  const closeMenu=({restoreFocus=false}={})=>{menuOpen=false;menu.hidden=true;more.setAttribute('aria-expanded','false');closeHeading();if(restoreFocus)more.focus();};
+  const openMenu=()=>{if(!menu.childElementCount)return;menuOpen=true;menu.hidden=false;more.setAttribute('aria-expanded','true');menuItems()[0]?.focus();};
+  more.addEventListener('pointerdown',event=>{event.preventDefault();menuOpen?closeMenu():openMenu();});
+  more.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();menuOpen?closeMenu():openMenu();}});
+  menu.addEventListener('keydown',event=>{
+    const items=menuItems(),index=items.indexOf(document.activeElement);
+    // Escape belongs to the menu here, not to the panel that hosts the editor.
+    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeMenu({restoreFocus:true});return;}
+    if((event.key==='ArrowDown'||event.key==='ArrowUp')&&items.length){event.preventDefault();items[(Math.max(0,index)+(event.key==='ArrowDown'?1:items.length-1))%items.length].focus();}
+  });
+  const closeOutside=event=>{if(!bar.contains(event.target))closeMenu();};document.addEventListener('pointerdown',closeOutside);
+  const reflow=width=>{
+    if(!widths.length)return;
+    const allWidth=widths.reduce((sum,value)=>sum+value,0);let shown=controls.length;
+    if(allWidth>width){const room=Math.max(0,width-36);let used=0;shown=0;while(shown<controls.length&&used+widths[shown]<=room)used+=widths[shown++];}
+    row.replaceChildren(...controls.slice(0,shown));menu.replaceChildren(...controls.slice(shown));more.hidden=shown===controls.length;if(more.hidden)closeMenu();
+    for(const control of controls){const action=control.matches('button')?control:control.querySelector('button');action?.setAttribute('role',control.parentElement===menu||control.parentElement?.parentElement===menu?'menuitem':'button');}
+  };
+  // The individual dimensions are cached once; ResizeObserver supplies only
+  // the changing container width while the dossier handle is dragged.
+  requestAnimationFrame(()=>{widths=controls.map(control=>control.getBoundingClientRect().width);reflow(bar.getBoundingClientRect().width);});
+  const observer=new ResizeObserver(entries=>{for(const entry of entries)if(entry.target===bar)reflow(entry.contentRect.width);});observer.observe(bar);
+  return()=>{observer.disconnect();headingObserver.disconnect();document.removeEventListener('pointerdown',closeOutside);bar.remove();};
+}
+
 export async function mount(root, original, onChange) {
   let ready=false, dirty=false, baseline='';
   const crepe=new CrepeBuilder({root,defaultValue:original}).addFeature(toolbar).addFeature(topBar).addFeature(listItem).addFeature(table);
@@ -23,8 +106,9 @@ export async function mount(root, original, onChange) {
     baseline=markdown;dirty=true;onChange(serialize(markdown));
   }));
   await crepe.create();baseline=crepe.getMarkdown();ready=true;
+  const disposeToolbar=installResponsiveToolbar(root);
   const editable=root.querySelector('[contenteditable]');
   editable?.setAttribute('aria-label','Formatted Markdown editor');
   return {getMarkdown:()=>dirty?serialize(crepe.getMarkdown()):original,normalized:baseline,
-    focus:()=>editable?.focus(),setReadonly:value=>crepe.setReadonly(value),destroy:()=>{ready=false;return crepe.destroy();}};
+    focus:()=>editable?.focus(),setReadonly:value=>crepe.setReadonly(value),destroy:()=>{ready=false;disposeToolbar();return crepe.destroy();}};
 }
