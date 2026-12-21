@@ -1,6 +1,6 @@
 # Show machine load for the local cluster at the top of the screen
 
-> Status: specced
+> Status: shipped
 > Deps: none
 > Release: R2
 > Tags: shell, cluster, agents

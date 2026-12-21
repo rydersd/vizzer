@@ -288,3 +288,39 @@ def test_feed_request_ignores_proxy_environment(tmp_path, make_repo, feed_server
         proxy_thread.join(timeout=2)
     assert proxied == []
     assert status == 200 and body["source"] == "ok", body
+
+
+def test_percentages_are_whole_numbers():
+    machine = _machine("doombook")
+    machine.update({"cpuPercent": 60.2589641434263, "stale": False,
+                    "gpus": [{"name": "RTX 4090", "utilizationPercent": 12.55}]})
+    markup = _markup({"source": "ok", "message": None, "machines": [machine]})
+    assert "CPU 60%" in markup and "GPU 13%" in markup
+    assert "60.25" not in markup and "12.55" not in markup
+
+
+def test_strip_renders_without_layout_when_chips_cannot_be_measured():
+    """A page harness (or any DOM without layout) must still render every machine, never throw."""
+    node = shutil.which("node")
+    assert node, "Node is required for the constellation page harness"
+    script = r"""
+const fs=require('fs'),vm=require('vm');
+const host={innerHTML:'',hidden:true,clientWidth:0,querySelectorAll:()=>[],querySelector:()=>null,
+  getBoundingClientRect:()=>({height:0,width:0,right:0})};
+const sandbox={console,JSON,Number,Math,String,Date,Set,Map,parseFloat,
+  getComputedStyle:()=>({columnGap:'0px',paddingLeft:'0px',paddingRight:'0px'}),
+  document:{getElementById:()=>host,documentElement:{style:{setProperty(){}}}},
+  esc:value=>String(value)};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+vm.runInContext(`clusterLoadPayload=${process.argv[2]};renderClusterLoad();`,sandbox);
+process.stdout.write(host.innerHTML);
+"""
+    payload = json.dumps({"source": "ok", "message": None,
+                          "machines": [_machine(name) for name in ("rezmac", "rezbox", "doombook")]})
+    result = subprocess.run([node, "-e", script, "src/vizzer/render/constellation/cluster_load.js", payload],
+                            text=True, capture_output=True, timeout=5)
+    assert result.returncode == 0, result.stderr
+    for name in ("rezmac", "rezbox", "doombook"):
+        assert f"<b>{name}</b>" in result.stdout
+    assert "cluster-more" not in result.stdout
