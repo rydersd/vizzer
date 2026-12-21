@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import copy
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 
@@ -14,6 +15,8 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from vizzer.config import Config, DEFAULTS  # noqa: E402
 from vizzer.model import Graph, Item  # noqa: E402
+from vizzer import radar as radar_engine  # noqa: E402
+from vizzer.render.radar import render as render_radar, render_legacy as render_radar_legacy  # noqa: E402
 from vizzer.render.story_map import render as render_story_map  # noqa: E402
 from vizzer.render.story_map import render_legacy as render_story_map_legacy  # noqa: E402
 from vizzer.render.vision import render, render_legacy  # noqa: E402
@@ -52,6 +55,46 @@ def fixture_config() -> Config:
     return Config(data=data)
 
 
+def radar_fixture_config() -> Config:
+    data = copy.deepcopy(DEFAULTS)
+    data["radar"]["enabled"] = True
+    data["project"]["name"] = "fixture"
+    return Config(data=data)
+
+
+def git(root: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+
+
+def render_radar_fixture() -> tuple[str, str]:
+    with tempfile.TemporaryDirectory(prefix="vizzer-radar-fixture-") as temporary:
+        temporary_root = Path(temporary)
+        root = temporary_root / "upstream"
+        downstream = temporary_root / "fixture"
+        for project in (root, downstream):
+            project.mkdir()
+            git(project, "init", "-q")
+            git(project, "config", "user.name", "Fixture")
+            git(project, "config", "user.email", "fixture@example.invalid")
+        engine = root / "src/vizzer"
+        installed = downstream / "vizzer/engine/vizzer"
+        engine.mkdir(parents=True)
+        installed.mkdir(parents=True)
+        baseline = "line 0\nline 1\n"
+        for path in (engine / "canvas.js", installed / "canvas.js"):
+            path.write_text(baseline, encoding="utf-8")
+        for project in (root, downstream):
+            git(project, "add", ".")
+            git(project, "commit", "-qm", "baseline")
+        radar_engine.register(root, "fixture", downstream, "vizzer/engine/vizzer", "HEAD")
+        (engine / "canvas.js").write_text("line 0\nrepaired 1\n", encoding="utf-8")
+        radar_engine.scan(root)
+        graph = Graph()
+        cfg = radar_fixture_config()
+        return (
+            render_radar_legacy(graph, cfg, root)["radar.html"],
+            render_radar(graph, cfg, root)["radar.html"],
+        )
 def story_map_fixture() -> tuple[Graph, Config]:
     data = copy.deepcopy(DEFAULTS)
     data["render"]["releases"] = ["R0", "R1"]
@@ -95,8 +138,12 @@ def main() -> int:
         legacy_story_map = render_story_map_legacy(story_graph, story_cfg, root)["story-map.html"]
         migrated_story_map = render_story_map(story_graph, story_cfg, root)["story-map.html"]
 
+    radar_legacy, radar_migrated = render_radar_fixture()
+
     (legacy_dir / "vision.html").write_text(legacy, encoding="utf-8")
     (output_dir / "vision.html").write_text(migrated, encoding="utf-8")
+    (legacy_dir / "radar.html").write_text(radar_legacy, encoding="utf-8")
+    (output_dir / "radar.html").write_text(radar_migrated, encoding="utf-8")
     (legacy_dir / "story-map.html").write_text(legacy_story_map, encoding="utf-8")
     (output_dir / "story-map.html").write_text(migrated_story_map, encoding="utf-8")
     return 0
