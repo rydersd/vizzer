@@ -77,3 +77,23 @@ test("cluster_strip_refresh_within_60ms", async ({ page }) => {
   await expect(page.locator("#clusterload .cluster-machine")).toHaveCount(5);
   expect(elapsed).toBeLessThanOrEqual(60);
 });
+
+test("cluster_strip_overflows_real_chips_into_more_button", async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 500 });
+  await page.goto("/constellation.html");
+  const fit = await page.evaluate(() => {
+    clusterLoadPayload = { source: "ok", message: null, machines: ["rezmac", "rezbox", "doombook", "rez4090", "rez23"].map((name) => ({
+      name, online: true, stale: false, cpuPercent: 42.3,
+      memory: { usedBytes: 41_000_000_000, totalBytes: 68_700_000_000 }, gpus: [],
+    })) };
+    renderClusterLoad();
+    const strip = document.querySelector("#clusterload")!;
+    const right = strip.getBoundingClientRect().right;
+    const chips = [...strip.querySelectorAll(":scope > .cluster-machine, :scope > details > summary")];
+    return { overflowing: chips.some((chip) => chip.getBoundingClientRect().right > right + 0.5),
+             more: strip.querySelector(".cluster-more")?.textContent ?? null, rows: new Set(chips.map((c) => Math.round(c.getBoundingClientRect().top))).size };
+  });
+  expect(fit.overflowing).toBe(false);
+  expect(fit.rows).toBe(1);
+  expect(fit.more).toMatch(/^\+\d$/);
+});
