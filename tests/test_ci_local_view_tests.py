@@ -31,3 +31,11 @@ def test_view_tests_script_covers_every_vitest_file_and_skips_playwright():
     expected = {p.name for p in (ROOT / "web/tests").glob("*.test.ts*")}
     assert expected and expected <= files
     assert "parity.spec.ts" not in files
+
+
+def test_view_tests_skip_every_playwright_spec():
+    # Playwright specs (*.spec.ts) beyond parity, such as the work-queue and
+    # perf specs, must never be collected by Vitest.
+    script = json.loads((ROOT / "web/package.json").read_text(encoding="utf-8"))["scripts"]["test:views"]
+    excluded = re.findall(r"--exclude[ =]['\"]?([^'\" ]+)", script)
+    assert any(pattern.endswith("*.spec.ts") for pattern in excluded), script

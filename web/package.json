@@ -7,7 +7,7 @@
     "build": "tsc --noEmit && node scripts/build-views.mjs && node scripts/sync-bundles.mjs",
     "test:theme": "vitest run tests/theme-tokens.test.ts",
     "test:copy": "vitest run tests/copy-table.test.tsx tests/copy-empty-state.test.tsx",
-    "test:views": "vitest run --exclude tests/parity.spec.ts",
+    "test:views": "vitest run --exclude '**/*.spec.ts'",
     "test:parity": "playwright test tests/parity.spec.ts",
     "test": "npm run test:views && npm run test:parity"
   },
