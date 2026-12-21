@@ -14,9 +14,12 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from vizzer.config import Config, DEFAULTS  # noqa: E402
-from vizzer.model import Graph, Item  # noqa: E402
+from vizzer.model import Graph, Group, Item  # noqa: E402
 from vizzer import radar as radar_engine  # noqa: E402
+from vizzer.release_guide import record_staged  # noqa: E402
 from vizzer.render.radar import render as render_radar, render_legacy as render_radar_legacy  # noqa: E402
+from vizzer.render.release_guide import render as render_release_guide  # noqa: E402
+from vizzer.render.release_guide import render_legacy as render_release_guide_legacy  # noqa: E402
 from vizzer.render.story_map import render as render_story_map  # noqa: E402
 from vizzer.render.story_map import render_legacy as render_story_map_legacy  # noqa: E402
 from vizzer.render.vision import render, render_legacy  # noqa: E402
@@ -53,6 +56,47 @@ def fixture_config() -> Config:
     data["vision"]["path"] = "VISION.md"
     data["project"]["name"] = "fixture"
     return Config(data=data)
+
+
+def release_guide_fixture() -> tuple[Graph, Config]:
+    data = copy.deepcopy(DEFAULTS)
+    data["render"]["releases"] = ["R1", "R2"]
+    data["release"] = [
+        {"id": "R1", "target": "2027-02-01", "state": "committed"},
+        {"id": "R2", "target": "2027-03-01"},
+    ]
+    data["stage"] = [
+        {"id": "sketch", "title": "Sketch",
+         "exit": ["A user can rough out a drawing -> pencil-sketch"]},
+        {"id": "ink", "title": "Ink",
+         "exit": ["A user can ink over a sketch -> ink-pass, ink-smoothing"]},
+        {"id": "colour", "title": "Colour",
+         "exit": ["A user can fill colour -> story:colour-fill"]},
+    ]
+    graph = Graph(
+        groups=[
+            Group(id="capability:drawing", kind="capability", title="Drawing"),
+            Group(id="capability:colour", kind="capability", title="Colour"),
+        ],
+        items=[
+            Item(id="story:pencil-sketch", title="Pencil sketch", status="shipped",
+                 release="R1", group="capability:drawing", facets={"stage": ["sketch"]},
+                 source={"adapter": "spec_tree"}),
+            Item(id="story:ink-pass", title="Ink pass", status="building", release="R1",
+                 group="capability:drawing", facets={"stage": ["ink"]},
+                 source={"adapter": "spec_tree", "path": "stories/ink-pass.md"}),
+            Item(id="story:ink-smoothing", title="Ink smoothing", status="specced", release="R1",
+                 group="capability:drawing", deps=["story:ink-pass"],
+                 facets={"stage": ["ink"]}, source={"adapter": "spec_tree"}),
+            Item(id="story:colour-fill", title="Colour fill", status="building", release="R2",
+                 group="capability:colour", facets={"stage": ["colour"]},
+                 source={"adapter": "spec_tree"}),
+            Item(id="story:palette", title="Palette", status="shipped", release="R2",
+                 group="capability:colour", facets={"stage": ["colour"]},
+                 source={"adapter": "spec_tree"}),
+        ],
+    )
+    return graph, Config(data=data)
 
 
 def radar_fixture_config() -> Config:
@@ -133,10 +177,25 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="vizzer-vision-source-") as source:
         root = Path(source)
         (root / "VISION.md").write_text(VISION_FIXTURE, encoding="utf-8")
+        (root / "stories").mkdir()
+        (root / "stories" / "ink-pass.md").write_text(
+            "## Acceptance\n\n- The ink line follows the pen without lag.\n",
+            encoding="utf-8",
+        )
         legacy = render_legacy(graph, cfg, root)["vision.html"]
         migrated = render(graph, cfg, root)["vision.html"]
         legacy_story_map = render_story_map_legacy(story_graph, story_cfg, root)["story-map.html"]
         migrated_story_map = render_story_map(story_graph, story_cfg, root)["story-map.html"]
+
+        release_graph, release_cfg = release_guide_fixture()
+        record_staged(release_cfg, root, {
+            "story": "story:ink-pass", "release": "R1", "planId": "ink-review",
+            "rowId": "ink-row", "launchId": "ink-review--ink-row--20261220T100000Z-fixture",
+            "stagedAt": "2026-12-20T10:00:00Z",
+            "build": {"id": "fixture-build-42", "branch": "main"},
+        })
+        release_legacy = render_release_guide_legacy(release_graph, release_cfg, root)["release-guide.html"]
+        release_migrated = render_release_guide(release_graph, release_cfg, root)["release-guide.html"]
 
     radar_legacy, radar_migrated = render_radar_fixture()
 
@@ -146,6 +205,8 @@ def main() -> int:
     (output_dir / "radar.html").write_text(radar_migrated, encoding="utf-8")
     (legacy_dir / "story-map.html").write_text(legacy_story_map, encoding="utf-8")
     (output_dir / "story-map.html").write_text(migrated_story_map, encoding="utf-8")
+    (legacy_dir / "release-guide.html").write_text(release_legacy, encoding="utf-8")
+    (output_dir / "release-guide.html").write_text(release_migrated, encoding="utf-8")
     return 0
 
 

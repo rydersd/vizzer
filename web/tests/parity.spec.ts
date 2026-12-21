@@ -21,7 +21,7 @@ async function shot(page: Page, path: string, theme: string): Promise<Buffer> {
   return page.screenshot({ animations: "disabled", fullPage: true });
 }
 
-for (const view of ["vision", "story-map", "radar"] as const) {
+for (const view of ["vision", "story-map", "radar", "release-guide"] as const) {
   test(`migrated_view_matches_per_theme: ${view}`, async ({ page }) => {
     await page.goto(`/${view}.html`);
     await expect(page.locator("html")).toHaveAttribute("data-vizzer-view", view);
