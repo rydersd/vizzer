@@ -98,14 +98,14 @@ test("cluster_strip_polls_and_skips_hidden_tab", async ({ page }) => {
 
   await page.evaluate(() => {
     Object.defineProperty(document, "hidden", { configurable: true, value: true });
-    document.dispatchEvent(new Event("visibilitychange"));
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
   });
   await page.clock.fastForward(5_000);
   expect(requests).toBe(2);
 
   await page.evaluate(() => {
     Object.defineProperty(document, "hidden", { configurable: true, value: false });
-    document.dispatchEvent(new Event("visibilitychange"));
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
   });
   await expect.poll(() => requests).toBe(3);
   await expect(page.locator("#clusterload")).toContainText("poll-3-0");
