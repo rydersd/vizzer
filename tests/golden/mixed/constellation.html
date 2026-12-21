@@ -440,6 +440,17 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
   transform:translateX(105%);transition:none}
 #dossier.open{transform:none}
 html.dossier-open #viewpanel{right:var(--dossier-width)}
+#workqueue{position:fixed;z-index:5;top:calc(var(--rail-top) + 8px);right:12px;width:min(300px,calc(100vw - var(--rail-width) - 28px));max-height:calc(100dvh - var(--rail-top) - 20px);overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);box-shadow:0 10px 28px color-mix(in srgb,var(--bg) 45%,transparent);font:11px/1.3 var(--font-mono)}
+#workqueue[hidden]{display:none}
+#workqueue header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);color:var(--mut);letter-spacing:.08em;text-transform:uppercase}
+#workqueue header small{padding:0 8px;border:1px solid var(--line);border-radius:10px;color:var(--ink)}
+.workqueue-row{display:grid;gap:5px;padding:9px 10px;border-bottom:1px solid color-mix(in srgb,var(--line) 65%,transparent)}
+.workqueue-row:last-child{border-bottom:0}.workqueue-row.queued{border-left:3px solid var(--ready);padding-left:8px}
+.workqueue-row>button{min-width:0;padding:3px 8px;border:0;border-radius:4px;background:transparent;color:var(--ink);font:600 11px/1.3 var(--font-mono);text-align:left;cursor:pointer;overflow-wrap:anywhere}.workqueue-row>button:hover,.workqueue-row>button:focus-visible{background:var(--bg2)}
+.workqueue-agent{display:grid;gap:1px;padding:0 8px}.workqueue-agent small,.workqueue-team li small{color:var(--mut)}
+.workqueue-team{padding:0 8px}.workqueue-team summary{padding:3px 8px;cursor:pointer}.workqueue-team ul{display:grid;gap:3px;margin:4px 0 0;padding:0;list-style:none}.workqueue-team li{display:grid;gap:1px;padding:2px 8px}
+.workqueue-metrics{display:flex;flex-wrap:wrap;gap:3px 8px;padding:0 8px;color:var(--mut);font-variant-numeric:tabular-nums}.workqueue-metrics time{color:var(--active)}
+html.dossier-open #workqueue{right:var(--dossier-width);border-radius:8px 0 0 8px;width:min(300px,calc(100vw - var(--rail-width) - var(--dossier-width) - 12px))}
 @media (prefers-reduced-motion:reduce){.chip{scroll-behavior:auto}}
 #dossierresize{position:absolute;z-index:8;left:0;top:0;bottom:0;width:10px;margin:0;padding:0;border:0;border-radius:0;background:transparent;cursor:ew-resize;touch-action:none}
 #dossierresize::after{content:'';position:absolute;left:2px;top:50%;width:3px;height:44px;border-radius:2px;background:var(--line);transform:translateY(-50%)}
@@ -678,7 +689,11 @@ input::placeholder{color:var(--mut);opacity:1}
 }
 .jm-how{margin-bottom:1.1em}
 
-/* At narrow widths the search row sits above the content, not beside it. */
+/* The map queue floats over the canvas. A journey needs the full reading
+   area, including the space to click a linked story beside a long check. */
+:root[data-view="journeys"] #workqueue{display:none}
+:root[data-view="journeys"] #questionattention{max-height:30dvh}
+:root[data-view="journeys"] :is(#viewpanel,#dossier){bottom:var(--attention-space,0px)}
 :root[data-view="journeys"] #viewpanel{top:var(--search-top,118px)}
 @media(max-width:760px){
   :root[data-view="journeys"] :is(#viewpanel,#dossier){top:var(--rail-top,166px)}
@@ -713,6 +728,13 @@ input::placeholder{color:var(--mut);opacity:1}
 /* Over the map's clear top edge: below the header, left of the story panel. */
 #dependencyexit{position:fixed;right:calc(var(--dossier-width) + 14px);top:var(--search-top);z-index:6;margin:0;padding:5px 10px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);font:12px/1.3 system-ui;cursor:pointer}
 #dependencyexit:hover{border-color:var(--ink)}
+#dependencyperiphery{position:fixed;inset:0;z-index:5;pointer-events:none}
+#dependencyperiphery[hidden]{display:none}
+html:not([data-view="constellation"]) #dependencyperiphery{display:none}
+.peripherynode{position:fixed;display:flex;width:max-content;flex-direction:column;gap:2px;align-items:stretch;box-sizing:border-box;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);box-shadow:0 4px 14px color-mix(in srgb,var(--bg) 72%,transparent);font:12px/1.25 system-ui;text-align:left;pointer-events:auto;cursor:pointer}
+.peripherynode:hover,.peripherynode:focus-visible{border-color:var(--accent);outline:none}
+.peripherynode b{min-width:0;overflow-wrap:anywhere;white-space:normal}
+.peripherynode span{min-width:0;color:var(--mut);white-space:nowrap;overflow-wrap:anywhere}
 /* There the story panel covers the map; closing it ends the chain. */
 @media(max-width:760px){#dependencyexit{display:none}}
 #dependencyexit[hidden],html:not([data-view="constellation"]) #dependencyexit{display:none}
@@ -1115,6 +1137,7 @@ mark.storycommentmark{background:color-mix(in srgb,var(--accent) 35%,transparent
 </aside>
 <button id="railresize" type="button" role="separator" aria-orientation="vertical" aria-label="Resize left sidebar" aria-valuemin="180" aria-valuemax="420" aria-valuenow="236"></button>
 <main id="viewpanel" tabindex="-1" hidden></main>
+<aside id="workqueue" aria-label="Active work queue" aria-live="polite"></aside>
 <div id="dossier" aria-hidden="true">
   <button id="dossierresize" type="button" role="separator" aria-orientation="vertical" aria-label="Resize Story drawer" aria-valuemin="320" aria-valuemax="720" aria-valuenow="360"></button>
   <header id="dossierhead"><div id="dossieridentity"></div><p id="questionnavstatus" class="sr-only" role="status" aria-live="polite"></p><button id="close" aria-label="Close"><svg class="symbol" aria-hidden="true"><use href="#sym-xmark"/></svg></button></header>
@@ -1122,6 +1145,7 @@ mark.storycommentmark{background:color-mix(in srgb,var(--accent) 35%,transparent
   <div id="dossierfooter"></div>
 </div>
 <div id="tip" role="tooltip"></div>
+<div id="dependencyperiphery" aria-live="polite" aria-label="Open prerequisite dependencies"></div>
 <button type="button" id="dependencyexit" hidden>Show all nodes ×</button>
 <!-- Served-only runner hover card: filled from /api/runners when an
      indicator in #runners is hovered or focused; empty in the file. -->
@@ -1201,7 +1225,59 @@ globalThis.VizzerViewQuery=Object.freeze({
   },
 });
 
-const DATA={"projectId":"project","projectIdConfigured":false,"storyAliases":{},"historicalQuestions":[],"warnings":[],"engineVersion":"0.8.40","renderId":"b4a9391a3031467c","nodes":[{"id":"doc:docs/design/tokens","s":"tokens","t":"Design tokens","summary":"Color tokens.","st":"shipped","g":"shipped","c":"docs/design","e":"","r":"","role":"reference","tags":["reference"],"facets":{},"stage":"","group":"folder:docs/design","p":"docs/design/tokens.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/design/tokens","title":"Design tokens","summary":"Color tokens.","status":"shipped","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":["reference"],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/design/tokens.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/design/tokens.md","w":1.22,"ac":1,"am":1,"ts":1767323045,"q":"Design tokens doc:docs/design/tokens Color tokens. shipped reference reference folder:docs/design docs/design docs/design/tokens.md ","pg":{"events":[]}},{"id":"doc:docs/roadmap-notes","s":"roadmap-notes","t":"Roadmap notes","summary":"Where we're heading.","st":"unknown","g":"faint","c":"docs","e":"","r":"","role":"reference","tags":[],"facets":{},"stage":"","group":"folder:docs","p":"docs/roadmap-notes.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/roadmap-notes","title":"Roadmap notes","summary":"Where we're heading.","status":"unknown","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/roadmap-notes.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/roadmap-notes.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Roadmap notes doc:docs/roadmap-notes Where we're heading. unknown reference folder:docs docs docs/roadmap-notes.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/01-phase-1-extract-widget-core","s":"01-phase-1-extract-widget-core","t":"Phase 1: Extract widget core","summary":"","st":"shipped","g":"shipped","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"stage":"","group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/01-phase-1-extract-widget-core","title":"Phase 1: Extract widget core","summary":"","status":"shipped","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 1: Extract widget core phase:widget-refactor/01-phase-1-extract-widget-core shipped evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/02-phase-2-port-call-sites","s":"02-phase-2-port-call-sites","t":"Phase 2: Port call sites","summary":"","st":"building","g":"active","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"stage":"","group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/02-phase-2-port-call-sites","title":"Phase 2: Port call sites","summary":"","status":"building","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 2: Port call sites phase:widget-refactor/02-phase-2-port-call-sites building evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","s":"03-phase-3-delete-legacy-shims","t":"Phase 3: Delete legacy shims","summary":"","st":"backlog","g":"faint","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"stage":"","group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","title":"Phase 3: Delete legacy shims","summary":"","status":"backlog","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 3: Delete legacy shims phase:widget-refactor/03-phase-3-delete-legacy-shims backlog evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"story:canvas-core","s":"canvas-core","t":"Canvas core","summary":"Core canvas surface with pan and zoom.","st":"shipped","g":"shipped","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"stage":"","group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/canvas-core.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:canvas-core","title":"Canvas core","summary":"Core canvas surface with pan and zoom.","status":"shipped","sections":{},"core":{"role":"delivery","release":"R0","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/canvas-core.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/canvas-core.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Canvas core story:canvas-core Core canvas surface with pan and zoom. shipped R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/canvas-core.md ","pg":{"events":[]}},{"id":"story:snap-to-grid","s":"snap-to-grid","t":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","st":"building","g":"active","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"stage":"","group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/snap-to-grid.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:snap-to-grid","title":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","status":"building","sections":{},"core":{"role":"delivery","release":"R0","appetite":"medium","tags":[],"flags":["debt"],"facets":{}},"relationships":{"dependsOn":["story:canvas-core"],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/snap-to-grid.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/snap-to-grid.md","w":1.4,"ac":1,"am":0,"ts":1767323045,"q":"Snap to grid story:snap-to-grid Dragging an object snaps its edges to the configured grid. building R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/snap-to-grid.md ","pg":{"events":[]}},{"id":"todo:todo/01-set-up-ci","s":"01-set-up-ci","t":"Set up CI","summary":"","st":"shipped","g":"shipped","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"stage":"","group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/01-set-up-ci","title":"Set up CI","summary":"","status":"shipped","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Set up CI todo:todo/01-set-up-ci shipped delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}},{"id":"todo:todo/02-write-install-docs","s":"02-write-install-docs","t":"Write install docs","summary":"","st":"backlog","g":"faint","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"stage":"","group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/02-write-install-docs","title":"Write install docs","summary":"","status":"backlog","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Write install docs todo:todo/02-write-install-docs backlog delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}}],"orderedStageLayout":false,"stageOrder":[],"journeys":{"plans":[]},"projectDocuments":[],"tagColors":{},"feedback":{},"groups":[{"id":"capability:drawing","kind":"capability","title":"Drawing","parent":"","purpose":"# Capability: Drawing\n","p":"spec/drawing/drawing.md","h":"../../spec/drawing/drawing.md"},{"id":"epic:drawing/tools","kind":"epic","title":"Drawing tools","parent":"capability:drawing","purpose":"# Epic: Drawing tools\n","p":"spec/drawing/epics/tools/tools.md","h":"../../spec/drawing/epics/tools/tools.md"},{"id":"folder:docs","kind":"folder","title":"docs","parent":""},{"id":"folder:docs/design","kind":"folder","title":"docs/design","parent":""},{"id":"ledger:widget-refactor","kind":"ledger","title":"Widget Refactor","parent":""},{"id":"todo-file:TODO.md","kind":"folder","title":"TODO.md","parent":""}],"edges":[[5,6]],"relations":[],"work":[],"workLinks":[],"agentTrails":[],"testReviews":[],"questions":[],"unlistedQuestions":[],"questionAttention":null,"decisions":[],"planning":{"baseTargets":[],"effectiveTargets":[]},"workstreams":{},"caps":{"drawing":{"total":2,"shipped":1},"TODO.md":{"total":2,"shipped":1}},"areas":[],"sourceAreas":[],"now":1767323045,"velocity":{"windowDays":28,"rollingDays":7,"anchor":null,"updatedAt":null,"currentHost":null,"window":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"recent":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"wip":[],"days":[],"hosts":[],"mergeRef":null,"logPath":"vizzer/velocity-log.jsonl","warnings":[]}};
+// Open prerequisite selection is deliberately data-only.  It runs before any
+// canvas work, so a large graph pays for its traversal once and filters never
+// alter the dependency truth it returns.
+(function(global){
+  function groupMap(groups){return new Map((groups||[]).map(group=>[group.id,group]));}
+  function belongsTo(node,groupId,groups){
+    let current=node.group||'',seen=new Set();
+    while(current&&!seen.has(current)){
+      if(current===groupId)return true;
+      seen.add(current);current=groups.get(current)?.parent||'';
+    }
+    return false;
+  }
+  function openReason(index,nodes,edges,parentTitles){
+    const node=nodes[index],questions=(node.oq||node.questions||[]).length;
+    const prerequisites=parentTitles?.[index]||edges.filter(([from,to])=>to===index&&nodes[from]?.g!=='shipped')
+      .map(([from])=>nodes[from]?.t||nodes[from]?.id).filter(Boolean);
+    const parts=[node.st||node.g||'open'];
+    if(questions)parts.push(`${questions} open owner question${questions===1?'':'s'}`);
+    if(prerequisites.length)parts.push(prerequisites.length===1
+      ?`open prerequisite: ${prerequisites[0]}`
+      :`${prerequisites.length} open prerequisites`);
+    return parts.join(' · ');
+  }
+  function collectOpenDependencyPeriphery(request){
+    const nodes=request.nodes||[],edges=request.edges||[],roots=new Set(request.roots||[]);
+    const groups=groupMap(request.groups),parents=request.parents||nodes.map(()=>[]);
+    if(!request.parents)for(const [from,to] of edges)if(nodes[from]&&nodes[to])parents[to].push(from);
+    const inside=index=>request.groupId
+      ?belongsTo(nodes[index],request.groupId,groups)
+      :Boolean(request.capability&&nodes[index].c===request.capability);
+    const pulled=[],pulledSet=new Set(),visited=new Set(roots),stack=[...roots];
+    while(stack.length){
+      const dependent=stack.pop();
+      for(const prerequisite of parents[dependent]){
+        const node=nodes[prerequisite];
+        if(!node)continue;
+        if(!visited.has(prerequisite)){visited.add(prerequisite);stack.push(prerequisite);}
+        if(node.g!=='shipped'&&!roots.has(prerequisite)&&!inside(prerequisite)&&!pulledSet.has(prerequisite)){
+          pulledSet.add(prerequisite);pulled.push(prerequisite);
+        }
+      }
+    }
+    const shown=new Set([...roots,...pulledSet]);
+    const shownEdges=edges.filter(([from,to])=>shown.has(from)&&shown.has(to)&&
+      (pulledSet.has(from)||pulledSet.has(to)));
+    return {pulled,edges:shownEdges,why:Object.fromEntries(pulled.map(index=>
+      [index,openReason(index,nodes,edges,request.parentTitles)]))};
+  }
+  global.collectOpenDependencyPeriphery=collectOpenDependencyPeriphery;
+})(globalThis);
+
+const DATA={"projectId":"project","projectIdConfigured":false,"storyAliases":{},"historicalQuestions":[],"warnings":[],"engineVersion":"0.8.40","renderId":"c16ba1e0a276bb4f","nodes":[{"id":"doc:docs/design/tokens","s":"tokens","t":"Design tokens","summary":"Color tokens.","st":"shipped","g":"shipped","c":"docs/design","e":"","r":"","role":"reference","tags":["reference"],"facets":{},"stage":"","group":"folder:docs/design","p":"docs/design/tokens.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/design/tokens","title":"Design tokens","summary":"Color tokens.","status":"shipped","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":["reference"],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/design/tokens.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/design/tokens.md","w":1.22,"ac":1,"am":1,"ts":1767323045,"q":"Design tokens doc:docs/design/tokens Color tokens. shipped reference reference folder:docs/design docs/design docs/design/tokens.md ","pg":{"events":[]}},{"id":"doc:docs/roadmap-notes","s":"roadmap-notes","t":"Roadmap notes","summary":"Where we're heading.","st":"unknown","g":"faint","c":"docs","e":"","r":"","role":"reference","tags":[],"facets":{},"stage":"","group":"folder:docs","p":"docs/roadmap-notes.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/roadmap-notes","title":"Roadmap notes","summary":"Where we're heading.","status":"unknown","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/roadmap-notes.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/roadmap-notes.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Roadmap notes doc:docs/roadmap-notes Where we're heading. unknown reference folder:docs docs docs/roadmap-notes.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/01-phase-1-extract-widget-core","s":"01-phase-1-extract-widget-core","t":"Phase 1: Extract widget core","summary":"","st":"shipped","g":"shipped","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"stage":"","group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/01-phase-1-extract-widget-core","title":"Phase 1: Extract widget core","summary":"","status":"shipped","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 1: Extract widget core phase:widget-refactor/01-phase-1-extract-widget-core shipped evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/02-phase-2-port-call-sites","s":"02-phase-2-port-call-sites","t":"Phase 2: Port call sites","summary":"","st":"building","g":"active","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"stage":"","group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/02-phase-2-port-call-sites","title":"Phase 2: Port call sites","summary":"","status":"building","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 2: Port call sites phase:widget-refactor/02-phase-2-port-call-sites building evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","s":"03-phase-3-delete-legacy-shims","t":"Phase 3: Delete legacy shims","summary":"","st":"backlog","g":"faint","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"stage":"","group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","title":"Phase 3: Delete legacy shims","summary":"","status":"backlog","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 3: Delete legacy shims phase:widget-refactor/03-phase-3-delete-legacy-shims backlog evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"story:canvas-core","s":"canvas-core","t":"Canvas core","summary":"Core canvas surface with pan and zoom.","st":"shipped","g":"shipped","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"stage":"","group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/canvas-core.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:canvas-core","title":"Canvas core","summary":"Core canvas surface with pan and zoom.","status":"shipped","sections":{},"core":{"role":"delivery","release":"R0","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/canvas-core.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/canvas-core.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Canvas core story:canvas-core Core canvas surface with pan and zoom. shipped R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/canvas-core.md ","pg":{"events":[]}},{"id":"story:snap-to-grid","s":"snap-to-grid","t":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","st":"building","g":"active","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"stage":"","group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/snap-to-grid.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:snap-to-grid","title":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","status":"building","sections":{},"core":{"role":"delivery","release":"R0","appetite":"medium","tags":[],"flags":["debt"],"facets":{}},"relationships":{"dependsOn":["story:canvas-core"],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/snap-to-grid.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/snap-to-grid.md","w":1.4,"ac":1,"am":0,"ts":1767323045,"q":"Snap to grid story:snap-to-grid Dragging an object snaps its edges to the configured grid. building R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/snap-to-grid.md ","pg":{"events":[]}},{"id":"todo:todo/01-set-up-ci","s":"01-set-up-ci","t":"Set up CI","summary":"","st":"shipped","g":"shipped","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"stage":"","group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/01-set-up-ci","title":"Set up CI","summary":"","status":"shipped","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Set up CI todo:todo/01-set-up-ci shipped delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}},{"id":"todo:todo/02-write-install-docs","s":"02-write-install-docs","t":"Write install docs","summary":"","st":"backlog","g":"faint","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"stage":"","group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/02-write-install-docs","title":"Write install docs","summary":"","status":"backlog","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Write install docs todo:todo/02-write-install-docs backlog delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}}],"orderedStageLayout":false,"stageOrder":[],"journeys":{"plans":[]},"projectDocuments":[],"tagColors":{},"feedback":{},"groups":[{"id":"capability:drawing","kind":"capability","title":"Drawing","parent":"","purpose":"# Capability: Drawing\n","p":"spec/drawing/drawing.md","h":"../../spec/drawing/drawing.md"},{"id":"epic:drawing/tools","kind":"epic","title":"Drawing tools","parent":"capability:drawing","purpose":"# Epic: Drawing tools\n","p":"spec/drawing/epics/tools/tools.md","h":"../../spec/drawing/epics/tools/tools.md"},{"id":"folder:docs","kind":"folder","title":"docs","parent":""},{"id":"folder:docs/design","kind":"folder","title":"docs/design","parent":""},{"id":"ledger:widget-refactor","kind":"ledger","title":"Widget Refactor","parent":""},{"id":"todo-file:TODO.md","kind":"folder","title":"TODO.md","parent":""}],"edges":[[5,6]],"relations":[],"work":[],"workLinks":[],"agentTrails":[],"testReviews":[],"questions":[],"unlistedQuestions":[],"questionAttention":null,"decisions":[],"planning":{"baseTargets":[],"effectiveTargets":[]},"workstreams":{},"caps":{"drawing":{"total":2,"shipped":1},"TODO.md":{"total":2,"shipped":1}},"areas":[],"sourceAreas":[],"now":1767323045,"velocity":{"windowDays":28,"rollingDays":7,"anchor":null,"updatedAt":null,"currentHost":null,"window":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"recent":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"wip":[],"days":[],"hosts":[],"mergeRef":null,"logPath":"vizzer/velocity-log.jsonl","warnings":[]}};
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon = (name,fill=false) => `<svg class="symbol${fill?' fill':''}" aria-hidden="true"><use href="#sym-${name}"/></svg>`;
 
@@ -1700,7 +1776,17 @@ DATA.edges.forEach(([a,b])=>{ nbr[b].up.push(a); nbr[a].dn.push(b); });
 // A story's whole hard-dependency chain, shown on the map even where a filter
 // hides part of it. Lists and bulk selection keep their filter.
 let dependencyFocus=null;
-const inDependencyFocus=i=>Boolean(dependencyFocus?.indices.has(i));
+// The ordinary selection's open prerequisites are a separate, smaller view:
+// it never changes the legacy menu's "Show all dependencies" contract.
+let dependencyPeriphery=null;
+const inDependencyFocus=i=>Boolean(dependencyFocus?.indices.has(i)||dependencyPeriphery?.indices.has(i));
+// Index the immutable graph at startup. Selection only walks the relevant
+// closure, rather than rebuilding every inbound edge while handling a click.
+const dependencyParents=DATA.nodes.map(()=>[]),openDependencyParentTitles=DATA.nodes.map(()=>[]);
+for(const [from,to] of DATA.edges)if(DATA.nodes[from]&&DATA.nodes[to]){
+  dependencyParents[to].push(from);
+  if(DATA.nodes[from].g!=='shipped')openDependencyParentTitles[to].push(DATA.nodes[from].t||DATA.nodes[from].id);
+}
 function dependencyClosure(i){
   const indices=new Set([i]),stack=[i];
   while(stack.length)for(const parent of nbr[stack.pop()].up){
@@ -1713,8 +1799,46 @@ function clearDependencyFocus({restoreCamera=false}={}){
   const {camera}=dependencyFocus;dependencyFocus=null;dependencyExit.hidden=true;
   // A cluster opened since then owns the camera.
   if(restoreCamera&&camera&&clusterFocus===null){({ct,zoom,panX,panY}=camera);if(reducedMotion)cc={...ct};}
+  if(typeof syncDependencyExit==='function')syncDependencyExit();
   clearPointerState();return true;
 }
+function clearDependencyPeriphery({restoreCamera=false}={}){
+  if(!dependencyPeriphery)return false;
+  const {camera}=dependencyPeriphery;dependencyPeriphery=null;
+  if(typeof syncDependencyExit==='function')syncDependencyExit();
+  if(typeof syncDependencyPeriphery==='function')syncDependencyPeriphery();
+  if(restoreCamera&&camera&&clusterFocus===null){({ct,zoom,panX,panY}=camera);if(reducedMotion)cc={...ct};}
+  clearPointerState();return true;
+}
+function openDependencyPeriphery(roots,{groupId='',capability=''}={}){
+  const selected=[...new Set(roots)].filter(index=>Number.isInteger(index)&&DATA.nodes[index]);
+  if(!selected.length)return clearDependencyPeriphery({restoreCamera:true});
+  const result=collectOpenDependencyPeriphery({nodes:DATA.nodes,edges:DATA.edges,
+    groups:DATA.groups,parents:dependencyParents,parentTitles:openDependencyParentTitles,
+    roots:selected,groupId,capability});
+  if(!result.pulled.length)return clearDependencyPeriphery({restoreCamera:true});
+  const previous=dependencyPeriphery;
+  dependencyPeriphery={roots:new Set(selected),pulled:new Set(result.pulled),
+    indices:new Set([...selected,...result.pulled]),edges:result.edges,why:result.why,
+    camera:previous?.camera??{ct:{...ct},zoom,panX,panY}};
+  if(typeof syncDependencyExit==='function')syncDependencyExit();
+  clearPointerState();return true;
+}
+function openGroupDependencyPeriphery(groupId){
+  const roots=DATA.nodes.map((node,index)=>!node.foundation&&(node.role||'delivery')==='delivery'
+    &&nodeBelongsToGroup(node,groupId)?index:-1).filter(index=>index>=0);
+  return openDependencyPeriphery(roots,{groupId});
+}
+function openCapabilityDependencyPeriphery(capability){
+  const roots=DATA.nodes.map((node,index)=>!node.foundation&&(node.role||'delivery')==='delivery'
+    &&node.c===capability?index:-1).filter(index=>index>=0);
+  return openDependencyPeriphery(roots,{capability});
+}
+addEventListener('keydown',event=>{
+  if(event.key!=='Escape'||event.defaultPrevented||!dependencyPeriphery||
+      (typeof dossier!=='undefined'&&dossier.classList.contains('open')))return;
+  event.preventDefault();clearDependencyPeriphery({restoreCamera:true});
+});
 // Centre the map on these stories, in the space the story panel leaves free.
 function frameNodeIndices(indices,{minZoom=1.25,maxZoom=3.4}={}){
   if(!indices.length)return false;
@@ -1860,6 +1984,9 @@ function syncChromeMetrics(){
   const searchHeight=search&&typeof search.getBoundingClientRect==='function'
     ?search.getBoundingClientRect().height||0:0;
   const metrics=chromeMetrics(topHeight,searchHeight),root=document.documentElement;
+  const notice=document.getElementById('questionattention')?.getBoundingClientRect?.();
+  const noticeSpace=notice?.height?innerHeight-notice.top+CHROME_RAIL_GAP:0;
+  root?.style?.setProperty('--attention-space',`${noticeSpace}px`);
   root?.style?.setProperty('--search-top',`${metrics.searchTop}px`);
   root?.style?.setProperty('--rail-top',`${metrics.railTop}px`);
   return metrics;
@@ -3546,6 +3673,7 @@ function selectHierarchy(button,capability,groupId=null){
   const area=planningAreaFor(capability,groupId);
   if(area)openPlanningArea(area.id);
   else if(groupId&&typeof openHierarchyDetails==='function')openHierarchyDetails(groupId);
+  else openCapabilityDependencyPeriphery(capability);
 }
 function syncFocusExitControl(){
   let button=document.getElementById('focusexit');
@@ -3587,7 +3715,7 @@ function renderCapabilityAccordions(){
       if(typeof questionEditor!=='undefined'&&questionEditor){event.preventDefault();return;}
       const area=planningAreaFor(capability);
       if(area)openPlanningArea(area.id);
-      else{enterClusterFocus(capability);if(root)openHierarchyDetails(root.id);}
+      else{enterClusterFocus(capability);if(root)openHierarchyDetails(root.id);else openCapabilityDependencyPeriphery(capability);}
     });
     const feedbackText=feedbackBadgeText(DATA.feedback[capability]);
     if(feedbackText){const badge=document.createElement('span');badge.className='railfeedback';badge.textContent=feedbackText;summary.appendChild(badge);}
@@ -4976,7 +5104,7 @@ addEventListener('resize',()=>{
 });
 function dismissDossier({focusCanvas=true}={}){
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
-  leaveNodeZoom();sel=-1;clearDependencyFocus({restoreCamera:true});
+  leaveNodeZoom();sel=-1;clearDependencyFocus({restoreCamera:true});clearDependencyPeriphery({restoreCamera:true});
   if(typeof clearRailContext==='function')clearRailContext();
   // A closed panel has no counted question: reopening starts at the top.
   leaveOwnerQuestions();
@@ -5085,9 +5213,11 @@ function openNode(i,{inPlace=false}={}){
   const transfer=sel!==i&&zoomReturn&&zoomReturn.cluster===clusterFocus&&!dependencyFocus;
   if(sel!==i&&!transfer)leaveNodeZoom();
   if(dependencyFocus&&dependencyFocus.root!==i)clearDependencyFocus({restoreCamera:true});
+  if(dependencyPeriphery&&!dependencyPeriphery.roots.has(i))clearDependencyPeriphery({restoreCamera:true});
   const previousScroll=inPlace&&sel===i?dbody.scrollTop:0;
   const previousScrollExtent=inPlace&&sel===i?(dbody.scrollHeight||0):0;
   sel = i; const n = DATA.nodes[i];
+  if(!inPlace&&!dependencyFocus)openDependencyPeriphery([i],{groupId:n.group||'',capability:n.c||''});
   if(!inPlace&&typeof revealNodeInRail==='function')revealNodeInRail(n);
   const dep = (list,label)=> list.length ? `<h4>${esc(label)}</h4>`+list.map(j=>{
     const m = DATA.nodes[j];
@@ -5254,7 +5384,7 @@ function renderPlanningAreaLinks(){
   });rail.appendChild(section);
 }
 async function openPlanningArea(id){
-  const ticket=++areaRequest;activePlanningArea=id;sel=-1;clearDependencyFocus({restoreCamera:true});
+  const ticket=++areaRequest;activePlanningArea=id;sel=-1;clearDependencyFocus({restoreCamera:true});clearDependencyPeriphery({restoreCamera:true});
   if(typeof leaveOwnerQuestions==='function')leaveOwnerQuestions();
   dossierIdentity.innerHTML='<h2>Capability planning</h2>';
   dossierFooter.innerHTML='';dbody.innerHTML='<p>Loading purpose, plans and discussion…</p>';
@@ -5314,9 +5444,10 @@ if(SERVED)setTimeout(loadPlanningAreas,0);
 function openHierarchyDetails(groupId){
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
   const group=(DATA.groups||[]).find(candidate=>candidate.id===groupId);if(!group)return;
-  activePlanningArea=null;areaRequest++;sel=-1;clearDependencyFocus();
+  activePlanningArea=null;areaRequest++;sel=-1;clearDependencyFocus();clearDependencyPeriphery();
   if(typeof leaveOwnerQuestions==='function')leaveOwnerQuestions();
   const nodes=deliveryNodes.filter(node=>nodeBelongsToGroup(node,groupId));
+  openGroupDependencyPeriphery(groupId);
   const shipped=nodes.filter(node=>node.g==='shipped').length;
   const progress=groupProgressDetails(nodes);
   const stuckRows=nodes.map(node=>{
@@ -5342,6 +5473,87 @@ function openHierarchyDetails(groupId){
     +(group.h?`<p><a class="story" href="${esc(group.h)}">Open ${esc(structuralKindLabel(group.kind))} source</a></p>`:'');
   dossier.classList.add('open');dossier.setAttribute('aria-hidden','false');document.documentElement.classList.add('dossier-open');
 }
+
+// ---- global active-work queue ----
+// Feed records are the only authority here.  This view never creates work or
+// estimates a percentage; it simply makes the current feed legible everywhere.
+const workQueue=document.getElementById('workqueue');
+const workQueueVendorLabels={claude:'Claude',codex:'Codex'};
+const workQueueTierLabels={
+  fable:'Fable',opus:'Opus',sonnet:'Sonnet',haiku:'Haiku',
+  sol:'Sol',terra:'Terra',luna:'Luna',
+};
+function workQueueIdentity(member){
+  const parts=[];
+  const local=member.local||member.vendor==='local';
+  if(!local&&workQueueVendorLabels[member.vendor])parts.push(workQueueVendorLabels[member.vendor]);
+  if(member.tier)parts.push(local?member.tier:(workQueueTierLabels[String(member.tier).toLowerCase()]||member.tier));
+  if(local)parts.push('local');
+  return parts.join(' · ');
+}
+function workQueueElapsed(startedAt){
+  const started=Date.parse(startedAt||'');
+  if(!Number.isFinite(started))return '';
+  const minutes=Math.max(0,Math.floor((Date.now()-started)/60000));
+  return minutes<60?`${minutes}m`:`${Math.floor(minutes/60)}h ${String(minutes%60).padStart(2,'0')}m`;
+}
+function workQueuePeople(work){
+  const team=Array.isArray(work.team)?work.team:[];
+  if(team.length>1){
+    return `<details class="workqueue-team"><summary><b>Team</b> · ${team.length} members</summary>`
+      +`<ul>${team.map(member=>`<li><b>${esc(member.name)}</b>${workQueueIdentity(member)?`<small>${esc(workQueueIdentity(member))}</small>`:''}</li>`).join('')}</ul></details>`;
+  }
+  const person=team[0]||{name:work.agent,vendor:work.vendor,tier:work.tier,local:work.local};
+  const identity=workQueueIdentity(person);
+  return `<span class="workqueue-agent"><b>${esc(person.name||work.agent)}</b>${identity?`<small>${esc(identity)}</small>`:''}</span>`;
+}
+function workQueueRow(work){
+  const node=DATA.nodes[work.n]||{};
+  const queued=work.state==='queued';
+  const elapsed=queued?'':workQueueElapsed(work.startedAt);
+  const progress=work.progressDone===undefined?'':`<span>progress ${esc(work.progressDone)} of ${esc(work.progressTotal)}</span>`;
+  const tests=work.testsRun===undefined?'':`<span>tests ${esc(work.testsPassed)} passed / ${esc(work.testsRun)} run</span>`;
+  return `<article class="workqueue-row${queued?' queued':''}" data-workqueue-state="${esc(work.state)}">`
+    +`<button type="button" data-workqueue-story="${work.n}">${esc(node.t||work.task)}</button>`
+    +workQueuePeople(work)
+    +`<div class="workqueue-metrics">${elapsed?`<time datetime="${esc(work.startedAt)}">${esc(elapsed)}</time>`:''}${tests}${progress}</div>`
+    +`</article>`;
+}
+function renderWorkQueue(){
+  if(!workQueue)return;
+  const records=(Array.isArray(DATA.work)?DATA.work:[]).filter(work=>
+    ['active','blocked','paused','queued'].includes(work.state)
+  ).sort((a,b)=>{
+    const queuedA=a.state==='queued',queuedB=b.state==='queued';
+    if(queuedA!==queuedB)return queuedA?1:-1;
+    return String(a.startedAt||a.updatedAt).localeCompare(String(b.startedAt||b.updatedAt));
+  });
+  if(!records.length){workQueue.hidden=true;workQueue.replaceChildren();return;}
+  workQueue.hidden=false;
+  workQueue.innerHTML=`<header><b>Active work</b><small>${records.length}</small></header>${records.map(workQueueRow).join('')}`;
+  workQueue.querySelectorAll('[data-workqueue-story]').forEach(button=>{
+    button.addEventListener('click',()=>openNode(Number(button.dataset.workqueueStory)));
+  });
+}
+renderWorkQueue();
+// The normal renderer publishes a complete static page.  When served, compare
+// its feed slice in the background so a refreshed feed reaches this dock
+// without putting filesystem or network work on an interaction path.
+async function refreshWorkQueueFeed(){
+  if(!SERVED||document.hidden)return;
+  try{
+    const response=await fetch(location.pathname,{cache:'no-store'});
+    if(!response.ok)return;
+    const source=await response.text();
+    const match=source.match(/const DATA=(\{[\s\S]*?\});\nconst esc =/);
+    if(!match)return;
+    const next=JSON.parse(match[1]),work=Array.isArray(next.work)?next.work:[];
+    if(JSON.stringify(work)!==JSON.stringify(DATA.work)){DATA.work=work;renderWorkQueue();}
+  }catch(_){}
+}
+if(typeof setInterval==='function')setInterval(()=>{
+  renderWorkQueue();refreshWorkQueueFeed();
+},60000);
 
 // ---- keyboard traversal over authoritative activity records ----
 // DATA.work is serialized for deterministic artifacts, not presentation order.
@@ -5760,7 +5972,7 @@ function nodePaintColor(rgb,focusAlpha,tier){
   return contrastNodeColor(mixA(rgb,RGB.fade,1-focusAlpha),focusAlpha<.5?3.2:4.5);
 }
 const nodeRadius = i => Math.max(3,P[i].s*(sizeMode==='time' ? DATA.nodes[i].tw : (DATA.nodes[i].w||1)))
-  *(focusBackground(i)?FOCUS_BACKGROUND_SCALE:1);
+  *(focusBackground(i)&&!inDependencyFocus(i)?FOCUS_BACKGROUND_SCALE:1);
 // Canvas nodes are intentionally tiny, but their pointer target must not be.
 // Fourteen screen pixels keeps adjacent nodes distinguishable while making a
 // normal mouse click survive sub-pixel projection and hand jitter.
@@ -5825,6 +6037,18 @@ function trailArrow(a,b,color,alpha){
   ctx.lineTo(b.x-ux*size+uy*size*.62,b.y-uy*size-ux*size*.62);ctx.stroke();
 }
 const nodeBadgeRadius = rr => Math.max(1.5,Math.min(8,rr*.42));
+const indicatorGlyphFits = naturalFontSize => naturalFontSize>=8;
+const indicatorDotRadius = naturalFontSize => Math.max(1.5,Math.min(3,naturalFontSize*.35));
+function drawIndicatorGlyph(glyph,color,x,y,naturalFontSize,font){
+  if(!glyph)return;
+  ctx.fillStyle=color;
+  if(indicatorGlyphFits(naturalFontSize)){ctx.font=font;ctx.fillText(glyph,x,y);return;}
+  ctx.beginPath();ctx.arc(x,y,indicatorDotRadius(naturalFontSize),0,7);ctx.fill();
+}
+function ownerQuestionDotPoints(p,rr){
+  const radius=indicatorDotRadius(rr*.72),offset=radius+.5;
+  return [{x:p.x-offset,y:p.y},{x:p.x+offset,y:p.y}];
+}
 const nodeBadgePoint = (p,rr,radius,side=1,slot=0) => {
   // Keep every badge on the node envelope. Older progress fans around that
   // envelope instead of walking outward far enough to impersonate a peer node.
@@ -5852,6 +6076,68 @@ function project(){
     // visible-but-unclickable node is worse than a clipped node: it lies.
     p.on = canvasVisible(n)&&insideCanvasInteractionBounds(p.x,p.y,bounds);
   });
+  positionDependencyPeriphery(bounds);
+}
+function positionDependencyPeriphery(bounds){
+  const focus=dependencyPeriphery;if(!focus)return;
+  const indexes=[...focus.pulled];if(!indexes.length||bounds.right<=bounds.left)return;
+  const roots=[...focus.roots].map(index=>P[index]).filter(Boolean);
+  const centre=roots.length?roots.reduce((sum,point)=>({x:sum.x+point.x/roots.length,y:sum.y+point.y/roots.length}),{x:0,y:0})
+    :{x:(bounds.left+bounds.right)/2,y:(bounds.top+bounds.bottom)/2};
+  const rx=Math.max(56,(bounds.right-bounds.left)/2-42),ry=Math.max(44,(bounds.bottom-bounds.top)/2-48);
+  indexes.forEach((index,order)=>{
+    const angle=-Math.PI/2+2*Math.PI*order/indexes.length,point=P[index];
+    point.x=Math.max(bounds.left+24,Math.min(bounds.right-24,centre.x+Math.cos(angle)*rx));
+    point.y=Math.max(bounds.top+26,Math.min(bounds.bottom-26,centre.y+Math.sin(angle)*ry));
+    point.d=-Infinity;point.distant=false;point.on=true;point.periphery=true;
+  });
+}
+const peripheryLayer=document.getElementById('dependencyperiphery'),peripheryButtons=new Map();
+function positionDependencyPeripheryButton(button,point,bounds){
+  const inset=8,maxWidth=Math.floor(Math.max(0,bounds.right-bounds.left-2*inset));
+  // This runs on every canvas frame. Measuring forces layout, so measure only
+  // when the label is new or the map width changed, and reuse the size after.
+  if(button.measuredFor!==maxWidth){
+    button.style.maxWidth=`${maxWidth}px`;
+    const title=button.firstChild,reason=button.children[1];
+    title.style.whiteSpace='nowrap';reason.style.whiteSpace='nowrap';
+    const titleWidth=title.scrollWidth,reasonWidth=reason.scrollWidth;title.style.whiteSpace='';
+    // A reason wider than the map wraps inside the label rather than painting past it.
+    reason.style.whiteSpace=reasonWidth+18>maxWidth?'normal':'';
+    const contentWidth=Math.max(Math.ceil(titleWidth/2),reasonWidth);
+    button.style.width=`${Math.min(maxWidth,contentWidth+18)}px`;
+    button.size={width:button.offsetWidth,height:button.offsetHeight};button.measuredFor=maxWidth;
+  }
+  const {width,height}=button.size;
+  const x=Math.max(bounds.left+inset,Math.min(bounds.right-inset-width,point.x));
+  const y=Math.max(bounds.top+inset,Math.min(bounds.bottom-inset-height,point.y));
+  const position=`translate(${Math.round(x)}px,${Math.round(y)}px)`;
+  if(button.position!==position){button.position=position;button.style.transform=position;}
+}
+function syncDependencyPeriphery(){
+  if(!peripheryLayer)return; // pages and harnesses without the overlay (e.g. partial test shells)
+  const focus=dependencyPeriphery;
+  if(!focus){
+    peripheryLayer.hidden=true;peripheryButtons.clear();
+    while(peripheryLayer.firstChild)peripheryLayer.removeChild(peripheryLayer.firstChild);
+    return;
+  }
+  peripheryLayer.hidden=false;const wanted=new Set(focus.pulled);
+  const bounds=canvasInteractionBounds();
+  for(const [index,button] of peripheryButtons)if(!wanted.has(index)){button.remove();peripheryButtons.delete(index);}
+  for(const index of wanted){
+    let button=peripheryButtons.get(index);
+    if(!button){
+      const title=document.createElement('b'),reason=document.createElement('span');
+      button=document.createElement('button');button.type='button';button.className='peripherynode';
+      button.dataset.peripheryNode=String(index);button.dataset.peripheryReason=focus.why[index]||'';
+      button.setAttribute('aria-label',`Open prerequisite: ${DATA.nodes[index].t}. ${focus.why[index]||''}`);
+      title.textContent=DATA.nodes[index].t;reason.textContent=focus.why[index]||'';
+      button.appendChild(title);button.appendChild(reason);
+      button.onclick=()=>openNode(index);peripheryLayer.appendChild(button);peripheryButtons.set(index,button);
+    }
+    positionDependencyPeripheryButton(button,P[index],bounds);
+  }
 }
 // Derived, cached, concave capability regions. This is the generic extraction
 // of the downstream constellation algorithm: only projected nodes, the
@@ -6369,9 +6655,11 @@ function draw(){
   const activeWave=reducedMotion?.5:.5+.5*Math.sin(performance.now()/300);
   const pulse=reducedMotion?.78:.55+.45*activeWave;
   const xWave=reducedMotion?.5:.5+.5*Math.sin(performance.now()/620);
+  const fog=1;
   questionRingFractions=reducedMotion?[.72,.9]:[.62+.12*activeWave,.82+.16*activeWave];
   // A shown chain is the selection's emphasis: every story and edge in it.
-  const chain=dependencyFocus?.root===sel?dependencyFocus.indices:null;
+  const chain=dependencyFocus?.root===sel?dependencyFocus.indices:
+    (dependencyPeriphery?.indices||null);
   const selSet = new Set(chain||[]);
   if (sel>=0&&!chain){ selSet.add(sel); nbr[sel].up.forEach(j=>selSet.add(j)); nbr[sel].dn.forEach(j=>selSet.add(j)); }
   if (sel>=0&&!chain){ relNbr[sel].out.forEach(([j])=>selSet.add(j)); relNbr[sel].inc.forEach(([j])=>selSet.add(j)); }
@@ -6385,9 +6673,16 @@ function draw(){
     ctx.setLineDash([]); ctx.lineWidth=lit?1.5:(activeCount===2?2:1);
     ctx.strokeStyle = lit ? C.shipped : C.active;
     const searchEdgeDim=searchTerms.length>0&&!searchMatches[a]&&!searchMatches[b]&&!(chain&&lit);
-    ctx.globalAlpha = (lit ? .9 : (activeCount===2?.62:.27))*(searchEdgeDim?.16:1)*Math.min(clusterTier(DATA.nodes[a].c),clusterTier(DATA.nodes[b].c));
+    const edgeTier=inDependencyFocus(a)||inDependencyFocus(b)?1:
+      Math.min(clusterTier(DATA.nodes[a].c),clusterTier(DATA.nodes[b].c));
+    ctx.globalAlpha = (lit ? .9 : (activeCount===2?.62:.27))*(searchEdgeDim?.16:1)*edgeTier;
     if(P[a].distant||P[b].distant)ctx.globalAlpha*=.22;
     ctx.beginPath(); ctx.moveTo(P[a].x,P[a].y); ctx.lineTo(P[b].x,P[b].y); ctx.stroke();
+    if(lit&&dependencyPeriphery&&(dependencyPeriphery.pulled.has(a)||dependencyPeriphery.pulled.has(b))){
+      ctx.save();ctx.globalAlpha=.92;ctx.fillStyle=C.active;ctx.font='10px system-ui';
+      ctx.textAlign='center';ctx.textBaseline='bottom';
+      ctx.fillText('Story waits for / dependency',(P[a].x+P[b].x)/2,(P[a].y+P[b].y)/2-4);ctx.restore();
+    }
   }
   // Nonblocking relations remain dashed, including their active endpoint context.
   ctx.setLineDash([4,4]);
@@ -6468,7 +6763,7 @@ function draw(){
     if(P[i].distant){paintDefocused(i);continue;}
     const p=P[i],n=DATA.nodes[i],rr=nodeRadius(i);
     const searchDim=searchTerms.length>0&&!searchMatches[i]&&!inDependencyFocus(i);
-    const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||focusBackground(i);
+    const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||(focusBackground(i)&&!inDependencyFocus(i));
     const rgb=nodeColor(n),rec=lens.delivery&&n.rec&&!dim;
     if(rec){
       ctx.globalAlpha=.16;ctx.fillStyle=rgbCss(mixA(rgb,[255,255,255],.5));
@@ -6498,15 +6793,15 @@ function draw(){
     if(p.distant)continue;
     const n = DATA.nodes[i];
     const searchDim = searchTerms.length>0 && !searchMatches[i] && !inDependencyFocus(i);
-    const dim = (sel>=0 && !selSet.has(i)) || searchDim || outsideCluster(n) || focusBackground(i);
+    const dim = (sel>=0 && !selSet.has(i)) || searchDim || outsideCluster(n) || (focusBackground(i)&&!inDependencyFocus(i));
     let rgb = nodeColor(n);
     const rec = lens.delivery && n.rec && !dim;
     if (rec) rgb = mixA(rgb, [255,255,255], .55); // ★ next: brighter lightness
     const clusterActive=Boolean(capFocus||groupFocus)&&!outsideCluster(n);
     rgb=contrastNodeColor(dim?RGB.fade:rgb,dim?3.1:(clusterActive?7:4.5));
-    if(focusBackground(i))rgb=nodePaintColor(rgb,clusterTier(n.c),clusterTier(n.c));
+    if(focusBackground(i)&&!inDependencyFocus(i))rgb=nodePaintColor(rgb,clusterTier(n.c),clusterTier(n.c));
     const col = rgbCss(rgb);
-    const focusAlpha=(dim?.18:1)*clusterTier(n.c);
+    const focusAlpha=(dim?.18:1)*(inDependencyFocus(i)?1:clusterTier(n.c));
     ctx.globalAlpha = progressOpacity(n)*focusAlpha;
     const rr = nodeRadius(i);
     if(frictionMarked.has(n.id)){
@@ -6538,8 +6833,8 @@ function draw(){
       ctx.strokeStyle=visual.snag?C.buggap:(visual.reviewing?C.owner:(outcomeColor[testReview.outcome]||C.active));ctx.lineWidth=visual.snag?4:(isC?3:1.7);ctx.setLineDash(visual.dash);
       const radius=rr*((isC?2.12:1.82)+(visual.preparing?.16:visual.reviewing?.08:visual.running?.24:0)*visual.wave);
       ctx.beginPath();ctx.arc(p.x,p.y,radius,0,7);ctx.stroke();ctx.setLineDash([]);
-      if(testReview.outcome!=='pending'){ctx.globalAlpha=.96*fog;ctx.fillStyle=outcomeColor[testReview.outcome]||C.owner;ctx.font=`700 ${Math.max(8,rr*.72)}px ui-monospace`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(visual.outcomeBadge,p.x+rr*1.7,p.y-rr*1.7);}
-      if(reducedMotion&&visual.moving){ctx.globalAlpha=.98*fog;ctx.fillStyle=visual.snag?C.buggap:C.owner;ctx.font=`700 ${Math.max(8,rr*.68)}px ui-monospace`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(visual.stateLabel,p.x-rr*1.7,p.y-rr*1.7);}
+      if(testReview.outcome!=='pending'){ctx.globalAlpha=.96*fog;ctx.textAlign='center';ctx.textBaseline='middle';drawIndicatorGlyph(visual.outcomeBadge,outcomeColor[testReview.outcome]||C.owner,p.x+rr*1.7,p.y-rr*1.7,rr*.72,`700 ${Math.max(8,rr*.72)}px ui-monospace`);}
+      if(reducedMotion&&visual.moving){ctx.globalAlpha=.98*fog;ctx.textAlign='center';ctx.textBaseline='middle';drawIndicatorGlyph(visual.stateLabel,visual.snag?C.buggap:C.owner,p.x-rr*1.7,p.y-rr*1.7,rr*.68,`700 ${Math.max(8,rr*.68)}px ui-monospace`);}
     }
     // Unknown assessed size gets a neutral dashed ring. It must not look like
     // XS merely because both are visually compact.
@@ -6632,11 +6927,18 @@ function draw(){
     if(P[i].distant)continue;
     const p=P[i],rr=nodeRadius(i),unresolved=ownerQuestions(i);
     const searchDim=searchTerms.length>0&&!searchMatches[i]&&!inDependencyFocus(i);
-    const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||focusBackground(i);
+    const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||(focusBackground(i)&&!inDependencyFocus(i));
     if(!unresolved.length||dim)continue;
-    ctx.globalAlpha=.95;ctx.strokeStyle=C.owner;ctx.lineWidth=1.5;
-    xPath(p.x,p.y,Math.max(4,rr*.72));ctx.stroke();
-    if(unresolved.length>1){ctx.fillStyle=C.owner;ctx.font=`${Math.max(6,rr*.52)}px ui-monospace,monospace`;ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(String(unresolved.length),p.x+rr*.82,p.y);}
+    ctx.globalAlpha=.95;
+    if(indicatorGlyphFits(rr*.72)){
+      ctx.strokeStyle=C.owner;ctx.lineWidth=1.5;xPath(p.x,p.y,Math.max(4,rr*.72));ctx.stroke();
+      if(unresolved.length>1){ctx.fillStyle=C.owner;ctx.font=`${Math.max(6,rr*.52)}px ui-monospace,monospace`;ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(String(unresolved.length),p.x+rr*.82,p.y);}
+    }else{
+      const [ownerDot,countDot]=ownerQuestionDotPoints(p,rr);
+      // One question keeps its dot centred; a count dot splits the pair apart.
+      if(unresolved.length>1)drawIndicatorGlyph('•',C.owner,ownerDot.x,ownerDot.y,rr*.72,'');else drawIndicatorGlyph('•',C.owner,p.x,p.y,rr*.72,'');
+      if(unresolved.length>1)drawIndicatorGlyph('•',C.owner,countDot.x,countDot.y,rr*.72,'');
+    }
   }
   ctx=nodeCtx;ctx.globalAlpha=1;
   drawNodePath();
@@ -6644,6 +6946,7 @@ function draw(){
   if(zoomReturn&&dossier.classList.contains('open'))drawLinkLabels(zoomReturn.bounds,order);
   for(const button of captionButtons)if(!button.placed&&!button.hidden)button.hidden=true;
   for(const context of [bgctx,nodeCtx])context.restore();
+  syncDependencyPeriphery();
 }
 const snapCam = reducedMotion;
 function restZoom(){
@@ -6738,7 +7041,7 @@ function updatePointerState(x,y){
     // In capability focus the rest of the constellation is scenery. It stays
     // visibly contextual but cannot steal a hover or a click through the
     // selected capability.
-    if(!p.on||focusBackground(i)){p.near=0;continue;}
+    if(!p.on||(focusBackground(i)&&!inDependencyFocus(i))){p.near=0;continue;}
     const distance=Math.hypot(p.x-x,p.y-y), hitRadius=nodeHitRadius(i);
     p.near=Math.max(0,1-Math.max(0,distance-hitRadius)/32);
     if(distance<=hitRadius&&(distance<bestDistance-.25||(Math.abs(distance-bestDistance)<=.25&&p.d<bestDepth))){best=i;bestDistance=distance;bestDepth=p.d;}
@@ -7006,6 +7309,11 @@ cv.addEventListener('wheel',e=>{ e.preventDefault();
 // functions. The menu holds no planning state and never changes source truth.
 let nodeMenu=null;
 const dependencyExit=document.getElementById('dependencyexit');
+function syncDependencyExit(){
+  const shown=dependencyFocus||dependencyPeriphery;
+  dependencyExit.hidden=!shown;
+  dependencyExit.textContent=dependencyFocus?'Show all nodes ×':'Hide open prerequisites ×';
+}
 
 function closeNodeMenu(restoreFocus=false){
   if(!nodeMenu)return false;
@@ -7020,12 +7328,12 @@ function navigateFromNodeMenu(i,after){
 function showDependencyChain(i){
   const indices=dependencyClosure(i),previous=dependencyFocus;
   // Set before the story opens, so its panel lists the same chain as the map.
-  dependencyFocus={root:i,indices,camera:null};
+  clearDependencyPeriphery({restoreCamera:true});dependencyFocus={root:i,indices,camera:null};
   if(openNode(i)!==true){dependencyFocus=previous;return;}
   if(clusterFocus!==null)exitClusterFocus();
   // A second chain still goes back to the framing before the first.
   dependencyFocus.camera=previous?.camera??{ct:{...ct},zoom,panX,panY};
-  dependencyExit.hidden=false;
+  syncDependencyExit();
   frameNodeIndices([...indices],{minZoom:.45});
 }
 function nodeMenuActions(i){
@@ -7088,7 +7396,7 @@ cv.addEventListener('contextmenu',event=>{
   event.preventDefault();openNodeMenu(target,event.clientX,event.clientY);
 });
 dependencyExit.addEventListener('click',()=>{
-  clearDependencyFocus({restoreCamera:true});refreshDossier();cv.focus({preventScroll:true});
+  clearDependencyFocus({restoreCamera:true});clearDependencyPeriphery({restoreCamera:true});refreshDossier();cv.focus({preventScroll:true});
 });
 addEventListener('pointerdown',event=>{
   if(nodeMenu&&!nodeMenu.host.contains(event.target))closeNodeMenu();
@@ -7779,6 +8087,8 @@ if(typeof ResizeObserver==='function'){
   const chromeObserver=new ResizeObserver(syncChromeMetrics);
   chromeObserver.observe(document.getElementById('top'));
   chromeObserver.observe(document.getElementById('search'));
+  const notice=document.getElementById('questionattention');
+  if(notice)chromeObserver.observe(notice);
 }
 // Fit once before deep-link navigation; never override a later owner zoom.
 zoom=restZoom();

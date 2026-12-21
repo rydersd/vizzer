@@ -309,6 +309,7 @@ function selectHierarchy(button,capability,groupId=null){
   const area=planningAreaFor(capability,groupId);
   if(area)openPlanningArea(area.id);
   else if(groupId&&typeof openHierarchyDetails==='function')openHierarchyDetails(groupId);
+  else openCapabilityDependencyPeriphery(capability);
 }
 function syncFocusExitControl(){
   let button=document.getElementById('focusexit');
@@ -350,7 +351,7 @@ function renderCapabilityAccordions(){
       if(typeof questionEditor!=='undefined'&&questionEditor){event.preventDefault();return;}
       const area=planningAreaFor(capability);
       if(area)openPlanningArea(area.id);
-      else{enterClusterFocus(capability);if(root)openHierarchyDetails(root.id);}
+      else{enterClusterFocus(capability);if(root)openHierarchyDetails(root.id);else openCapabilityDependencyPeriphery(capability);}
     });
     const feedbackText=feedbackBadgeText(DATA.feedback[capability]);
     if(feedbackText){const badge=document.createElement('span');badge.className='railfeedback';badge.textContent=feedbackText;summary.appendChild(badge);}

@@ -497,7 +497,17 @@ DATA.edges.forEach(([a,b])=>{ nbr[b].up.push(a); nbr[a].dn.push(b); });
 // A story's whole hard-dependency chain, shown on the map even where a filter
 // hides part of it. Lists and bulk selection keep their filter.
 let dependencyFocus=null;
-const inDependencyFocus=i=>Boolean(dependencyFocus?.indices.has(i));
+// The ordinary selection's open prerequisites are a separate, smaller view:
+// it never changes the legacy menu's "Show all dependencies" contract.
+let dependencyPeriphery=null;
+const inDependencyFocus=i=>Boolean(dependencyFocus?.indices.has(i)||dependencyPeriphery?.indices.has(i));
+// Index the immutable graph at startup. Selection only walks the relevant
+// closure, rather than rebuilding every inbound edge while handling a click.
+const dependencyParents=DATA.nodes.map(()=>[]),openDependencyParentTitles=DATA.nodes.map(()=>[]);
+for(const [from,to] of DATA.edges)if(DATA.nodes[from]&&DATA.nodes[to]){
+  dependencyParents[to].push(from);
+  if(DATA.nodes[from].g!=='shipped')openDependencyParentTitles[to].push(DATA.nodes[from].t||DATA.nodes[from].id);
+}
 function dependencyClosure(i){
   const indices=new Set([i]),stack=[i];
   while(stack.length)for(const parent of nbr[stack.pop()].up){
@@ -510,8 +520,46 @@ function clearDependencyFocus({restoreCamera=false}={}){
   const {camera}=dependencyFocus;dependencyFocus=null;dependencyExit.hidden=true;
   // A cluster opened since then owns the camera.
   if(restoreCamera&&camera&&clusterFocus===null){({ct,zoom,panX,panY}=camera);if(reducedMotion)cc={...ct};}
+  if(typeof syncDependencyExit==='function')syncDependencyExit();
   clearPointerState();return true;
 }
+function clearDependencyPeriphery({restoreCamera=false}={}){
+  if(!dependencyPeriphery)return false;
+  const {camera}=dependencyPeriphery;dependencyPeriphery=null;
+  if(typeof syncDependencyExit==='function')syncDependencyExit();
+  if(typeof syncDependencyPeriphery==='function')syncDependencyPeriphery();
+  if(restoreCamera&&camera&&clusterFocus===null){({ct,zoom,panX,panY}=camera);if(reducedMotion)cc={...ct};}
+  clearPointerState();return true;
+}
+function openDependencyPeriphery(roots,{groupId='',capability=''}={}){
+  const selected=[...new Set(roots)].filter(index=>Number.isInteger(index)&&DATA.nodes[index]);
+  if(!selected.length)return clearDependencyPeriphery({restoreCamera:true});
+  const result=collectOpenDependencyPeriphery({nodes:DATA.nodes,edges:DATA.edges,
+    groups:DATA.groups,parents:dependencyParents,parentTitles:openDependencyParentTitles,
+    roots:selected,groupId,capability});
+  if(!result.pulled.length)return clearDependencyPeriphery({restoreCamera:true});
+  const previous=dependencyPeriphery;
+  dependencyPeriphery={roots:new Set(selected),pulled:new Set(result.pulled),
+    indices:new Set([...selected,...result.pulled]),edges:result.edges,why:result.why,
+    camera:previous?.camera??{ct:{...ct},zoom,panX,panY}};
+  if(typeof syncDependencyExit==='function')syncDependencyExit();
+  clearPointerState();return true;
+}
+function openGroupDependencyPeriphery(groupId){
+  const roots=DATA.nodes.map((node,index)=>!node.foundation&&(node.role||'delivery')==='delivery'
+    &&nodeBelongsToGroup(node,groupId)?index:-1).filter(index=>index>=0);
+  return openDependencyPeriphery(roots,{groupId});
+}
+function openCapabilityDependencyPeriphery(capability){
+  const roots=DATA.nodes.map((node,index)=>!node.foundation&&(node.role||'delivery')==='delivery'
+    &&node.c===capability?index:-1).filter(index=>index>=0);
+  return openDependencyPeriphery(roots,{capability});
+}
+addEventListener('keydown',event=>{
+  if(event.key!=='Escape'||event.defaultPrevented||!dependencyPeriphery||
+      (typeof dossier!=='undefined'&&dossier.classList.contains('open')))return;
+  event.preventDefault();clearDependencyPeriphery({restoreCamera:true});
+});
 // Centre the map on these stories, in the space the story panel leaves free.
 function frameNodeIndices(indices,{minZoom=1.25,maxZoom=3.4}={}){
   if(!indices.length)return false;

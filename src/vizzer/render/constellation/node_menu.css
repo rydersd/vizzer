@@ -4,6 +4,13 @@
 /* Over the map's clear top edge: below the header, left of the story panel. */
 #dependencyexit{position:fixed;right:calc(var(--dossier-width) + 14px);top:var(--search-top);z-index:6;margin:0;padding:5px 10px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);font:12px/1.3 system-ui;cursor:pointer}
 #dependencyexit:hover{border-color:var(--ink)}
+#dependencyperiphery{position:fixed;inset:0;z-index:5;pointer-events:none}
+#dependencyperiphery[hidden]{display:none}
+html:not([data-view="constellation"]) #dependencyperiphery{display:none}
+.peripherynode{position:fixed;display:flex;width:max-content;flex-direction:column;gap:2px;align-items:stretch;box-sizing:border-box;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);box-shadow:0 4px 14px color-mix(in srgb,var(--bg) 72%,transparent);font:12px/1.25 system-ui;text-align:left;pointer-events:auto;cursor:pointer}
+.peripherynode:hover,.peripherynode:focus-visible{border-color:var(--accent);outline:none}
+.peripherynode b{min-width:0;overflow-wrap:anywhere;white-space:normal}
+.peripherynode span{min-width:0;color:var(--mut);white-space:nowrap;overflow-wrap:anywhere}
 /* There the story panel covers the map; closing it ends the chain. */
 @media(max-width:760px){#dependencyexit{display:none}}
 #dependencyexit[hidden],html:not([data-view="constellation"]) #dependencyexit{display:none}

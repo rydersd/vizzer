@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import re
 import shutil
@@ -241,6 +242,37 @@ setTimeout(()=>{
   },725);
 },725);
 ''',
+)
+
+
+# The indicator contract is rendering-specific: record canvas text and fills
+# after the complete page script has initialized instead of testing source text.
+_CONSTELLATION_INDICATOR_DOM_SHIM = _CONSTELLATION_COUNT_DOM_SHIM.replace(
+    "const ctx=new Proxy({measureText:text=>({width:String(text).length*7}),createLinearGradient:()=>({addColorStop(){}})},{get:(o,k)=>o[k]??(()=>{}),set:(o,k,v)=>(o[k]=v,true)}),windowListeners={};",
+    "const calls=[];const ctx=new Proxy({measureText:text=>({width:String(text).length*7}),createLinearGradient:()=>({addColorStop(){}}),beginPath(){this.lastArc=null},arc(...args){this.lastArc=args},fill(){calls.push({kind:'fill',arc:this.lastArc,fillStyle:this.fillStyle})},fillText(text,x,y){calls.push({kind:'text',text:String(text),x,y,fillStyle:this.fillStyle})}},{get:(o,k)=>o[k]??(()=>{}),set:(o,k,v)=>(o[k]=v,true)}),windowListeners={};",
+).replace(
+    "const out={initial:snapshot(),routes:routeSnapshots()};",
+    "ev(`if(!DATA.questions.length)DATA.questions.push({id:'question:indicator-fixture',n:DATA.nodes.findIndex(node=>!node.foundation),fingerprint:'indicator-fixture'})`);\nconst out={initial:snapshot(),routes:routeSnapshots()};",
+).replace(
+    "process.stdout.write(JSON.stringify(out));",
+    r'''
+const captureIndicators=size=>{
+  calls.length=0;
+  const rr=ev(`(()=>{
+    const indicatorNode=DATA.nodes.findIndex(node=>!node.foundation);
+    DATA.testReviews=[{risk:'A',outcome:'pass',state:'running'}];
+    if(DATA.questions.length<2)DATA.questions.push({id:'question:extra'});
+    DATA.nodes[indicatorNode].tr=[0];DATA.nodes[indicatorNode].oq=[0,1];
+    for(const point of P)Object.assign(point,{on:false,distant:false,near:0});
+    Object.assign(P[indicatorNode],{x:400,y:300,s:${size}/(DATA.nodes[indicatorNode].tw||1),d:0,on:true,distant:false,near:0});
+    searchTerms=[];searchMatches=DATA.nodes.map(()=>true);
+    lens.progress=false;sel=-1;hover=-1;draw();
+    return nodeRadius(indicatorNode);
+  })()`);
+  return {rr,calls:calls.slice()};
+};
+out.indicators={zoomedIn:captureIndicators(20),zoomedOut:captureIndicators(10),minimumRadius:captureIndicators(3),zoomThreshold:captureIndicators(11)};
+process.stdout.write(JSON.stringify(out));''',
 )
 
 _CONSTELLATION_WORK_NAVIGATION_DOM_SHIM = _CONSTELLATION_COUNT_DOM_SHIM.replace(
@@ -845,6 +877,59 @@ def test_constellation_exposes_interactive_views_and_separate_markdown_exports(t
     assert 'data-copy-story-link' in html
     assert "openRequestedStory();\nframe();" in html
     assert "developer-flow.html" not in html
+
+
+def test_journey_deep_link_keeps_step_story_and_open_checks(tmp_path):
+    """Exercise the generated page, including startup and hash changes."""
+    plans = [
+        dict(id="wall", title="Wall", goal="Cover a wall", steps=[
+            dict(id="draw", action="Draw a tile", task="Create geometry",
+                 outcome="One editable tile", checks=[dict(name="Draw", story="story:a")]),
+            dict(id="repeat", action="Cover the wall", task="Build a grid",
+                 how="Set 40 columns and 25 rows", outcome="A tiled wall", checks=[
+                     dict(name="Repeat", story="story:a"),
+                     dict(name="Inspect", story="story:a", verify="Check 1,000 visible tiles"),
+                     dict(name="Export", story="story:b"),
+                 ]),
+        ]),
+        dict(id="print", title="Print", goal="Print a pattern", steps=[
+            dict(id="pattern", action="Draw a pattern", task="Repeat the source",
+                 outcome="Seamless artwork", checks=[dict(name="Repeat", story="story:a")]),
+        ]),
+    ]
+    (tmp_path / "vizzer").mkdir()
+    (tmp_path / "vizzer/journeys.json").write_text(json.dumps(plans), encoding="utf-8")
+    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"]
+
+    harness = _CONSTELLATION_COUNT_DOM_SHIM.split("const out={initial:", 1)[0]
+    harness = harness.replace("hash:''", "hash:'#journeys?plan=wall&step=repeat&mode=user'")
+    probe = r'''
+const assert = require('node:assert/strict');
+const panel = () => ids.get('viewpanel').innerHTML;
+const navigate = mode => {
+  sandbox.location.hash = '#journeys?plan=wall&step=repeat&mode=' + mode;
+  dispatchWindow('hashchange');
+};
+assert.equal(ev('currentView'), 'journeys');
+assert.match(panel(), /<h2>Cover the wall<\/h2>/);
+assert.match(panel(), /Set 40 columns and 25 rows/);
+navigate('task');
+assert.match(panel(), /<h2>Build a grid<\/h2>/);
+const shared = ev("nodeById.get('story:a')");
+assert.ok(panel().includes('data-view-node="' + shared + '"'));
+assert.match(panel(), /plan=print&amp;step=pattern&amp;mode=task/);
+ev(`openNode(${shared})`);
+assert.match(ids.get('dbody').innerHTML, /plan=wall&amp;step=repeat&amp;mode=task/);
+assert.ok(ev("storyDeepLink('story:a')").endsWith(sandbox.location.hash + '&story=story%3Aa'));
+navigate('gaps');
+assert.match(panel(), /Check 1,000 visible tiles/);
+assert.match(panel(), /data-state="pending"/);
+assert.doesNotMatch(panel(), /class="jm-check" data-state="covered"/);
+'''
+    completed = subprocess.run(["node", "-e", harness + probe], input=html,
+                               text=True, capture_output=True, timeout=8)
+    assert completed.returncode == 0, completed.stderr
 
 
 def test_constellation_links_the_optional_developer_flow_only_when_enabled(tmp_path):
@@ -2246,3 +2331,99 @@ def test_project_library_resolves_only_configured_reference_sources(tmp_path):
     plain = render_all(graph, Config(data=DEFAULTS), tmp_path,
                        only={"constellation"})["constellation.html"]
     assert _data(plain)["projectDocuments"] == []
+
+
+def _indicator_snapshots(html):
+    node = shutil.which("node")
+    assert node is not None, "Node is required to execute constellation JavaScript tests"
+    completed = subprocess.run(
+        [node, "-e", _CONSTELLATION_INDICATOR_DOM_SHIM], input=html,
+        text=True, capture_output=True, timeout=10,
+    )
+    assert completed.returncode == 0, completed.stderr
+    return json.loads(completed.stdout)["indicators"]
+
+
+def _indicator_dot(calls, x, y, color):
+    return any(
+        call["kind"] == "fill" and call["arc"]
+        and abs(call["arc"][0] - x) < .01 and abs(call["arc"][1] - y) < .01
+        and call["fillStyle"] == color
+        for call in calls
+    )
+
+
+def _indicator_dot_arc(calls, x, y, color):
+    return next(
+        call["arc"]
+        for call in calls
+        if call["kind"] == "fill" and call["arc"]
+        and abs(call["arc"][0] - x) < .01 and abs(call["arc"][1] - y) < .01
+        and call["fillStyle"] == color
+    )
+
+
+def _owner_question_dot_centres(rr):
+    radius = max(1.5, min(3, rr * .72 * .35))
+    return (400 - radius - .5, 300), (400 + radius + .5, 300)
+
+
+def test_indicator_glyphs_draw_when_zoomed_in(tmp_path):
+    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"]
+    snapshots = _indicator_snapshots(html)
+    calls = snapshots["zoomedIn"]["calls"]
+    text_colours = {call["text"]: call["fillStyle"] for call in calls if call["kind"] == "text"}
+
+    # rr*.72 is 14.4 here: its natural font size is above the 8px clamp.
+    assert snapshots["zoomedIn"]["rr"] * .72 > 8
+    assert text_colours["✓"]
+    assert text_colours["R"]
+    assert text_colours["2"]
+
+
+def test_indicator_glyphs_become_coloured_dots_when_zoomed_out(tmp_path):
+    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"]
+    snapshots = _indicator_snapshots(html)
+    zoomed_in, zoomed_out = snapshots["zoomedIn"], snapshots["zoomedOut"]
+    colours = {call["text"]: call["fillStyle"] for call in zoomed_in["calls"]
+               if call["kind"] == "text"}
+    rr, calls = zoomed_out["rr"], zoomed_out["calls"]
+
+    # rr*.72 is 7.2 here: the old glyph path would clamp at 8px.
+    assert rr * .72 < 8
+    assert not {call["text"] for call in calls if call["kind"] == "text"} & {"✓", "R", "2"}
+    assert _indicator_dot(calls, 400 + rr * 1.7, 300 - rr * 1.7, colours["✓"])
+    assert _indicator_dot(calls, 400 - rr * 1.7, 300 - rr * 1.7, colours["R"])
+    owner, count = _owner_question_dot_centres(rr)
+    assert _indicator_dot(calls, *owner, colours["2"])
+    assert _indicator_dot(calls, *count, colours["2"])
+
+
+def test_two_indicators_stay_two_dots_when_zoomed_out(tmp_path):
+    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"]
+    snapshots = _indicator_snapshots(html)
+    zoomed_in, zoomed_out = snapshots["zoomedIn"], snapshots["zoomedOut"]
+    colours = {call["text"]: call["fillStyle"] for call in zoomed_in["calls"]
+               if call["kind"] == "text"}
+    rr, calls = zoomed_out["rr"], zoomed_out["calls"]
+    outcome = (400 + rr * 1.7, 300 - rr * 1.7)
+    state = (400 - rr * 1.7, 300 - rr * 1.7)
+
+    assert outcome != state
+    assert _indicator_dot(calls, *outcome, colours["✓"])
+    assert _indicator_dot(calls, *state, colours["R"])
+
+    for snapshot in (snapshots["minimumRadius"], snapshots["zoomThreshold"]):
+        rr, calls = snapshot["rr"], snapshot["calls"]
+        # Three is the node-radius floor; 11 is the last whole-pixel radius
+        # whose .72 natural glyph size remains below the 8px glyph threshold.
+        assert rr in {3, 11}
+        assert rr * .72 < 8
+        owner_centre, count_centre = _owner_question_dot_centres(rr)
+        owner = _indicator_dot_arc(calls, *owner_centre, colours["2"])
+        count = _indicator_dot_arc(calls, *count_centre, colours["2"])
+        distance = math.dist(owner[:2], count[:2])
+        assert distance > owner[2] + count[2]

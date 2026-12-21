@@ -70,6 +70,8 @@ if(typeof ResizeObserver==='function'){
   const chromeObserver=new ResizeObserver(syncChromeMetrics);
   chromeObserver.observe(document.getElementById('top'));
   chromeObserver.observe(document.getElementById('search'));
+  const notice=document.getElementById('questionattention');
+  if(notice)chromeObserver.observe(notice);
 }
 // Fit once before deep-link navigation; never override a later owner zoom.
 zoom=restZoom();
