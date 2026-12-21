@@ -7,6 +7,9 @@ import { defineConfig } from "vite";
 const defaultOutput = fileURLToPath(new URL("./dist", import.meta.url));
 const viewEntries = {
   copy: fileURLToPath(new URL("./src/views/copy/entry.tsx", import.meta.url)),
+  "release-guide": fileURLToPath(new URL("./src/views/release-guide/entry.tsx", import.meta.url)),
+  radar: fileURLToPath(new URL("./src/views/radar/entry.tsx", import.meta.url)),
+  "story-map": fileURLToPath(new URL("./src/views/story-map/entry.tsx", import.meta.url)),
   vision: fileURLToPath(new URL("./src/views/vision/entry.tsx", import.meta.url)),
 };
 const requestedView = process.env.VIZZER_VIEW;
@@ -23,7 +26,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
     outDir: process.env.VIZZER_BUILD_OUT_DIR ?? defaultOutput,
-    emptyOutDir: requestedView !== "vision",
+    emptyOutDir: requestedView === "copy",
     cssCodeSplit: true,
     sourcemap: false,
     rollupOptions: {
