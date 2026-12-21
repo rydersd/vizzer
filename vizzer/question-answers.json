@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "revision": 2,
+  "answers": [
+    {
+      "revision": 1,
+      "questionId": "question:wiki-concepts-source",
+      "question": {
+        "id": "question:wiki-concepts-source",
+        "story_id": "story:product-wiki",
+        "owner": "Ryder",
+        "prompt": "Product wiki: where do concepts like \"wet media\" and \"undo\" (with their search aliases) come from? Nothing in vizzer models concepts today.",
+        "options": [
+          {
+            "id": "concept-files",
+            "label": "One markdown file per concept in the wiki folder",
+            "tradeoff": "Front matter holds title, aliases and the capabilities it links to; reviewable in git, and the page body is the concept page. Needs someone to write each file."
+          },
+          {
+            "id": "config-table",
+            "label": "A [wiki.concepts] table in vizzer.toml",
+            "tradeoff": "One place to list concepts and aliases; fast to add, but config grows with prose-adjacent data and the page still lives elsewhere."
+          },
+          {
+            "id": "story-tags",
+            "label": "Derive concepts from Story tags",
+            "tradeoff": "Zero authoring, but tags are coarse (product-loop, docs) and carry no user-facing aliases, so search quality suffers."
+          }
+        ],
+        "recommendation": {
+          "option_id": "concept-files",
+          "rationale": "Concepts need aliases and prose anyway; a file per concept is the page and its metadata in one reviewable place. Drafting assumption: an agent session writes drafts into an internal drafts folder from the help brief, and only an owner approval in vizzer moves a page to the user-facing wiki. Default if no answer: concept files."
+        },
+        "falsifier": "If most concepts turn out to need no page of their own (aliases only), a config table would be lighter.",
+        "evidence": [
+          "product-spec/stories/product-wiki.md:16",
+          "src/vizzer/help_briefs.py:169"
+        ]
+      },
+      "fingerprint": "84296e23af1ab53836fc8725275b4b63f693ddb68c73e2111447943136a28b6e",
+      "answeredAt": "2026-12-21T14:09:50Z",
+      "answeredBy": "owner",
+      "kind": "option",
+      "optionId": "concept-files",
+      "text": null
+    },
+    {
+      "revision": 2,
+      "questionId": "question:react-migration-split",
+      "question": {
+        "id": "question:react-migration-split",
+        "story_id": "story:react-view-migration",
+        "owner": "Ryder",
+        "prompt": "React view migration: the platform has shipped, so the Story's split needs your ruling. About 20 views move, simplest first, constellation last. How should they be tracked?",
+        "options": [
+          {
+            "id": "one-story-one-pr-per-view",
+            "label": "Keep one Story; one PR per view",
+            "tradeoff": "Least paperwork. The Story carries a per-view checklist and flips to shipped only when the constellation lands, so progress shows in the checklist, not in statuses."
+          },
+          {
+            "id": "story-per-view",
+            "label": "One Story per view",
+            "tradeoff": "Each view ships and shows on the board on its own, with its own named tests; about 20 new Stories for you to approve first."
+          },
+          {
+            "id": "tiers",
+            "label": "Three Stories by tier (simple tables, interactive views, constellation)",
+            "tradeoff": "A middle ground: three approvals, visible progress per tier, and the constellation's 60 ms perf gate isolated in its own Story."
+          }
+        ],
+        "recommendation": {
+          "option_id": "tiers",
+          "rationale": "Per-view Stories are mostly ceremony for small table views, but the constellation's perf gate deserves its own Story. Default if no answer: tiers; I draft the three Stories as proposals for your approval and start no migration until you approve them."
+        },
+        "falsifier": "If the simple views turn out to differ a lot in behaviour tests, per-view Stories would track them better.",
+        "evidence": [
+          "product-spec/stories/react-view-migration.md:22",
+          "src/vizzer/render/"
+        ]
+      },
+      "fingerprint": "af45043299e9f328c22815ff1ca5e34ec72fc6cc61dd2db0bc9c2e7ccd758da7",
+      "answeredAt": "2026-12-21T14:10:15Z",
+      "answeredBy": "owner",
+      "kind": "option",
+      "optionId": "tiers",
+      "text": null
+    }
+  ]
+}
