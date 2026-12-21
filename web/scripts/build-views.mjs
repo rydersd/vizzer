@@ -11,7 +11,7 @@ const vite = resolve(webRoot, "node_modules", "vite", "bin", "vite.js");
 
 await rm(outputDir, { force: true, recursive: true });
 
-for (const view of ["copy", "vision"]) {
+for (const view of ["copy", "vision", "story-map"]) {
   const result = spawnSync(process.execPath, [vite, "build"], {
     cwd: webRoot,
     env: { ...process.env, VIZZER_VIEW: view },
