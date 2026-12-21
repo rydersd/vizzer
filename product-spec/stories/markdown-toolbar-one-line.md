@@ -1,6 +1,6 @@
 # Fit the Markdown toolbar on one line
 
-> Status: specced
+> Status: shipped
 > Deps: [owner-answer-corrections](owner-answer-corrections.md)
 > Release: R2
 > Tags: constellation, detail-panel, markdown, chrome
