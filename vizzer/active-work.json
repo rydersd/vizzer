@@ -192,6 +192,76 @@
         "product-spec/stories/open-dependency-periphery.md:30"
       ],
       "raisedAt": "2026-12-21T16:00:00Z"
+    },
+    {
+      "id": "question:in-app-views-tier",
+      "storyId": "story:react-migration-simple-views",
+      "owner": "Ryder",
+      "prompt": "The simple-views Story lists the dashboard, roadmap, features, completion and ledgers views. Those exist only as Markdown exports plus screens inside the constellation app; none is its own page. Where should they move to React?",
+      "options": [
+        {
+          "id": "with-constellation",
+          "label": "With the constellation app, last (tier 3)",
+          "tradeoff": "Tier 1 shrinks to the four real pages (release guide, radar, story map, agent operations) and can finish this week; those five screens wait for the constellation migration."
+        },
+        {
+          "id": "islands-now",
+          "label": "Now, as React pieces inside the constellation app",
+          "tradeoff": "They move sooner, but the old app hosts React screens for a while (two systems side by side) and each needs its own parity check inside the app."
+        },
+        {
+          "id": "standalone-pages",
+          "label": "As new standalone pages",
+          "tradeoff": "Adds five new pages that don't exist today; more surface to keep, and it changes the product rather than migrating it."
+        }
+      ],
+      "recommendation": {
+        "optionId": "with-constellation",
+        "rationale": "They are part of the constellation app, and you ruled constellation goes last. Default if no answer: tier 1 is the four real pages; the five screens wait for tier 3."
+      },
+      "falsifier": "If any of the five already renders its own HTML page, it belongs in tier 1 regardless.",
+      "evidence": [
+        "src/vizzer/render/dashboard.py",
+        "src/vizzer/render/completion_sheet.py",
+        "src/vizzer/render/roadmap.py",
+        "src/vizzer/render/feature_index.py",
+        "src/vizzer/render/ledger_table.py",
+        "product-spec/stories/react-migration-simple-views.md"
+      ],
+      "raisedAt": "2026-12-21T19:30:00Z"
+    },
+    {
+      "id": "question:markdown-toolbar-story",
+      "storyId": "story:markdown-toolbar-one-line",
+      "owner": "Ryder",
+      "prompt": "Approve the one-line Markdown toolbar Story? Order: bold, italic, link, bulleted list, numbered list, inline code, checklist, quote, code block, strikethrough, table, divider, heading style. What doesn't fit goes into a '\u2026' menu; heading style is the last to come out, so it shows only when the pane is wide enough for everything.",
+      "options": [
+        {
+          "id": "approve",
+          "label": "Approve as drafted",
+          "tradeoff": "A Codex lane builds it test-first now; one PR."
+        },
+        {
+          "id": "headings-panel-only",
+          "label": "Approve, but headings never on the row (menu only, at any width)",
+          "tradeoff": "The row never shows the widest control; headings are always one click further away."
+        },
+        {
+          "id": "revise",
+          "label": "Change the order or rules (tell me)",
+          "tradeoff": "Nothing is built until you rule."
+        }
+      ],
+      "recommendation": {
+        "optionId": "approve",
+        "rationale": "Matches your note: most used first, overflow into '\u2026', headings only when the pane is fully expanded. Default if no answer: nothing is built."
+      },
+      "falsifier": "If you use headings in answers often, heading style belongs nearer the front.",
+      "evidence": [
+        "product-spec/stories/markdown-toolbar-one-line.md",
+        "tools/markdown-editor/index.js"
+      ],
+      "raisedAt": "2026-12-21T19:45:00Z"
     }
   ]
 }

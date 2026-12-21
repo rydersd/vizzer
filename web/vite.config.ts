@@ -8,6 +8,7 @@ const defaultOutput = fileURLToPath(new URL("./dist", import.meta.url));
 const viewEntries = {
   copy: fileURLToPath(new URL("./src/views/copy/entry.tsx", import.meta.url)),
   radar: fileURLToPath(new URL("./src/views/radar/entry.tsx", import.meta.url)),
+  "story-map": fileURLToPath(new URL("./src/views/story-map/entry.tsx", import.meta.url)),
   vision: fileURLToPath(new URL("./src/views/vision/entry.tsx", import.meta.url)),
 };
 const requestedView = process.env.VIZZER_VIEW;

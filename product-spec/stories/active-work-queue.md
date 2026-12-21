@@ -1,6 +1,6 @@
 # Active work queue beside the map
 
-> Status: proposed
+> Status: specced
 > Deps: [open-dependency-periphery](open-dependency-periphery.md)
 > Release: R2
 > Tags: constellation, activity, agents, queue
@@ -17,7 +17,7 @@ Agent teams should be depicted differently than agents, claude vs codex should
 show which model tier is working on the task (fable/astra, opus/sol, etc and if
 it's a local model, show that as well)"
 
-## Acceptance (proposed)
+## Acceptance
 
 - **Send to the queue.** When a Story or epic is selected, its open
   prerequisites (the ones the dependency periphery pulls in) can be ticked and
@@ -54,7 +54,8 @@ still pick up their tasks from the feed themselves.
 ## Open questions (in vizzer)
 
 - How a sent item reaches agents: written to the activity feed as `queued`
-  (default), or kept in a separate queue file.
+  (default), or kept in a separate queue file. Resolved 2026-12-21: activity
+  feed (see the amendment below).
 
 ## Named tests (planned)
 
@@ -65,6 +66,17 @@ still pick up their tasks from the feed themselves.
 - `web/tests/work-queue.spec.ts::queue_pins_to_open_detail_panel`
 - `web/tests/constellation-perf.spec.ts::work_queue_within_60ms`
 
+## Amendment — 2026-12-21, transport and global feature
+
+- **Transport** (Ryder in vizzer, question:queue-transport, "Into the activity
+  feed as 'queued' records"): sending an item writes a `queued` record to the
+  activity feed that agents already write and vizzer already reads; queued and
+  working items live together. No separate queue file.
+- **Global** (question:last-two-items): the queue is a global feature. Sending
+  works from a selected Story, epic or capability (feature), and the list
+  shows in every map view, not only while a Story is selected.
+
 ## Approval
 
 - Proposed 2026-12-21 from the owner's request above; awaiting confirmation.
+- 2026-12-21 15:48: approved by Ryder in vizzer (question:dependency-and-queue-stories, "Approve both"); the dependency view is built first.

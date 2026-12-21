@@ -1,6 +1,6 @@
 # Open dependencies at the edge of the focused view
 
-> Status: proposed
+> Status: specced
 > Deps: [map-node-menu](map-node-menu.md), [constellation-theme-and-cluster-focus](constellation-theme-and-cluster-focus.md)
 > Release: R2
 > Tags: constellation, dependencies, focus
@@ -13,7 +13,7 @@ even if a dependency is grouped with another epic, it should be pulled into the
 view at the periphery of the view, but fully visable so i can see everything
 related at once, and understand why something doesn't work easily."
 
-## Acceptance (proposed)
+## Acceptance
 
 - Clicking a Story, epic or capability, on the map or in the left list, pulls
   every open (unshipped) prerequisite it has, direct or indirect, that lives
@@ -45,6 +45,15 @@ them.
 - `tests/test_dependency_periphery.py::test_closing_returns_pulled_nodes`
 - `web/tests/constellation-perf.spec.ts::dependency_pull_within_60ms`
 
+## Amendment — 2026-12-21, global feature
+
+Ryder in vizzer (question:last-two-items): the "global features" he meant are
+"the dependencies pulled into view and the other feature I was writing about
+right after it" (the work queue). The pull-in therefore works wherever a
+Story, epic or capability is selected, in every map view, not only from one
+entry point. The two closing bullets above stay in this Story.
+
 ## Approval
 
 - Proposed 2026-12-21 from the owner's request above; awaiting confirmation.
+- 2026-12-21 15:48: approved by Ryder in vizzer (question:dependency-and-queue-stories, "Approve both"); the dependency view is built first.

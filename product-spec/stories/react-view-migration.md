@@ -76,3 +76,46 @@ If the simple views turn out to differ a lot in behaviour tests, per-view Storie
 
 This event records why the task evolved. It does not silently rewrite earlier requirements; the implementation pass must append how scope, acceptance, dependencies, or follow-up stories changed.
 <!-- vizzer:evolution-answer:af45043299e9f328c22815ff1ca5e34ec72fc6cc61dd2db0bc9c2e7ccd758da7:end -->
+
+<!-- vizzer:evolution-answer:e2374d4802336bb58cb59b06fbb145dad6c1b3dc59d82a080045bc0d773d9aff:begin -->
+## Evolution event — owner decision 2026-12-21
+
+- **Question ID:** `question:migration-tier-stories`
+- **Answer ledger revision:** `4`
+- **Question fingerprint:** `e2374d4802336bb58cb59b06fbb145dad6c1b3dc59d82a080045bc0d773d9aff`
+- **Accepted by:** owner at `2026-12-21T15:45:43Z`
+- **Application state:** accepted; normative story/test integration pending
+
+### Question
+
+React migration: I drafted the three tier Stories from your ruling (product-spec/stories/react-migration-simple-views.md, -interactive-views.md, -constellation.md). Tier 1 = release guide, radar, story map, agent ops, dashboard, roadmap, features, completion, ledgers; tier 2 = feedback, developer flow, velocity, journeys, structure, workstreams, reviews; tier 3 = the map and its shell. Release guide, radar and story map are already being migrated by three Codex lanes. Approve the tiers?
+
+### Options considered
+
+- **Approve the three tiers as drafted** (`approve-as-drafted`) — Tier 1 lanes continue to PRs; tier 2 starts when tier 1 is merged.
+- **Approve, but move dashboard and roadmap to tier 2** (`dashboard-to-tier-2`) — Treat them as interactive because of their filters; tier 1 finishes sooner.
+- **Revise the split (tell me how)** (`revise`) — Lanes finish their current views; no new lanes start until you rule.
+
+### Recommendation at decision time
+
+**approve-as-drafted** — Matches the views' behaviour today. Default if no answer: the three current lanes finish and open PRs; no tier 2 lane starts until you approve.
+
+### Owner answer
+
+**Approve the three tiers as drafted (`approve-as-drafted`)** — Tier 1 lanes continue to PRs; tier 2 starts when tier 1 is merged.
+
+### Deviation from recommendation
+
+None at decision capture; owner accepted the recorded recommendation.
+
+### Falsifier retained for later review
+
+If dashboard or roadmap filters fail parity in tier 1, they belong in tier 2.
+
+### Evidence available when asked
+
+- `product-spec/stories/react-migration-simple-views.md`
+- `src/vizzer/render/constellation/state.js`
+
+This event records why the task evolved. It does not silently rewrite earlier requirements; the implementation pass must append how scope, acceptance, dependencies, or follow-up stories changed.
+<!-- vizzer:evolution-answer:e2374d4802336bb58cb59b06fbb145dad6c1b3dc59d82a080045bc0d773d9aff:end -->

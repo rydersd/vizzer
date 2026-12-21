@@ -74,6 +74,8 @@ if (process.env.VIZZER_SKIP_COMMITTED_SYNC !== "1") {
     "copy.css",
     "radar.js",
     "radar.css",
+    "story-map.js",
+    "story-map.css",
     "vision.js",
     "vision.css",
     "THIRD_PARTY_NOTICES.txt",

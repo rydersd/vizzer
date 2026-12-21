@@ -14,10 +14,6 @@ function shellQuote(value: string): string {
 
 export default defineConfig({
   testDir: "./tests",
-  projects: [
-    { name: "vision" },
-    { name: "radar" },
-  ],
   workers: 1,
   use: {
     baseURL: `http://127.0.0.1:${port}`,
