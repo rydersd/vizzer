@@ -141,8 +141,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             ["npx", "--prefix", "web", "playwright", "install", "chromium"],
             ["uv", "run", "-q", "--python", "3.12", "--with", "pytest",
              "python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_web_bundles.py"],
-            ["npm", "--prefix", "web", "run", "test:theme"],
-            ["npm", "--prefix", "web", "run", "test:copy"],
+            ["npm", "--prefix", "web", "run", "test:views"],
             ["npm", "--prefix", "web", "run", "test:parity"],
         ])
         setup_ok, setup_s = run.steps("test setup", [
