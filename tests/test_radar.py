@@ -12,6 +12,14 @@ from vizzer.model import Graph
 from vizzer.render import render_all
 
 
+def _page_props(html):
+    """The React page's data: hostile text lives only here, as data, never as markup."""
+    start = html.index('<script id="vizzer-props" type="application/json">')
+    body = html[start:].split('>', 1)[1].split('</script>', 1)[0]
+    return json.loads(body)
+
+
+
 def git(root, *args):
     return subprocess.check_output(['git', '-C', str(root), *args], stderr=subprocess.STDOUT).decode().strip()
 
@@ -152,7 +160,7 @@ def test_cli_and_opt_in_renderer_escape_proposals(projects):
     radar.annotate(root, p['id'], title='<script>alert(1)</script>')
     cfg = Config(data=deep_merge(DEFAULTS, {'radar': {'enabled': True}}))
     rendered = render_all(Graph(), cfg, root, only={'radar'})
-    assert '&lt;script&gt;alert(1)&lt;/script&gt;' in rendered['radar.html']
+    assert '<script>alert(1)</script>' in json.dumps(_page_props(rendered['radar.html']))
     assert '<script>alert(1)</script>' not in rendered['radar.html']
     assert 'radar-patches/' + p['id'] + '.patch' in rendered
     assert render_all(Graph(), Config(data=DEFAULTS), root, only={'radar'}) == {}
@@ -226,7 +234,7 @@ def test_article_brief_survives_edits_and_rescans_without_rewriting_history(proj
     cfg = Config(deep_merge(DEFAULTS, {'radar': {'enabled': True}}))
     outputs = render(Graph(), cfg, root)
     assert outputs['radar-briefs/' + p['id'] + '.md'] == original
-    assert '&lt;script&gt;source&lt;/script&gt;' in outputs['radar.html']
+    assert '<script>source</script>' in json.dumps(_page_props(outputs['radar.html']))
     assert '<script>source</script>' not in outputs['radar.html']
     radar.annotate(root, p['id'], brief='idea.md')
     captured, = radar.report(root)['proposals']
