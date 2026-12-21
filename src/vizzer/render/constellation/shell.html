@@ -103,6 +103,7 @@ __VIZZER_RADAR_LINK__
 </aside>
 <button id="railresize" type="button" role="separator" aria-orientation="vertical" aria-label="Resize left sidebar" aria-valuemin="180" aria-valuemax="420" aria-valuenow="236"></button>
 <main id="viewpanel" tabindex="-1" hidden></main>
+<aside id="workqueue" aria-label="Active work queue" aria-live="polite"></aside>
 <div id="dossier" aria-hidden="true">
   <button id="dossierresize" type="button" role="separator" aria-orientation="vertical" aria-label="Resize Story drawer" aria-valuemin="320" aria-valuemax="720" aria-valuenow="360"></button>
   <header id="dossierhead"><div id="dossieridentity"></div><p id="questionnavstatus" class="sr-only" role="status" aria-live="polite"></p><button id="close" aria-label="Close"><svg class="symbol" aria-hidden="true"><use href="#sym-xmark"/></svg></button></header>
@@ -110,6 +111,7 @@ __VIZZER_RADAR_LINK__
   <div id="dossierfooter"></div>
 </div>
 <div id="tip" role="tooltip"></div>
+<div id="dependencyperiphery" aria-live="polite" aria-label="Open prerequisite dependencies"></div>
 <button type="button" id="dependencyexit" hidden>Show all nodes ×</button>
 <!-- Served-only runner hover card: filled from /api/runners when an
      indicator in #runners is hovered or focused; empty in the file. -->
@@ -137,6 +139,7 @@ __VIZZER_BOOT_JS__
 </script>
 <script>
 __VIZZER_VIEW_QUERY_JS__
+__VIZZER_DEPENDENCY_PERIPHERY_JS__
 __VIZZER_STATE_JS__
 __VIZZER_CHROME_LAYOUT_JS__
 __VIZZER_PREFERENCES_JS__
@@ -150,6 +153,7 @@ __VIZZER_FILTERS_JS__
 __VIZZER_QUESTIONS_JS__
 __VIZZER_PLANNING_JS__
 __VIZZER_DOSSIER_JS__
+__VIZZER_WORK_QUEUE_JS__
 __VIZZER_WORK_NAVIGATION_JS__
 __VIZZER_QUESTION_NAVIGATION_JS__
 __VIZZER_RUNNERS_JS__

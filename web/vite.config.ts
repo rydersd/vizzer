@@ -6,6 +6,7 @@ import { defineConfig } from "vite";
 
 const defaultOutput = fileURLToPath(new URL("./dist", import.meta.url));
 const viewEntries = {
+  "agent-ops": fileURLToPath(new URL("./src/views/agent-ops/entry.tsx", import.meta.url)),
   copy: fileURLToPath(new URL("./src/views/copy/entry.tsx", import.meta.url)),
   "release-guide": fileURLToPath(new URL("./src/views/release-guide/entry.tsx", import.meta.url)),
   radar: fileURLToPath(new URL("./src/views/radar/entry.tsx", import.meta.url)),

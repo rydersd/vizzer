@@ -137,7 +137,8 @@ def test_activity_feed_preserves_start_and_explicit_blocker_links(tmp_path):
     assert any("cannot block story:a on itself" in value for value in warnings)
 
 
-def test_activity_feed_rejects_start_after_update(tmp_path):
+def test_activity_feed_warns_and_drops_start_after_update(tmp_path):
+    # active-work-queue.md: malformed optional values warn instead of dropping the record.
     _write(tmp_path, [{
         "storyId": "story:a", "agent": "Agent", "task": "Time travel",
         "state": "active", "checkpoints": {"completed": 0, "total": 1},
@@ -148,7 +149,8 @@ def test_activity_feed_rejects_start_after_update(tmp_path):
 
     warnings = load_active_work(graph, _cfg(), tmp_path)
 
-    assert graph.active_work == []
+    assert [work.task for work in graph.active_work] == ["Time travel"]
+    assert graph.active_work[0].started_at is None
     assert any("startedAt must be <= updatedAt" in value for value in warnings)
 
 

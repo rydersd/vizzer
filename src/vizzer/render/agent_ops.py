@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import html
+from importlib.resources import files
+import json
 import re
 from datetime import datetime
 from pathlib import Path
@@ -159,28 +161,78 @@ def _markdown(records: list[dict], burns: dict[str, list[tuple[str, float]]]) ->
     return "\n".join(lines)
 
 
-def _html(markdown: str) -> str:
+def _html(markdown: str, *, themed: bool = False) -> str:
     escaped = html.escape(markdown)
+    style = (
+        "body{max-width:1100px;margin:auto;padding:28px;background:#14161a;"
+        "color:#e7e9ee;font:14px/1.5 system-ui}pre{white-space:pre-wrap}"
+    )
+    if themed:
+        tokens = (files(__package__) / "constellation" / "tokens.css").read_text(
+            encoding="utf-8"
+        )
+        style = tokens + (
+            "body{max-width:1100px;margin:auto;padding:28px;background:var(--bg);"
+            "color:var(--ink);font:14px/1.5 system-ui}"
+            "pre{white-space:pre-wrap}#vizzer-root{display:contents}"
+        )
     return (
         "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-        "<title>Agent operations</title><style>body{max-width:1100px;margin:auto;"
-        "padding:28px;background:#14161a;color:#e7e9ee;font:14px/1.5 system-ui}"
-        "pre{white-space:pre-wrap}</style><pre>" + escaped + "</pre></html>"
+        "<title>Agent operations</title><style>" + style + "</style><pre>"
+        + escaped + "</pre></html>"
     )
+
+
+def _script_safe(value: str) -> str:
+    value = re.sub(r"</script", r"<\\/script", value, flags=re.IGNORECASE)
+    return value.replace("<!--", "\\u003c!--")
+
+
+def _style_safe(value: str) -> str:
+    return re.sub(r"</style", r"<\\/style", value, flags=re.IGNORECASE)
+
+
+def _markdown_for(cfg: Config, root: Path) -> str:
+    relpath = cfg.get("agent_ops.ledger_path")
+    try:
+        records = read_ledger(root, relpath, strict=True)
+    except AgentLaneError as exc:
+        return f"# Agent operations telemetry\n\n**Ledger unavailable:** {exc}\n"
+    return _markdown(records, _burns(root, cfg.get("sources.spec_tree.glob", "")))
+
+
+def render_legacy(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
+    """Render the previous document for screenshot parity during migration."""
+    del graph
+    if not cfg.get("agent_ops.enabled", False):
+        return {}
+    markdown = _markdown_for(cfg, root)
+    return {"agent-ops.md": markdown, "agent-ops.html": _html(markdown, themed=True)}
 
 
 def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     del graph
     if not cfg.get("agent_ops.enabled", False):
         return {}
-    relpath = cfg.get("agent_ops.ledger_path")
-    try:
-        records = read_ledger(root, relpath, strict=True)
-    except AgentLaneError as exc:
-        markdown = f"# Agent operations telemetry\n\n**Ledger unavailable:** {exc}\n"
-    else:
-        markdown = _markdown(
-            records, _burns(root, cfg.get("sources.spec_tree.glob", "")),
-        )
-    return {"agent-ops.md": markdown, "agent-ops.html": _html(markdown)}
+    markdown = _markdown_for(cfg, root)
+    frontend = files(__package__) / "web"
+    stylesheet = _style_safe((frontend / "agent-ops.css").read_text(encoding="utf-8"))
+    script = _script_safe((frontend / "agent-ops.js").read_text(encoding="utf-8"))
+    serialized = _script_safe(json.dumps(
+        {"markdown": markdown}, ensure_ascii=False, separators=(",", ":"),
+    ))
+    page = "".join([
+        "<!doctype html>",
+        '<html lang="en" data-vizzer-view="agent-ops"><head>',
+        '<meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width,initial-scale=1">',
+        "<title>Agent operations</title>",
+        f"<style>{stylesheet}</style>",
+        "</head><body>",
+        '<div id="vizzer-root"></div>',
+        f'<script id="vizzer-props" type="application/json">{serialized}</script>',
+        f"<script>{script}</script>",
+        "</body></html>\n",
+    ])
+    return {"agent-ops.md": markdown, "agent-ops.html": page}

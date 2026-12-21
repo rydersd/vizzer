@@ -7,7 +7,7 @@ def test_lost_post_response_reconciles_after_reopening(saved_before_failure):
     source=Path('src/vizzer/render/constellation/dossier.js').read_text()
     source=source[source.index('async function openPlanningArea'):source.index('if(SERVED)setTimeout(loadPlanningAreas')]
     setup='const savedBeforeFailure='+str(saved_before_failure).lower()+';'+r'''
-    let activePlanningArea=null,areaRequest=0,sel=-1;const clearDependencyFocus=()=>false;
+    let activePlanningArea=null,areaRequest=0,sel=-1;const clearDependencyFocus=()=>false,clearDependencyPeriphery=()=>false;
     const areaDrafts=new Map(),areaPending=new Map(),esc=x=>x,renderStoryMarkdown=x=>x;
     const document={documentElement:{classList:{add(){}}}};
     const dossier={classList:{add(){},contains(){return true}},setAttribute(){}};

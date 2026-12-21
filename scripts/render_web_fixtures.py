@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -14,7 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from vizzer.config import Config, DEFAULTS  # noqa: E402
-from vizzer.model import Graph, Group, Item  # noqa: E402
+from vizzer.model import ActiveWork, ActiveWorkMember, Graph, Group, Item  # noqa: E402
 from vizzer import radar as radar_engine  # noqa: E402
 from vizzer.release_guide import record_staged  # noqa: E402
 from vizzer.render.radar import render as render_radar, render_legacy as render_radar_legacy  # noqa: E402
@@ -22,6 +23,8 @@ from vizzer.render.release_guide import render as render_release_guide  # noqa: 
 from vizzer.render.release_guide import render_legacy as render_release_guide_legacy  # noqa: E402
 from vizzer.render.story_map import render as render_story_map  # noqa: E402
 from vizzer.render.story_map import render_legacy as render_story_map_legacy  # noqa: E402
+from vizzer.render.agent_ops import render as render_agent_ops, render_legacy as render_agent_ops_legacy  # noqa: E402
+from vizzer.render import render_all  # noqa: E402
 from vizzer.render.vision import render, render_legacy  # noqa: E402
 
 
@@ -55,7 +58,32 @@ def fixture_config() -> Config:
     data = copy.deepcopy(DEFAULTS)
     data["vision"]["path"] = "VISION.md"
     data["project"]["name"] = "fixture"
+    data["agent_ops"] = {"enabled": True, "ledger_path": "ops/lanes.jsonl"}
+    data["sources"]["spec_tree"]["glob"] = "spec/stories/*.md"
     return Config(data=data)
+
+
+def constellation_fixture() -> Graph:
+    """A 400+ Story graph whose focused Story has two outside prerequisites."""
+    groups = [
+        Group(id="capability:focus", kind="capability", title="Focus"),
+        Group(id="epic:focus", kind="epic", title="Focused epic", parent="capability:focus"),
+        Group(id="capability:outside", kind="capability", title="Outside"),
+        Group(id="epic:outside", kind="epic", title="Outside epic", parent="capability:outside"),
+    ]
+    items = [
+        Item(id="story:external-root", title="External root", status="ready", group="epic:outside"),
+        Item(id="story:external-mid", title="External prerequisite", status="building",
+             group="epic:outside", deps=["story:external-root"]),
+        Item(id="story:focus-target", title="Focus target", status="ready", group="epic:focus",
+             deps=["story:external-mid"]),
+    ]
+    items.extend(
+        Item(id=f"story:fixture-{index}", title=f"Fixture story {index}", status="ready",
+             group="epic:focus" if index % 2 else "epic:outside")
+        for index in range(400)
+    )
+    return Graph(groups=groups, items=items, vocab=fixture_config().vocab)
 
 
 def release_guide_fixture() -> tuple[Graph, Config]:
@@ -197,6 +225,61 @@ def main() -> int:
         release_legacy = render_release_guide_legacy(release_graph, release_cfg, root)["release-guide.html"]
         release_migrated = render_release_guide(release_graph, release_cfg, root)["release-guide.html"]
 
+        # One constellation page serves the periphery and work-queue specs: the
+        # 403-Story periphery fixture plus the queue Story its feed records point at.
+        queue_graph = constellation_fixture()
+        queue_graph.items.append(Item(id="story:queue", title="Queue story", status="ready",
+                                      group="epic:outside"))
+        queue_graph.active_work = [
+            ActiveWork(
+                story_id="story:queue", agent="Queue lead", task="Render queue",
+                state="active", completed=1, total=2,
+                updated_at="2026-12-21T12:10:00Z", stale_at="2026-12-21T14:10:00Z",
+                started_at="2026-12-21T12:00:00Z", vendor="claude", model_tier="opus",
+                tests_run=7, tests_passed=6, progress_done=1, progress_total=2,
+                team_members=[
+                    ActiveWorkMember("Queue lead", "claude", "opus"),
+                    ActiveWorkMember("UI scout", "codex", "sol"),
+                    ActiveWorkMember("Bench", "local", "Qwen 3", True),
+                ],
+            ),
+            ActiveWork(
+                story_id="story:queue", agent="Waiting agent", task="Wait",
+                state="queued", completed=0, total=0,
+                updated_at="2026-12-21T12:10:00Z", stale_at="2026-12-21T14:10:00Z",
+            ),
+            ActiveWork(
+                story_id="story:queue", agent="Solo", task="Review queue",
+                state="active", completed=0, total=1,
+                updated_at="2026-12-21T12:10:00Z", stale_at="2026-12-21T14:10:00Z",
+                started_at="2026-12-21T12:00:00Z", vendor="codex", model_tier="luna",
+            ),
+        ]
+        constellation = render_all(queue_graph, cfg, root, only={"constellation"})[
+            "constellation.html"
+        ]
+
+        ledger = root / "ops" / "lanes.jsonl"
+        ledger.parent.mkdir()
+        records = [
+            {"lane": "alpha", "model": "model-x", "effort": "high", "est": "T-shirt", "dispatched": "2026-08-01T00:00:00Z", "tokens": 1200, "continuations": 0, "wander": [], "idleEvents": [], "evidence": []},
+            {"kind": "sample", "lane": "alpha", "at": "2026-08-01T00:30:00Z", "state": "working", "logAgeSeconds": 4, "pid": 101, "errorSignature": None},
+            {"lane": "bravo", "model": "model-y", "effort": "medium", "est": "S", "dispatched": "2026-08-01T00:00:00Z", "terminal": "2026-08-01T01:00:00Z", "outcome": "merged", "tokens": 800, "continuations": 1, "wander": [], "idleEvents": [], "evidence": []},
+            {"lane": "charlie", "model": "model-y", "effort": "medium", "est": "S", "dispatched": "2026-08-01T00:00:00Z", "terminal": "2026-08-01T02:00:00Z", "outcome": "blocked-env", "tokens": 400, "continuations": 0, "wander": ["wait"], "idleEvents": [], "evidence": []},
+        ]
+        ledger.write_text("\n".join(json.dumps(record) for record in records) + "\n", encoding="utf-8")
+        story = root / "spec" / "stories" / "burn.md"
+        story.parent.mkdir(parents=True)
+        story.write_text("> Burn: est S · actual 1h 00m · lane bravo\n> Burn: est S · actual 2h 00m · lane charlie\n", encoding="utf-8")
+        agent_ops_legacy = render_agent_ops_legacy(graph, cfg, root)["agent-ops.html"]
+        agent_ops = render_agent_ops(graph, cfg, root)["agent-ops.html"]
+        ledger.write_text("", encoding="utf-8")
+        agent_ops_empty_legacy = render_agent_ops_legacy(graph, cfg, root)["agent-ops.html"]
+        agent_ops_empty = render_agent_ops(graph, cfg, root)["agent-ops.html"]
+        ledger.write_text("\n", encoding="utf-8")
+        agent_ops_unavailable_legacy = render_agent_ops_legacy(graph, cfg, root)["agent-ops.html"]
+        agent_ops_unavailable = render_agent_ops(graph, cfg, root)["agent-ops.html"]
+
     radar_legacy, radar_migrated = render_radar_fixture()
 
     (legacy_dir / "vision.html").write_text(legacy, encoding="utf-8")
@@ -207,6 +290,13 @@ def main() -> int:
     (output_dir / "story-map.html").write_text(migrated_story_map, encoding="utf-8")
     (legacy_dir / "release-guide.html").write_text(release_legacy, encoding="utf-8")
     (output_dir / "release-guide.html").write_text(release_migrated, encoding="utf-8")
+    (legacy_dir / "agent-ops.html").write_text(agent_ops_legacy, encoding="utf-8")
+    (output_dir / "agent-ops.html").write_text(agent_ops, encoding="utf-8")
+    (legacy_dir / "agent-ops-empty.html").write_text(agent_ops_empty_legacy, encoding="utf-8")
+    (output_dir / "agent-ops-empty.html").write_text(agent_ops_empty, encoding="utf-8")
+    (legacy_dir / "agent-ops-unavailable.html").write_text(agent_ops_unavailable_legacy, encoding="utf-8")
+    (output_dir / "agent-ops-unavailable.html").write_text(agent_ops_unavailable, encoding="utf-8")
+    (output_dir / "constellation.html").write_text(constellation, encoding="utf-8")
     return 0
 
 

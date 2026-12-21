@@ -1,6 +1,6 @@
 # Journey maps
 
-> Status: specced
+> Status: shipped
 > Release: R2
 > Tags: product-loop, journeys, constellation
 
@@ -29,3 +29,5 @@ This view is separate from release readiness gates and changes no story state.
 - `tests/test_journeys.py::test_linked_coverage_and_unverified_claims`
 - `tests/test_journeys.py::test_bad_plan_and_absent_plan`
 - `tests/test_journeys.py::test_journey_route_and_task_switch`
+- `tests/test_render_constellation.py::test_journey_deep_link_keeps_step_story_and_open_checks`
+- `web/tests/journeys.spec.ts::journeys_clear_the_queue_and_owner_notice`
