@@ -120,7 +120,7 @@ addEventListener('resize',()=>{
 });
 function dismissDossier({focusCanvas=true}={}){
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
-  leaveNodeZoom();sel=-1;clearDependencyFocus({restoreCamera:true});
+  leaveNodeZoom();sel=-1;clearDependencyFocus({restoreCamera:true});clearDependencyPeriphery({restoreCamera:true});
   if(typeof clearRailContext==='function')clearRailContext();
   // A closed panel has no counted question: reopening starts at the top.
   leaveOwnerQuestions();
@@ -229,9 +229,11 @@ function openNode(i,{inPlace=false}={}){
   const transfer=sel!==i&&zoomReturn&&zoomReturn.cluster===clusterFocus&&!dependencyFocus;
   if(sel!==i&&!transfer)leaveNodeZoom();
   if(dependencyFocus&&dependencyFocus.root!==i)clearDependencyFocus({restoreCamera:true});
+  if(dependencyPeriphery&&!dependencyPeriphery.roots.has(i))clearDependencyPeriphery({restoreCamera:true});
   const previousScroll=inPlace&&sel===i?dbody.scrollTop:0;
   const previousScrollExtent=inPlace&&sel===i?(dbody.scrollHeight||0):0;
   sel = i; const n = DATA.nodes[i];
+  if(!inPlace&&!dependencyFocus)openDependencyPeriphery([i],{groupId:n.group||'',capability:n.c||''});
   if(!inPlace&&typeof revealNodeInRail==='function')revealNodeInRail(n);
   const dep = (list,label)=> list.length ? `<h4>${esc(label)}</h4>`+list.map(j=>{
     const m = DATA.nodes[j];
@@ -398,7 +400,7 @@ function renderPlanningAreaLinks(){
   });rail.appendChild(section);
 }
 async function openPlanningArea(id){
-  const ticket=++areaRequest;activePlanningArea=id;sel=-1;clearDependencyFocus({restoreCamera:true});
+  const ticket=++areaRequest;activePlanningArea=id;sel=-1;clearDependencyFocus({restoreCamera:true});clearDependencyPeriphery({restoreCamera:true});
   if(typeof leaveOwnerQuestions==='function')leaveOwnerQuestions();
   dossierIdentity.innerHTML='<h2>Capability planning</h2>';
   dossierFooter.innerHTML='';dbody.innerHTML='<p>Loading purpose, plans and discussion…</p>';
@@ -458,9 +460,10 @@ if(SERVED)setTimeout(loadPlanningAreas,0);
 function openHierarchyDetails(groupId){
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
   const group=(DATA.groups||[]).find(candidate=>candidate.id===groupId);if(!group)return;
-  activePlanningArea=null;areaRequest++;sel=-1;clearDependencyFocus();
+  activePlanningArea=null;areaRequest++;sel=-1;clearDependencyFocus();clearDependencyPeriphery();
   if(typeof leaveOwnerQuestions==='function')leaveOwnerQuestions();
   const nodes=deliveryNodes.filter(node=>nodeBelongsToGroup(node,groupId));
+  openGroupDependencyPeriphery(groupId);
   const shipped=nodes.filter(node=>node.g==='shipped').length;
   const progress=groupProgressDetails(nodes);
   const stuckRows=nodes.map(node=>{

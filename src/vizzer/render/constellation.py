@@ -35,6 +35,7 @@ FRONTEND_RESOURCES = (
     ("__VIZZER_NODE_MENU_CSS__", "node_menu.css"),
     ("__VIZZER_BOOT_JS__", "boot.js"),
     ("__VIZZER_VIEW_QUERY_JS__", "view_query.js"),
+    ("__VIZZER_DEPENDENCY_PERIPHERY_JS__", "dependency_periphery.js"),
     ("__VIZZER_STATE_JS__", "state.js"),
     ("__VIZZER_CHROME_LAYOUT_JS__", "chrome_layout.js"),
     ("__VIZZER_PREFERENCES_JS__", "preferences.js"),

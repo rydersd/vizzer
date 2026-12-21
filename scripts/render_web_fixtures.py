@@ -59,6 +59,29 @@ def fixture_config() -> Config:
     return Config(data=data)
 
 
+def constellation_fixture() -> Graph:
+    """A 400+ Story graph whose focused Story has two outside prerequisites."""
+    groups = [
+        Group(id="capability:focus", kind="capability", title="Focus"),
+        Group(id="epic:focus", kind="epic", title="Focused epic", parent="capability:focus"),
+        Group(id="capability:outside", kind="capability", title="Outside"),
+        Group(id="epic:outside", kind="epic", title="Outside epic", parent="capability:outside"),
+    ]
+    items = [
+        Item(id="story:external-root", title="External root", status="ready", group="epic:outside"),
+        Item(id="story:external-mid", title="External prerequisite", status="building",
+             group="epic:outside", deps=["story:external-root"]),
+        Item(id="story:focus-target", title="Focus target", status="ready", group="epic:focus",
+             deps=["story:external-mid"]),
+    ]
+    items.extend(
+        Item(id=f"story:fixture-{index}", title=f"Fixture story {index}", status="ready",
+             group="epic:focus" if index % 2 else "epic:outside")
+        for index in range(400)
+    )
+    return Graph(groups=groups, items=items, vocab=fixture_config().vocab)
+
+
 def release_guide_fixture() -> tuple[Graph, Config]:
     data = copy.deepcopy(DEFAULTS)
     data["render"]["releases"] = ["R1", "R2"]
@@ -198,7 +221,11 @@ def main() -> int:
         release_legacy = render_release_guide_legacy(release_graph, release_cfg, root)["release-guide.html"]
         release_migrated = render_release_guide(release_graph, release_cfg, root)["release-guide.html"]
 
-        queue_graph = Graph(items=[Item(id="story:queue", title="Queue story")])
+        # One constellation page serves the periphery and work-queue specs: the
+        # 403-Story periphery fixture plus the queue Story its feed records point at.
+        queue_graph = constellation_fixture()
+        queue_graph.items.append(Item(id="story:queue", title="Queue story", status="ready",
+                                      group="epic:outside"))
         queue_graph.active_work = [
             ActiveWork(
                 story_id="story:queue", agent="Queue lead", task="Render queue",
