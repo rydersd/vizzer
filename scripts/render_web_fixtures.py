@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -22,6 +23,7 @@ from vizzer.render.release_guide import render as render_release_guide  # noqa: 
 from vizzer.render.release_guide import render_legacy as render_release_guide_legacy  # noqa: E402
 from vizzer.render.story_map import render as render_story_map  # noqa: E402
 from vizzer.render.story_map import render_legacy as render_story_map_legacy  # noqa: E402
+from vizzer.render.agent_ops import render as render_agent_ops, render_legacy as render_agent_ops_legacy  # noqa: E402
 from vizzer.render import render_all  # noqa: E402
 from vizzer.render.vision import render, render_legacy  # noqa: E402
 
@@ -56,6 +58,8 @@ def fixture_config() -> Config:
     data = copy.deepcopy(DEFAULTS)
     data["vision"]["path"] = "VISION.md"
     data["project"]["name"] = "fixture"
+    data["agent_ops"] = {"enabled": True, "ledger_path": "ops/lanes.jsonl"}
+    data["sources"]["spec_tree"]["glob"] = "spec/stories/*.md"
     return Config(data=data)
 
 
@@ -255,6 +259,27 @@ def main() -> int:
             "constellation.html"
         ]
 
+        ledger = root / "ops" / "lanes.jsonl"
+        ledger.parent.mkdir()
+        records = [
+            {"lane": "alpha", "model": "model-x", "effort": "high", "est": "T-shirt", "dispatched": "2026-08-01T00:00:00Z", "tokens": 1200, "continuations": 0, "wander": [], "idleEvents": [], "evidence": []},
+            {"kind": "sample", "lane": "alpha", "at": "2026-08-01T00:30:00Z", "state": "working", "logAgeSeconds": 4, "pid": 101, "errorSignature": None},
+            {"lane": "bravo", "model": "model-y", "effort": "medium", "est": "S", "dispatched": "2026-08-01T00:00:00Z", "terminal": "2026-08-01T01:00:00Z", "outcome": "merged", "tokens": 800, "continuations": 1, "wander": [], "idleEvents": [], "evidence": []},
+            {"lane": "charlie", "model": "model-y", "effort": "medium", "est": "S", "dispatched": "2026-08-01T00:00:00Z", "terminal": "2026-08-01T02:00:00Z", "outcome": "blocked-env", "tokens": 400, "continuations": 0, "wander": ["wait"], "idleEvents": [], "evidence": []},
+        ]
+        ledger.write_text("\n".join(json.dumps(record) for record in records) + "\n", encoding="utf-8")
+        story = root / "spec" / "stories" / "burn.md"
+        story.parent.mkdir(parents=True)
+        story.write_text("> Burn: est S · actual 1h 00m · lane bravo\n> Burn: est S · actual 2h 00m · lane charlie\n", encoding="utf-8")
+        agent_ops_legacy = render_agent_ops_legacy(graph, cfg, root)["agent-ops.html"]
+        agent_ops = render_agent_ops(graph, cfg, root)["agent-ops.html"]
+        ledger.write_text("", encoding="utf-8")
+        agent_ops_empty_legacy = render_agent_ops_legacy(graph, cfg, root)["agent-ops.html"]
+        agent_ops_empty = render_agent_ops(graph, cfg, root)["agent-ops.html"]
+        ledger.write_text("\n", encoding="utf-8")
+        agent_ops_unavailable_legacy = render_agent_ops_legacy(graph, cfg, root)["agent-ops.html"]
+        agent_ops_unavailable = render_agent_ops(graph, cfg, root)["agent-ops.html"]
+
     radar_legacy, radar_migrated = render_radar_fixture()
 
     (legacy_dir / "vision.html").write_text(legacy, encoding="utf-8")
@@ -265,6 +290,12 @@ def main() -> int:
     (output_dir / "story-map.html").write_text(migrated_story_map, encoding="utf-8")
     (legacy_dir / "release-guide.html").write_text(release_legacy, encoding="utf-8")
     (output_dir / "release-guide.html").write_text(release_migrated, encoding="utf-8")
+    (legacy_dir / "agent-ops.html").write_text(agent_ops_legacy, encoding="utf-8")
+    (output_dir / "agent-ops.html").write_text(agent_ops, encoding="utf-8")
+    (legacy_dir / "agent-ops-empty.html").write_text(agent_ops_empty_legacy, encoding="utf-8")
+    (output_dir / "agent-ops-empty.html").write_text(agent_ops_empty, encoding="utf-8")
+    (legacy_dir / "agent-ops-unavailable.html").write_text(agent_ops_unavailable_legacy, encoding="utf-8")
+    (output_dir / "agent-ops-unavailable.html").write_text(agent_ops_unavailable, encoding="utf-8")
     (output_dir / "constellation.html").write_text(constellation, encoding="utf-8")
     return 0
 

@@ -70,6 +70,8 @@ await writeFile(
 if (process.env.VIZZER_SKIP_COMMITTED_SYNC !== "1") {
   await mkdir(committedDir, { recursive: true });
   for (const filename of [
+    "agent-ops.js",
+    "agent-ops.css",
     "copy.js",
     "copy.css",
     "release-guide.js",
