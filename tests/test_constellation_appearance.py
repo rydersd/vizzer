@@ -316,12 +316,64 @@ def test_slate_uses_yellow_as_an_accent_not_a_fill():
     assert ratio(rgb(palette['ink']), rgb(palette['bg2'])) >= 7
 
 
+ACCENT_LINES = {'#railresize', '#dossierresize'}  # 2-3px resize grips: a line, not a fill
+
+
+def test_slate_has_no_yellow_fills_in_any_stylesheet():
+    """Every solid --accent fill (hover, buttons) has a Slate override that is not a fill."""
+    rules = []
+    for path in sorted(ROOT.glob('*.css')):
+        css = re.sub(r'/\*.*?\*/', '', path.read_text(), flags=re.S)
+        rules += [(s.strip(), b) for s, b in re.findall(r'([^{}]+)\{([^{}]*)\}', css)]
+    fill = re.compile(r'background(?:-color)?:\s*var\(--(?:accent|bar)\)')
+    slate = {}
+    for selector, body in rules:
+        for part in selector.split(','):
+            if part.strip().startswith(':root[data-theme="slate"]'):
+                slate.setdefault(part.split(']', 1)[1].strip(), []).append(body)
+    filled = [part.strip() for selector, body in rules if fill.search(body)
+              and 'data-theme="slate"' not in selector for part in selector.split(',')]
+    assert filled, 'the probe finds the ordinary-theme accent fills'
+    for part in filled:
+        if part.split(':', 1)[0].split('.', 1)[0] in ACCENT_LINES:
+            continue
+        overrides = slate.get(part, [])
+        assert overrides, f'{part} fills yellow in Slate'
+        assert any(re.search(r'background(?:-color)?:', b) and not fill.search(b)
+                   for b in overrides), f'{part} Slate override still fills yellow'
+
+
 def test_slate_owner_questions_are_warm_orange_not_pink():
     """Owner 2026-12-21: "the pink doesn't fit". Problems stay off the yellow ramp."""
     palette = theme('slate')
     r, g, b = rgb(palette['owner-override'])
     assert r >= 0xF0 and 0x60 <= g <= 0xA0 and b <= 0x50, 'a warm orange beside the yellow'
     assert ratio(rgb(palette['owner-override']), rgb(palette['bg2'])) >= 4.5
+
+
+def _hue_saturation(h):
+    r, g, b = [v/255 for v in rgb(h)]
+    top, low = max(r, g, b), min(r, g, b)
+    if top == low:
+        return 0.0, 0.0
+    if top == r:
+        hue = 60*((g-b)/(top-low) % 6)
+    elif top == g:
+        hue = 60*((b-r)/(top-low)+2)
+    else:
+        hue = 60*((r-g)/(top-low)+4)
+    return hue, (top-low)/top
+
+
+def test_slate_has_no_pink_tokens():
+    """Pink is a pale red or any magenta; Slate's warm colors are red to yellow at full strength."""
+    for key, value in theme('slate').items():
+        if not re.fullmatch(r'#[0-9a-fA-F]{6}', value.strip()):
+            continue
+        hue, sat = _hue_saturation(value.strip())
+        if sat < .3:
+            continue  # grays and blue-grays
+        assert not (hue >= 290 or (hue <= 15 and sat < .6)), f'--{key} {value} reads as pink'
 
 
 def test_inactive_question_count_stays_legible():
@@ -343,20 +395,52 @@ def _horizontal_paddings():
     for path in sorted(ROOT.glob('*.css')):
         css = re.sub(r'/\*.*?\*/', '', path.read_text(), flags=re.S)
         for selector, body in re.findall(r'([^{}]+)\{([^{}]*)\}', css):
-            for prop, value in re.findall(
-                    r'(padding(?:-left|-right|-inline(?:-start|-end)?)?)\s*:\s*([^;]+)', body):
-                parts = value.split()
-                if prop == 'padding':
-                    sides = [parts[1] if len(parts) > 1 else parts[0]]
-                    sides += [parts[3]] if len(parts) == 4 else []
-                elif prop == 'padding-inline':
-                    sides = parts[:2]
-                else:
-                    sides = parts[:1]
-                for side in sides:
-                    match = re.fullmatch(r'([\d.]+)px', side.strip())
-                    if match:
-                        yield path.name, selector.strip(), float(match.group(1))
+            for _name, sel, value in _horizontal_paddings_in(selector, body):
+                yield path.name, sel, value
+
+
+def _horizontal_paddings_in(selector, body):
+    """Yield (None, selector, px) for each left/right padding in one rule."""
+    for prop, value in re.findall(
+            r'(padding(?:-left|-right|-inline(?:-start|-end)?)?)\s*:\s*([^;]+)', body):
+        parts = value.split()
+        if prop == 'padding':
+            sides = [parts[1] if len(parts) > 1 else parts[0]]
+            sides += [parts[3]] if len(parts) == 4 else []
+        elif prop == 'padding-inline':
+            sides = parts[:2]
+        else:
+            sides = parts[:1]
+        for side in sides:
+            match = re.fullmatch(r'([\d.]+)px|(0)', side.strip())
+            if match:
+                yield None, selector.strip(), float(match.group(1) or 0)
+
+
+def _boxed_zero_paddings():
+    """Selectors that draw a side edge, a frame or a fill yet set a side padding of 0.
+
+    A top-only border is a row divider, and a fixed-size icon button centres its glyph;
+    neither has text running to its side edge."""
+    for path in sorted(ROOT.glob('*.css')):
+        css = re.sub(r'/\*.*?\*/', '', path.read_text(), flags=re.S)
+        for selector, body in re.findall(r'([^{}]+)\{([^{}]*)\}', css):
+            if re.search(r'(?<![-\w])width:\s*\d', body) and re.search(r'(?<![-\w])height:\s*\d', body):
+                continue
+            border = re.search(r'border(?:-left|-right)?\s*:\s*(?!0|none)[^;]*\dpx', body)
+            fill = re.search(r'background(?:-color)?\s*:\s*(?!transparent|none|0)', body)
+            if not (border or fill):
+                continue
+            for name, sel, value in _horizontal_paddings_in(selector, body):
+                if value == 0:
+                    yield path.name, sel
+
+
+def test_boxed_elements_never_drop_side_padding_to_zero():
+    """Owner 2026-12-21: side padding "non existent" on cards. Lines and grips are not boxes."""
+    zero = [(name, sel) for name, sel in _boxed_zero_paddings()
+            if sel.split(':', 1)[0].split('::', 1)[0] not in ACCENT_LINES]
+    assert zero == []
 
 
 def test_ui_elements_keep_at_least_8px_side_padding():

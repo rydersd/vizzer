@@ -195,7 +195,7 @@ html.dossier-open #viewpanel{right:var(--dossier-width)}
 #dossier .story:hover{background:var(--accent);color:var(--bg)}
 #dossier .story:disabled{opacity:.6;cursor:progress}
 .deeplink{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;align-items:end;margin:0 0 14px}.deeplink label{display:grid;gap:4px;color:var(--mut);font:10px/1.2 ui-monospace,"SF Mono",Menlo,monospace;text-transform:uppercase;letter-spacing:.08em}.deeplink input{min-width:0;width:100%;height:28px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:10px/1.2 ui-monospace,"SF Mono",Menlo,monospace;text-transform:none;letter-spacing:0}.deeplink button{height:28px;padding:0 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg2);color:var(--ink);cursor:pointer;font:10px/1 ui-monospace,"SF Mono",Menlo,monospace}
-.workcard{border-left:2px solid var(--active);padding:4px 0 4px 9px;margin:8px 0;font-size:inherit}
+.workcard{border-left:2px solid var(--active);padding:4px 8px 4px 9px;margin:8px 0;font-size:inherit}
 .workcard.blocked{border-color:var(--buggap)}
 .workcard.stale{border-color:var(--mut);color:var(--mut)}
 .workcard b,.workcard small{display:block}.workcard small{color:var(--mut)}
@@ -210,6 +210,8 @@ html.dossier-open #viewpanel{right:var(--dossier-width)}
 :root[data-theme="slate"] #top :is(#title,#title b){color:var(--accent)}
 :root[data-theme="slate"] :is(#dossierhead,.viewhead,.railhead,#background-panel>header,#historydock>header){box-shadow:inset 3px 0 0 var(--accent)}
 :root[data-theme="slate"] :is(.viewhead,.railhead,#background-panel>header,#historydock>header){padding-left:12px}
+:root[data-theme="slate"] #dossier .story:hover,:root[data-theme="slate"] .questionstorybtn:hover:not(:disabled){background:var(--bg2);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+:root[data-theme="slate"] .storycommentadd{background:var(--panel);color:var(--accent)}
 :where(button,a,input,select,summary):focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 input::placeholder{color:var(--mut);opacity:1}
 @media(max-width:760px){#top{grid-template-columns:minmax(0,1fr) repeat(2,max-content);grid-template-rows:32px 28px 28px auto;column-gap:6px}#title{grid-row:1;grid-column:1;letter-spacing:0}#viewmenu{grid-row:1;grid-column:2}#exportmenu{grid-row:1;grid-column:3}#sidebartype{grid-row:3;grid-column:1;justify-self:start}#themechoice{grid-row:3;grid-column:2 / -1;justify-self:end}#chips{grid-row:4;flex-wrap:nowrap;max-height:36px}#runners{grid-row:5;justify-self:start;justify-content:flex-start}}

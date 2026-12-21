@@ -1,4 +1,4 @@
-.questioncard{border-left:2px solid var(--owner-override);padding:7px 0 7px 9px;margin:9px 0;font-size:12px}
+.questioncard{border-left:2px solid var(--owner-override);padding:7px 8px 7px 9px;margin:9px 0;font-size:12px}
 .questionblocker{border:2px solid var(--owner-override);border-radius:9px;background:var(--bg2);padding:10px 11px;margin:0 0 12px;box-shadow:0 0 0 3px color-mix(in srgb,var(--owner-override) 16%,transparent)}
 .questionblocker strong{display:block;color:var(--owner-override);font:800 12px/1.2 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.08em;text-transform:uppercase}
 .questionblocker span{display:block;color:var(--ink);font-size:12px;line-height:1.4;margin-top:4px}
