@@ -174,7 +174,7 @@ html.dossier-open #viewpanel{right:var(--dossier-width)}
 #workqueue header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);color:var(--mut);letter-spacing:.08em;text-transform:uppercase}
 #workqueue header small{padding:0 8px;border:1px solid var(--line);border-radius:10px;color:var(--ink)}
 .workqueue-row{display:grid;gap:5px;padding:9px 10px;border-bottom:1px solid color-mix(in srgb,var(--line) 65%,transparent)}
-.workqueue-row:last-child{border-bottom:0}.workqueue-row.queued{border-left:3px solid var(--ready);padding-left:7px}
+.workqueue-row:last-child{border-bottom:0}.workqueue-row.queued{border-left:3px solid var(--ready);padding-left:8px}
 .workqueue-row>button{min-width:0;padding:3px 8px;border:0;border-radius:4px;background:transparent;color:var(--ink);font:600 11px/1.3 var(--font-mono);text-align:left;cursor:pointer;overflow-wrap:anywhere}.workqueue-row>button:hover,.workqueue-row>button:focus-visible{background:var(--bg2)}
 .workqueue-agent{display:grid;gap:1px;padding:0 8px}.workqueue-agent small,.workqueue-team li small{color:var(--mut)}
 .workqueue-team{padding:0 8px}.workqueue-team summary{padding:3px 8px;cursor:pointer}.workqueue-team ul{display:grid;gap:3px;margin:4px 0 0;padding:0;list-style:none}.workqueue-team li{display:grid;gap:1px;padding:2px 8px}
