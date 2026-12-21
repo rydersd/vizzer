@@ -83,3 +83,21 @@ named themes.
 
 Focused test:
 - `tests/test_constellation_appearance.py::test_slate_theme_uses_bold_yellow_bars_with_inverted_text`
+
+## Owner refinement — 2026-12-21: Slate yellow is an accent
+
+Ryder, on the solid yellow bars: "this was a lot of yellow in slate. the pink
+doesn't fit. I was thinking more the yellow was used as an accent color." And
+on the header question count: it "is illegible when not active".
+
+This supersedes the 2026-12-20 solid bars. The title bar and section heads
+keep Slate's gray surfaces; yellow appears as a rule under the title bar, an
+edge on each section head, and the title text, never as a fill. Owner
+questions in Slate use a warm orange that sits with the yellow while staying
+outside the status ramp. The header question count stays readable when it has
+nothing to show, in every theme: muted text, never faded by opacity.
+
+Focused tests (replace the 2026-12-20 Slate test):
+- `tests/test_constellation_appearance.py::test_slate_uses_yellow_as_an_accent_not_a_fill`
+- `tests/test_constellation_appearance.py::test_slate_owner_questions_are_warm_orange_not_pink`
+- `tests/test_constellation_appearance.py::test_inactive_question_count_stays_legible`
