@@ -79,3 +79,46 @@ Same look and feel.
 
 Run `npm --prefix web ci`, then `npm --prefix web run build` to compile the
 views and refresh the committed bundles.
+
+<!-- vizzer:evolution-answer:ecc4c8fcfba706e7fedcaff7cd98c365f4244d24435715a0fc66c312fc49c2a8:begin -->
+## Evolution event — owner decision 2026-12-21
+
+- **Question ID:** `question:interface-broken`
+- **Answer ledger revision:** `3`
+- **Question fingerprint:** `ecc4c8fcfba706e7fedcaff7cd98c365f4244d24435715a0fc66c312fc49c2a8`
+- **Accepted by:** owner at `2026-12-21T15:45:40Z`
+- **Application state:** accepted; normative story/test integration pending
+
+### Question
+
+You said the vizzer interface is "kind of broken" around promoting all 6 Stories. What did you see?
+
+### Options considered
+
+- **A view doesn't load or is blank** (`view-wont-load`) — I check served-view errors and bundle loading first.
+- **Layout, statuses or counts look wrong** (`looks-or-data-wrong`) — I screenshot each view in Safari and diff the served graph against the Story files.
+- **It's fine now** (`fixed-now`) — I close this and move on.
+
+### Recommendation at decision time
+
+**view-wont-load** — The React platform bundles landed today and are the likeliest break; served vizzer was updated after each merge. Default if no answer: I run a Safari pass over every view after the next served update and report what I find.
+
+### Owner answer
+
+**A view doesn't load or is blank (`view-wont-load`)** — I check served-view errors and bundle loading first.
+
+### Deviation from recommendation
+
+None at decision capture; owner accepted the recorded recommendation.
+
+### Falsifier retained for later review
+
+If every view renders and matches the Story files in a Safari pass, the break was transient.
+
+### Evidence available when asked
+
+- `src/vizzer/render/web/`
+- `product-spec/stories/react-view-platform.md:1`
+
+This event records why the task evolved. It does not silently rewrite earlier requirements; the implementation pass must append how scope, acceptance, dependencies, or follow-up stories changed.
+<!-- vizzer:evolution-answer:ecc4c8fcfba706e7fedcaff7cd98c365f4244d24435715a0fc66c312fc49c2a8:end -->
