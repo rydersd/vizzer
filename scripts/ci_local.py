@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Run vizzer's CI on this machine against the committed HEAD.
+
+The jobs mirror the former GitHub Actions workflow: React views, the full test
+suite on every supported Python, and the zipapp build. Each run checks HEAD out
+into a fresh temporary worktree, so uncommitted edits never affect the result.
+
+With --post, each job's result is published as a commit status on HEAD, under
+the context names the main-branch ruleset requires ("test (3.9)" ... "pyz"),
+so a pull request merges only on a passing local run of its exact head commit.
+
+Usage: python3 scripts/ci_local.py [--post] [--keep]
+Needs: git, uv (Pythons 3.9-3.13), node/npm, gh (only for --post).
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+PYTHONS = ("3.9", "3.10", "3.11", "3.12", "3.13")
+MIN_NODE_MAJOR = 24  # the former workflow pinned Node 24
+REPO = Path(__file__).resolve().parent.parent
+
+
+def _git(*args: str) -> str:
+    return subprocess.run(["git", "-C", str(REPO), *args], check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+class Runner:
+    def __init__(self, src: Path, logs: Path) -> None:
+        self.src = src
+        self.logs = logs
+        self.env = dict(os.environ,
+                        GIT_AUTHOR_NAME="CI", GIT_AUTHOR_EMAIL="ci@example.com",
+                        GIT_COMMITTER_NAME="CI", GIT_COMMITTER_EMAIL="ci@example.com")
+
+    def steps(self, name: str, commands: list[list[str]]) -> tuple[bool, float]:
+        """Run commands in order into one log; stop at the first failure."""
+        log = self.logs / f"{name.replace(' ', '_').replace('(', '').replace(')', '')}.log"
+        start = time.monotonic()
+        with log.open("w", encoding="utf-8") as out:
+            for command in commands:
+                out.write(f"$ {' '.join(command)}\n")
+                out.flush()
+                code = subprocess.run(command, cwd=self.src, env=self.env,
+                                      stdout=out, stderr=subprocess.STDOUT).returncode
+                if code != 0:
+                    out.write(f"exit {code}\n")
+                    break
+            else:
+                code = 0
+        seconds = time.monotonic() - start
+        if code == 0:
+            print(f"PASS  {name}  ({seconds:.0f}s)", flush=True)
+        else:
+            print(f"FAIL  {name}  ({seconds:.0f}s)  log: {log}", flush=True)
+            tail = log.read_text(encoding="utf-8", errors="replace").splitlines()[-25:]
+            print("\n".join(f"      {line}" for line in tail), flush=True)
+        return code == 0, seconds
+
+
+def _node_version() -> str:
+    try:
+        return subprocess.run(["node", "--version"], check=True, capture_output=True,
+                              text=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+
+
+def _post(sha: str, results: dict[str, tuple[bool, float]], node: str) -> None:
+    for context, (ok, seconds) in results.items():
+        state = "success" if ok else "failure"
+        subprocess.run(
+            ["gh", "api", "-X", "POST", f"repos/{{owner}}/{{repo}}/statuses/{sha}",
+             "-f", f"state={state}", "-f", f"context={context}",
+             "-f", f"description=local CI {state} in {seconds:.0f}s (node {node})"],
+            cwd=REPO, check=True, stdout=subprocess.DEVNULL)
+    print(f"posted {len(results)} commit statuses on {sha[:7]}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--post", action="store_true",
+                        help="publish each job result as a commit status on HEAD")
+    parser.add_argument("--keep", action="store_true",
+                        help="keep the temporary worktree for debugging")
+    args = parser.parse_args(argv)
+
+    node = _node_version()
+    try:
+        node_major = int(node.lstrip("v").split(".")[0])
+    except ValueError:
+        node_major = 0
+    if node_major < MIN_NODE_MAJOR:
+        print(f"refusing: Node {MIN_NODE_MAJOR}+ required, found {node or 'none'}",
+              file=sys.stderr)
+        return 2
+
+    sha = _git("rev-parse", "HEAD")
+    if _git("status", "--porcelain", "--untracked-files=no"):
+        print("note: uncommitted edits are not tested; CI runs committed HEAD", flush=True)
+    if args.post:
+        branch_heads = _git("branch", "-r", "--contains", sha)
+        if not branch_heads:
+            print("refusing --post: HEAD is not pushed to any remote branch", file=sys.stderr)
+            return 2
+
+    root = Path(tempfile.mkdtemp(prefix="vizzer-ci-"))
+    src, logs = root / "src", root / "logs"
+    logs.mkdir()
+    (root / "dist").mkdir()
+    results: dict[str, tuple[bool, float]] = {}
+    try:
+        _git("worktree", "add", "--detach", str(src), sha)
+        print(f"local CI on {sha[:7]} with node {node}  (logs: {logs})", flush=True)
+        run = Runner(src, logs)
+        results["react-views"] = run.steps("react-views", [
+            ["npm", "--prefix", "web", "ci"],
+            ["npx", "--prefix", "web", "playwright", "install", "chromium"],
+            ["uv", "run", "-q", "--python", "3.12", "--with", "pytest",
+             "python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_web_bundles.py"],
+            ["npm", "--prefix", "web", "run", "test:theme"],
+            ["npm", "--prefix", "web", "run", "test:copy"],
+            ["npm", "--prefix", "web", "run", "test:parity"],
+        ])
+        setup_ok, setup_s = run.steps("test setup", [
+            ["npm", "ci", "--prefix", "tools/developer-flow", "--ignore-scripts"],
+            ["npm", "ci", "--prefix", "tools/markdown-editor", "--ignore-scripts"],
+            ["npm", "run", "build", "--prefix", "tools/markdown-editor"],
+            ["git", "diff", "--exit-code", "--",
+             "src/vizzer/render/constellation/third-party",
+             "tools/markdown-editor/bundle-inputs.json"],
+        ])
+        for version in PYTHONS:
+            context = f"test ({version})"
+            if not setup_ok:
+                results[context] = (False, setup_s)
+                continue
+            results[context] = run.steps(context, [
+                ["uv", "run", "-q", "--python", version, "--with", "pytest",
+                 "python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/"],
+            ])
+        if all(results[f"test ({v})"][0] for v in PYTHONS):
+            results["pyz"] = run.steps("pyz", [
+                ["uv", "run", "-q", "--python", "3.12", "python",
+                 "scripts/build_pyz.py", str(root / "dist" / "vizzer.pyz")],
+            ])
+        else:
+            results["pyz"] = (False, 0.0)
+            print("SKIP  pyz  (needs every test job to pass)", flush=True)
+    finally:
+        if not args.keep:
+            subprocess.run(["git", "-C", str(REPO), "worktree", "remove", "--force", str(src)],
+                           check=False, stderr=subprocess.DEVNULL)
+            subprocess.run(["git", "-C", str(REPO), "worktree", "prune"], check=False)
+            shutil.rmtree(src, ignore_errors=True)
+            shutil.rmtree(root / "dist", ignore_errors=True)
+
+    passed = bool(results) and all(ok for ok, _ in results.values())
+    total = sum(seconds for _, seconds in results.values())
+    print(f"{'PASSED' if passed else 'FAILED'}  {sha[:7]}  "
+          f"{sum(ok for ok, _ in results.values())}/{len(results)} jobs  ({total:.0f}s)")
+    if args.post:
+        _post(sha, results, node)
+    if passed and not args.keep:
+        shutil.rmtree(root, ignore_errors=True)
+    elif not passed:
+        print(f"logs kept: {logs}")
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

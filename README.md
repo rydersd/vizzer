@@ -860,6 +860,9 @@ are excluded.
 ## Contributing safely
 
 Every change lands by pull request, through required CI and code-owner review.
+CI runs locally: `python3 scripts/ci_local.py --post` tests the pushed head commit
+in a fresh worktree (React views, the suite on Python 3.9-3.13, the zipapp build)
+and posts each result as the commit status the main-branch ruleset requires.
 Markdown that agents read (the managed `CLAUDE.md`/`AGENTS.md` block,
 product-spec stories, and question answers) is reviewed as code, because it can
 carry prompt injection. Vendored bundles under `third-party/` change only via a
