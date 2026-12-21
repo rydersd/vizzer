@@ -3,39 +3,6 @@
   "work": [],
   "questions": [
     {
-      "id": "question:wiki-concepts-source",
-      "storyId": "story:product-wiki",
-      "owner": "Ryder",
-      "prompt": "Product wiki: where do concepts like \"wet media\" and \"undo\" (with their search aliases) come from? Nothing in vizzer models concepts today.",
-      "options": [
-        {
-          "id": "concept-files",
-          "label": "One markdown file per concept in the wiki folder",
-          "tradeoff": "Front matter holds title, aliases and the capabilities it links to; reviewable in git, and the page body is the concept page. Needs someone to write each file."
-        },
-        {
-          "id": "config-table",
-          "label": "A [wiki.concepts] table in vizzer.toml",
-          "tradeoff": "One place to list concepts and aliases; fast to add, but config grows with prose-adjacent data and the page still lives elsewhere."
-        },
-        {
-          "id": "story-tags",
-          "label": "Derive concepts from Story tags",
-          "tradeoff": "Zero authoring, but tags are coarse (product-loop, docs) and carry no user-facing aliases, so search quality suffers."
-        }
-      ],
-      "recommendation": {
-        "optionId": "concept-files",
-        "rationale": "Concepts need aliases and prose anyway; a file per concept is the page and its metadata in one reviewable place. Drafting assumption: an agent session writes drafts into an internal drafts folder from the help brief, and only an owner approval in vizzer moves a page to the user-facing wiki. Default if no answer: concept files."
-      },
-      "falsifier": "If most concepts turn out to need no page of their own (aliases only), a config table would be lighter.",
-      "evidence": [
-        "product-spec/stories/product-wiki.md:16",
-        "src/vizzer/help_briefs.py:169"
-      ],
-      "raisedAt": "2026-12-20T23:40:00Z"
-    },
-    {
       "id": "question:interface-broken",
       "storyId": "story:react-view-platform",
       "owner": "Ryder",
@@ -69,37 +36,162 @@
       "raisedAt": "2026-12-20T23:40:00Z"
     },
     {
-      "id": "question:react-migration-split",
+      "id": "question:migration-tier-stories",
       "storyId": "story:react-view-migration",
       "owner": "Ryder",
-      "prompt": "React view migration: the platform has shipped, so the Story's split needs your ruling. About 20 views move, simplest first, constellation last. How should they be tracked?",
+      "prompt": "React migration: I drafted the three tier Stories from your ruling (product-spec/stories/react-migration-simple-views.md, -interactive-views.md, -constellation.md). Tier 1 = release guide, radar, story map, agent ops, dashboard, roadmap, features, completion, ledgers; tier 2 = feedback, developer flow, velocity, journeys, structure, workstreams, reviews; tier 3 = the map and its shell. Release guide, radar and story map are already being migrated by three Codex lanes. Approve the tiers?",
       "options": [
         {
-          "id": "one-story-one-pr-per-view",
-          "label": "Keep one Story; one PR per view",
-          "tradeoff": "Least paperwork. The Story carries a per-view checklist and flips to shipped only when the constellation lands, so progress shows in the checklist, not in statuses."
+          "id": "approve-as-drafted",
+          "label": "Approve the three tiers as drafted",
+          "tradeoff": "Tier 1 lanes continue to PRs; tier 2 starts when tier 1 is merged."
         },
         {
-          "id": "story-per-view",
-          "label": "One Story per view",
-          "tradeoff": "Each view ships and shows on the board on its own, with its own named tests; about 20 new Stories for you to approve first."
+          "id": "dashboard-to-tier-2",
+          "label": "Approve, but move dashboard and roadmap to tier 2",
+          "tradeoff": "Treat them as interactive because of their filters; tier 1 finishes sooner."
         },
         {
-          "id": "tiers",
-          "label": "Three Stories by tier (simple tables, interactive views, constellation)",
-          "tradeoff": "A middle ground: three approvals, visible progress per tier, and the constellation's 60 ms perf gate isolated in its own Story."
+          "id": "revise",
+          "label": "Revise the split (tell me how)",
+          "tradeoff": "Lanes finish their current views; no new lanes start until you rule."
         }
       ],
       "recommendation": {
-        "optionId": "tiers",
-        "rationale": "Per-view Stories are mostly ceremony for small table views, but the constellation's perf gate deserves its own Story. Default if no answer: tiers; I draft the three Stories as proposals for your approval and start no migration until you approve them."
+        "optionId": "approve-as-drafted",
+        "rationale": "Matches the views' behaviour today. Default if no answer: the three current lanes finish and open PRs; no tier 2 lane starts until you approve."
       },
-      "falsifier": "If the simple views turn out to differ a lot in behaviour tests, per-view Stories would track them better.",
+      "falsifier": "If dashboard or roadmap filters fail parity in tier 1, they belong in tier 2.",
       "evidence": [
-        "product-spec/stories/react-view-migration.md:22",
-        "src/vizzer/render/"
+        "product-spec/stories/react-migration-simple-views.md",
+        "src/vizzer/render/constellation/state.js"
       ],
-      "raisedAt": "2026-12-20T23:50:00Z"
+      "raisedAt": "2026-12-21T16:00:00Z"
+    },
+    {
+      "id": "question:dependency-and-queue-stories",
+      "storyId": "story:map-node-menu",
+      "owner": "Ryder",
+      "prompt": "Two new Stories from your notes today: 'Open dependencies at the edge of the focused view' (product-spec/stories/open-dependency-periphery.md) and 'Active work queue beside the map' (product-spec/stories/active-work-queue.md: send selected dependencies to a queue; a right-side list showing agent or team, Claude/Codex/local model tier, time working, tests run, progress; pinned to the detail panel). Approve them for building?",
+      "options": [
+        {
+          "id": "approve-both",
+          "label": "Approve both",
+          "tradeoff": "I build the dependency view first (the queue's selection depends on it), then the queue."
+        },
+        {
+          "id": "periphery-only",
+          "label": "Approve the dependency view only",
+          "tradeoff": "The queue waits for another review of its wording."
+        },
+        {
+          "id": "revise",
+          "label": "Revise first (tell me what)",
+          "tradeoff": "Nothing is built until you approve the revised text."
+        }
+      ],
+      "recommendation": {
+        "optionId": "approve-both",
+        "rationale": "Both restate your notes with testable criteria. Default if no answer: nothing is built until you approve."
+      },
+      "falsifier": "If the queue needs agent control (start/stop), it is a bigger Story and should be split.",
+      "evidence": [
+        "product-spec/stories/open-dependency-periphery.md",
+        "product-spec/stories/active-work-queue.md"
+      ],
+      "raisedAt": "2026-12-21T16:00:00Z"
+    },
+    {
+      "id": "question:queue-transport",
+      "storyId": "story:map-node-menu",
+      "owner": "Ryder",
+      "prompt": "Work queue: when you send dependencies to the queue, where should they go so agents pick them up?",
+      "options": [
+        {
+          "id": "activity-feed-queued",
+          "label": "Into the activity feed as 'queued' records",
+          "tradeoff": "One file agents already write and vizzer already reads; queued and working items live together."
+        },
+        {
+          "id": "separate-queue-file",
+          "label": "Into a separate queue file",
+          "tradeoff": "Keeps your intent apart from what agents report; agents must read a second file."
+        }
+      ],
+      "recommendation": {
+        "optionId": "activity-feed-queued",
+        "rationale": "One source for the queue and the running list. Default if no answer: activity feed."
+      },
+      "falsifier": "If agents overwrite the feed and lose queued items, a separate file is safer.",
+      "evidence": [
+        "src/vizzer/activity.py:258",
+        "vizzer/active-work.json"
+      ],
+      "raisedAt": "2026-12-21T16:00:00Z"
+    },
+    {
+      "id": "question:map-icons-zoom",
+      "storyId": "story:map-node-menu",
+      "owner": "Ryder",
+      "prompt": "You said the map icons make sense as indicators when zoomed in but maybe not zoomed out. What should happen to node icons when zoomed out?",
+      "options": [
+        {
+          "id": "hide-when-out",
+          "label": "Hide them below a zoom level; colour and size carry status",
+          "tradeoff": "A calmer overview; you zoom in to see which nodes have questions or bug gaps."
+        },
+        {
+          "id": "dot-when-out",
+          "label": "Shrink each to a small coloured dot",
+          "tradeoff": "You still spot problem nodes from far out, with less clutter than icons."
+        },
+        {
+          "id": "keep",
+          "label": "Keep them as they are",
+          "tradeoff": "No change."
+        }
+      ],
+      "recommendation": {
+        "optionId": "dot-when-out",
+        "rationale": "Problems stay findable at a glance without icon clutter. Default if no answer: no change until you rule."
+      },
+      "falsifier": "If dots are confused with node colours, hiding is clearer.",
+      "evidence": [
+        "src/vizzer/render/constellation/canvas.js"
+      ],
+      "raisedAt": "2026-12-21T16:00:00Z"
+    },
+    {
+      "id": "question:last-two-items",
+      "storyId": "story:map-node-menu",
+      "owner": "Ryder",
+      "prompt": "You wrote 'The last two items are global features.' Which two items did you mean?",
+      "options": [
+        {
+          "id": "header-counts",
+          "label": "The last two counts in the header (tests and completion)",
+          "tradeoff": "They describe the whole project, so they stay put and never change with what is selected."
+        },
+        {
+          "id": "story-bullets",
+          "label": "The last two bullets of the dependency Story",
+          "tradeoff": "Escape/close returning nodes and the 60 ms budget are app-wide rules; I drop them from that Story and point to the app-wide rule."
+        },
+        {
+          "id": "other",
+          "label": "Something else (tell me)",
+          "tradeoff": "I change nothing until I know."
+        }
+      ],
+      "recommendation": {
+        "optionId": "other",
+        "rationale": "I can't tell from the note alone. Default if no answer: no change."
+      },
+      "falsifier": "If you meant the header counts, the dependency Story keeps its bullets unchanged.",
+      "evidence": [
+        "product-spec/stories/open-dependency-periphery.md:30"
+      ],
+      "raisedAt": "2026-12-21T16:00:00Z"
     }
   ]
 }
