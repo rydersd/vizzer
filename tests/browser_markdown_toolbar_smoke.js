@@ -103,7 +103,28 @@ try{
       key(moved,'Escape');await waitFrame();const escapeCloses=menu.hidden,returnsFocus=document.activeElement===more;
       await selection();more.focus();key(more,'Enter');await waitFrame();
       const item=document.activeElement;key(item,'Enter');await waitFrame();const enterRuns=(await settled())!=='same'&&menu.hidden;
-      return {opens,firstItemFocused,downMoves,enterRuns,escapeCloses,returnsFocus};
+      return {opens,firstItemFocused,downMoves,enterRuns,escapeCloses,returnsFocus,...await headingKeyboard(),...await activeState()};
+    };
+    // Heading style sits last in the "…" menu at narrow widths and opens its own sub-menu.
+    const headingKeyboard=async()=>{
+      applyDossierWidth(320);await waitFrame();await reset();const bar=toolbar(),more=bar.querySelector('.vizzer-markdown-more'),menu=bar.querySelector('.vizzer-markdown-overflow');
+      more.focus();key(more,'Enter');await waitFrame();
+      for(let i=0;i<14&&document.activeElement?.getAttribute('aria-label')!=='Heading style';i++)key(document.activeElement,'ArrowDown');
+      const heading=document.activeElement,reached=heading.getAttribute('aria-label')==='Heading style';
+      key(heading,'Enter');await new Promise(resolve=>setTimeout(resolve,50));await waitFrame();
+      const headingMenu=bar.querySelector('.vizzer-markdown-heading-menu'),inSub=()=>headingMenu.contains(document.activeElement)&&document.activeElement.getAttribute('role')==='menuitem';
+      const headingOpens=!headingMenu.hidden&&inSub(),firstOption=document.activeElement;
+      key(firstOption,'ArrowDown');const headingArrowStays=inSub()&&document.activeElement!==firstOption;
+      key(document.activeElement,'Escape');await waitFrame();const subEscapeReturns=headingMenu.hidden&&document.activeElement===heading&&!menu.hidden;
+      key(document.activeElement,'Escape');await waitFrame();const outerEscapeCloses=menu.hidden&&document.activeElement===more;
+      return {headingReached:reached,headingOpens,headingArrowStays,subEscapeReturns,outerEscapeCloses};
+    };
+    // A visible control shows the same active state as Crepe's own button.
+    const activeState=async()=>{
+      applyDossierWidth(720);await waitFrame();await reset();await selection();
+      const bold=()=>toolbar().querySelector('[data-format-control="Bold"]');
+      pointer(bold());await waitFrame();await settled();await waitFrame();
+      return {boldActive:bold().classList.contains('active')&&bold().getAttribute('aria-pressed')==='true'};
     };
     const themes={};
     for(const theme of ['light','dark']){
