@@ -1,12 +1,12 @@
 /**
  * React view platform screenshot parity.
  *
- * Story: product-spec/stories/react-view-platform.md. The vision view is the
- * first (and simplest) migrated view. For every named theme, the React view
+ * Story: product-spec/stories/react-view-platform.md. For every migrated view,
+ * the React view
  * must match today's Python-rendered view of the same fixture, compared live
  * in the same browser, so parity holds on any OS without committed baselines.
- * The fixture server (web/playwright.config.ts) serves `/legacy/vision.html`
- * (the existing renderer) and `/vision.html` (the React bundle).
+ * The fixture server (web/playwright.config.ts) serves legacy and React pages
+ * from one deterministic fixture.
  */
 import { expect, test, type Page } from "@playwright/test";
 
@@ -23,14 +23,16 @@ async function shot(page: Page, path: string, theme: string): Promise<Buffer> {
   return page.screenshot({ animations: "disabled", fullPage: true });
 }
 
-test("screenshots_match_per_theme", async ({ page }) => {
-  await page.goto("/vision.html");
-  await expect(page.locator("html")).toHaveAttribute("data-vizzer-view", "vision");
+for (const view of ["vision", "release-guide"] as const) {
+  test.describe(view, () => {
+    test("migrated_view_matches_per_theme", async ({ page }) => {
+      await page.goto(`/${view}.html`);
+      await expect(page.locator("html")).toHaveAttribute("data-vizzer-view", view);
 
-  for (const theme of THEMES) {
-    const legacy = await shot(page, "/legacy/vision.html", theme);
-    const migrated = await shot(page, "/vision.html", theme);
-    const { diffRatio, sameSize } = await page.evaluate(
+      for (const theme of THEMES) {
+        const legacy = await shot(page, `/legacy/${view}.html`, theme);
+        const migrated = await shot(page, `/${view}.html`, theme);
+        const { diffRatio, sameSize } = await page.evaluate(
       async ([a, b]) => {
         const load = (b64: string) => new Promise<HTMLImageElement>((resolve) => {
           const img = new Image();
@@ -59,9 +61,11 @@ test("screenshots_match_per_theme", async ({ page }) => {
         return { diffRatio: differing / (x.length / 4), sameSize: true };
       },
       [legacy.toString("base64"), migrated.toString("base64")] as const,
-    );
-    expect(sameSize, `${theme}: page size differs`).toBe(true);
-    expect(diffRatio, `${theme}: ${(diffRatio * 100).toFixed(2)}% of pixels differ`)
-      .toBeLessThanOrEqual(MAX_DIFF_RATIO);
-  }
-});
+        );
+        expect(sameSize, `${theme}: page size differs`).toBe(true);
+        expect(diffRatio, `${theme}: ${(diffRatio * 100).toFixed(2)}% of pixels differ`)
+          .toBeLessThanOrEqual(MAX_DIFF_RATIO);
+      }
+    });
+  });
+}

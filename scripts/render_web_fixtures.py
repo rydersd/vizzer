@@ -13,8 +13,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from vizzer.config import Config, DEFAULTS  # noqa: E402
-from vizzer.model import Graph  # noqa: E402
-from vizzer.render.vision import render, render_legacy  # noqa: E402
+from vizzer.model import Graph, Group, Item  # noqa: E402
+from vizzer.render.release_guide import render as render_release_guide  # noqa: E402
+from vizzer.render.release_guide import render_legacy as render_release_guide_legacy  # noqa: E402
+from vizzer.render.vision import render as render_vision  # noqa: E402
+from vizzer.render.vision import render_legacy as render_vision_legacy  # noqa: E402
 
 
 VISION_FIXTURE = """# Project vision
@@ -50,6 +53,20 @@ def fixture_config() -> Config:
     return Config(data=data)
 
 
+def release_guide_fixture() -> tuple[Graph, Config]:
+    data = copy.deepcopy(DEFAULTS)
+    data["render"]["releases"] = ["R1"]
+    data["release"] = [{"id": "R1", "target": "2027-02-01"}]
+    graph = Graph(
+        groups=[Group(id="capability:release", kind="capability", title="Drawing")],
+        items=[Item(
+            id="story:ink-pass", title="Ink pass", status="building", release="R1",
+            group="capability:release", source={"adapter": "spec_tree"},
+        )],
+    )
+    return graph, Config(data=data)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("output_dir", type=Path)
@@ -64,11 +81,17 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="vizzer-vision-source-") as source:
         root = Path(source)
         (root / "VISION.md").write_text(VISION_FIXTURE, encoding="utf-8")
-        legacy = render_legacy(graph, cfg, root)["vision.html"]
-        migrated = render(graph, cfg, root)["vision.html"]
+        legacy = render_vision_legacy(graph, cfg, root)["vision.html"]
+        migrated = render_vision(graph, cfg, root)["vision.html"]
+
+        release_graph, release_cfg = release_guide_fixture()
+        release_legacy = render_release_guide_legacy(release_graph, release_cfg, root)["release-guide.html"]
+        release_migrated = render_release_guide(release_graph, release_cfg, root)["release-guide.html"]
 
     (legacy_dir / "vision.html").write_text(legacy, encoding="utf-8")
     (output_dir / "vision.html").write_text(migrated, encoding="utf-8")
+    (legacy_dir / "release-guide.html").write_text(release_legacy, encoding="utf-8")
+    (output_dir / "release-guide.html").write_text(release_migrated, encoding="utf-8")
     return 0
 
 
