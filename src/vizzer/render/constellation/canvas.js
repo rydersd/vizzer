@@ -81,11 +81,16 @@ function trailArrow(a,b,color,alpha){
 }
 const nodeBadgeRadius = rr => Math.max(1.5,Math.min(8,rr*.42));
 const indicatorGlyphFits = naturalFontSize => naturalFontSize>=8;
+const indicatorDotRadius = naturalFontSize => Math.max(1.5,Math.min(3,naturalFontSize*.35));
 function drawIndicatorGlyph(glyph,color,x,y,naturalFontSize,font){
   if(!glyph)return;
   ctx.fillStyle=color;
   if(indicatorGlyphFits(naturalFontSize)){ctx.font=font;ctx.fillText(glyph,x,y);return;}
-  ctx.beginPath();ctx.arc(x,y,Math.max(1.5,Math.min(3,naturalFontSize*.35)),0,7);ctx.fill();
+  ctx.beginPath();ctx.arc(x,y,indicatorDotRadius(naturalFontSize),0,7);ctx.fill();
+}
+function ownerQuestionDotPoints(p,rr){
+  const radius=indicatorDotRadius(rr*.72),offset=radius+.5;
+  return [{x:p.x-offset,y:p.y},{x:p.x+offset,y:p.y}];
 }
 const nodeBadgePoint = (p,rr,radius,side=1,slot=0) => {
   // Keep every badge on the node envelope. Older progress fans around that
@@ -902,8 +907,10 @@ function draw(){
       ctx.strokeStyle=C.owner;ctx.lineWidth=1.5;xPath(p.x,p.y,Math.max(4,rr*.72));ctx.stroke();
       if(unresolved.length>1){ctx.fillStyle=C.owner;ctx.font=`${Math.max(6,rr*.52)}px ui-monospace,monospace`;ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(String(unresolved.length),p.x+rr*.82,p.y);}
     }else{
-      drawIndicatorGlyph('•',C.owner,p.x,p.y,rr*.72,'');
-      if(unresolved.length>1)drawIndicatorGlyph('•',C.owner,p.x+rr*.82,p.y,rr*.72,'');
+      const [ownerDot,countDot]=ownerQuestionDotPoints(p,rr);
+      // One question keeps its dot centred; a count dot splits the pair apart.
+      if(unresolved.length>1)drawIndicatorGlyph('•',C.owner,ownerDot.x,ownerDot.y,rr*.72,'');else drawIndicatorGlyph('•',C.owner,p.x,p.y,rr*.72,'');
+      if(unresolved.length>1)drawIndicatorGlyph('•',C.owner,countDot.x,countDot.y,rr*.72,'');
     }
   }
   ctx=nodeCtx;ctx.globalAlpha=1;

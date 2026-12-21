@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import re
 import shutil
@@ -270,7 +271,7 @@ const captureIndicators=size=>{
   })()`);
   return {rr,calls:calls.slice()};
 };
-out.indicators={zoomedIn:captureIndicators(20),zoomedOut:captureIndicators(10)};
+out.indicators={zoomedIn:captureIndicators(20),zoomedOut:captureIndicators(10),minimumRadius:captureIndicators(3),zoomThreshold:captureIndicators(11)};
 process.stdout.write(JSON.stringify(out));''',
 )
 
@@ -2165,6 +2166,21 @@ def _indicator_dot(calls, x, y, color):
     )
 
 
+def _indicator_dot_arc(calls, x, y, color):
+    return next(
+        call["arc"]
+        for call in calls
+        if call["kind"] == "fill" and call["arc"]
+        and abs(call["arc"][0] - x) < .01 and abs(call["arc"][1] - y) < .01
+        and call["fillStyle"] == color
+    )
+
+
+def _owner_question_dot_centres(rr):
+    radius = max(1.5, min(3, rr * .72 * .35))
+    return (400 - radius - .5, 300), (400 + radius + .5, 300)
+
+
 def test_indicator_glyphs_draw_when_zoomed_in(tmp_path):
     html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
                       only={"constellation"})["constellation.html"]
@@ -2193,8 +2209,9 @@ def test_indicator_glyphs_become_coloured_dots_when_zoomed_out(tmp_path):
     assert not {call["text"] for call in calls if call["kind"] == "text"} & {"✓", "R", "2"}
     assert _indicator_dot(calls, 400 + rr * 1.7, 300 - rr * 1.7, colours["✓"])
     assert _indicator_dot(calls, 400 - rr * 1.7, 300 - rr * 1.7, colours["R"])
-    assert _indicator_dot(calls, 400, 300, colours["2"])
-    assert _indicator_dot(calls, 400 + rr * .82, 300, colours["2"])
+    owner, count = _owner_question_dot_centres(rr)
+    assert _indicator_dot(calls, *owner, colours["2"])
+    assert _indicator_dot(calls, *count, colours["2"])
 
 
 def test_two_indicators_stay_two_dots_when_zoomed_out(tmp_path):
@@ -2211,3 +2228,15 @@ def test_two_indicators_stay_two_dots_when_zoomed_out(tmp_path):
     assert outcome != state
     assert _indicator_dot(calls, *outcome, colours["✓"])
     assert _indicator_dot(calls, *state, colours["R"])
+
+    for snapshot in (snapshots["minimumRadius"], snapshots["zoomThreshold"]):
+        rr, calls = snapshot["rr"], snapshot["calls"]
+        # Three is the node-radius floor; 11 is the last whole-pixel radius
+        # whose .72 natural glyph size remains below the 8px glyph threshold.
+        assert rr in {3, 11}
+        assert rr * .72 < 8
+        owner_centre, count_centre = _owner_question_dot_centres(rr)
+        owner = _indicator_dot_arc(calls, *owner_centre, colours["2"])
+        count = _indicator_dot_arc(calls, *count_centre, colours["2"])
+        distance = math.dist(owner[:2], count[:2])
+        assert distance > owner[2] + count[2]
