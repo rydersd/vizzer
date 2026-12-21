@@ -57,6 +57,8 @@ DEFAULTS = {
     # Zero preserves portable ephemeral binding; projects may pin a bookmarkable
     # loopback port without teaching every invocation the number.
     "server": {"port": 0},
+    # LocalCluster is intentionally a local, read-only observation source.
+    "cluster_load_url": "http://127.0.0.1:8090/_llm-switcher/machines",
     "sources": {
         "spec_tree": {"enabled": False, "glob": "", "levels": [],
                       "item_kind": "story", "cluster_level": "", "dag_import": "",
@@ -456,6 +458,8 @@ class Config:
         if (isinstance(server_port, bool) or not isinstance(server_port, int)
                 or not 0 <= server_port <= 65535):
             raise ConfigError("server.port must be an integer from 0 through 65535")
+        if not isinstance(self.get("cluster_load_url", ""), str):
+            raise ConfigError("cluster_load_url must be a string")
         activity_path = self.get("activity.path", "")
         if not isinstance(activity_path, str):
             raise ConfigError("activity.path must be a string")

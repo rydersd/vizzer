@@ -2137,7 +2137,7 @@ def test_constellation_routed_views_own_vertical_scroll_and_do_not_leave_canvas_
     assert "#bgcv{pointer-events:none}" in html
     assert "#bgcv,#cv{position:fixed;inset:0;width:100vw;height:100vh}" in html
     assert "viewBackdrop.hidden=currentView!=='constellation'" in html
-    assert "#top{position:fixed;top:0;left:0;right:0;display:grid" in html
+    assert "#top{position:fixed;top:var(--cluster-load-height);left:0;right:0;display:grid" in html
     assert "#chips{grid-column:1 / -1;grid-row:3;display:flex;gap:6px;flex-wrap:wrap" in html
     assert "overflow-x:auto" in html
 

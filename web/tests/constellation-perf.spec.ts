@@ -52,3 +52,28 @@ test("work_queue_within_60ms", async ({ page }) => {
   await expect(page.locator("#workqueue .workqueue-row")).toHaveCount(50);
   expect(elapsed).toBeLessThan(60);
 });
+
+declare function renderClusterLoad(): void;
+declare let clusterLoadPayload: unknown;
+
+test("cluster_strip_refresh_within_60ms", async ({ page }) => {
+  await page.goto("/constellation.html");
+  const elapsed = await page.evaluate(async () => {
+    clusterLoadPayload = { source: "ok", message: null, machines: Array.from({ length: 5 }, (_, index) => ({
+      name: `machine-${index}`, online: true, stale: false, cpuPercent: index * 10,
+      memory: { usedBytes: 2_000_000_000, totalBytes: 8_000_000_000 },
+      gpus: [{ name: "GPU", utilizationPercent: index * 5 }],
+    })) };
+    const strip = document.querySelector("#clusterload")!;
+    const started = performance.now();
+    renderClusterLoad();
+    await new Promise<void>((resolve) => {
+      const check = () => strip.querySelectorAll(".cluster-machine").length === 5
+        ? resolve() : requestAnimationFrame(check);
+      check();
+    });
+    return performance.now() - started;
+  });
+  await expect(page.locator("#clusterload .cluster-machine")).toHaveCount(5);
+  expect(elapsed).toBeLessThanOrEqual(60);
+});

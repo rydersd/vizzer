@@ -7,11 +7,15 @@ feature-specific ladder in ``cli.py``.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 from pathlib import Path
 import sqlite3
 import threading
+import time
 from typing import Callable, ContextManager
-from urllib.parse import SplitResult, parse_qs, unquote
+from urllib.error import URLError
+from urllib.parse import SplitResult, parse_qs, unquote, urlsplit
+from urllib.request import urlopen
 
 from . import __version__, process_render_id
 from .config import Config
@@ -187,6 +191,82 @@ class RunnerStatusHttpExtension:
 
     def post(self, ctx: ServeRequestContext, parsed: SplitResult) -> bool:
         return False  # read-only: no runner control from the map
+
+
+_CLUSTER_LOAD_STALE_MS = 15_000
+_CLUSTER_LOAD_TIMEOUT_SECONDS = 0.75
+
+
+def _cluster_load_number(value: object) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and 0 <= value <= 100 else None
+
+
+def _cluster_load_bytes(value: object) -> int | None:
+    return value if isinstance(value, int) and value >= 0 else None
+
+
+def _cluster_load_url(value: object) -> str:
+    url = value if isinstance(value, str) else ""
+    parsed = urlsplit(url)
+    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        raise ValueError("LocalCluster load URL must use loopback HTTP")
+    return url
+
+
+def _normalize_cluster_machine(raw: object, now_ms: int) -> dict | None:
+    if not isinstance(raw, dict) or not isinstance(raw.get("name"), str) or not raw["name"]:
+        return None
+    observed = raw.get("observedAt")
+    observed = observed if isinstance(observed, (int, float)) and observed >= 0 else None
+    stale = observed is not None and now_ms - observed > _CLUSTER_LOAD_STALE_MS
+    memory = raw.get("memory")
+    memory = (None if stale or not isinstance(memory, dict) else {
+        "usedBytes": _cluster_load_bytes(memory.get("usedBytes")),
+        "totalBytes": _cluster_load_bytes(memory.get("totalBytes")),
+    })
+    gpus = []
+    for gpu in raw.get("gpus", []) if isinstance(raw.get("gpus"), list) else []:
+        if not isinstance(gpu, dict):
+            continue
+        gpus.append({"name": gpu.get("name") if isinstance(gpu.get("name"), str) else "GPU",
+                     "utilizationPercent": None if stale else _cluster_load_number(gpu.get("utilizationPercent")),
+                     "usedBytes": None if stale else _cluster_load_bytes(gpu.get("usedBytes")),
+                     "totalBytes": None if stale else _cluster_load_bytes(gpu.get("totalBytes"))})
+    return {"name": raw["name"], "os": raw.get("os") if isinstance(raw.get("os"), str) else None,
+            "local": raw.get("local") is True, "online": raw.get("online") if raw.get("online") in {True, False, None} else None,
+            "observedAt": observed, "stale": stale,
+            "cpuPercent": None if stale else _cluster_load_number(raw.get("cpuPercent")),
+            "memory": memory, "gpus": gpus}
+
+
+class ClusterLoadHttpExtension:
+    """Expose LocalCluster's cached loopback feed without controlling it."""
+
+    def get(self, ctx: ServeRequestContext, parsed: SplitResult) -> bool:
+        if parsed.path != "/api/cluster-load" or parsed.query:
+            return False
+        if not ctx.current_engine():
+            return True
+        try:
+            with urlopen(_cluster_load_url(ctx.cfg.get("cluster_load_url")),
+                         timeout=_CLUSTER_LOAD_TIMEOUT_SECONDS) as response:
+                body = json.loads(response.read().decode("utf-8"))
+            if not isinstance(body, dict):
+                raise ValueError("LocalCluster returned an invalid load payload")
+            message = body.get("error") if isinstance(body.get("error"), str) else None
+            machines = [_normalize_cluster_machine(machine, int(time.time() * 1000))
+                        for machine in body.get("machines", []) if isinstance(body.get("machines"), list)]
+            ctx.send_json(200, {"source": "unavailable" if message else "ok", "message": message,
+                                "machines": [machine for machine in machines if machine is not None]})
+        except (OSError, URLError, ValueError, json.JSONDecodeError) as exc:
+            ctx.send_json(200, {"source": "unavailable", "message": str(exc), "machines": []})
+        return True
+
+    def post(self, ctx: ServeRequestContext, parsed: SplitResult) -> bool:
+        if parsed.path != "/api/cluster-load":
+            return False
+        ctx.send_json(405, {"error": "GET required"})
+        return True
 
 
 class SessionHistoryHttpExtension:
@@ -386,5 +466,5 @@ class DeveloperFlowHttpExtension:
 
 SERVE_EXTENSIONS = (
     SessionHistoryHttpExtension(), DeveloperFlowHttpExtension(),
-    ReviewHttpExtension(), RunnerStatusHttpExtension(),
+    ReviewHttpExtension(), RunnerStatusHttpExtension(), ClusterLoadHttpExtension(),
 )

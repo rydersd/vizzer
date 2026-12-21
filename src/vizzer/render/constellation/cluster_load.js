@@ -1,0 +1,20 @@
+// LocalCluster is display-only: poll its local cache, never start or schedule work.
+let clusterLoadPayload=null,clusterLoadTimer=null;
+const CLUSTER_LOAD_POLL_MS=5000;
+const clusterEsc=value=>typeof esc==='function'?esc(value):String(value);
+function clusterLoadBytes(value){return Number.isFinite(value)?`${(value/1073741824).toFixed(1)} GiB`:'unknown';}
+function clusterLoadItemMarkup(machine){
+  const memory=machine.memory?`${clusterLoadBytes(machine.memory.usedBytes)}/${clusterLoadBytes(machine.memory.totalBytes)}`:'unknown';
+  const gpu=(machine.gpus||[]).length?` · GPU ${(machine.gpus||[]).map(g=>g.utilizationPercent==null?'unknown':`${g.utilizationPercent}%`).join(', ')}`:'';
+  const state=machine.online===false?'offline':machine.stale?'stale':'';
+  return `<span class="cluster-machine"><b>${clusterEsc(machine.name)}</b> · CPU ${machine.cpuPercent==null?'unknown':`${machine.cpuPercent}%`} · MEM ${memory}${gpu}${state?` · <span class="cluster-state">${state}</span>`:''}</span>`;
+}
+function partitionClusterMachines(machines,width,measure){let used=0,visible=[],hidden=[];for(let index=0;index<machines.length;index++){const item=machines[index],reserve=index<machines.length-1?measure({name:'+N'}):0;if(!hidden.length&&used+measure(item)+reserve<=width){visible.push(item);used+=measure(item)}else hidden.push(item)}return{visible,hidden};}
+function clusterLoadMarkup(payload,width=Infinity,measure=()=>0){
+  if(!payload||payload.source!=='ok')return '<span>LocalCluster isn\'t running — start it to show local machine load.</span>';
+  const machines=payload.machines||[],parts=partitionClusterMachines(machines,width,measure);
+  return parts.visible.map(clusterLoadItemMarkup).join('')+(parts.hidden.length?`<details><summary class="cluster-more">+${parts.hidden.length}</summary><div>${parts.hidden.map(clusterLoadItemMarkup).join('')}</div></details>`:'');
+}
+function renderClusterLoad(){const host=document.getElementById('clusterload');if(!host||!clusterLoadPayload)return;const measure=machine=>Math.max(40,String(machine.name||'').length*8+44);host.innerHTML=clusterLoadMarkup(clusterLoadPayload,host.clientWidth||innerWidth,measure);host.hidden=false;document.documentElement.style.setProperty('--cluster-load-height',`${host.getBoundingClientRect().height}px`);if(typeof syncChromeMetrics==='function')syncChromeMetrics();}
+async function refreshClusterLoad(){if(document.hidden||typeof SERVED!=='undefined'&&!SERVED)return;try{const response=await fetch('/api/cluster-load',{headers:{accept:'application/json'}});clusterLoadPayload=await response.json()}catch(_error){clusterLoadPayload={source:'unavailable',machines:[]}}renderClusterLoad();}
+function startClusterLoad(){if(typeof SERVED!=='undefined'&&!SERVED)return;refreshClusterLoad();clusterLoadTimer=setInterval(refreshClusterLoad,CLUSTER_LOAD_POLL_MS);addEventListener('resize',renderClusterLoad);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshClusterLoad()});}
