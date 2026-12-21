@@ -5,7 +5,7 @@ import json
 
 from vizzer.activity import load_active_work
 from vizzer.config import Config, DEFAULTS, deep_merge
-from vizzer.model import Graph, Item
+from vizzer.model import ActiveWork, ActiveWorkMember, Graph, Item
 from vizzer.render import render_all
 
 
@@ -79,3 +79,50 @@ def test_record_without_optional_fields_still_shows(tmp_path):
     ]
     assert any("vendor" in warning for warning in warnings)
     assert any("tests" in warning for warning in warnings)
+
+
+def test_graph_round_trip_renders_team_queue(tmp_path):
+    """Persisted teams remain typed when a saved graph is rendered."""
+    graph = _graph()
+    graph.active_work = [ActiveWork(
+        story_id="story:queue", agent="Queue lead", task="Render queue",
+        state="active", completed=0, total=1,
+        updated_at="2026-12-21T12:10:00Z", stale_at="2026-12-21T14:10:00Z",
+        team_members=[ActiveWorkMember(
+            name="Queue lead", vendor="codex", model_tier="luna",
+        )],
+    )]
+
+    restored = Graph.from_dict(graph.to_dict())
+    html = render_all(restored, _cfg(), tmp_path, only={"constellation"})[
+        "constellation.html"
+    ]
+
+    assert '"name":"Queue lead"' in html
+
+
+def test_malformed_optional_queue_fields_warn_and_keep_records(tmp_path):
+    """Optional queue telemetry must degrade independently of the work record."""
+    optional_fields = [
+        ("startedAt", "not-a-timestamp", "startedAt"),
+        ("teamMembers", "not-an-array", "teamMembers"),
+        ("vendor", "other", "vendor"),
+        ("modelTier", "", "modelTier"),
+        ("local", "yes", "local"),
+        ("tests", {"run": "seven", "passed": 0}, "tests"),
+        ("progress", {"done": 2, "total": 1}, "progress"),
+    ]
+    for field, malformed, warning_fragment in optional_fields:
+        root = tmp_path / field
+        root.mkdir()
+        _write_feed(root, [{
+            "storyId": "story:queue", "agent": "Queue lead", "task": field,
+            "state": "active", "updatedAt": "2026-12-21T12:10:00Z",
+            "checkpoints": {"completed": 0, "total": 1}, field: malformed,
+        }])
+        graph = _graph()
+
+        warnings = load_active_work(graph, _cfg(), root)
+
+        assert [work.task for work in graph.active_work] == [field]
+        assert any(warning_fragment in warning for warning in warnings)

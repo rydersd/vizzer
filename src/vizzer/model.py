@@ -421,8 +421,29 @@ def _milestone_from_dict(data: dict) -> Milestone:
 
 
 def _active_work_from_dict(data: dict) -> ActiveWork:
+    work_data = dict(data)
+    raw_members = work_data.get("team_members", [])
+    if not isinstance(raw_members, list):
+        raise ValueError("graph active work team members must be a list")
+    members: list[ActiveWorkMember] = []
+    for raw_member in raw_members:
+        if not isinstance(raw_member, dict):
+            raise ValueError("graph active work team members must be objects")
+        try:
+            member = ActiveWorkMember(**raw_member)
+        except TypeError as exc:
+            raise ValueError(
+                "graph active work team members have unknown or missing fields"
+            ) from exc
+        if (not isinstance(member.name, str) or not member.name
+                or member.vendor is not None and not isinstance(member.vendor, str)
+                or member.model_tier is not None and not isinstance(member.model_tier, str)
+                or not isinstance(member.local, bool)):
+            raise ValueError("graph active work team members have invalid fields")
+        members.append(member)
+    work_data["team_members"] = members
     try:
-        work = ActiveWork(**data)
+        work = ActiveWork(**work_data)
     except TypeError as exc:
         raise ValueError("graph active work has unknown or missing fields") from exc
     text = (work.story_id, work.agent, work.task, work.state,

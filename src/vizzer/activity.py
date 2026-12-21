@@ -379,14 +379,14 @@ def load_active_work(graph: Graph, cfg: Config, root: Path) -> list[str]:
             if started_at is None or started is None:
                 warnings.append(
                     f"{label} startedAt must be an offset-aware ISO timestamp "
-                    "(record dropped)"
+                    "(metadata omitted)"
                 )
-                continue
-            if started > updated:
+                started_at = None
+            elif started > updated:
                 warnings.append(
-                    f"{label} startedAt must be <= updatedAt (record dropped)"
+                    f"{label} startedAt must be <= updatedAt (metadata omitted)"
                 )
-                continue
+                started_at = None
 
         vendor, model_tier, local = _queue_identity({
             "vendor": raw.get("vendor"),

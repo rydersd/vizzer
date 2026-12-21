@@ -2,12 +2,17 @@
 // Feed records are the only authority here.  This view never creates work or
 // estimates a percentage; it simply makes the current feed legible everywhere.
 const workQueue=document.getElementById('workqueue');
-const queueTitle=value=>String(value||'').replace(/\b\w/g,letter=>letter.toUpperCase());
+const workQueueVendorLabels={claude:'Claude',codex:'Codex'};
+const workQueueTierLabels={
+  fable:'Fable',opus:'Opus',sonnet:'Sonnet',haiku:'Haiku',
+  sol:'Sol',terra:'Terra',luna:'Luna',
+};
 function workQueueIdentity(member){
   const parts=[];
-  if(member.vendor)parts.push(queueTitle(member.vendor));
-  if(member.tier)parts.push(member.tier);
-  if(member.local)parts.push('local');
+  const local=member.local||member.vendor==='local';
+  if(!local&&workQueueVendorLabels[member.vendor])parts.push(workQueueVendorLabels[member.vendor]);
+  if(member.tier)parts.push(local?member.tier:(workQueueTierLabels[String(member.tier).toLowerCase()]||member.tier));
+  if(local)parts.push('local');
   return parts.join(' · ');
 }
 function workQueueElapsed(startedAt){
@@ -40,7 +45,9 @@ function workQueueRow(work){
 }
 function renderWorkQueue(){
   if(!workQueue)return;
-  const records=(Array.isArray(DATA.work)?DATA.work:[]).slice().sort((a,b)=>{
+  const records=(Array.isArray(DATA.work)?DATA.work:[]).filter(work=>
+    ['active','blocked','paused','queued'].includes(work.state)
+  ).sort((a,b)=>{
     const queuedA=a.state==='queued',queuedB=b.state==='queued';
     if(queuedA!==queuedB)return queuedA?1:-1;
     return String(a.startedAt||a.updatedAt).localeCompare(String(b.startedAt||b.updatedAt));
