@@ -288,3 +288,12 @@ def test_feed_request_ignores_proxy_environment(tmp_path, make_repo, feed_server
         proxy_thread.join(timeout=2)
     assert proxied == []
     assert status == 200 and body["source"] == "ok", body
+
+
+def test_percentages_are_whole_numbers():
+    machine = _machine("doombook")
+    machine.update({"cpuPercent": 60.2589641434263, "stale": False,
+                    "gpus": [{"name": "RTX 4090", "utilizationPercent": 12.55}]})
+    markup = _markup({"source": "ok", "message": None, "machines": [machine]})
+    assert "CPU 60%" in markup and "GPU 13%" in markup
+    assert "60.25" not in markup and "12.55" not in markup

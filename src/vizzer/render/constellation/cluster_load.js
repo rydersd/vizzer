@@ -3,11 +3,12 @@ let clusterLoadPayload=null,clusterLoadTimer=null;
 const CLUSTER_LOAD_POLL_MS=5000;
 const clusterEsc=value=>typeof esc==='function'?esc(value):String(value);
 function clusterLoadBytes(value){return Number.isFinite(value)?`${(value/1073741824).toFixed(1)} GiB`:'unknown';}
+const clusterPercent=value=>value==null?'unknown':`${Math.round(value)}%`;
 function clusterLoadItemMarkup(machine){
   const memory=machine.memory?`${clusterLoadBytes(machine.memory.usedBytes)}/${clusterLoadBytes(machine.memory.totalBytes)}`:'unknown';
-  const gpu=(machine.gpus||[]).length?` · GPU ${(machine.gpus||[]).map(g=>g.utilizationPercent==null?'unknown':`${g.utilizationPercent}%`).join(', ')}`:'';
+  const gpu=(machine.gpus||[]).length?` · GPU ${(machine.gpus||[]).map(g=>clusterPercent(g.utilizationPercent)).join(', ')}`:'';
   const state=machine.online===false?'offline':machine.stale?'stale':'';
-  return `<span class="cluster-machine"><b>${clusterEsc(machine.name)}</b> · CPU ${machine.cpuPercent==null?'unknown':`${machine.cpuPercent}%`} · MEM ${memory}${gpu}${state?` · <span class="cluster-state">${state}</span>`:''}</span>`;
+  return `<span class="cluster-machine"><b>${clusterEsc(machine.name)}</b> · CPU ${clusterPercent(machine.cpuPercent)} · MEM ${memory}${gpu}${state?` · <span class="cluster-state">${state}</span>`:''}</span>`;
 }
 function partitionClusterMachines(machines,width,measure){let used=0,visible=[],hidden=[];for(let index=0;index<machines.length;index++){const item=machines[index],reserve=index<machines.length-1?measure({name:'+N'}):0;if(!hidden.length&&used+measure(item)+reserve<=width){visible.push(item);used+=measure(item)}else hidden.push(item)}return{visible,hidden};}
 function clusterLoadMarkup(payload,width=Infinity,measure=()=>0){
