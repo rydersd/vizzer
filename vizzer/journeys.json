@@ -61,5 +61,56 @@
         ]
       }
     ]
+  },
+  {
+    "id": "review",
+    "title": "Review a workflow",
+    "goal": "Find where a user might get stuck and decide what to test in a release.",
+    "steps": [
+      {
+        "id": "trace",
+        "action": "Find the first gap",
+        "how": "Open Views → Journeys, choose a workflow and follow First gap. If every check is covered, pick the step you want to confirm.",
+        "task": "Resolve step requirements",
+        "outcome": "Identify the first step that needs work or evidence. Later steps remain available.",
+        "checks": [
+          {
+            "name": "Match each requirement to its story and any outstanding verification",
+            "story": "story:journey-maps"
+          }
+        ]
+      },
+      {
+        "id": "scope",
+        "action": "See what else depends on it",
+        "how": "Select Technical tasks and open a linked story. Follow Used in to compare the other steps that rely on it.",
+        "task": "Trace shared stories",
+        "outcome": "Work out which workflows a change could affect and which need separate checks.",
+        "checks": [
+          {
+            "name": "Link back to every workflow that uses the selected story",
+            "story": "story:journey-maps"
+          }
+        ]
+      },
+      {
+        "id": "test",
+        "action": "Check the result in a build",
+        "how": "Find the story in the release guide. If a build is staged, open the review target and follow the user steps. Otherwise record what the test is waiting for.",
+        "task": "Verify the staged build",
+        "outcome": "Identify the exact build tested and compare the observed result with the step’s expected result.",
+        "checks": [
+          {
+            "name": "Find the test target and its staging status",
+            "story": "story:release-guide"
+          },
+          {
+            "name": "Confirm the workflow on the review fixture",
+            "story": "story:intake-review-launch",
+            "verify": "Can a tester complete the step on the staged build and reproduce the expected result?"
+          }
+        ]
+      }
+    ]
   }
 ]
