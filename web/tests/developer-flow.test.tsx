@@ -11,7 +11,11 @@ import {
   annotationHistoryReducer,
 } from "../src/views/developer-flow/annotation_history.mjs";
 import { developerFlowSvg } from "../src/views/developer-flow/export_svg.mjs";
-import { buildElkGraph, projectVisible } from "../src/views/developer-flow/graph_projection.mjs";
+import {
+  buildElkGraph,
+  createProjectionCache,
+  projectVisible,
+} from "../src/views/developer-flow/graph_projection.mjs";
 import {
   developerQueryUrl,
   shareGuardStatus,
@@ -153,6 +157,47 @@ test("filters_scope_toggles_and_annotations_drive_visible_state", () => {
   expect(annotationHistoryReducer(undone, { type: "redo" }).present).toHaveLength(2);
   expect(annotationHistoryReducer(undone, { type: "reset", value: [] }).present).toEqual([]);
   expect(performance.now() - started).toBeLessThan(60);
+});
+
+test("filter_query_runs_projection_once_when_the_deferred_value_settles", () => {
+  const data = { id: "graph" };
+  const collapsed = new Set<string>();
+  const filters = {
+    query: "",
+    kind: "",
+    status: "",
+    group: "",
+    relationKinds: [],
+  };
+  let projectionCount = 0;
+  const project = createProjectionCache((...args: unknown[]) => ({
+    args,
+    projection: ++projectionCount,
+  }));
+
+  const initial = project(data, filters, "", null, null, collapsed, null);
+  const urgentRender = project(
+    data,
+    { ...filters, query: "query" },
+    "",
+    null,
+    null,
+    collapsed,
+    null,
+  );
+  const settledRender = project(
+    data,
+    { ...filters, query: "query" },
+    "query",
+    null,
+    null,
+    collapsed,
+    null,
+  );
+
+  expect(urgentRender).toBe(initial);
+  expect(settledRender).not.toBe(initial);
+  expect(projectionCount).toBe(2);
 });
 
 test("saved_views_live_requests_and_share_guards_preserve_legacy_contract", () => {

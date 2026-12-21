@@ -146,6 +146,32 @@ export function projectVisible(data,filters,collapsed,selectedId){
   };
 }
 
+export function createProjectionCache(project=projectVisible){
+  let previous=null;
+  return (data,filters,deferredQuery,focusGroupId,focusObjectId,collapsed,selectedId)=>{
+    if(previous
+      &&previous.data===data
+      &&previous.query===deferredQuery
+      &&previous.kind===filters.kind
+      &&previous.status===filters.status
+      &&previous.group===filters.group
+      &&previous.relationKinds===filters.relationKinds
+      &&previous.focusGroupId===focusGroupId
+      &&previous.focusObjectId===focusObjectId
+      &&previous.collapsed===collapsed
+      &&previous.selectedId===selectedId)return previous.result;
+    const result=project(data,{
+      ...filters,query:deferredQuery,focusGroupId,focusObjectId,
+    },collapsed,selectedId);
+    previous={
+      data,query:deferredQuery,kind:filters.kind,status:filters.status,
+      group:filters.group,relationKinds:filters.relationKinds,
+      focusGroupId,focusObjectId,collapsed,selectedId,result,
+    };
+    return result;
+  };
+}
+
 export function buildElkGraph(projected,collapsed,expanded,direction){
   const groupsByParent=new Map(),objectsByGroup=new Map();
   for(const group of projected.groups){const key=group.parentId||'';groupsByParent.set(key,[...(groupsByParent.get(key)||[]),group]);}

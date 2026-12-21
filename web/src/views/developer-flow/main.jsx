@@ -11,7 +11,7 @@ import {
 } from './layout_contract.mjs';
 import {placeOverlay} from './overlay_geometry.mjs';
 import {annotationHistory,annotationHistoryReducer} from './annotation_history.mjs';
-import {buildElkGraph,groupMaps,projectVisible} from './graph_projection.mjs';
+import {buildElkGraph,createProjectionCache,groupMaps} from './graph_projection.mjs';
 import {
   groupSymbolName,objectSymbolName,sfSymbolPresentation,
 } from './vizzer_sf_symbols.mjs';
@@ -266,7 +266,10 @@ export function DeveloperFlow({initialData=globalThis.__VIZZER_DEVELOPER_GRAPH__
   const draftStrokeRef=useRef(null);
   const annotationCaptureRef=useRef(null);
   const deferredQuery=useDeferredValue(filters.query);
-  const projected=useMemo(()=>projectVisible(data,{...filters,query:deferredQuery,focusGroupId,focusObjectId},collapsed,selectedId),[data,filters,deferredQuery,focusGroupId,focusObjectId,collapsed,selectedId]);
+  const projectVisibleCached=useMemo(()=>createProjectionCache(),[]);
+  const projected=projectVisibleCached(
+    data,filters,deferredQuery,focusGroupId,focusObjectId,collapsed,selectedId,
+  );
   const requestFit=()=>{setLayout(value=>({...value,busy:true,error:''}));setFitRequested(true);};
   const fetchSlice=useCallback(async(scope,nextFilters)=>{
     const sequence=++querySequence.current;
