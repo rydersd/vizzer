@@ -9,12 +9,13 @@ With --post, each job's result is published as a commit status on HEAD, under
 the context names the main-branch ruleset requires ("test (3.9)" ... "pyz"),
 so a pull request merges only on a passing local run of its exact head commit.
 
-Usage: python3 scripts/ci_local.py [--post] [--keep]
+Usage: python3 scripts/ci_local.py [--post] [--keep] [--serial] [--jobs N]
 Needs: git, uv (Pythons 3.9-3.13), node/npm, gh (only for --post).
 """
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import os
 import re
 import shutil
@@ -23,6 +24,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import Optional
 
 PYTHONS = ("3.9", "3.10", "3.11", "3.12", "3.13")
 MIN_NODE_MAJOR = 24  # the former workflow pinned Node 24
@@ -92,13 +94,19 @@ def _post(sha: str, results: dict[str, tuple[bool, float]], node: str) -> None:
     print(f"posted {len(results)} commit statuses on {sha[:7]}")
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--post", action="store_true",
                         help="publish each job result as a commit status on HEAD")
     parser.add_argument("--keep", action="store_true",
                         help="keep the temporary worktree for debugging")
+    parser.add_argument("--serial", action="store_true",
+                        help="run Python test jobs one at a time")
+    parser.add_argument("--jobs", type=int, default=len(PYTHONS), metavar="N",
+                        help="maximum concurrent Python test jobs (default: all)")
     args = parser.parse_args(argv)
+    if args.jobs < 1:
+        parser.error("--jobs must be at least 1")
 
     node = _node_version()
     try:
@@ -145,15 +153,32 @@ def main(argv: list[str] | None = None) -> int:
              "src/vizzer/render/constellation/third-party",
              "tools/markdown-editor/bundle-inputs.json"],
         ])
-        for version in PYTHONS:
+        venvs = root / "venvs"
+        venvs.mkdir()
+
+        def run_test(version: str) -> tuple[str, tuple[bool, float]]:
             context = f"test ({version})"
-            if not setup_ok:
-                results[context] = (False, setup_s)
-                continue
-            results[context] = run.steps(context, [
+            test_run = Runner(src, logs)
+            test_run.env["UV_PROJECT_ENVIRONMENT"] = str(venvs / version)
+            return context, test_run.steps(context, [
                 ["uv", "run", "-q", "--python", version, "--with", "pytest",
                  "python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/"],
             ])
+        if not setup_ok:
+            for version in PYTHONS:
+                results[f"test ({version})"] = (False, setup_s)
+        elif args.serial:
+            for version in PYTHONS:
+                context, result = run_test(version)
+                results[context] = result
+        else:
+            max_workers = min(args.jobs, len(PYTHONS))
+            with ThreadPoolExecutor(max_workers=max_workers) as executor:
+                futures = {version: executor.submit(run_test, version) for version in PYTHONS}
+                # Resolve in context order even though each job prints on completion.
+                for version in PYTHONS:
+                    context, result = futures[version].result()
+                    results[context] = result
         if all(results[f"test ({v})"][0] for v in PYTHONS):
             results["pyz"] = run.steps("pyz", [
                 ["uv", "run", "-q", "--python", "3.12", "python",
