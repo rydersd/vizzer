@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import html
+from importlib.resources import files
+import json
 from pathlib import Path
 
 from ..config import Config
 from ..journey import journey_readiness
 from ..model import Graph, Item
 from ..release_dates import forecast_anchor, release_forecasts, release_targets
+from .vision import _script_safe, _style_safe
 
 
 def _stories(graph: Graph) -> list[Item]:
@@ -61,7 +64,7 @@ def build_story_map(graph: Graph, cfg: Config) -> dict:
     }
 
 
-def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
+def render_legacy(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     """Render a deterministic, script-free HTML stage/release matrix."""
     if not cfg.stages():
         return {}
@@ -117,16 +120,104 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
             f"<tr><th scope=\"row\">{esc(release)}<small>Added: {esc(added)}"
             f"<br>Untouched: {esc(untouched)}{target_text}</small></th>{''.join(cells)}</tr>"
         )
+    frontend = files(__package__)
+    tokens = (frontend / "constellation" / "tokens.css").read_text(encoding="utf-8")
+    stylesheet = _style_safe((frontend / "web" / "story-map.css").read_text(encoding="utf-8"))
     page = (
         "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">"
-        "<title>Story map</title><style>body{margin:0;background:#10141c;color:#edf0f7;"
-        "font:16px/1.5 system-ui}main{padding:24px;max-width:1400px;margin:auto}"
-        "table{width:100%;border-collapse:collapse;background:#18202c}th,td{padding:12px;"
-        "border:1px solid #364053;text-align:left;vertical-align:top}thead th{background:#222d3d}"
-        "ul{padding-left:18px;margin:0}li+li{margin-top:6px}span,small{color:#b1bdd0}"
-        ".readiness{margin-top:10px;color:#b1bdd0}.readiness p{margin:6px 0 0}"
-        "small{display:block;font-weight:normal;margin-top:6px}</style><main><h1>Story map</h1>"
-        f"<table><thead><tr><th>Release</th>{headers}</tr></thead><tbody>{''.join(rows)}"
+        f"<title>Story map</title><style>{tokens}{stylesheet}</style>"
+        "<main class=\"story-map-page\"><h1>Story map</h1>"
+        f"<table class=\"story-map-table\"><thead><tr><th>Release</th>{headers}</tr></thead><tbody>{''.join(rows)}"
         "</tbody></table></main>"
     )
+    return {"story-map.html": page}
+
+
+def _props(graph: Graph, cfg: Config, root: Path) -> dict:
+    """Return the React view's display-ready, deterministic story-map data."""
+    story_map = build_story_map(graph, cfg)
+    readiness = journey_readiness(graph, cfg)
+    by_id = graph.item_map()
+    stage_titles = {stage["id"]: stage["title"] for stage in cfg.stages()}
+    targets = release_targets(cfg)
+    anchor = forecast_anchor(graph, cfg, root)
+    forecasts = (release_forecasts(graph, cfg, root, today=anchor)
+                 if anchor is not None else {})
+    releases = []
+    for release in story_map["releases"]:
+        stage_readiness = {
+            stage["id"]: stage
+            for stage in readiness.get(release, {}).get("stages", [])
+        }
+        readiness_props = {}
+        for stage in story_map["stages"]:
+            entry = stage_readiness.get(stage["id"])
+            if entry is None or entry["ready"]:
+                continue
+            readiness_props[stage["id"]] = {
+                # The wording travels in the data so pages without stage gates never carry it.
+                "label": "not ready yet",
+                "unmet": entry["unmet"],
+                "waitingOn": (stage_titles[entry["waitingOn"]]
+                              if entry["waitingOn"] is not None else None),
+            }
+
+        target = None
+        if release in targets:
+            if anchor is None:
+                target = (f"Target {targets[release]['target']} "
+                          f"({targets[release]['state']}) · no history yet")
+            else:
+                forecast = forecasts[release]
+                detail = (f"Forecast {forecast['forecast']} ({forecast['note']})"
+                          if forecast["forecast"] is not None else forecast["note"])
+                target = f"Target {forecast['target']} ({forecast['state']}) · {detail}"
+                if forecast["slips"]:
+                    target += " · past the committed target"
+
+        releases.append({
+            "id": release,
+            "added": story_map["added"].get(release, []),
+            "untouched": story_map["untouched"].get(release, []),
+            "target": target,
+            "cells": {
+                stage["id"]: [
+                    {"title": by_id[item_id].title, "status": by_id[item_id].status}
+                    for item_id in story_map["cells"].get(release, {}).get(stage["id"], [])
+                ]
+                for stage in story_map["stages"]
+            },
+            "readiness": readiness_props,
+        })
+    return {"stages": story_map["stages"], "releases": releases}
+
+
+def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
+    """Render the React story-map shell and its script-safe props payload."""
+    if not cfg.stages():
+        return {}
+
+    frontend = files(__package__) / "web"
+    stylesheet = _style_safe(
+        (frontend / "story-map.css").read_text(encoding="utf-8")
+    )
+    script = _script_safe(
+        (frontend / "story-map.js").read_text(encoding="utf-8")
+    )
+    serialized = _script_safe(json.dumps(
+        _props(graph, cfg, root), ensure_ascii=False, separators=(",", ":"),
+    ))
+    page = "".join([
+        "<!doctype html>",
+        '<html lang="en" data-vizzer-view="story-map"><head>',
+        '<meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width,initial-scale=1">',
+        "<title>Story map</title>",
+        f"<style>{stylesheet}</style>",
+        "</head><body>",
+        '<div id="vizzer-root"></div>',
+        f'<script id="vizzer-props" type="application/json">{serialized}</script>',
+        f"<script>{script}</script>",
+        "</body></html>\n",
+    ])
     return {"story-map.html": page}

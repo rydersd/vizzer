@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import re
 import shutil
@@ -241,6 +242,37 @@ setTimeout(()=>{
   },725);
 },725);
 ''',
+)
+
+
+# The indicator contract is rendering-specific: record canvas text and fills
+# after the complete page script has initialized instead of testing source text.
+_CONSTELLATION_INDICATOR_DOM_SHIM = _CONSTELLATION_COUNT_DOM_SHIM.replace(
+    "const ctx=new Proxy({measureText:text=>({width:String(text).length*7}),createLinearGradient:()=>({addColorStop(){}})},{get:(o,k)=>o[k]??(()=>{}),set:(o,k,v)=>(o[k]=v,true)}),windowListeners={};",
+    "const calls=[];const ctx=new Proxy({measureText:text=>({width:String(text).length*7}),createLinearGradient:()=>({addColorStop(){}}),beginPath(){this.lastArc=null},arc(...args){this.lastArc=args},fill(){calls.push({kind:'fill',arc:this.lastArc,fillStyle:this.fillStyle})},fillText(text,x,y){calls.push({kind:'text',text:String(text),x,y,fillStyle:this.fillStyle})}},{get:(o,k)=>o[k]??(()=>{}),set:(o,k,v)=>(o[k]=v,true)}),windowListeners={};",
+).replace(
+    "const out={initial:snapshot(),routes:routeSnapshots()};",
+    "ev(`if(!DATA.questions.length)DATA.questions.push({id:'question:indicator-fixture',n:DATA.nodes.findIndex(node=>!node.foundation),fingerprint:'indicator-fixture'})`);\nconst out={initial:snapshot(),routes:routeSnapshots()};",
+).replace(
+    "process.stdout.write(JSON.stringify(out));",
+    r'''
+const captureIndicators=size=>{
+  calls.length=0;
+  const rr=ev(`(()=>{
+    const indicatorNode=DATA.nodes.findIndex(node=>!node.foundation);
+    DATA.testReviews=[{risk:'A',outcome:'pass',state:'running'}];
+    if(DATA.questions.length<2)DATA.questions.push({id:'question:extra'});
+    DATA.nodes[indicatorNode].tr=[0];DATA.nodes[indicatorNode].oq=[0,1];
+    for(const point of P)Object.assign(point,{on:false,distant:false,near:0});
+    Object.assign(P[indicatorNode],{x:400,y:300,s:${size}/(DATA.nodes[indicatorNode].tw||1),d:0,on:true,distant:false,near:0});
+    searchTerms=[];searchMatches=DATA.nodes.map(()=>true);
+    lens.progress=false;sel=-1;hover=-1;draw();
+    return nodeRadius(indicatorNode);
+  })()`);
+  return {rr,calls:calls.slice()};
+};
+out.indicators={zoomedIn:captureIndicators(20),zoomedOut:captureIndicators(10),minimumRadius:captureIndicators(3),zoomThreshold:captureIndicators(11)};
+process.stdout.write(JSON.stringify(out));''',
 )
 
 _CONSTELLATION_WORK_NAVIGATION_DOM_SHIM = _CONSTELLATION_COUNT_DOM_SHIM.replace(
@@ -1032,7 +1064,8 @@ def test_constellation_measures_top_chrome_before_positioning_search_and_rail(tm
     assert "--rail-top',`${metrics.railTop}px`" in html
     assert "new ResizeObserver(syncChromeMetrics)" in html
     assert "top:var(--search-top)" in html
-    assert html.count("top:var(--rail-top)") == 3
+    # the rail, the collapsed-list strip, the rail's resize handle and the view panel
+    assert html.count("top:var(--rail-top)") == 4
 
 
 def test_constellation_work_keyboard_navigation_executes_recency_and_focus_contract(tmp_path):
@@ -1876,6 +1909,139 @@ def test_constellation_dossier_pins_identity_and_compact_summary_above_scroll_bo
     assert "class=\"pill\"" not in body_assignment
 
 
+def _run_handle_dom(html, action, storage=None, width=1200):
+    """Execute the built page with the smallest DOM surface for handle controls."""
+    node = shutil.which("node")
+    assert node is not None, "Node is required to execute constellation JavaScript tests"
+    stored = json.dumps(storage or {})
+    harness = _CONSTELLATION_COUNT_DOM_SHIM.split("const out={initial:", 1)[0]
+    harness = harness.replace(
+        "'meterfill',", "'railresize','railcollapsed','showrail','meterfill',",
+    ).replace(
+        "const sandbox={",
+        "const storage=new Map(Object.entries(" + stored + "));const sandbox={",
+    ).replace(
+        "sessionStorage:{getItem(){return null},setItem(){}},",
+        "sessionStorage:{getItem(key){return storage.get(key)??null},"
+        "setItem(key,value){storage.set(key,String(value))}},",
+    ).replace("innerWidth:1200,", f"innerWidth:{int(width)},")
+    completed = subprocess.run(
+        [node, "-e", harness + "\nconst out={};\n" + action
+         + "\nout.storage=Object.fromEntries(storage);process.stdout.write(JSON.stringify(out));"],
+        input=html, text=True, capture_output=True, timeout=5,
+    )
+    assert completed.returncode == 0, completed.stderr
+    return json.loads(completed.stdout)
+
+
+def test_double_click_on_panel_handle_closes_like_close_button(tmp_path):
+    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"]
+
+    state = _run_handle_dom(html, r'''
+const index=ev(`DATA.nodes.findIndex(node=>!node.foundation)`);
+ev(`openNode(${index})`);ids.get('dossierresize').dispatch('dblclick');
+Object.assign(out,{open:ids.get('dossier').classList.contains('open'),selection:ev(`sel`),
+  hidden:ids.get('dossier').getAttribute('aria-hidden'),focus:document.activeElement?.id});
+''')
+
+    assert state == {"open": False, "selection": -1, "hidden": "true", "focus": "cv",
+                     "storage": {}}
+
+
+def test_double_click_on_handle_keeps_panel_with_unsaved_answer(tmp_path):
+    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"]
+
+    state = _run_handle_dom(html, r'''
+const index=ev(`DATA.nodes.findIndex(node=>!node.foundation)`);
+ev(`openNode(${index});questionEditor={unsaved:true}`);
+ids.get('dossierresize').dispatch('dblclick');
+Object.assign(out,{open:ids.get('dossier').classList.contains('open'),selection:ev(`sel`),
+  hidden:ids.get('dossier').getAttribute('aria-hidden'),focus:document.activeElement?.id??null});
+''')
+
+    assert state == {"open": True, "selection": 0, "hidden": "false", "focus": None,
+                     "storage": {}}
+
+
+def test_double_click_on_list_handle_collapses_and_show_list_restores_width(tmp_path):
+    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"]
+
+    assert '<aside id="railcollapsed" hidden>' in html
+    # display:grid on #search would otherwise beat its hidden attribute and leave a squashed box.
+    assert '#search[hidden]{display:none}' in html
+    assert '<button id="showrail" type="button" aria-label="Show list">Show list</button>' in html
+    state = _run_handle_dom(html, r'''
+ev(`applyRailWidth(300,{persist:true})`);ids.get('railresize').dispatch('dblclick');
+out.collapsed={railHidden:ids.get('rail').hidden,searchHidden:ids.get('search').hidden,
+  stripHidden:ids.get('railcollapsed').hidden,width:document.documentElement.style['--rail-width'],
+  persisted:storage.get('vizzer:rail-collapsed:fixture')};
+ids.get('showrail').click();
+out.restored={railHidden:ids.get('rail').hidden,searchHidden:ids.get('search').hidden,
+  stripHidden:ids.get('railcollapsed').hidden,width:document.documentElement.style['--rail-width'],
+  persisted:storage.get('vizzer:rail-collapsed:fixture')};
+''')
+
+    assert state["collapsed"] == {"railHidden": True, "searchHidden": True,
+                                  "stripHidden": False, "width": "52px", "persisted": "true"}
+    assert state["restored"] == {"railHidden": False, "searchHidden": False,
+                                 "stripHidden": True, "width": "300px", "persisted": "false"}
+
+
+def test_collapsed_list_survives_reload_in_session(tmp_path):
+    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"]
+
+    collapsed = _run_handle_dom(html, r'''
+ev(`applyRailWidth(300,{persist:true})`);ids.get('railresize').dispatch('dblclick');
+Object.assign(out,{});
+''')
+    reloaded = _run_handle_dom(html, r'''
+Object.assign(out,{railHidden:ids.get('rail').hidden,searchHidden:ids.get('search').hidden,
+  stripHidden:ids.get('railcollapsed').hidden,width:document.documentElement.style['--rail-width']});
+''', collapsed["storage"])
+
+    assert reloaded == {"railHidden": True, "searchHidden": True, "stripHidden": False,
+                        "width": "52px", "storage": {
+                            "vizzer:rail-width:fixture": "300",
+                            "vizzer:rail-collapsed:fixture": "true",
+                        }}
+
+
+def test_collapsed_list_waits_for_wide_layout_after_reload_in_compact_window(tmp_path):
+    """A desktop collapse never hides the list in the compact layout, where the handle is inert."""
+    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"]
+    stored = {"vizzer:rail-width:fixture": "300", "vizzer:rail-collapsed:fixture": "true"}
+    state = _run_handle_dom(html, r'''
+const visible=()=>({railHidden:ids.get('rail').hidden,searchHidden:ids.get('search').hidden,
+  stripHidden:ids.get('railcollapsed').hidden});
+Object.assign(out,{compact:visible()});
+ev(`innerWidth=1200`);(windowListeners.resize||[]).forEach(listener=>listener());
+Object.assign(out,{wide:visible()});
+''', stored, width=700)
+
+    assert state["compact"] == {"railHidden": False, "searchHidden": False, "stripHidden": True}
+    assert state["wide"] == {"railHidden": True, "searchHidden": True, "stripHidden": False}
+    assert state["storage"] == stored
+
+
+def test_collapsed_list_handle_ignores_width_keys(tmp_path):
+    """While collapsed, arrows and Home on the handle do not change a width nobody can see."""
+    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"]
+    state = _run_handle_dom(html, r'''
+ev(`applyRailWidth(300,{persist:true})`);const handle=ids.get('railresize');handle.dispatch('dblclick');
+for(const key of ['ArrowRight','Home'])handle.dispatch('keydown',{key,shiftKey:false});
+Object.assign(out,{now:handle.getAttribute('aria-valuenow'),width:document.documentElement.style['--rail-width']});
+''')
+
+    assert state["now"] == "300" and state["width"] == "52px"
+    assert state["storage"]["vizzer:rail-width:fixture"] == "300"
+
+
 def test_constellation_separates_progress_version_opacity_and_has_proximity_hit_states(tmp_path):
     html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
                       only={"constellation"})["constellation.html"]
@@ -2112,3 +2278,99 @@ def test_project_library_resolves_only_configured_reference_sources(tmp_path):
     plain = render_all(graph, Config(data=DEFAULTS), tmp_path,
                        only={"constellation"})["constellation.html"]
     assert _data(plain)["projectDocuments"] == []
+
+
+def _indicator_snapshots(html):
+    node = shutil.which("node")
+    assert node is not None, "Node is required to execute constellation JavaScript tests"
+    completed = subprocess.run(
+        [node, "-e", _CONSTELLATION_INDICATOR_DOM_SHIM], input=html,
+        text=True, capture_output=True, timeout=10,
+    )
+    assert completed.returncode == 0, completed.stderr
+    return json.loads(completed.stdout)["indicators"]
+
+
+def _indicator_dot(calls, x, y, color):
+    return any(
+        call["kind"] == "fill" and call["arc"]
+        and abs(call["arc"][0] - x) < .01 and abs(call["arc"][1] - y) < .01
+        and call["fillStyle"] == color
+        for call in calls
+    )
+
+
+def _indicator_dot_arc(calls, x, y, color):
+    return next(
+        call["arc"]
+        for call in calls
+        if call["kind"] == "fill" and call["arc"]
+        and abs(call["arc"][0] - x) < .01 and abs(call["arc"][1] - y) < .01
+        and call["fillStyle"] == color
+    )
+
+
+def _owner_question_dot_centres(rr):
+    radius = max(1.5, min(3, rr * .72 * .35))
+    return (400 - radius - .5, 300), (400 + radius + .5, 300)
+
+
+def test_indicator_glyphs_draw_when_zoomed_in(tmp_path):
+    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"]
+    snapshots = _indicator_snapshots(html)
+    calls = snapshots["zoomedIn"]["calls"]
+    text_colours = {call["text"]: call["fillStyle"] for call in calls if call["kind"] == "text"}
+
+    # rr*.72 is 14.4 here: its natural font size is above the 8px clamp.
+    assert snapshots["zoomedIn"]["rr"] * .72 > 8
+    assert text_colours["✓"]
+    assert text_colours["R"]
+    assert text_colours["2"]
+
+
+def test_indicator_glyphs_become_coloured_dots_when_zoomed_out(tmp_path):
+    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"]
+    snapshots = _indicator_snapshots(html)
+    zoomed_in, zoomed_out = snapshots["zoomedIn"], snapshots["zoomedOut"]
+    colours = {call["text"]: call["fillStyle"] for call in zoomed_in["calls"]
+               if call["kind"] == "text"}
+    rr, calls = zoomed_out["rr"], zoomed_out["calls"]
+
+    # rr*.72 is 7.2 here: the old glyph path would clamp at 8px.
+    assert rr * .72 < 8
+    assert not {call["text"] for call in calls if call["kind"] == "text"} & {"✓", "R", "2"}
+    assert _indicator_dot(calls, 400 + rr * 1.7, 300 - rr * 1.7, colours["✓"])
+    assert _indicator_dot(calls, 400 - rr * 1.7, 300 - rr * 1.7, colours["R"])
+    owner, count = _owner_question_dot_centres(rr)
+    assert _indicator_dot(calls, *owner, colours["2"])
+    assert _indicator_dot(calls, *count, colours["2"])
+
+
+def test_two_indicators_stay_two_dots_when_zoomed_out(tmp_path):
+    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"]
+    snapshots = _indicator_snapshots(html)
+    zoomed_in, zoomed_out = snapshots["zoomedIn"], snapshots["zoomedOut"]
+    colours = {call["text"]: call["fillStyle"] for call in zoomed_in["calls"]
+               if call["kind"] == "text"}
+    rr, calls = zoomed_out["rr"], zoomed_out["calls"]
+    outcome = (400 + rr * 1.7, 300 - rr * 1.7)
+    state = (400 - rr * 1.7, 300 - rr * 1.7)
+
+    assert outcome != state
+    assert _indicator_dot(calls, *outcome, colours["✓"])
+    assert _indicator_dot(calls, *state, colours["R"])
+
+    for snapshot in (snapshots["minimumRadius"], snapshots["zoomThreshold"]):
+        rr, calls = snapshot["rr"], snapshot["calls"]
+        # Three is the node-radius floor; 11 is the last whole-pixel radius
+        # whose .72 natural glyph size remains below the 8px glyph threshold.
+        assert rr in {3, 11}
+        assert rr * .72 < 8
+        owner_centre, count_centre = _owner_question_dot_centres(rr)
+        owner = _indicator_dot_arc(calls, *owner_centre, colours["2"])
+        count = _indicator_dot_arc(calls, *count_centre, colours["2"])
+        distance = math.dist(owner[:2], count[:2])
+        assert distance > owner[2] + count[2]

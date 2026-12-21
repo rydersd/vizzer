@@ -105,7 +105,7 @@ function finishDossierResize(event){
 }
 dossierResize.addEventListener('pointerup',finishDossierResize);
 dossierResize.addEventListener('pointercancel',finishDossierResize);
-dossierResize.addEventListener('dblclick',()=>{dossierUserSized=true;applyDossierWidth(defaultDossierWidth(),{persist:true});});
+dossierResize.addEventListener('dblclick',()=>dismissDossier());
 dossierResize.addEventListener('keydown',event=>{
   if(!['ArrowLeft','ArrowRight','Home'].includes(event.key)||innerWidth<=DOSSIER_COMPACT)return;
   event.preventDefault();const step=event.shiftKey?48:16;

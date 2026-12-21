@@ -164,9 +164,13 @@ def test_item_links_to_review_launch_action(tmp_path, make_repo):
     assert item["reviewLink"] == "constellation.html#reviews?plan=ink-review&row=ink-row"
     assert main(["refresh", "--root", str(repo)]) == 0
     html = (repo / cfg.get("render.output_dir") / "release-guide.html").read_text()
-    assert 'href="constellation.html#reviews?plan=ink-review&amp;row=ink-row"' in html
-    assert "Testable now" in html and "b-42" in html
-    assert "<script" not in html
+    payload = html.split('<script id="vizzer-props" type="application/json">', 1)[1].split("</script>", 1)[0]
+    rendered_item, = [entry for release in json.loads(payload)["releases"]
+                      for group in release["groups"] for capability in group["capabilities"]
+                      for entry in capability["items"] if entry["id"] == "story:ink-pass"]
+    assert rendered_item["reviewLink"] == "constellation.html#reviews?plan=ink-review&row=ink-row"
+    assert rendered_item["testable"] is True
+    assert "b-42" in rendered_item["where"]
 
 
 # ---- review of PR #63 ----

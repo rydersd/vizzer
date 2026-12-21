@@ -29,7 +29,7 @@ export default defineConfig({
       "--bind 127.0.0.1 --directory",
       shellQuote(fixtureDir),
     ].join(" "),
-    url: `http://127.0.0.1:${port}/vision.html`,
+    url: `http://127.0.0.1:${port}/release-guide.html`,
     reuseExistingServer: false,
     timeout: 30_000,
   },

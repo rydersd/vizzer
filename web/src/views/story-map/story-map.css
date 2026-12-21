@@ -1,0 +1,25 @@
+body {
+  margin: 0;
+  background: var(--vizzer-theme-bg);
+  color: var(--vizzer-theme-ink);
+  font: 16px/1.5 system-ui, sans-serif;
+}
+
+#vizzer-root { display: contents; }
+
+.story-map-page { max-width: 1400px; margin: 0 auto; padding: 24px; }
+.story-map-page h1 { margin: 0 0 0.67em; font-size: 2em; }
+.story-map-table { width: 100%; border-collapse: collapse; background: var(--vizzer-theme-bg2); }
+.story-map-table th, .story-map-table td {
+  padding: 12px;
+  border: 1px solid var(--vizzer-theme-line);
+  text-align: left;
+  vertical-align: top;
+}
+.story-map-table thead th { background: var(--vizzer-theme-panel); }
+.story-map-table ul { margin: 0; padding-left: 18px; }
+.story-map-table li + li { margin-top: 6px; }
+.story-map-table span, .story-map-table small, .readiness { color: var(--vizzer-theme-mut); }
+.readiness { margin-top: 10px; }
+.readiness p { margin: 6px 0 0; }
+.story-map-table small { display: block; margin-top: 6px; font-weight: normal; }
