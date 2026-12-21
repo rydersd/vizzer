@@ -1,6 +1,6 @@
 # Migrate the constellation to React (tier 3 of 3)
 
-> Status: proposed
+> Status: specced
 > Deps: [react-migration-interactive-views](react-migration-interactive-views.md)
 > Release: R3
 > Tags: views, platform, constellation, performance
@@ -33,3 +33,4 @@ switcher that hosts the tier 1 and 2 views.
 ## Approval
 
 - Drafted 2026-12-21 from the owner's tiers ruling; awaiting confirmation.
+- 2026-12-21 15:45: approved by Ryder in vizzer (question:migration-tier-stories, "Approve the three tiers as drafted").
