@@ -24,6 +24,7 @@ import time
 from pathlib import Path
 
 PYTHONS = ("3.9", "3.10", "3.11", "3.12", "3.13")
+MIN_NODE_MAJOR = 24  # the former workflow pinned Node 24
 REPO = Path(__file__).resolve().parent.parent
 
 
@@ -65,13 +66,21 @@ class Runner:
         return code == 0, seconds
 
 
-def _post(sha: str, results: dict[str, tuple[bool, float]]) -> None:
+def _node_version() -> str:
+    try:
+        return subprocess.run(["node", "--version"], check=True, capture_output=True,
+                              text=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+
+
+def _post(sha: str, results: dict[str, tuple[bool, float]], node: str) -> None:
     for context, (ok, seconds) in results.items():
         state = "success" if ok else "failure"
         subprocess.run(
             ["gh", "api", "-X", "POST", f"repos/{{owner}}/{{repo}}/statuses/{sha}",
              "-f", f"state={state}", "-f", f"context={context}",
-             "-f", f"description=local CI {state} in {seconds:.0f}s"],
+             "-f", f"description=local CI {state} in {seconds:.0f}s (node {node})"],
             cwd=REPO, check=True, stdout=subprocess.DEVNULL)
     print(f"posted {len(results)} commit statuses on {sha[:7]}")
 
@@ -83,6 +92,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--keep", action="store_true",
                         help="keep the temporary worktree for debugging")
     args = parser.parse_args(argv)
+
+    node = _node_version()
+    try:
+        node_major = int(node.lstrip("v").split(".")[0])
+    except ValueError:
+        node_major = 0
+    if node_major < MIN_NODE_MAJOR:
+        print(f"refusing: Node {MIN_NODE_MAJOR}+ required, found {node or 'none'}",
+              file=sys.stderr)
+        return 2
 
     sha = _git("rev-parse", "HEAD")
     if _git("status", "--porcelain", "--untracked-files=no"):
@@ -96,11 +115,12 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(tempfile.mkdtemp(prefix="vizzer-ci-"))
     src, logs = root / "src", root / "logs"
     logs.mkdir()
-    _git("worktree", "add", "--detach", str(src), sha)
-    print(f"local CI on {sha[:7]}  (logs: {logs})", flush=True)
-    run = Runner(src, logs)
+    (root / "dist").mkdir()
     results: dict[str, tuple[bool, float]] = {}
     try:
+        _git("worktree", "add", "--detach", str(src), sha)
+        print(f"local CI on {sha[:7]} with node {node}  (logs: {logs})", flush=True)
+        run = Runner(src, logs)
         results["react-views"] = run.steps("react-views", [
             ["npm", "--prefix", "web", "ci"],
             ["npx", "--prefix", "web", "playwright", "install", "chromium"],
@@ -138,15 +158,21 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         if not args.keep:
             subprocess.run(["git", "-C", str(REPO), "worktree", "remove", "--force", str(src)],
-                           check=False)
+                           check=False, stderr=subprocess.DEVNULL)
+            subprocess.run(["git", "-C", str(REPO), "worktree", "prune"], check=False)
+            shutil.rmtree(src, ignore_errors=True)
             shutil.rmtree(root / "dist", ignore_errors=True)
 
-    passed = all(ok for ok, _ in results.values())
+    passed = bool(results) and all(ok for ok, _ in results.values())
     total = sum(seconds for _, seconds in results.values())
     print(f"{'PASSED' if passed else 'FAILED'}  {sha[:7]}  "
           f"{sum(ok for ok, _ in results.values())}/{len(results)} jobs  ({total:.0f}s)")
     if args.post:
-        _post(sha, results)
+        _post(sha, results, node)
+    if passed and not args.keep:
+        shutil.rmtree(root, ignore_errors=True)
+    elif not passed:
+        print(f"logs kept: {logs}")
     return 0 if passed else 1
 
 
