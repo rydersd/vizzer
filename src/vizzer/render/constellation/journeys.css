@@ -60,7 +60,11 @@
 }
 .jm-how{margin-bottom:1.1em}
 
-/* At narrow widths the search row sits above the content, not beside it. */
+/* The map queue floats over the canvas. A journey needs the full reading
+   area, including the space to click a linked story beside a long check. */
+:root[data-view="journeys"] #workqueue{display:none}
+:root[data-view="journeys"] #questionattention{max-height:30dvh}
+:root[data-view="journeys"] :is(#viewpanel,#dossier){bottom:var(--attention-space,0px)}
 :root[data-view="journeys"] #viewpanel{top:var(--search-top,118px)}
 @media(max-width:760px){
   :root[data-view="journeys"] :is(#viewpanel,#dossier){top:var(--rail-top,166px)}
