@@ -12,6 +12,9 @@ function syncChromeMetrics(){
   const searchHeight=search&&typeof search.getBoundingClientRect==='function'
     ?search.getBoundingClientRect().height||0:0;
   const metrics=chromeMetrics(topHeight,searchHeight),root=document.documentElement;
+  const notice=document.getElementById('questionattention')?.getBoundingClientRect?.();
+  const noticeSpace=notice?.height?innerHeight-notice.top+CHROME_RAIL_GAP:0;
+  root?.style?.setProperty('--attention-space',`${noticeSpace}px`);
   root?.style?.setProperty('--search-top',`${metrics.searchTop}px`);
   root?.style?.setProperty('--rail-top',`${metrics.railTop}px`);
   return metrics;
