@@ -1,0 +1,11 @@
+body {
+  max-width: 1100px;
+  margin: auto;
+  padding: 28px;
+  background: var(--vizzer-theme-bg);
+  color: var(--vizzer-theme-ink);
+  font: 14px/1.5 system-ui;
+}
+
+#vizzer-root { display: contents; }
+.agent-ops-transcript { white-space: pre-wrap; }

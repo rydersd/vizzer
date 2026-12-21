@@ -6,6 +6,7 @@ import { defineConfig } from "vite";
 
 const defaultOutput = fileURLToPath(new URL("./dist", import.meta.url));
 const viewEntries = {
+  "agent-ops": fileURLToPath(new URL("./src/views/agent-ops/entry.tsx", import.meta.url)),
   copy: fileURLToPath(new URL("./src/views/copy/entry.tsx", import.meta.url)),
   vision: fileURLToPath(new URL("./src/views/vision/entry.tsx", import.meta.url)),
 };
@@ -23,7 +24,9 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
     outDir: process.env.VIZZER_BUILD_OUT_DIR ?? defaultOutput,
-    emptyOutDir: requestedView !== "vision",
+    // The first view starts a clean aggregate output directory; later views
+    // append their own bundles for sync-bundles.mjs.
+    emptyOutDir: requestedView === "agent-ops",
     cssCodeSplit: true,
     sourcemap: false,
     rollupOptions: {

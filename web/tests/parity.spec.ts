@@ -11,6 +11,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const THEMES = ["dark", "light", "cyper", "orange", "rez", "slate"] as const;
+const VIEWS = ["vision", "agent-ops"] as const;
 // Anti-aliasing differs slightly between DOM trees; layout or colour drift does not.
 const MAX_DIFF_RATIO = 0.005;
 
@@ -23,14 +24,16 @@ async function shot(page: Page, path: string, theme: string): Promise<Buffer> {
   return page.screenshot({ animations: "disabled", fullPage: true });
 }
 
-test("screenshots_match_per_theme", async ({ page }) => {
-  await page.goto("/vision.html");
-  await expect(page.locator("html")).toHaveAttribute("data-vizzer-view", "vision");
+for (const view of VIEWS) {
+  test.describe(view, () => {
+  test("migrated_view_matches_per_theme", async ({ page }) => {
+    await page.goto(`/${view}.html`);
+    await expect(page.locator("html")).toHaveAttribute("data-vizzer-view", view);
 
-  for (const theme of THEMES) {
-    const legacy = await shot(page, "/legacy/vision.html", theme);
-    const migrated = await shot(page, "/vision.html", theme);
-    const { diffRatio, sameSize } = await page.evaluate(
+    for (const theme of THEMES) {
+      const legacy = await shot(page, `/legacy/${view}.html`, theme);
+      const migrated = await shot(page, `/${view}.html`, theme);
+      const { diffRatio, sameSize } = await page.evaluate(
       async ([a, b]) => {
         const load = (b64: string) => new Promise<HTMLImageElement>((resolve) => {
           const img = new Image();
@@ -60,8 +63,10 @@ test("screenshots_match_per_theme", async ({ page }) => {
       },
       [legacy.toString("base64"), migrated.toString("base64")] as const,
     );
-    expect(sameSize, `${theme}: page size differs`).toBe(true);
-    expect(diffRatio, `${theme}: ${(diffRatio * 100).toFixed(2)}% of pixels differ`)
-      .toBeLessThanOrEqual(MAX_DIFF_RATIO);
-  }
-});
+      expect(sameSize, `${view}/${theme}: page size differs`).toBe(true);
+      expect(diffRatio, `${view}/${theme}: ${(diffRatio * 100).toFixed(2)}% of pixels differ`)
+        .toBeLessThanOrEqual(MAX_DIFF_RATIO);
+    }
+  });
+  });
+}

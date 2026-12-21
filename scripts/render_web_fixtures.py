@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -14,6 +15,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from vizzer.config import Config, DEFAULTS  # noqa: E402
 from vizzer.model import Graph  # noqa: E402
+from vizzer.render.agent_ops import render as render_agent_ops, render_legacy as render_agent_ops_legacy  # noqa: E402
 from vizzer.render.vision import render, render_legacy  # noqa: E402
 
 
@@ -47,6 +49,8 @@ def fixture_config() -> Config:
     data = copy.deepcopy(DEFAULTS)
     data["vision"]["path"] = "VISION.md"
     data["project"]["name"] = "fixture"
+    data["agent_ops"] = {"enabled": True, "ledger_path": "ops/lanes.jsonl"}
+    data["sources"]["spec_tree"]["glob"] = "spec/stories/*.md"
     return Config(data=data)
 
 
@@ -64,11 +68,27 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="vizzer-vision-source-") as source:
         root = Path(source)
         (root / "VISION.md").write_text(VISION_FIXTURE, encoding="utf-8")
+        ledger = root / "ops" / "lanes.jsonl"
+        ledger.parent.mkdir()
+        records = [
+            {"lane": "alpha", "model": "model-x", "effort": "high", "est": "T-shirt", "dispatched": "2026-08-01T00:00:00Z", "tokens": 1200, "continuations": 0, "wander": [], "idleEvents": [], "evidence": []},
+            {"kind": "sample", "lane": "alpha", "at": "2026-08-01T00:30:00Z", "state": "working", "logAgeSeconds": 4, "pid": 101, "errorSignature": None},
+            {"lane": "bravo", "model": "model-y", "effort": "medium", "est": "S", "dispatched": "2026-08-01T00:00:00Z", "terminal": "2026-08-01T01:00:00Z", "outcome": "merged", "tokens": 800, "continuations": 1, "wander": [], "idleEvents": [], "evidence": []},
+            {"lane": "charlie", "model": "model-y", "effort": "medium", "est": "S", "dispatched": "2026-08-01T00:00:00Z", "terminal": "2026-08-01T02:00:00Z", "outcome": "blocked-env", "tokens": 400, "continuations": 0, "wander": ["wait"], "idleEvents": [], "evidence": []},
+        ]
+        ledger.write_text("\n".join(json.dumps(record) for record in records) + "\n", encoding="utf-8")
+        story = root / "spec" / "stories" / "burn.md"
+        story.parent.mkdir(parents=True)
+        story.write_text("> Burn: est S · actual 1h 00m · lane bravo\n> Burn: est S · actual 2h 00m · lane charlie\n", encoding="utf-8")
         legacy = render_legacy(graph, cfg, root)["vision.html"]
         migrated = render(graph, cfg, root)["vision.html"]
+        agent_ops_legacy = render_agent_ops_legacy(graph, cfg, root)["agent-ops.html"]
+        agent_ops = render_agent_ops(graph, cfg, root)["agent-ops.html"]
 
     (legacy_dir / "vision.html").write_text(legacy, encoding="utf-8")
     (output_dir / "vision.html").write_text(migrated, encoding="utf-8")
+    (legacy_dir / "agent-ops.html").write_text(agent_ops_legacy, encoding="utf-8")
+    (output_dir / "agent-ops.html").write_text(agent_ops, encoding="utf-8")
     return 0
 
 
