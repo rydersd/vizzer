@@ -255,3 +255,36 @@ assert.equal(JSON.stringify(out.visible.map(machine=>machine.name)),JSON.stringi
 assert.equal(JSON.stringify(out.hidden.map(machine=>machine.name)),JSON.stringify(['c','d','e']));
 """
     subprocess.run([node, "-e", script, source], check=True, timeout=5)
+
+
+def test_feed_request_ignores_proxy_environment(tmp_path, make_repo, feed_server, monkeypatch):
+    proxied = []
+
+    class ProxyHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            proxied.append(self.path)
+            self.send_response(502)
+            self.end_headers()
+
+        def log_message(self, _format, *_args):
+            return
+
+    proxy = ThreadingHTTPServer(("127.0.0.1", 0), ProxyHandler)
+    proxy_thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+    proxy_thread.start()
+    for name in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.setenv(name, f"http://127.0.0.1:{proxy.server_port}")
+    for name in ("NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    _FeedHandler.payload = {"version": 1, "observedAt": NOW, "error": None, "machines": [_machine("rezmac")]}
+    server, thread = _served(make_repo(tmp_path, "mixed_proj"),
+                             f"http://127.0.0.1:{feed_server.server_port}/_llm-switcher/machines")
+    try:
+        status, body = _get(server)
+    finally:
+        _stop(server, thread)
+        proxy.shutdown()
+        proxy.server_close()
+        proxy_thread.join(timeout=2)
+    assert proxied == []
+    assert status == 200 and body["source"] == "ok", body

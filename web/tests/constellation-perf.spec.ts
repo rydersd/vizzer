@@ -139,6 +139,14 @@ test("cluster_strip_never_overlaps_chrome", async ({ page }) => {
     expect(bounds.top.bottom).toBeLessThanOrEqual(bounds.search.top + 0.5);
     expect(bounds.top.bottom).toBeLessThanOrEqual(bounds.rail.top + 0.5);
     expect(bounds.top.bottom).toBeLessThanOrEqual(bounds.dossier.top + 0.5);
+    // The Background popover opens under its trigger, never across the strip or the header row above it.
+    await page.evaluate(() => (document.getElementById("background-open") as HTMLElement).click());
+    const popover = await page.evaluate(() => ({
+      trigger: document.getElementById("background-open")!.getBoundingClientRect().bottom,
+      panel: document.getElementById("background-panel")!.getBoundingClientRect().top,
+    }));
+    expect(popover.panel).toBeGreaterThanOrEqual(popover.trigger);
+    await page.evaluate(() => (document.getElementById("background-close") as HTMLElement).click());
   }
 });
 

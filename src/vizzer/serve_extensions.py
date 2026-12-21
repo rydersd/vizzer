@@ -15,7 +15,7 @@ import time
 from typing import Callable, ContextManager
 from urllib.error import URLError
 from urllib.parse import SplitResult, parse_qs, unquote, urlsplit
-from urllib.request import HTTPRedirectHandler, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
 from . import __version__, process_render_id
 from .config import Config
@@ -221,7 +221,9 @@ class _ClusterLoadNoRedirect(HTTPRedirectHandler):
         raise ValueError(f"LocalCluster redirect refused: HTTP {code}")
 
 
-_CLUSTER_LOAD_OPENER = build_opener(_ClusterLoadNoRedirect())
+def _cluster_load_opener():
+    # An empty ProxyHandler: HTTP_PROXY and friends must never route the loopback feed off this machine.
+    return build_opener(ProxyHandler({}), _ClusterLoadNoRedirect())
 
 
 def _normalize_cluster_machine(raw: object, now_ms: int) -> dict | None:
@@ -259,7 +261,7 @@ class ClusterLoadHttpExtension:
         if not ctx.current_engine():
             return True
         try:
-            with _CLUSTER_LOAD_OPENER.open(_cluster_load_url(ctx.cfg.get("cluster_load_url")),
+            with _cluster_load_opener().open(_cluster_load_url(ctx.cfg.get("cluster_load_url")),
                                            timeout=_CLUSTER_LOAD_TIMEOUT_SECONDS) as response:
                 body = json.loads(response.read().decode("utf-8"))
             if not isinstance(body, dict):
