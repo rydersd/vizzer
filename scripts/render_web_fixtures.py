@@ -14,7 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from vizzer.config import Config, DEFAULTS  # noqa: E402
-from vizzer.model import Graph, Group, Item  # noqa: E402
+from vizzer.model import ActiveWork, ActiveWorkMember, Graph, Group, Item  # noqa: E402
 from vizzer import radar as radar_engine  # noqa: E402
 from vizzer.release_guide import record_staged  # noqa: E402
 from vizzer.render.radar import render as render_radar, render_legacy as render_radar_legacy  # noqa: E402
@@ -22,6 +22,7 @@ from vizzer.render.release_guide import render as render_release_guide  # noqa: 
 from vizzer.render.release_guide import render_legacy as render_release_guide_legacy  # noqa: E402
 from vizzer.render.story_map import render as render_story_map  # noqa: E402
 from vizzer.render.story_map import render_legacy as render_story_map_legacy  # noqa: E402
+from vizzer.render import render_all  # noqa: E402
 from vizzer.render.vision import render, render_legacy  # noqa: E402
 
 
@@ -197,6 +198,36 @@ def main() -> int:
         release_legacy = render_release_guide_legacy(release_graph, release_cfg, root)["release-guide.html"]
         release_migrated = render_release_guide(release_graph, release_cfg, root)["release-guide.html"]
 
+        queue_graph = Graph(items=[Item(id="story:queue", title="Queue story")])
+        queue_graph.active_work = [
+            ActiveWork(
+                story_id="story:queue", agent="Queue lead", task="Render queue",
+                state="active", completed=1, total=2,
+                updated_at="2026-12-21T12:10:00Z", stale_at="2026-12-21T14:10:00Z",
+                started_at="2026-12-21T12:00:00Z", vendor="claude", model_tier="opus",
+                tests_run=7, tests_passed=6, progress_done=1, progress_total=2,
+                team_members=[
+                    ActiveWorkMember("Queue lead", "claude", "opus"),
+                    ActiveWorkMember("UI scout", "codex", "sol"),
+                    ActiveWorkMember("Bench", "local", "Qwen 3", True),
+                ],
+            ),
+            ActiveWork(
+                story_id="story:queue", agent="Waiting agent", task="Wait",
+                state="queued", completed=0, total=0,
+                updated_at="2026-12-21T12:10:00Z", stale_at="2026-12-21T14:10:00Z",
+            ),
+            ActiveWork(
+                story_id="story:queue", agent="Solo", task="Review queue",
+                state="active", completed=0, total=1,
+                updated_at="2026-12-21T12:10:00Z", stale_at="2026-12-21T14:10:00Z",
+                started_at="2026-12-21T12:00:00Z", vendor="codex", model_tier="luna",
+            ),
+        ]
+        constellation = render_all(queue_graph, cfg, root, only={"constellation"})[
+            "constellation.html"
+        ]
+
     radar_legacy, radar_migrated = render_radar_fixture()
 
     (legacy_dir / "vision.html").write_text(legacy, encoding="utf-8")
@@ -207,6 +238,7 @@ def main() -> int:
     (output_dir / "story-map.html").write_text(migrated_story_map, encoding="utf-8")
     (legacy_dir / "release-guide.html").write_text(release_legacy, encoding="utf-8")
     (output_dir / "release-guide.html").write_text(release_migrated, encoding="utf-8")
+    (output_dir / "constellation.html").write_text(constellation, encoding="utf-8")
     return 0
 
 
