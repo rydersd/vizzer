@@ -847,6 +847,59 @@ def test_constellation_exposes_interactive_views_and_separate_markdown_exports(t
     assert "developer-flow.html" not in html
 
 
+def test_journey_deep_link_keeps_step_story_and_open_checks(tmp_path):
+    """Exercise the generated page, including startup and hash changes."""
+    plans = [
+        dict(id="wall", title="Wall", goal="Cover a wall", steps=[
+            dict(id="draw", action="Draw a tile", task="Create geometry",
+                 outcome="One editable tile", checks=[dict(name="Draw", story="story:a")]),
+            dict(id="repeat", action="Cover the wall", task="Build a grid",
+                 how="Set 40 columns and 25 rows", outcome="A tiled wall", checks=[
+                     dict(name="Repeat", story="story:a"),
+                     dict(name="Inspect", story="story:a", verify="Check 1,000 visible tiles"),
+                     dict(name="Export", story="story:b"),
+                 ]),
+        ]),
+        dict(id="print", title="Print", goal="Print a pattern", steps=[
+            dict(id="pattern", action="Draw a pattern", task="Repeat the source",
+                 outcome="Seamless artwork", checks=[dict(name="Repeat", story="story:a")]),
+        ]),
+    ]
+    (tmp_path / "vizzer").mkdir()
+    (tmp_path / "vizzer/journeys.json").write_text(json.dumps(plans), encoding="utf-8")
+    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"]
+
+    harness = _CONSTELLATION_COUNT_DOM_SHIM.split("const out={initial:", 1)[0]
+    harness = harness.replace("hash:''", "hash:'#journeys?plan=wall&step=repeat&mode=user'")
+    probe = r'''
+const assert = require('node:assert/strict');
+const panel = () => ids.get('viewpanel').innerHTML;
+const navigate = mode => {
+  sandbox.location.hash = '#journeys?plan=wall&step=repeat&mode=' + mode;
+  dispatchWindow('hashchange');
+};
+assert.equal(ev('currentView'), 'journeys');
+assert.match(panel(), /<h2>Cover the wall<\/h2>/);
+assert.match(panel(), /Set 40 columns and 25 rows/);
+navigate('task');
+assert.match(panel(), /<h2>Build a grid<\/h2>/);
+const shared = ev("nodeById.get('story:a')");
+assert.ok(panel().includes('data-view-node="' + shared + '"'));
+assert.match(panel(), /plan=print&amp;step=pattern&amp;mode=task/);
+ev(`openNode(${shared})`);
+assert.match(ids.get('dbody').innerHTML, /plan=wall&amp;step=repeat&amp;mode=task/);
+assert.ok(ev("storyDeepLink('story:a')").endsWith(sandbox.location.hash + '&story=story%3Aa'));
+navigate('gaps');
+assert.match(panel(), /Check 1,000 visible tiles/);
+assert.match(panel(), /data-state="pending"/);
+assert.doesNotMatch(panel(), /class="jm-check" data-state="covered"/);
+'''
+    completed = subprocess.run(["node", "-e", harness + probe], input=html,
+                               text=True, capture_output=True, timeout=8)
+    assert completed.returncode == 0, completed.stderr
+
+
 def test_constellation_links_the_optional_developer_flow_only_when_enabled(tmp_path):
     cfg = Config(data=deep_merge(DEFAULTS, {
         "developer_flow": {"enabled": True},
