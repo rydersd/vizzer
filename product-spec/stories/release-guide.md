@@ -51,3 +51,13 @@ pick. A file export for testers off this machine can come later.
 ## Validation
 
 `tests/test_release_guide.py`
+
+## Amendment — 2026-12-21 (owner-approved)
+
+Ryder, 21 Dec 2026, answering the vizzer question on the release guide's
+React migration: "change test". The named test
+`tests/test_release_guide.py::test_item_links_to_review_launch_action` drops its
+"no script on the page" check, which came from the old renderer, not from this
+Story. It keeps checking the review link, "Testable now" and the build number
+through the React page's data, and `web/tests/release-guide.test.tsx` checks the
+rendered link. Acceptance is otherwise unchanged.
