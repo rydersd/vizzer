@@ -1,6 +1,6 @@
 # Migrate the simple views to React (tier 1 of 3)
 
-> Status: proposed
+> Status: specced
 > Deps: [react-view-platform](react-view-platform.md), [react-view-migration](react-view-migration.md)
 > Release: R3
 > Tags: views, platform
@@ -35,3 +35,4 @@ an owner-approved amendment rather than edited.
 - Drafted 2026-12-21 from the owner's tiers ruling; awaiting confirmation. Work
   on release guide, radar and story map started the same day on the owner's
   "start migrating" instruction.
+- 2026-12-21 15:45: approved by Ryder in vizzer (question:migration-tier-stories, "Approve the three tiers as drafted").

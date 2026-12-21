@@ -72,6 +72,12 @@ if (process.env.VIZZER_SKIP_COMMITTED_SYNC !== "1") {
   for (const filename of [
     "copy.js",
     "copy.css",
+    "release-guide.js",
+    "release-guide.css",
+    "radar.js",
+    "radar.css",
+    "story-map.js",
+    "story-map.css",
     "vision.js",
     "vision.css",
     "THIRD_PARTY_NOTICES.txt",
