@@ -1,0 +1,23 @@
+body {
+  margin: 0;
+  background: var(--vizzer-theme-bg);
+  color: var(--vizzer-theme-ink);
+  font: 16px/1.5 system-ui, sans-serif;
+}
+
+#vizzer-root { display: contents; }
+
+.release-guide-page { max-width: 1100px; margin: auto; padding: 24px; }
+.release-guide-release, .release-guide-capability {
+  margin: 24px 0;
+  padding: 16px;
+  border: 1px solid var(--vizzer-theme-line);
+  background: var(--vizzer-theme-panel);
+}
+.release-guide-page h2, .release-guide-page h3, .release-guide-page h4 { margin: 0 0 10px; }
+.release-guide-page h3, .release-guide-page h4 span, .release-guide-page span, .release-guide-page p { color: var(--vizzer-theme-mut); }
+.release-guide-readiness { padding: 0 8px 0 12px; border-left: 3px solid var(--vizzer-theme-line); }
+.release-guide-readiness p { margin: 6px 0 0; }
+.release-guide-page ul { padding-left: 22px; }
+.release-guide-page li + li { margin-top: 10px; }
+.release-guide-page a { color: var(--vizzer-theme-active); }

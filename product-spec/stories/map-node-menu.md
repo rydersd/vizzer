@@ -85,3 +85,172 @@ in front of and behind it, and increases as the camera zooms in. Overlapping poi
 With an ungrouped map, pinch over a node and check that its hard
 neighbors stay sharp. A named cluster focus takes precedence over the local
 group. Connection labels remain real keyboard-accessible controls.
+
+<!-- vizzer:evolution-answer:330eef0fff46e81a76cdf57e82b0e3029b2a6f359b9041c4d62a2406e83b1bf1:begin -->
+## Evolution event — owner decision 2026-12-21
+
+- **Question ID:** `question:last-two-items`
+- **Answer ledger revision:** `5`
+- **Question fingerprint:** `330eef0fff46e81a76cdf57e82b0e3029b2a6f359b9041c4d62a2406e83b1bf1`
+- **Accepted by:** owner at `2026-12-21T15:47:58Z`
+- **Application state:** accepted; normative story/test integration pending
+
+### Question
+
+You wrote 'The last two items are global features.' Which two items did you mean?
+
+### Options considered
+
+- **The last two counts in the header (tests and completion)** (`header-counts`) — They describe the whole project, so they stay put and never change with what is selected.
+- **The last two bullets of the dependency Story** (`story-bullets`) — Escape/close returning nodes and the 60 ms budget are app-wide rules; I drop them from that Story and point to the app-wide rule.
+- **Something else (tell me)** (`other`) — I change nothing until I know.
+
+### Recommendation at decision time
+
+**other** — I can't tell from the note alone. Default if no answer: no change.
+
+### Owner answer
+
+**Owner-authored alternative** — the dependencies pulled into view and the other feature I was writing about right after it
+
+### Deviation from recommendation
+
+Owner supplied a direction outside the authored option set; the recorded recommendation was `other`.
+
+### Falsifier retained for later review
+
+If you meant the header counts, the dependency Story keeps its bullets unchanged.
+
+### Evidence available when asked
+
+- `product-spec/stories/open-dependency-periphery.md:30`
+
+This event records why the task evolved. It does not silently rewrite earlier requirements; the implementation pass must append how scope, acceptance, dependencies, or follow-up stories changed.
+<!-- vizzer:evolution-answer:330eef0fff46e81a76cdf57e82b0e3029b2a6f359b9041c4d62a2406e83b1bf1:end -->
+
+<!-- vizzer:evolution-answer:87ed2e3d76309f61e225a327c1089071327929781cf0692205b05b4c6a021685:begin -->
+## Evolution event — owner decision 2026-12-21
+
+- **Question ID:** `question:dependency-and-queue-stories`
+- **Answer ledger revision:** `6`
+- **Question fingerprint:** `87ed2e3d76309f61e225a327c1089071327929781cf0692205b05b4c6a021685`
+- **Accepted by:** owner at `2026-12-21T15:48:01Z`
+- **Application state:** accepted; normative story/test integration pending
+
+### Question
+
+Two new Stories from your notes today: 'Open dependencies at the edge of the focused view' (product-spec/stories/open-dependency-periphery.md) and 'Active work queue beside the map' (product-spec/stories/active-work-queue.md: send selected dependencies to a queue; a right-side list showing agent or team, Claude/Codex/local model tier, time working, tests run, progress; pinned to the detail panel). Approve them for building?
+
+### Options considered
+
+- **Approve both** (`approve-both`) — I build the dependency view first (the queue's selection depends on it), then the queue.
+- **Approve the dependency view only** (`periphery-only`) — The queue waits for another review of its wording.
+- **Revise first (tell me what)** (`revise`) — Nothing is built until you approve the revised text.
+
+### Recommendation at decision time
+
+**approve-both** — Both restate your notes with testable criteria. Default if no answer: nothing is built until you approve.
+
+### Owner answer
+
+**Approve both (`approve-both`)** — I build the dependency view first (the queue's selection depends on it), then the queue.
+
+### Deviation from recommendation
+
+None at decision capture; owner accepted the recorded recommendation.
+
+### Falsifier retained for later review
+
+If the queue needs agent control (start/stop), it is a bigger Story and should be split.
+
+### Evidence available when asked
+
+- `product-spec/stories/open-dependency-periphery.md`
+- `product-spec/stories/active-work-queue.md`
+
+This event records why the task evolved. It does not silently rewrite earlier requirements; the implementation pass must append how scope, acceptance, dependencies, or follow-up stories changed.
+<!-- vizzer:evolution-answer:87ed2e3d76309f61e225a327c1089071327929781cf0692205b05b4c6a021685:end -->
+
+<!-- vizzer:evolution-answer:f3d03dc583f2c9741610b5376f5f4a5e059a3f986479ce098e60d8d7683224ce:begin -->
+## Evolution event — owner decision 2026-12-21
+
+- **Question ID:** `question:map-icons-zoom`
+- **Answer ledger revision:** `7`
+- **Question fingerprint:** `f3d03dc583f2c9741610b5376f5f4a5e059a3f986479ce098e60d8d7683224ce`
+- **Accepted by:** owner at `2026-12-21T15:48:01Z`
+- **Application state:** accepted; normative story/test integration pending
+
+### Question
+
+You said the map icons make sense as indicators when zoomed in but maybe not zoomed out. What should happen to node icons when zoomed out?
+
+### Options considered
+
+- **Hide them below a zoom level; colour and size carry status** (`hide-when-out`) — A calmer overview; you zoom in to see which nodes have questions or bug gaps.
+- **Shrink each to a small coloured dot** (`dot-when-out`) — You still spot problem nodes from far out, with less clutter than icons.
+- **Keep them as they are** (`keep`) — No change.
+
+### Recommendation at decision time
+
+**dot-when-out** — Problems stay findable at a glance without icon clutter. Default if no answer: no change until you rule.
+
+### Owner answer
+
+**Shrink each to a small coloured dot (`dot-when-out`)** — You still spot problem nodes from far out, with less clutter than icons.
+
+### Deviation from recommendation
+
+None at decision capture; owner accepted the recorded recommendation.
+
+### Falsifier retained for later review
+
+If dots are confused with node colours, hiding is clearer.
+
+### Evidence available when asked
+
+- `src/vizzer/render/constellation/canvas.js`
+
+This event records why the task evolved. It does not silently rewrite earlier requirements; the implementation pass must append how scope, acceptance, dependencies, or follow-up stories changed.
+<!-- vizzer:evolution-answer:f3d03dc583f2c9741610b5376f5f4a5e059a3f986479ce098e60d8d7683224ce:end -->
+
+<!-- vizzer:evolution-answer:8bb8f782f9cd583bc6cd456556af55788c1a0d6b35caca13b8c97685ace66749:begin -->
+## Evolution event — owner decision 2026-12-21
+
+- **Question ID:** `question:queue-transport`
+- **Answer ledger revision:** `8`
+- **Question fingerprint:** `8bb8f782f9cd583bc6cd456556af55788c1a0d6b35caca13b8c97685ace66749`
+- **Accepted by:** owner at `2026-12-21T15:48:01Z`
+- **Application state:** accepted; normative story/test integration pending
+
+### Question
+
+Work queue: when you send dependencies to the queue, where should they go so agents pick them up?
+
+### Options considered
+
+- **Into the activity feed as 'queued' records** (`activity-feed-queued`) — One file agents already write and vizzer already reads; queued and working items live together.
+- **Into a separate queue file** (`separate-queue-file`) — Keeps your intent apart from what agents report; agents must read a second file.
+
+### Recommendation at decision time
+
+**activity-feed-queued** — One source for the queue and the running list. Default if no answer: activity feed.
+
+### Owner answer
+
+**Into the activity feed as 'queued' records (`activity-feed-queued`)** — One file agents already write and vizzer already reads; queued and working items live together.
+
+### Deviation from recommendation
+
+None at decision capture; owner accepted the recorded recommendation.
+
+### Falsifier retained for later review
+
+If agents overwrite the feed and lose queued items, a separate file is safer.
+
+### Evidence available when asked
+
+- `src/vizzer/activity.py:258`
+- `vizzer/active-work.json`
+
+This event records why the task evolved. It does not silently rewrite earlier requirements; the implementation pass must append how scope, acceptance, dependencies, or follow-up stories changed.
+<!-- vizzer:evolution-answer:8bb8f782f9cd583bc6cd456556af55788c1a0d6b35caca13b8c97685ace66749:end -->

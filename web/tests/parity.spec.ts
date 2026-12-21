@@ -13,6 +13,9 @@ import { expect, test, type Page } from "@playwright/test";
 const THEMES = ["dark", "light", "cyper", "orange", "rez", "slate"] as const;
 const VIEWS = {
   vision: "vision",
+  "story-map": "story-map",
+  radar: "radar",
+  "release-guide": "release-guide",
   "agent-ops": "agent-ops",
   "agent-ops-empty": "agent-ops",
   "agent-ops-unavailable": "agent-ops",

@@ -1,0 +1,18 @@
+body { margin: 0; background: var(--vizzer-theme-bg); color: var(--vizzer-theme-ink); font: 16px/1.55 system-ui; }
+#vizzer-root { display: contents; }
+.radar-page { max-width: 1080px; margin: auto; padding: 24px; }
+.radar-page a { color: var(--vizzer-theme-active); }
+.radar-page h1 { margin-bottom: 6px; }
+.radar-page h2 { font-size: 20px; }
+.radar-page article { margin: 20px 0; padding: 22px; border: 1px solid var(--vizzer-theme-line); border-radius: 12px; background: var(--vizzer-theme-panel); }
+.radar-page table { width: 100%; text-align: left; border-collapse: collapse; }
+.radar-page td, .radar-page th { padding: 6px 8px; border-bottom: 1px solid var(--vizzer-theme-line); }
+.radar-page caption { text-align: left; font-weight: bold; }
+.radar-page pre { overflow: auto; padding: 12px; background: var(--vizzer-theme-bg2); max-height: 500px; }
+.radar-page code { overflow-wrap: anywhere; font-size: 12px; }
+.radar-page summary { cursor: pointer; }
+.radar-page input, .radar-page select { font: inherit; max-width: 100%; padding: 8px; margin: 8px 12px 8px 0; }
+.radar-page .error { color: var(--vizzer-theme-buggap); }
+.radar-page [hidden] { display: none; }
+.radar-page small { color: var(--vizzer-theme-mut); }
+.radar-brief { white-space: pre-wrap; }
