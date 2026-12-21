@@ -162,7 +162,10 @@ def main(argv: Optional[list[str]] = None) -> int:
             test_run.env["UV_PROJECT_ENVIRONMENT"] = str(venvs / version)
             return context, test_run.steps(context, [
                 ["uv", "run", "-q", "--python", version, "--with", "pytest",
-                 "python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/"],
+                 "python", "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                 # Vite allows one build per project at a time and these jobs share
+                 # a worktree; the react-views job already checks the bundles.
+                 "--ignore=tests/test_web_bundles.py", "tests/"],
             ])
         if not setup_ok:
             for version in PYTHONS:
