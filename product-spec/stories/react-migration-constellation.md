@@ -1,0 +1,35 @@
+# Migrate the constellation to React (tier 3 of 3)
+
+> Status: proposed
+> Deps: [react-migration-interactive-views](react-migration-interactive-views.md)
+> Release: R3
+> Tags: views, platform, constellation, performance
+
+## Owner intent
+
+Ryder, 20 Dec 2026, option C: "constellation last". 21 Dec 2026, answering
+question:react-migration-split: the constellation gets its own tier.
+
+## Scope
+
+The map canvas and its shell: rail, detail panel, filters, header and the view
+switcher that hosts the tier 1 and 2 views.
+
+## Acceptance
+
+- The canvas drawing stays imperative inside React.
+- Every interaction meets the 60 ms budget on a large project before and after,
+  measured with the same script.
+- Per-theme screenshot parity for the map and shell.
+- Shipped Stories whose named tests check the constellation's generated HTML or
+  JS strings get owner-approved amendments naming their replacement tests,
+  raised in this Story's PRs.
+
+## Named tests
+
+- `web/tests/constellation-perf.spec.ts::interactions_within_60ms`
+- `web/tests/parity.spec.ts::migrated_view_matches_per_theme` (constellation case)
+
+## Approval
+
+- Drafted 2026-12-21 from the owner's tiers ruling; awaiting confirmation.
