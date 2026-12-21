@@ -31,20 +31,36 @@ let storedSidebarType=null;try{storedSidebarType=sessionStorage.getItem(sidebarT
 applySidebarTypeSize(storedSidebarType);
 sidebarTypeControl?.querySelectorAll('[data-sidebar-size]').forEach(button=>button.onclick=()=>applySidebarTypeSize(button.dataset.sidebarSize,{persist:true}));
 
-const railResize=document.getElementById('railresize'),railElement=document.getElementById('rail');
-const RAIL_MIN=180,RAIL_MAX=420,RAIL_COMPACT=760;
+const railResize=document.getElementById('railresize'),railElement=document.getElementById('rail'),
+  railCollapsedElement=document.getElementById('railcollapsed'),showRail=document.getElementById('showrail'),
+  railSearch=document.getElementById('search');
+const RAIL_MIN=180,RAIL_MAX=420,RAIL_COMPACT=760,RAIL_COLLAPSED_WIDTH=52;
 const railStorageKey=`vizzer:rail-width:${document.title}`;
-let railWidth=236,railResizeState=null;
+const railCollapsedStorageKey=`vizzer:rail-collapsed:${document.title}`;
+let railWidth=236,railCollapsed=false,railResizeState=null;
 function railWidthBounds(){return{min:RAIL_MIN,max:Math.max(RAIL_MIN,Math.min(RAIL_MAX,innerWidth-340))};}
 function applyRailWidth(value,{persist=false}={}){
   const bounds=railWidthBounds(),parsed=Number(value);
   railWidth=Math.round(Math.max(bounds.min,Math.min(bounds.max,Number.isFinite(parsed)?parsed:236)));
   document.documentElement.style.setProperty('--rail-width',`${railWidth}px`);
+  if(railCollapsed)document.documentElement.style.setProperty('--rail-width',`${RAIL_COLLAPSED_WIDTH}px`);
   railResize?.setAttribute('aria-valuemin',String(bounds.min));railResize?.setAttribute('aria-valuemax',String(bounds.max));railResize?.setAttribute('aria-valuenow',String(railWidth));
   if(persist){try{sessionStorage.setItem(railStorageKey,String(railWidth));}catch(_){}}
 }
-let storedRailWidth=null;try{storedRailWidth=sessionStorage.getItem(railStorageKey);}catch(_){}
+function applyRailCollapsed(value,{persist=false}={}){
+  railCollapsed=Boolean(value);
+  if(railElement)railElement.hidden=railCollapsed;
+  if(railSearch)railSearch.hidden=railCollapsed;
+  if(railCollapsedElement)railCollapsedElement.hidden=!railCollapsed;
+  document.documentElement.classList.toggle('rail-collapsed',railCollapsed);
+  document.documentElement.style.setProperty('--rail-width',`${railCollapsed?RAIL_COLLAPSED_WIDTH:railWidth}px`);
+  railResize?.setAttribute('aria-expanded',String(!railCollapsed));
+  if(persist){try{sessionStorage.setItem(railCollapsedStorageKey,String(railCollapsed));}catch(_){}}
+}
+let storedRailWidth=null,storedRailCollapsed=null;
+try{storedRailWidth=sessionStorage.getItem(railStorageKey);storedRailCollapsed=sessionStorage.getItem(railCollapsedStorageKey);}catch(_){}
 applyRailWidth(storedRailWidth);
+applyRailCollapsed(storedRailCollapsed==='true');
 railResize?.addEventListener('pointerdown',event=>{
   if(innerWidth<=RAIL_COMPACT)return;
   event.preventDefault();railResize.setPointerCapture(event.pointerId);
@@ -61,7 +77,8 @@ function finishRailResize(event){
   railResizeState=null;railResize.classList.remove('dragging');applyRailWidth(railWidth,{persist:true});
 }
 railResize?.addEventListener('pointerup',finishRailResize);railResize?.addEventListener('pointercancel',finishRailResize);
-railResize?.addEventListener('dblclick',()=>applyRailWidth(236,{persist:true}));
+railResize?.addEventListener('dblclick',()=>applyRailCollapsed(!railCollapsed,{persist:true}));
+showRail?.addEventListener('click',()=>applyRailCollapsed(false,{persist:true}));
 railResize?.addEventListener('keydown',event=>{
   if(!['ArrowLeft','ArrowRight','Home'].includes(event.key)||innerWidth<=RAIL_COMPACT)return;
   event.preventDefault();const step=event.shiftKey?48:16;

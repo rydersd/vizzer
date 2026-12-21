@@ -1032,7 +1032,8 @@ def test_constellation_measures_top_chrome_before_positioning_search_and_rail(tm
     assert "--rail-top',`${metrics.railTop}px`" in html
     assert "new ResizeObserver(syncChromeMetrics)" in html
     assert "top:var(--search-top)" in html
-    assert html.count("top:var(--rail-top)") == 3
+    # the rail, the collapsed-list strip, the rail's resize handle and the view panel
+    assert html.count("top:var(--rail-top)") == 4
 
 
 def test_constellation_work_keyboard_navigation_executes_recency_and_focus_contract(tmp_path):
@@ -1874,6 +1875,107 @@ def test_constellation_dossier_pins_identity_and_compact_summary_above_scroll_bo
     body_assignment = html.split("dbody.innerHTML = `", 1)[1].split("`;", 1)[0]
     assert "<h2>" not in body_assignment
     assert "class=\"pill\"" not in body_assignment
+
+
+def _run_handle_dom(html, action, storage=None):
+    """Execute the built page with the smallest DOM surface for handle controls."""
+    node = shutil.which("node")
+    assert node is not None, "Node is required to execute constellation JavaScript tests"
+    stored = json.dumps(storage or {})
+    harness = _CONSTELLATION_COUNT_DOM_SHIM.split("const out={initial:", 1)[0]
+    harness = harness.replace(
+        "'meterfill',", "'railresize','railcollapsed','showrail','meterfill',",
+    ).replace(
+        "const sandbox={",
+        "const storage=new Map(Object.entries(" + stored + "));const sandbox={",
+    ).replace(
+        "sessionStorage:{getItem(){return null},setItem(){}},",
+        "sessionStorage:{getItem(key){return storage.get(key)??null},"
+        "setItem(key,value){storage.set(key,String(value))}},",
+    )
+    completed = subprocess.run(
+        [node, "-e", harness + "\nconst out={};\n" + action
+         + "\nout.storage=Object.fromEntries(storage);process.stdout.write(JSON.stringify(out));"],
+        input=html, text=True, capture_output=True, timeout=5,
+    )
+    assert completed.returncode == 0, completed.stderr
+    return json.loads(completed.stdout)
+
+
+def test_double_click_on_panel_handle_closes_like_close_button(tmp_path):
+    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"]
+
+    state = _run_handle_dom(html, r'''
+const index=ev(`DATA.nodes.findIndex(node=>!node.foundation)`);
+ev(`openNode(${index})`);ids.get('dossierresize').dispatch('dblclick');
+Object.assign(out,{open:ids.get('dossier').classList.contains('open'),selection:ev(`sel`),
+  hidden:ids.get('dossier').getAttribute('aria-hidden'),focus:document.activeElement?.id});
+''')
+
+    assert state == {"open": False, "selection": -1, "hidden": "true", "focus": "cv",
+                     "storage": {}}
+
+
+def test_double_click_on_handle_keeps_panel_with_unsaved_answer(tmp_path):
+    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"]
+
+    state = _run_handle_dom(html, r'''
+const index=ev(`DATA.nodes.findIndex(node=>!node.foundation)`);
+ev(`openNode(${index});questionEditor={unsaved:true}`);
+ids.get('dossierresize').dispatch('dblclick');
+Object.assign(out,{open:ids.get('dossier').classList.contains('open'),selection:ev(`sel`),
+  hidden:ids.get('dossier').getAttribute('aria-hidden'),focus:document.activeElement?.id??null});
+''')
+
+    assert state == {"open": True, "selection": 0, "hidden": "false", "focus": None,
+                     "storage": {}}
+
+
+def test_double_click_on_list_handle_collapses_and_show_list_restores_width(tmp_path):
+    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"]
+
+    assert '<aside id="railcollapsed" hidden>' in html
+    # display:grid on #search would otherwise beat its hidden attribute and leave a squashed box.
+    assert '#search[hidden]{display:none}' in html
+    assert '<button id="showrail" type="button" aria-label="Show list">Show list</button>' in html
+    state = _run_handle_dom(html, r'''
+ev(`applyRailWidth(300,{persist:true})`);ids.get('railresize').dispatch('dblclick');
+out.collapsed={railHidden:ids.get('rail').hidden,searchHidden:ids.get('search').hidden,
+  stripHidden:ids.get('railcollapsed').hidden,width:document.documentElement.style['--rail-width'],
+  persisted:storage.get('vizzer:rail-collapsed:fixture')};
+ids.get('showrail').click();
+out.restored={railHidden:ids.get('rail').hidden,searchHidden:ids.get('search').hidden,
+  stripHidden:ids.get('railcollapsed').hidden,width:document.documentElement.style['--rail-width'],
+  persisted:storage.get('vizzer:rail-collapsed:fixture')};
+''')
+
+    assert state["collapsed"] == {"railHidden": True, "searchHidden": True,
+                                  "stripHidden": False, "width": "52px", "persisted": "true"}
+    assert state["restored"] == {"railHidden": False, "searchHidden": False,
+                                 "stripHidden": True, "width": "300px", "persisted": "false"}
+
+
+def test_collapsed_list_survives_reload_in_session(tmp_path):
+    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"]
+
+    collapsed = _run_handle_dom(html, r'''
+ev(`applyRailWidth(300,{persist:true})`);ids.get('railresize').dispatch('dblclick');
+Object.assign(out,{});
+''')
+    reloaded = _run_handle_dom(html, r'''
+Object.assign(out,{railHidden:ids.get('rail').hidden,searchHidden:ids.get('search').hidden,
+  stripHidden:ids.get('railcollapsed').hidden,width:document.documentElement.style['--rail-width']});
+''', collapsed["storage"])
+
+    assert reloaded == {"railHidden": True, "searchHidden": True, "stripHidden": False,
+                        "width": "52px", "storage": {
+                            "vizzer:rail-width:fixture": "300",
+                            "vizzer:rail-collapsed:fixture": "true",
+                        }}
 
 
 def test_constellation_separates_progress_version_opacity_and_has_proximity_hit_states(tmp_path):
