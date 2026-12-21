@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -25,6 +26,8 @@ from pathlib import Path
 
 PYTHONS = ("3.9", "3.10", "3.11", "3.12", "3.13")
 MIN_NODE_MAJOR = 24  # the former workflow pinned Node 24
+# pytest ("12 passed in 3s"), vitest ("Tests  3 passed (3)") and Playwright ("4 passed (2.1s)").
+COUNT_LINE = re.compile(r"\b\d+ (passed|failed|skipped)\b")
 REPO = Path(__file__).resolve().parent.parent
 
 
@@ -59,6 +62,10 @@ class Runner:
         seconds = time.monotonic() - start
         if code == 0:
             print(f"PASS  {name}  ({seconds:.0f}s)", flush=True)
+            # A pass shows what ran, since logs are removed after a green run.
+            for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+                if COUNT_LINE.search(line):
+                    print(f"      {line.strip()}", flush=True)
         else:
             print(f"FAIL  {name}  ({seconds:.0f}s)  log: {log}", flush=True)
             tail = log.read_text(encoding="utf-8", errors="replace").splitlines()[-25:]
