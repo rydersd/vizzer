@@ -1,6 +1,6 @@
 *{box-sizing:border-box;margin:0}
 html,body{height:100%}
-:root{--accordion-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 1L12 8L4 15' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");--toolbar-control-height:24px;--rail-width:236px;--rail-collapsed-width:52px;--sidebar-type-size:12px;--search-top:116px;--rail-top:158px;--cluster-load-height:0px}
+:root{--accordion-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 1L12 8L4 15' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");--toolbar-control-height:24px;--rail-width:236px;--rail-collapsed-width:52px;--sidebar-type-size:12px;--chrome-bottom:110px;--search-top:116px;--rail-top:158px;--cluster-load-height:0px}
 body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink);font:14px/1.5 system-ui,-apple-system,sans-serif;overflow:hidden}
 #bgcv,#cv{position:fixed;inset:0;width:100vw;height:100vh}
 #bgcv{pointer-events:none}
@@ -165,7 +165,7 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
 .railseg button{flex:1;padding-left:8px;padding-right:8px}
 @media (prefers-reduced-motion:reduce){.railcapability>summary::before{transition:none}}
 :root{--dossier-width:clamp(360px,36vw,560px)}
-#dossier{position:fixed;right:0;top:110px;bottom:0;width:var(--dossier-width);min-width:320px;max-width:calc(100vw - var(--rail-width) - 24px);display:flex;flex-direction:column;overflow:hidden;overflow:clip;z-index:6;
+#dossier{position:fixed;right:0;top:var(--chrome-bottom);bottom:0;width:var(--dossier-width);min-width:320px;max-width:calc(100vw - var(--rail-width) - 24px);display:flex;flex-direction:column;overflow:hidden;overflow:clip;z-index:6;
   background:var(--panel);backdrop-filter:blur(10px);border-left:1px solid var(--line);
   transform:translateX(105%);transition:none}
 #dossier.open{transform:none}

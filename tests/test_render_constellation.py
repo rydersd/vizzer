@@ -1112,13 +1112,16 @@ def test_constellation_measures_top_chrome_before_positioning_search_and_rail(tm
         _graph(), Config(data=DEFAULTS), tmp_path, only={"constellation"},
     )["constellation.html"]
 
-    assert "function chromeMetrics(topHeight,searchHeight)" in html
+    assert "function chromeMetrics(topBottom,searchHeight)" in html
+    assert "top.getBoundingClientRect().bottom" in html
+    assert "--chrome-bottom',`${metrics.chromeBottom}px`" in html
     assert "--search-top',`${metrics.searchTop}px`" in html
     assert "--rail-top',`${metrics.railTop}px`" in html
     assert "new ResizeObserver(syncChromeMetrics)" in html
     assert "top:var(--search-top)" in html
     # the rail, the collapsed-list strip, the rail's resize handle and the view panel
     assert html.count("top:var(--rail-top)") == 4
+    assert "#dossier{position:fixed;right:0;top:var(--chrome-bottom)" in html
 
 
 def test_constellation_work_keyboard_navigation_executes_recency_and_focus_contract(tmp_path):
@@ -1941,7 +1944,7 @@ def test_constellation_dossier_pins_identity_and_compact_summary_above_scroll_bo
     assert data["nodes"][0]["summary"] == graph.items[0].one_liner
     assert '<header id="dossierhead"><div id="dossieridentity"></div>' in html
     assert '<div id="dbody"></div>' in html
-    assert "#dossier{position:fixed;right:0;top:110px;bottom:0;width:var(--dossier-width);min-width:320px;max-width:calc(100vw - var(--rail-width) - 24px);display:flex;flex-direction:column;overflow:hidden;overflow:clip" in html
+    assert "#dossier{position:fixed;right:0;top:var(--chrome-bottom);bottom:0;width:var(--dossier-width);min-width:320px;max-width:calc(100vw - var(--rail-width) - 24px);display:flex;flex-direction:column;overflow:hidden;overflow:clip" in html
     assert 'id="dossierresize"' in html
     assert "dossier.getBoundingClientRect().left" in html
     assert "#dossierhead{position:relative;z-index:3;flex:none" in html

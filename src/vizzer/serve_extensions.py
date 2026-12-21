@@ -15,7 +15,7 @@ import time
 from typing import Callable, ContextManager
 from urllib.error import URLError
 from urllib.parse import SplitResult, parse_qs, unquote, urlsplit
-from urllib.request import urlopen
+from urllib.request import HTTPRedirectHandler, build_opener
 
 from . import __version__, process_render_id
 from .config import Config
@@ -198,19 +198,30 @@ _CLUSTER_LOAD_TIMEOUT_SECONDS = 0.75
 
 
 def _cluster_load_number(value: object) -> float | None:
-    return float(value) if isinstance(value, (int, float)) and 0 <= value <= 100 else None
+    return (float(value) if not isinstance(value, bool)
+            and isinstance(value, (int, float)) and 0 <= value <= 100 else None)
 
 
 def _cluster_load_bytes(value: object) -> int | None:
-    return value if isinstance(value, int) and value >= 0 else None
+    return value if not isinstance(value, bool) and isinstance(value, int) and value >= 0 else None
 
 
 def _cluster_load_url(value: object) -> str:
     url = value if isinstance(value, str) else ""
     parsed = urlsplit(url)
-    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
+    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "::1"}:
         raise ValueError("LocalCluster load URL must use loopback HTTP")
     return url
+
+
+class _ClusterLoadNoRedirect(HTTPRedirectHandler):
+    """Treat every redirect as an unavailable LocalCluster feed."""
+
+    def redirect_request(self, _request, _fp, code, _msg, _headers, _newurl):
+        raise ValueError(f"LocalCluster redirect refused: HTTP {code}")
+
+
+_CLUSTER_LOAD_OPENER = build_opener(_ClusterLoadNoRedirect())
 
 
 def _normalize_cluster_machine(raw: object, now_ms: int) -> dict | None:
@@ -248,8 +259,8 @@ class ClusterLoadHttpExtension:
         if not ctx.current_engine():
             return True
         try:
-            with urlopen(_cluster_load_url(ctx.cfg.get("cluster_load_url")),
-                         timeout=_CLUSTER_LOAD_TIMEOUT_SECONDS) as response:
+            with _CLUSTER_LOAD_OPENER.open(_cluster_load_url(ctx.cfg.get("cluster_load_url")),
+                                           timeout=_CLUSTER_LOAD_TIMEOUT_SECONDS) as response:
                 body = json.loads(response.read().decode("utf-8"))
             if not isinstance(body, dict):
                 raise ValueError("LocalCluster returned an invalid load payload")

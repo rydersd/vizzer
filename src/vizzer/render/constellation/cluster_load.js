@@ -11,7 +11,7 @@ function clusterLoadItemMarkup(machine){
 }
 function partitionClusterMachines(machines,width,measure){let used=0,visible=[],hidden=[];for(let index=0;index<machines.length;index++){const item=machines[index],reserve=index<machines.length-1?measure({name:'+N'}):0;if(!hidden.length&&used+measure(item)+reserve<=width){visible.push(item);used+=measure(item)}else hidden.push(item)}return{visible,hidden};}
 function clusterLoadMarkup(payload,width=Infinity,measure=()=>0){
-  if(!payload||payload.source!=='ok')return '<span>LocalCluster isn\'t running — start it to show local machine load.</span>';
+  if(!payload||payload.source!=='ok')return '<span>LocalCluster isn\'t running — open the LocalCluster app from Applications to show machine load.</span>';
   const machines=payload.machines||[],parts=partitionClusterMachines(machines,width,measure);
   return parts.visible.map(clusterLoadItemMarkup).join('')+(parts.hidden.length?`<details><summary class="cluster-more">+${parts.hidden.length}</summary><div>${parts.hidden.map(clusterLoadItemMarkup).join('')}</div></details>`:'');
 }

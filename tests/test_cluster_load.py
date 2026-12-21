@@ -32,12 +32,16 @@ def _machine(name, **extra):
 class _FeedHandler(BaseHTTPRequestHandler):
     payload = {}
     status = 200
+    redirect_to = None
 
     def do_GET(self):
         self.send_response(self.status)
+        if self.redirect_to:
+            self.send_header("Location", self.redirect_to)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
-        self.wfile.write(json.dumps(self.payload).encode("utf-8"))
+        if not self.redirect_to:
+            self.wfile.write(json.dumps(self.payload).encode("utf-8"))
 
     def log_message(self, _format, *_args):
         return
@@ -45,6 +49,9 @@ class _FeedHandler(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def feed_server():
+    _FeedHandler.payload = {}
+    _FeedHandler.status = 200
+    _FeedHandler.redirect_to = None
     server = ThreadingHTTPServer(("127.0.0.1", 0), _FeedHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -135,9 +142,10 @@ def test_strip_lists_every_cluster_machine(tmp_path, make_repo, feed_server):
 
 def test_unreported_values_read_unknown_not_zero(tmp_path, make_repo, feed_server):
     _FeedHandler.payload = {"version": 1, "observedAt": NOW, "error": None,
-                            "machines": [_machine("rezbox", cpuPercent=None,
-                                memory=None, gpus=[{"name": "GPU", "utilizationPercent": None,
-                                                    "usedBytes": None, "totalBytes": None}])]}
+                            "machines": [_machine("rezbox", cpuPercent=False,
+                                memory={"usedBytes": False, "totalBytes": False},
+                                gpus=[{"name": "GPU", "utilizationPercent": False,
+                                       "usedBytes": False, "totalBytes": False}])]}
     server, thread = _served(make_repo(tmp_path, "mixed_proj"),
                              f"http://127.0.0.1:{feed_server.server_port}/machines")
     try:
@@ -147,6 +155,10 @@ def test_unreported_values_read_unknown_not_zero(tmp_path, make_repo, feed_serve
     markup = _markup(body)
     assert markup.count("unknown") >= 3
     assert "CPU 0%" not in markup and "GPU 0%" not in markup
+    machine = body["machines"][0]
+    assert machine["cpuPercent"] is None
+    assert machine["memory"] == {"usedBytes": None, "totalBytes": None}
+    assert machine["gpus"][0]["utilizationPercent"] is None
 
 
 def test_offline_and_stale_machines_are_marked(tmp_path, make_repo, feed_server, monkeypatch):
@@ -176,7 +188,57 @@ def test_missing_source_shows_one_line_and_vizzer_still_works(tmp_path, make_rep
         _stop(server, thread)
     assert status == 200 and body["source"] == "unavailable"
     assert page_status == 200
-    assert "LocalCluster isn't running" in _markup(body)
+    assert ("LocalCluster isn't running — open the LocalCluster app from Applications "
+            "to show machine load.") in _markup(body)
+
+
+def test_redirected_source_is_unavailable_and_target_is_never_requested(
+    tmp_path, make_repo, feed_server
+):
+    hits = []
+
+    class TargetHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, _format, *_args):
+            return
+
+    target = ThreadingHTTPServer(("127.0.0.1", 0), TargetHandler)
+    target_thread = threading.Thread(target=target.serve_forever, daemon=True)
+    target_thread.start()
+    _FeedHandler.status = 302
+    _FeedHandler.redirect_to = f"http://127.0.0.1:{target.server_port}/redirect-target"
+    server, thread = _served(
+        make_repo(tmp_path, "mixed_proj"),
+        f"http://127.0.0.1:{feed_server.server_port}/machines",
+    )
+    try:
+        status, body = _get(server)
+    finally:
+        _stop(server, thread)
+        target.shutdown()
+        target.server_close()
+        target_thread.join(timeout=2)
+    assert status == 200
+    assert body["source"] == "unavailable"
+    assert hits == []
+
+
+@pytest.mark.parametrize("feed_url", [
+    "http://localhost:1/machines",
+    "http://192.0.2.1:1/machines",
+])
+def test_nonliteral_loopback_source_is_unavailable(tmp_path, make_repo, feed_url):
+    server, thread = _served(make_repo(tmp_path, "mixed_proj"), feed_url)
+    try:
+        status, body = _get(server)
+    finally:
+        _stop(server, thread)
+    assert status == 200
+    assert body["source"] == "unavailable"
 
 
 def test_strip_stays_one_line_and_overflows_to_more_button():

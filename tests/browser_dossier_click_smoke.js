@@ -106,7 +106,9 @@ try{
       bodyFits:dbody.scrollWidth<=dbody.clientWidth,pageFits:document.documentElement.scrollWidth<=innerWidth};})()`);
   await evaluate(`dismissDossier({focusCanvas:false});switchView('dashboard')`);
   await evaluate(`viewPanel.scrollTop=0`);
-  await send('Input.dispatchMouseEvent',{type:'mouseWheel',x:180,y:220,deltaX:0,deltaY:180});
+  // Wheel over the middle of the view panel; its top moves with the chrome (the machine-load strip adds a row).
+  const wheelY=await evaluate(`(()=>{const r=viewPanel.getBoundingClientRect();return Math.round((r.top+r.bottom)/2);})()`);
+  await send('Input.dispatchMouseEvent',{type:'mouseWheel',x:180,y:wheelY,deltaX:0,deltaY:180});
   const responsive=await waitFor(async()=>{
     const value=await evaluate(`(()=>{const top=document.getElementById('top').getBoundingClientRect();
       const nav=[document.getElementById('title'),viewMenu,exportMenu].map(e=>e.getBoundingClientRect());

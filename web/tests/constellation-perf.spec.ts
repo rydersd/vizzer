@@ -54,19 +54,24 @@ test("work_queue_within_60ms", async ({ page }) => {
 });
 
 declare function renderClusterLoad(): void;
+declare function refreshClusterLoad(): Promise<void>;
 declare let clusterLoadPayload: unknown;
 
+const clusterPayload = (label = "machine") => ({
+  source: "ok", message: null, machines: Array.from({ length: 5 }, (_, index) => ({
+    name: `${label}-${index}`, online: true, stale: false, cpuPercent: index * 10,
+    memory: { usedBytes: 2_000_000_000, totalBytes: 8_000_000_000 },
+    gpus: [{ name: "GPU", utilizationPercent: index * 5 }],
+  })),
+});
+
 test("cluster_strip_refresh_within_60ms", async ({ page }) => {
+  await page.route("**/api/cluster-load", route => route.fulfill({ json: clusterPayload() }));
   await page.goto("/constellation.html");
   const elapsed = await page.evaluate(async () => {
-    clusterLoadPayload = { source: "ok", message: null, machines: Array.from({ length: 5 }, (_, index) => ({
-      name: `machine-${index}`, online: true, stale: false, cpuPercent: index * 10,
-      memory: { usedBytes: 2_000_000_000, totalBytes: 8_000_000_000 },
-      gpus: [{ name: "GPU", utilizationPercent: index * 5 }],
-    })) };
     const strip = document.querySelector("#clusterload")!;
     const started = performance.now();
-    renderClusterLoad();
+    await refreshClusterLoad();
     await new Promise<void>((resolve) => {
       const check = () => strip.querySelectorAll(".cluster-machine").length === 5
         ? resolve() : requestAnimationFrame(check);
@@ -76,6 +81,65 @@ test("cluster_strip_refresh_within_60ms", async ({ page }) => {
   });
   await expect(page.locator("#clusterload .cluster-machine")).toHaveCount(5);
   expect(elapsed).toBeLessThanOrEqual(60);
+});
+
+test("cluster_strip_polls_and_skips_hidden_tab", async ({ page }) => {
+  let requests = 0;
+  await page.clock.install();
+  await page.route("**/api/cluster-load", route => {
+    requests += 1;
+    return route.fulfill({ json: clusterPayload(`poll-${requests}`) });
+  });
+  await page.goto("/constellation.html");
+  await expect.poll(() => requests).toBe(1);
+  await page.clock.fastForward(5_000);
+  await expect.poll(() => requests).toBe(2);
+  await expect(page.locator("#clusterload")).toContainText("poll-2-0");
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.clock.fastForward(5_000);
+  expect(requests).toBe(2);
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect.poll(() => requests).toBe(3);
+  await expect(page.locator("#clusterload")).toContainText("poll-3-0");
+});
+
+test("cluster_strip_never_overlaps_chrome", async ({ page }) => {
+  await page.route("**/api/cluster-load", route => route.fulfill({ json: clusterPayload() }));
+  for (const width of [1440, 760]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/constellation.html");
+    await expect(page.locator("#clusterload .cluster-machine")).toHaveCount(5);
+    const bounds = await page.evaluate(() => {
+      openNode(0);
+      const rect = (selector: string) => {
+        const element = document.querySelector(selector);
+        if (!element) throw new Error(`missing ${selector}`);
+        // A hidden element (the rail is display:none at narrow widths) has no box to overlap.
+        if (getComputedStyle(element).display === "none") return { top: Infinity, bottom: -Infinity };
+        const value = element.getBoundingClientRect();
+        return { top: value.top, bottom: value.bottom };
+      };
+      return {
+        strip: rect("#clusterload"), top: rect("#top"), search: rect("#search"),
+        rail: rect("#rail"), dossier: rect("#dossier"),
+      };
+    });
+    expect(bounds.strip.bottom).toBeLessThanOrEqual(bounds.top.top + 0.5);
+    expect(bounds.strip.bottom).toBeLessThanOrEqual(bounds.search.top + 0.5);
+    expect(bounds.strip.bottom).toBeLessThanOrEqual(bounds.rail.top + 0.5);
+    expect(bounds.strip.bottom).toBeLessThanOrEqual(bounds.dossier.top + 0.5);
+    expect(bounds.top.bottom).toBeLessThanOrEqual(bounds.search.top + 0.5);
+    expect(bounds.top.bottom).toBeLessThanOrEqual(bounds.rail.top + 0.5);
+    expect(bounds.top.bottom).toBeLessThanOrEqual(bounds.dossier.top + 0.5);
+  }
 });
 
 test("cluster_strip_overflows_real_chips_into_more_button", async ({ page }) => {
