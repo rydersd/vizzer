@@ -10,7 +10,7 @@ html:not([data-view="constellation"]) #dependencyperiphery{display:none}
 .peripherynode{position:fixed;display:flex;width:max-content;flex-direction:column;gap:2px;align-items:stretch;box-sizing:border-box;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);box-shadow:0 4px 14px color-mix(in srgb,var(--bg) 72%,transparent);font:12px/1.25 system-ui;text-align:left;pointer-events:auto;cursor:pointer}
 .peripherynode:hover,.peripherynode:focus-visible{border-color:var(--accent);outline:none}
 .peripherynode b{min-width:0;overflow-wrap:anywhere;white-space:normal}
-.peripherynode span{min-width:0;color:var(--mut);white-space:nowrap}
+.peripherynode span{min-width:0;color:var(--mut);white-space:nowrap;overflow-wrap:anywhere}
 /* There the story panel covers the map; closing it ends the chain. */
 @media(max-width:760px){#dependencyexit{display:none}}
 #dependencyexit[hidden],html:not([data-view="constellation"]) #dependencyexit{display:none}

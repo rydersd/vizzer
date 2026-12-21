@@ -50,6 +50,7 @@ function runEscape(){
   assert(events.includes('clear-pointer'),'returning nodes must clear stale pointer state');
 }
 
+let measureReads=0;
 class Element{
   constructor(tag='div'){this.tagName=tag;this.children=[];this.style={};this.dataset={};this.hidden=false;this.className='';this.attributes={};this.textContent='';this.onclick=null;}
   appendChild(child){this.children.push(child);return child;}
@@ -57,11 +58,12 @@ class Element{
   removeChild(child){this.children.splice(this.children.indexOf(child),1);}
   setAttribute(key,value){this.attributes[key]=String(value);}
   get firstChild(){return this.children[0]||null;}
-  get scrollWidth(){return String(this.textContent).length*7;}
-  get offsetWidth(){return Number.parseFloat(this.style.width)||
+  get scrollWidth(){measureReads++;return String(this.textContent).length*7;}
+  get offsetWidth(){measureReads++;return Number.parseFloat(this.style.width)||
     Math.min(Number.parseFloat(this.style.maxWidth)||Infinity,
       Math.max(48,...this.children.map(child=>child.scrollWidth+18)));}
   get offsetHeight(){
+    measureReads++;
     if(!this.children.length)return 15;
     const contentWidth=Math.max(1,this.offsetWidth-18);
     const titleLines=Math.ceil(this.children[0].scrollWidth/contentWidth);
@@ -120,7 +122,31 @@ function runLabel(){
   button.onclick();assert.equal(sandbox.opened,0,'a visible label must remain clickable');
 }
 
-if(caseName==='indirect'){
+function runRedraw(){
+  const layer=new Element(),longReason='specced · open prerequisite: '+'a reason far wider than the visible map '.repeat(4);
+  const nodes=[{t:'Prerequisite',g:'specced'}];
+  const bounds={left:100,top:100,right:600,bottom:400};
+  const periphery={roots:new Set([0]),pulled:new Set([0]),indices:new Set([0]),why:{0:longReason}};
+  const sandbox={
+    DATA:{nodes},P:[{x:300,y:200}],dependencyPeriphery:periphery,
+    document:{getElementById:id=>id==='dependencyperiphery'?layer:null,createElement:tag=>new Element(tag)},
+    canvasInteractionBounds:()=>bounds,openNode:()=>{},
+  };
+  sandbox.globalThis=sandbox;
+  vm.runInNewContext(canvasSlice(),sandbox);
+  sandbox.syncPeriphery();
+  const button=sandbox.buttons.get(0);
+  // Every canvas frame calls the sync; an unchanged map must not force layout.
+  measureReads=0;sandbox.P[0].x=320;sandbox.syncPeriphery();
+  assert.equal(measureReads,0,'a redraw with unchanged bounds must reuse the measured label size');
+  bounds.right=500;measureReads=0;sandbox.syncPeriphery();
+  assert(measureReads>0,'a narrower map must re-measure the label');
+  assert(Number.parseFloat(button.style.width)<=bounds.right-bounds.left-16,'the label must fit the map');
+  assert.equal(button.children[1].style.whiteSpace,'normal','a reason wider than the map must wrap inside the label');
+}
+
+if(caseName==='redraw')runRedraw();
+else if(caseName==='indirect'){
   const result=runHelper();assert.deepEqual(result.pulled,[2]);assert.deepEqual(result.edges,[]);
 }else if(caseName==='escape')runEscape();
 else if(caseName==='label')runLabel();

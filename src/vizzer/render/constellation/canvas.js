@@ -125,14 +125,21 @@ function positionDependencyPeriphery(bounds){
 }
 const peripheryLayer=document.getElementById('dependencyperiphery'),peripheryButtons=new Map();
 function positionDependencyPeripheryButton(button,point,bounds){
-  const inset=8,maxWidth=Math.max(0,bounds.right-bounds.left-2*inset);
-  button.style.maxWidth=`${Math.floor(maxWidth)}px`;
-  const title=button.firstChild,reason=button.children[1];
-  title.style.whiteSpace='nowrap';
-  const titleWidth=title.scrollWidth;title.style.whiteSpace='';
-  const contentWidth=Math.max(Math.ceil(titleWidth/2),reason.scrollWidth);
-  button.style.width=`${Math.min(Math.floor(maxWidth),contentWidth+18)}px`;
-  const width=button.offsetWidth,height=button.offsetHeight;
+  const inset=8,maxWidth=Math.floor(Math.max(0,bounds.right-bounds.left-2*inset));
+  // This runs on every canvas frame. Measuring forces layout, so measure only
+  // when the label is new or the map width changed, and reuse the size after.
+  if(button.measuredFor!==maxWidth){
+    button.style.maxWidth=`${maxWidth}px`;
+    const title=button.firstChild,reason=button.children[1];
+    title.style.whiteSpace='nowrap';reason.style.whiteSpace='nowrap';
+    const titleWidth=title.scrollWidth,reasonWidth=reason.scrollWidth;title.style.whiteSpace='';
+    // A reason wider than the map wraps inside the label rather than painting past it.
+    reason.style.whiteSpace=reasonWidth+18>maxWidth?'normal':'';
+    const contentWidth=Math.max(Math.ceil(titleWidth/2),reasonWidth);
+    button.style.width=`${Math.min(maxWidth,contentWidth+18)}px`;
+    button.size={width:button.offsetWidth,height:button.offsetHeight};button.measuredFor=maxWidth;
+  }
+  const {width,height}=button.size;
   const x=Math.max(bounds.left+inset,Math.min(bounds.right-inset-width,point.x));
   const y=Math.max(bounds.top+inset,Math.min(bounds.bottom-inset-height,point.y));
   const position=`translate(${Math.round(x)}px,${Math.round(y)}px)`;

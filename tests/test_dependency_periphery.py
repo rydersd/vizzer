@@ -112,3 +112,7 @@ def test_shipped_prerequisites_not_pulled():
 
 def test_filter_hidden_prerequisite_label_is_visible_and_clickable():
     _run_browser_case("label")
+
+
+def test_redraw_reuses_label_measurements_and_wraps_wide_reasons():
+    _run_browser_case("redraw")
