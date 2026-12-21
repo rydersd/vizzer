@@ -1,0 +1,201 @@
+/** Developer Flow migration behaviour acceptance. */
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, test } from "vitest";
+
+import {
+  AnnotationPanel,
+  Dossier,
+} from "../src/views/developer-flow/main.jsx";
+import {
+  annotationHistory,
+  annotationHistoryReducer,
+} from "../src/views/developer-flow/annotation_history.mjs";
+import { developerFlowSvg } from "../src/views/developer-flow/export_svg.mjs";
+import { buildElkGraph, projectVisible } from "../src/views/developer-flow/graph_projection.mjs";
+import {
+  developerQueryUrl,
+  shareGuardStatus,
+  viewMutationRequest,
+} from "../src/views/developer-flow/request_contract.mjs";
+import { normalizeViewDocuments } from "../src/views/developer-flow/view_document.mjs";
+import {
+  decodeViewState,
+  encodeViewState,
+  normalizeViewState,
+} from "../src/views/developer-flow/view_state.mjs";
+
+const provenance = { kind: "authored", source: "fixture" };
+const detail = {
+  schema: "vizzer-object-detail/v1",
+  sections: {},
+  relationships: { dependsOn: [], typed: [] },
+};
+
+test("sections_empty_states_and_links_are_visible", () => {
+  const started = performance.now();
+  const entity = {
+    id: "service:query",
+    entityType: "object",
+    kind: "service",
+    title: "Query service",
+    status: "ready",
+    summary: "Answers bounded searches.",
+    details: { owner: "Search team" },
+    provenance,
+    detail,
+  };
+  const dossier = renderToStaticMarkup(
+    <Dossier entity={entity} onClose={() => {}} onFocusEntity={() => {}} focused={false} annotations={[]} />,
+  );
+  const annotations = renderToStaticMarkup(
+    <AnnotationPanel
+      open
+      notes=""
+      onNotes={() => {}}
+      annotations={[]}
+      selectedId=""
+      onSelect={() => {}}
+      onUpdate={() => {}}
+      onDelete={() => {}}
+      onClear={() => {}}
+      onClose={() => {}}
+    />,
+  );
+  const populated = renderToStaticMarkup(
+    <AnnotationPanel
+      open
+      notes="Review the query route"
+      onNotes={() => {}}
+      annotations={[{ id: "note-1", kind: "note", color: "yellow", x: 2, y: 4, text: "Check query", objectId: "service:query" }]}
+      selectedId="note-1"
+      onSelect={() => {}}
+      onUpdate={() => {}}
+      onDelete={() => {}}
+      onClear={() => {}}
+      onClose={() => {}}
+    />,
+  );
+
+  expect(dossier).toContain("Review steps");
+  expect(dossier).toContain("No review steps available for this object.");
+  expect(dossier).toContain("Acceptance");
+  expect(dossier).toContain("No acceptance criteria available for this object.");
+  expect(dossier).toContain("Definition of done");
+  expect(dossier).toContain("No Definition of Done available for this object.");
+  expect(dossier).toContain("Core details");
+  expect(dossier).toContain("Relationships");
+  expect(dossier).toContain("No saved-view notes are attached to this object.");
+  expect(dossier).toContain('href="constellation.html#story/service%3Aquery"');
+  expect(annotations).toContain("Notes &amp; annotations");
+  expect(annotations).toContain("No notes or sketches on this view.");
+  expect(populated).toContain("Review the query route");
+  expect(populated).toContain("Check query");
+  expect(populated).toContain("Delete note");
+  expect(populated).toContain("Clear all");
+  expect(performance.now() - started).toBeLessThan(60);
+});
+
+test("filters_scope_toggles_and_annotations_drive_visible_state", () => {
+  const started = performance.now();
+  const data = {
+    groups: [
+      { id: "group:search", title: "Search", kind: "capability", parentId: null, provenance },
+      { id: "group:export", title: "Export", kind: "capability", parentId: null, provenance },
+    ],
+    objects: [
+      { id: "service:query", kind: "service", title: "Query service", summary: "Searches", status: "ready", statusRole: "ready", groupId: "group:search", provenance, detail },
+      { id: "task:index", kind: "task", title: "Build index", summary: "Indexes", status: "building", statusRole: "active", groupId: "group:search", provenance, detail },
+      { id: "service:export", kind: "service", title: "Export service", summary: "Exports", status: "shipped", statusRole: "shipped", groupId: "group:export", provenance, detail },
+    ],
+    relations: [
+      { id: "query-needs-index", source: "service:query", target: "task:index", kind: "depends-on" },
+      { id: "export-needs-query", source: "service:export", target: "service:query", kind: "depends-on" },
+    ],
+    summaries: [],
+    limits: { materializationCap: 100, boundaryMaterializationCap: 100, sourceObjectCount: 3 },
+  };
+  const visible = projectVisible(data, {
+    query: "query",
+    kind: "service",
+    status: "ready",
+    group: "group:search",
+    relationKinds: ["depends-on"],
+    focusGroupId: null,
+    focusObjectId: null,
+  }, new Set(), null);
+  expect(visible.objects.map((object: { id: string }) => object.id)).toEqual(["service:query"]);
+
+  const defaults = { query: "", kind: "", status: "", group: "", relationKinds: [], focusGroupId: null, focusObjectId: null };
+  expect(projectVisible(data, { ...defaults, kind: "task" }, new Set(), null).objects.map((object: { id: string }) => object.id)).toEqual(["task:index"]);
+  expect(projectVisible(data, { ...defaults, status: "shipped" }, new Set(), null).objects.map((object: { id: string }) => object.id)).toEqual(["service:export"]);
+  expect(projectVisible(data, { ...defaults, group: "group:export" }, new Set(), null).objects.map((object: { id: string }) => object.id)).toEqual(["service:export"]);
+  expect(projectVisible(data, { ...defaults, focusObjectId: "service:query" }, new Set(), null).objects.map((object: { id: string }) => object.id).sort()).toEqual(["service:export", "service:query", "task:index"]);
+  expect(projectVisible(data, defaults, new Set(["group:search"]), null).objects.map((object: { id: string }) => object.id)).toEqual(["service:export"]);
+
+  const projected = projectVisible(data, defaults, new Set(), null);
+  expect(buildElkGraph(projected, new Set(), new Set(), "RIGHT").layoutOptions["elk.direction"]).toBe("RIGHT");
+  expect(buildElkGraph(projected, new Set(), new Set(), "DOWN").layoutOptions["elk.direction"]).toBe("DOWN");
+
+  const normalized = normalizeViewState({
+    scope: "group",
+    id: "group:search",
+    direction: "DOWN",
+    selectedId: "service:query",
+    filters: { query: "query", kind: "service", status: "ready", group: "group:search", relationKinds: ["depends-on"] },
+  });
+  expect(decodeViewState(encodeViewState(normalized))).toEqual(normalized);
+
+  let history = annotationHistory([]);
+  history = annotationHistoryReducer(history, { type: "commit", value: [{ id: "note-1", kind: "note", text: "Check query" }] });
+  history = annotationHistoryReducer(history, { type: "commit", value: [...history.present, { id: "stroke-1", kind: "stroke", points: [[0, 0], [4, 4]] }] });
+  const undone = annotationHistoryReducer(history, { type: "undo" });
+  expect(undone.present.map((item: { id: string }) => item.id)).toEqual(["note-1"]);
+  expect(annotationHistoryReducer(undone, { type: "redo" }).present).toHaveLength(2);
+  expect(annotationHistoryReducer(undone, { type: "reset", value: [] }).present).toEqual([]);
+  expect(performance.now() - started).toBeLessThan(60);
+});
+
+test("saved_views_live_requests_and_share_guards_preserve_legacy_contract", () => {
+  const started = performance.now();
+  const view = { schema: 1, id: "view-1", name: "Review", view: normalizeViewState({}), notes: "", annotations: [], annotationsVisible: true };
+  expect(viewMutationRequest("upsert", 7, view, "csrf-token")).toEqual({
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Vizzer-CSRF": "csrf-token" },
+    body: JSON.stringify({ action: "upsert", expectedRevision: 7, view }),
+  });
+  expect(viewMutationRequest("delete", 8, "view-1", "csrf-token")).toEqual({
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Vizzer-CSRF": "csrf-token" },
+    body: JSON.stringify({ action: "delete", expectedRevision: 8, id: "view-1" }),
+  });
+  expect(developerQueryUrl("/api/developer-flow", { kind: "group", id: "group:search" }, {
+    query: "query", kind: "service", status: "ready", relationKinds: ["depends-on", "consumes"],
+  }, 300)).toBe("/api/developer-flow?scope=group&limit=300&id=group%3Asearch&q=query&kind=service&status=ready&relation=depends-on&relation=consumes");
+
+  expect(shareGuardStatus({ notes: "note", annotations: [], viewService: false, activeViewId: "", viewIsDirty: false }))
+    .toBe("Serve Vizzer and save this view before sharing its notes or sketches");
+  expect(shareGuardStatus({ notes: "note", annotations: [], viewService: true, activeViewId: "", viewIsDirty: false }))
+    .toBe("Save the view before sharing its notes or sketches");
+  expect(shareGuardStatus({ notes: "", annotations: [], viewService: true, activeViewId: "view-1", viewIsDirty: true }))
+    .toBe("Save the latest view changes before sharing");
+  expect(shareGuardStatus({ notes: "", annotations: [], viewService: true, activeViewId: "view-1", viewIsDirty: false })).toBe("");
+
+  const documents = normalizeViewDocuments([{ ...view, notes: "Decision", annotations: [
+    { id: "note-1", kind: "note", color: "yellow", x: 2, y: 4, text: "Check query" },
+    { id: "stroke-1", kind: "stroke", color: "pink", width: 4, points: [[0, 0], [4, 4]] },
+  ] }]);
+  expect(documents[0]).toMatchObject({ id: "view-1", notes: "Decision", annotationsVisible: true });
+  expect(documents[0].annotations).toHaveLength(2);
+
+  const svg = developerFlowSvg({
+    title: "Review",
+    nodes: [{ id: "service:query", type: "objectCard", position: { x: 0, y: 0 }, style: { width: 180, height: 120 }, data: { title: "Query service", kind: "service", status: "ready", statusRole: "ready" } }],
+    annotations: documents[0].annotations,
+    includeAnnotations: true,
+    exportedAt: "2026-12-21T00:00:00Z",
+  });
+  expect(svg).toContain("vizzer-developer-flow-svg/v1");
+  expect(svg).toContain("Check query");
+  expect(developerFlowSvg({ nodes: [], annotations: documents[0].annotations, includeAnnotations: false })).not.toContain("Check query");
+  expect(performance.now() - started).toBeLessThan(60);
+});

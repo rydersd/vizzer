@@ -19,6 +19,7 @@ const VIEWS = {
   "agent-ops": "agent-ops",
   "agent-ops-empty": "agent-ops",
   "agent-ops-unavailable": "agent-ops",
+  "developer-flow": "developer-flow",
 } as const;
 // Anti-aliasing differs slightly between DOM trees; layout or colour drift does not.
 const MAX_DIFF_RATIO = 0.005;
