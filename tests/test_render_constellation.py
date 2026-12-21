@@ -1877,7 +1877,7 @@ def test_constellation_dossier_pins_identity_and_compact_summary_above_scroll_bo
     assert "class=\"pill\"" not in body_assignment
 
 
-def _run_handle_dom(html, action, storage=None):
+def _run_handle_dom(html, action, storage=None, width=1200):
     """Execute the built page with the smallest DOM surface for handle controls."""
     node = shutil.which("node")
     assert node is not None, "Node is required to execute constellation JavaScript tests"
@@ -1892,7 +1892,7 @@ def _run_handle_dom(html, action, storage=None):
         "sessionStorage:{getItem(){return null},setItem(){}},",
         "sessionStorage:{getItem(key){return storage.get(key)??null},"
         "setItem(key,value){storage.set(key,String(value))}},",
-    )
+    ).replace("innerWidth:1200,", f"innerWidth:{int(width)},")
     completed = subprocess.run(
         [node, "-e", harness + "\nconst out={};\n" + action
          + "\nout.storage=Object.fromEntries(storage);process.stdout.write(JSON.stringify(out));"],
@@ -1976,6 +1976,38 @@ Object.assign(out,{railHidden:ids.get('rail').hidden,searchHidden:ids.get('searc
                             "vizzer:rail-width:fixture": "300",
                             "vizzer:rail-collapsed:fixture": "true",
                         }}
+
+
+def test_collapsed_list_waits_for_wide_layout_after_reload_in_compact_window(tmp_path):
+    """A desktop collapse never hides the list in the compact layout, where the handle is inert."""
+    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"]
+    stored = {"vizzer:rail-width:fixture": "300", "vizzer:rail-collapsed:fixture": "true"}
+    state = _run_handle_dom(html, r'''
+const visible=()=>({railHidden:ids.get('rail').hidden,searchHidden:ids.get('search').hidden,
+  stripHidden:ids.get('railcollapsed').hidden});
+Object.assign(out,{compact:visible()});
+ev(`innerWidth=1200`);(windowListeners.resize||[]).forEach(listener=>listener());
+Object.assign(out,{wide:visible()});
+''', stored, width=700)
+
+    assert state["compact"] == {"railHidden": False, "searchHidden": False, "stripHidden": True}
+    assert state["wide"] == {"railHidden": True, "searchHidden": True, "stripHidden": False}
+    assert state["storage"] == stored
+
+
+def test_collapsed_list_handle_ignores_width_keys(tmp_path):
+    """While collapsed, arrows and Home on the handle do not change a width nobody can see."""
+    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"]
+    state = _run_handle_dom(html, r'''
+ev(`applyRailWidth(300,{persist:true})`);const handle=ids.get('railresize');handle.dispatch('dblclick');
+for(const key of ['ArrowRight','Home'])handle.dispatch('keydown',{key,shiftKey:false});
+Object.assign(out,{now:handle.getAttribute('aria-valuenow'),width:document.documentElement.style['--rail-width']});
+''')
+
+    assert state["now"] == "300" and state["width"] == "52px"
+    assert state["storage"]["vizzer:rail-width:fixture"] == "300"
 
 
 def test_constellation_separates_progress_version_opacity_and_has_proximity_hit_states(tmp_path):
