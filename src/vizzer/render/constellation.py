@@ -52,6 +52,7 @@ FRONTEND_RESOURCES = (
     ("__VIZZER_WORK_NAVIGATION_JS__", "work_navigation.js"),
     ("__VIZZER_QUESTION_NAVIGATION_JS__", "question_navigation.js"),
     ("__VIZZER_RUNNERS_JS__", "runners.js"),
+    ("__VIZZER_CLUSTER_LOAD_JS__", "cluster_load.js"),
     ("__VIZZER_FRICTION_JS__", "friction.js"),
     ("__VIZZER_CANVAS_JS__", "canvas.js"),
     ("__VIZZER_NODE_MENU_JS__", "node_menu.js"),
