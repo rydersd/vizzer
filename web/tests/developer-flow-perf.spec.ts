@@ -8,7 +8,11 @@ test("developer_flow_filter_within_60ms", async ({ page }) => {
   const elapsed = await page.evaluate(async () => {
     const input = document.querySelector<HTMLInputElement>('input[aria-label="Filter objects"]')!;
     const started = performance.now();
-    input.value = "query";
+    const nativeValueSetter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!;
+    nativeValueSetter.call(input, "query");
     input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "query" }));
     await new Promise<void>((resolve) => {
       const settle = () => document.querySelector(".layout-state")
@@ -20,6 +24,7 @@ test("developer_flow_filter_within_60ms", async ({ page }) => {
   });
 
   expect(elapsed).toBeLessThanOrEqual(60);
+  await expect(page.getByRole("region", { name: "Search group" })).toBeVisible();
   await expect(page.getByText("Query service", { exact: true })).toBeVisible();
   await expect(page.getByText("Export service", { exact: true })).toHaveCount(0);
 });

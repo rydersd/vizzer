@@ -30,6 +30,12 @@ async function shot(page: Page, path: string, theme: string): Promise<Buffer> {
     document.documentElement.dataset.theme = selected;
   }, theme);
   await page.evaluate(() => document.fonts.ready);
+  if (path.endsWith("/developer-flow.html")) {
+    await page.locator(".layout-state").waitFor({ state: "detached" });
+    // ELK has committed the graph at this point; let the legacy 240 ms
+    // fit-to-view animation reach the same terminal viewport as React.
+    await page.waitForTimeout(260);
+  }
   return page.screenshot({ animations: "disabled", fullPage: true });
 }
 
