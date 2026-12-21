@@ -124,6 +124,20 @@ function positionDependencyPeriphery(bounds){
   });
 }
 const peripheryLayer=document.getElementById('dependencyperiphery'),peripheryButtons=new Map();
+function positionDependencyPeripheryButton(button,point,bounds){
+  const inset=8,maxWidth=Math.max(0,bounds.right-bounds.left-2*inset);
+  button.style.maxWidth=`${Math.floor(maxWidth)}px`;
+  const title=button.firstChild,reason=button.children[1];
+  title.style.whiteSpace='nowrap';
+  const titleWidth=title.scrollWidth;title.style.whiteSpace='';
+  const contentWidth=Math.max(Math.ceil(titleWidth/2),reason.scrollWidth);
+  button.style.width=`${Math.min(Math.floor(maxWidth),contentWidth+18)}px`;
+  const width=button.offsetWidth,height=button.offsetHeight;
+  const x=Math.max(bounds.left+inset,Math.min(bounds.right-inset-width,point.x));
+  const y=Math.max(bounds.top+inset,Math.min(bounds.bottom-inset-height,point.y));
+  const position=`translate(${Math.round(x)}px,${Math.round(y)}px)`;
+  if(button.position!==position){button.position=position;button.style.transform=position;}
+}
 function syncDependencyPeriphery(){
   if(!peripheryLayer)return; // pages and harnesses without the overlay (e.g. partial test shells)
   const focus=dependencyPeriphery;
@@ -133,6 +147,7 @@ function syncDependencyPeriphery(){
     return;
   }
   peripheryLayer.hidden=false;const wanted=new Set(focus.pulled);
+  const bounds=canvasInteractionBounds();
   for(const [index,button] of peripheryButtons)if(!wanted.has(index)){button.remove();peripheryButtons.delete(index);}
   for(const index of wanted){
     let button=peripheryButtons.get(index);
@@ -145,8 +160,7 @@ function syncDependencyPeriphery(){
       button.appendChild(title);button.appendChild(reason);
       button.onclick=()=>openNode(index);peripheryLayer.appendChild(button);peripheryButtons.set(index,button);
     }
-    const point=P[index],position=`translate(${Math.round(point.x)}px,${Math.round(point.y)}px)`;
-    if(button.position!==position){button.position=position;button.style.transform=position;}
+    positionDependencyPeripheryButton(button,P[index],bounds);
   }
 }
 // Derived, cached, concave capability regions. This is the generic extraction

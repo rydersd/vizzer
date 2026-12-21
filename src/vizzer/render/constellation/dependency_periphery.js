@@ -34,9 +34,9 @@
       const dependent=stack.pop();
       for(const prerequisite of parents[dependent]){
         const node=nodes[prerequisite];
-        if(!node||node.g==='shipped')continue;
+        if(!node)continue;
         if(!visited.has(prerequisite)){visited.add(prerequisite);stack.push(prerequisite);}
-        if(!roots.has(prerequisite)&&!inside(prerequisite)&&!pulledSet.has(prerequisite)){
+        if(node.g!=='shipped'&&!roots.has(prerequisite)&&!inside(prerequisite)&&!pulledSet.has(prerequisite)){
           pulledSet.add(prerequisite);pulled.push(prerequisite);
         }
       }

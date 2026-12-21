@@ -555,6 +555,11 @@ function openCapabilityDependencyPeriphery(capability){
     &&node.c===capability?index:-1).filter(index=>index>=0);
   return openDependencyPeriphery(roots,{capability});
 }
+addEventListener('keydown',event=>{
+  if(event.key!=='Escape'||event.defaultPrevented||!dependencyPeriphery||
+      (typeof dossier!=='undefined'&&dossier.classList.contains('open')))return;
+  event.preventDefault();clearDependencyPeriphery({restoreCamera:true});
+});
 // Centre the map on these stories, in the space the story panel leaves free.
 function frameNodeIndices(indices,{minZoom=1.25,maxZoom=3.4}={}){
   if(!indices.length)return false;

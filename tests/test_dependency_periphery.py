@@ -12,9 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 HELPER = ROOT / "src/vizzer/render/constellation/dependency_periphery.js"
-STATE = ROOT / "src/vizzer/render/constellation/state.js"
-DOSSIER = ROOT / "src/vizzer/render/constellation/dossier.js"
-CANVAS = ROOT / "src/vizzer/render/constellation/canvas.js"
+HARNESS = ROOT / "tests/dependency_periphery_harness.js"
 
 
 def _pull(nodes, edges, groups, roots, group_id):
@@ -38,6 +36,16 @@ process.stdout.write(JSON.stringify(context.collectOpenDependencyPeriphery(reque
     return json.loads(result.stdout)
 
 
+def _run_browser_case(case):
+    node = shutil.which("node")
+    assert node is not None, "Node is required for the frontend dependency harness"
+    result = subprocess.run(
+        [node, str(HARNESS), case, str(ROOT)],
+        text=True, capture_output=True, check=False, timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+
+
 GROUPS = [
     {"id": "capability:focus", "kind": "capability"},
     {"id": "epic:focus", "kind": "epic", "parent": "capability:focus"},
@@ -52,11 +60,12 @@ def test_story_click_pulls_open_prerequisites_from_other_groups():
             {"id": "story:same", "group": "epic:focus", "g": "ready", "st": "ready"},
             {"id": "story:outside", "group": "epic:elsewhere", "g": "active", "st": "building"},
             {"id": "story:ancestor", "group": "epic:elsewhere", "g": "specced", "st": "specced"},
-            {"id": "story:shipped", "group": "epic:elsewhere", "g": "shipped", "st": "shipped"},
+            {"id": "story:shipped-bridge", "group": "epic:elsewhere", "g": "shipped", "st": "shipped"},
+            {"id": "story:through-shipped", "group": "epic:elsewhere", "g": "specced", "st": "specced"},
         ],
-        [[1, 0], [2, 0], [3, 2], [4, 0]], GROUPS, [0], "epic:focus",
+        [[1, 0], [2, 0], [3, 2], [4, 0], [5, 4], [4, 5]], GROUPS, [0], "epic:focus",
     )
-    assert result["pulled"] == [2, 3]
+    assert result["pulled"] == [2, 5, 3]
     assert result["edges"] == [[2, 0], [3, 2]]
 
 
@@ -83,16 +92,13 @@ def test_pulled_prerequisite_states_why_it_is_open():
         [[1, 0], [2, 1]], GROUPS, [0], "epic:focus",
     )
     assert result["why"]["1"] == "building · 1 open owner question · open prerequisite: input"
-    assert "Story waits for / dependency" in CANVAS.read_text(encoding="utf-8")
 
 
 def test_closing_returns_pulled_nodes():
-    source = STATE.read_text(encoding="utf-8")
-    assert "clearDependencyPeriphery" in source
-    assert "clearDependencyPeriphery({restoreCamera:true})" in DOSSIER.read_text(encoding="utf-8")
+    _run_browser_case("escape")
 
 
-def test_shipped_prerequisites_not_pulled_and_filter_hidden_prerequisite_is_still_collected():
+def test_shipped_prerequisites_not_pulled():
     result = _pull(
         [
             {"id": "story:focus", "group": "epic:focus", "g": "ready", "st": "ready"},
@@ -104,7 +110,5 @@ def test_shipped_prerequisites_not_pulled_and_filter_hidden_prerequisite_is_stil
     assert result["pulled"] == [1]
 
 
-def test_escape_returns_pulled_nodes():
-    source = DOSSIER.read_text(encoding="utf-8")
-    assert "event.key==='Escape'" in source
-    assert "clearDependencyPeriphery({restoreCamera:true})" in source
+def test_filter_hidden_prerequisite_label_is_visible_and_clickable():
+    _run_browser_case("label")
