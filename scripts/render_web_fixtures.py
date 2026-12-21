@@ -84,11 +84,21 @@ def main() -> int:
         migrated = render(graph, cfg, root)["vision.html"]
         agent_ops_legacy = render_agent_ops_legacy(graph, cfg, root)["agent-ops.html"]
         agent_ops = render_agent_ops(graph, cfg, root)["agent-ops.html"]
+        ledger.write_text("", encoding="utf-8")
+        agent_ops_empty_legacy = render_agent_ops_legacy(graph, cfg, root)["agent-ops.html"]
+        agent_ops_empty = render_agent_ops(graph, cfg, root)["agent-ops.html"]
+        ledger.write_text("\n", encoding="utf-8")
+        agent_ops_unavailable_legacy = render_agent_ops_legacy(graph, cfg, root)["agent-ops.html"]
+        agent_ops_unavailable = render_agent_ops(graph, cfg, root)["agent-ops.html"]
 
     (legacy_dir / "vision.html").write_text(legacy, encoding="utf-8")
     (output_dir / "vision.html").write_text(migrated, encoding="utf-8")
     (legacy_dir / "agent-ops.html").write_text(agent_ops_legacy, encoding="utf-8")
     (output_dir / "agent-ops.html").write_text(agent_ops, encoding="utf-8")
+    (legacy_dir / "agent-ops-empty.html").write_text(agent_ops_empty_legacy, encoding="utf-8")
+    (output_dir / "agent-ops-empty.html").write_text(agent_ops_empty, encoding="utf-8")
+    (legacy_dir / "agent-ops-unavailable.html").write_text(agent_ops_unavailable_legacy, encoding="utf-8")
+    (output_dir / "agent-ops-unavailable.html").write_text(agent_ops_unavailable, encoding="utf-8")
     return 0
 
 

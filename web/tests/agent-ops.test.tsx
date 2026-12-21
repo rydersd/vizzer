@@ -43,3 +43,12 @@ test("shows_legacy_empty_states_instead_of_blank_sections", () => {
   expect(html).toContain("| — | 0 | 0 | 0 | 0 | 0 | — | — |");
   expect(html).toContain("| — | 0 | — | — | — |");
 });
+
+test("shows_ledger_unavailable_error", () => {
+  const html = renderToStaticMarkup(
+    <AgentOpsView markdown={"# Agent operations telemetry\n\n**Ledger unavailable:** ledger is unreadable\n"} />,
+  );
+
+  expect(html).toContain("Ledger unavailable:");
+  expect(html).toContain("ledger is unreadable");
+});
