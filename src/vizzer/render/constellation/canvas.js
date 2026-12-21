@@ -80,6 +80,13 @@ function trailArrow(a,b,color,alpha){
   ctx.lineTo(b.x-ux*size+uy*size*.62,b.y-uy*size-ux*size*.62);ctx.stroke();
 }
 const nodeBadgeRadius = rr => Math.max(1.5,Math.min(8,rr*.42));
+const indicatorGlyphFits = naturalFontSize => naturalFontSize>=8;
+function drawIndicatorGlyph(glyph,color,x,y,naturalFontSize,font){
+  if(!glyph)return;
+  ctx.fillStyle=color;
+  if(indicatorGlyphFits(naturalFontSize)){ctx.font=font;ctx.fillText(glyph,x,y);return;}
+  ctx.beginPath();ctx.arc(x,y,Math.max(1.5,Math.min(3,naturalFontSize*.35)),0,7);ctx.fill();
+}
 const nodeBadgePoint = (p,rr,radius,side=1,slot=0) => {
   // Keep every badge on the node envelope. Older progress fans around that
   // envelope instead of walking outward far enough to impersonate a peer node.
@@ -624,6 +631,7 @@ function draw(){
   const activeWave=reducedMotion?.5:.5+.5*Math.sin(performance.now()/300);
   const pulse=reducedMotion?.78:.55+.45*activeWave;
   const xWave=reducedMotion?.5:.5+.5*Math.sin(performance.now()/620);
+  const fog=1;
   questionRingFractions=reducedMotion?[.72,.9]:[.62+.12*activeWave,.82+.16*activeWave];
   // A shown chain is the selection's emphasis: every story and edge in it.
   const chain=dependencyFocus?.root===sel?dependencyFocus.indices:null;
@@ -793,8 +801,8 @@ function draw(){
       ctx.strokeStyle=visual.snag?C.buggap:(visual.reviewing?C.owner:(outcomeColor[testReview.outcome]||C.active));ctx.lineWidth=visual.snag?4:(isC?3:1.7);ctx.setLineDash(visual.dash);
       const radius=rr*((isC?2.12:1.82)+(visual.preparing?.16:visual.reviewing?.08:visual.running?.24:0)*visual.wave);
       ctx.beginPath();ctx.arc(p.x,p.y,radius,0,7);ctx.stroke();ctx.setLineDash([]);
-      if(testReview.outcome!=='pending'){ctx.globalAlpha=.96*fog;ctx.fillStyle=outcomeColor[testReview.outcome]||C.owner;ctx.font=`700 ${Math.max(8,rr*.72)}px ui-monospace`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(visual.outcomeBadge,p.x+rr*1.7,p.y-rr*1.7);}
-      if(reducedMotion&&visual.moving){ctx.globalAlpha=.98*fog;ctx.fillStyle=visual.snag?C.buggap:C.owner;ctx.font=`700 ${Math.max(8,rr*.68)}px ui-monospace`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(visual.stateLabel,p.x-rr*1.7,p.y-rr*1.7);}
+      if(testReview.outcome!=='pending'){ctx.globalAlpha=.96*fog;ctx.textAlign='center';ctx.textBaseline='middle';drawIndicatorGlyph(visual.outcomeBadge,outcomeColor[testReview.outcome]||C.owner,p.x+rr*1.7,p.y-rr*1.7,rr*.72,`700 ${Math.max(8,rr*.72)}px ui-monospace`);}
+      if(reducedMotion&&visual.moving){ctx.globalAlpha=.98*fog;ctx.textAlign='center';ctx.textBaseline='middle';drawIndicatorGlyph(visual.stateLabel,visual.snag?C.buggap:C.owner,p.x-rr*1.7,p.y-rr*1.7,rr*.68,`700 ${Math.max(8,rr*.68)}px ui-monospace`);}
     }
     // Unknown assessed size gets a neutral dashed ring. It must not look like
     // XS merely because both are visually compact.
@@ -889,9 +897,14 @@ function draw(){
     const searchDim=searchTerms.length>0&&!searchMatches[i]&&!inDependencyFocus(i);
     const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||focusBackground(i);
     if(!unresolved.length||dim)continue;
-    ctx.globalAlpha=.95;ctx.strokeStyle=C.owner;ctx.lineWidth=1.5;
-    xPath(p.x,p.y,Math.max(4,rr*.72));ctx.stroke();
-    if(unresolved.length>1){ctx.fillStyle=C.owner;ctx.font=`${Math.max(6,rr*.52)}px ui-monospace,monospace`;ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(String(unresolved.length),p.x+rr*.82,p.y);}
+    ctx.globalAlpha=.95;
+    if(indicatorGlyphFits(rr*.72)){
+      ctx.strokeStyle=C.owner;ctx.lineWidth=1.5;xPath(p.x,p.y,Math.max(4,rr*.72));ctx.stroke();
+      if(unresolved.length>1){ctx.fillStyle=C.owner;ctx.font=`${Math.max(6,rr*.52)}px ui-monospace,monospace`;ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(String(unresolved.length),p.x+rr*.82,p.y);}
+    }else{
+      drawIndicatorGlyph('•',C.owner,p.x,p.y,rr*.72,'');
+      if(unresolved.length>1)drawIndicatorGlyph('•',C.owner,p.x+rr*.82,p.y,rr*.72,'');
+    }
   }
   ctx=nodeCtx;ctx.globalAlpha=1;
   drawNodePath();
