@@ -18,6 +18,7 @@ def _run_local_ci(monkeypatch, tmp_path, *, failure: Optional[str] = None,
     completed: list[str] = []
     environments: dict[str, Path] = {}
     calls: list[str] = []
+    commands: dict[str, list[list[str]]] = {}
     active = 0
     maximum_active = 0
     lock = threading.Lock()
@@ -27,9 +28,10 @@ def _run_local_ci(monkeypatch, tmp_path, *, failure: Optional[str] = None,
         def __init__(self, src, logs):
             self.env = {}
 
-        def steps(self, name, commands):
+        def steps(self, name, commands_arg):
             nonlocal active, maximum_active
             calls.append(name)
+            commands[name] = [list(c) for c in commands_arg]
             if not name.startswith("test ("):
                 return True, 1.0
             environments[name] = Path(self.env["UV_PROJECT_ENVIRONMENT"])
@@ -73,7 +75,7 @@ def _run_local_ci(monkeypatch, tmp_path, *, failure: Optional[str] = None,
         argv.append("--serial")
     code = ci_local.main(argv)
     return SimpleNamespace(code=code, started=started, completed=completed,
-                           environments=environments, calls=calls,
+                           environments=environments, calls=calls, commands=commands,
                            maximum_active=maximum_active, posted=posted)
 
 
@@ -103,3 +105,16 @@ def test_serial_runs_only_one_python_job_at_a_time(monkeypatch, tmp_path):
     assert result.code == 0
     assert result.maximum_active == 1
     assert result.started == [f"test ({version})" for version in ci_local.PYTHONS]
+
+
+def test_python_jobs_leave_the_vite_bundle_build_to_the_web_job(monkeypatch, tmp_path):
+    # Vite refuses a second concurrent build of one project ("Found another Vite
+    # build process"), and every Python job shares one worktree. Only the web
+    # job, which runs before the fan-out, may build the bundles.
+    result = _run_local_ci(monkeypatch, tmp_path, barrier=threading.Barrier(5))
+
+    bundle_test = "tests/test_web_bundles.py"
+    assert any(bundle_test in command for command in result.commands["react-views"])
+    for version in ci_local.PYTHONS:
+        (pytest_command,) = result.commands[f"test ({version})"]
+        assert f"--ignore={bundle_test}" in pytest_command
