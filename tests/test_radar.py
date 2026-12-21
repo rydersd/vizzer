@@ -166,6 +166,17 @@ def test_cli_and_opt_in_renderer_escape_proposals(projects):
     assert render_all(Graph(), Config(data=DEFAULTS), root, only={'radar'}) == {}
 
 
+def test_search_finds_a_proposal_by_its_fingerprint(projects):
+    """The card shows the proposal id, so searching for it finds the card, as on the old page."""
+    root, _, engine, _, source = projects
+    (engine / 'canvas.js').write_text(source.replace('line 12', 'repair'))
+    assert main(['radar', 'scan', '--root', str(root)]) == 0
+    p, = radar.report(root)['proposals']
+    cfg = Config(data=deep_merge(DEFAULTS, {'radar': {'enabled': True}}))
+    card, = _page_props(render_all(Graph(), cfg, root, only={'radar'})['radar.html'])['proposals']
+    assert p['id'] in card['searchText']
+
+
 def test_empty_file_patch_creation_and_deletion(tmp_path):
     for before, after in [(None, ''), ('', None)]:
         path = tmp_path / 'empty.py'

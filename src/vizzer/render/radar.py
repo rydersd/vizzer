@@ -150,7 +150,7 @@ def _react_proposal(proposal, outputs):
     }
     # The old page filters card.textContent, including its collapsed details.
     result["searchText"] = " ".join(str(value) for value in (
-        result["title"], result["state"], result["path"], result["summary"], result["origins"],
+        result["id"], result["title"], result["state"], result["path"], result["summary"], result["origins"],
         result["beforeHash"], result["afterHash"], result["patchPreview"], result["review"] or "", result["brief"] or "",
         *[item["project"] + " " + item["state"] for item in observations],
         *[item["path"] + " " + item["sha256"] for item in result["evidence"]],
