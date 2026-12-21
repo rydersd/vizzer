@@ -13,7 +13,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from vizzer.config import Config, DEFAULTS  # noqa: E402
-from vizzer.model import Graph  # noqa: E402
+from vizzer.model import ActiveWork, ActiveWorkMember, Graph, Item  # noqa: E402
+from vizzer.render import render_all  # noqa: E402
 from vizzer.render.vision import render, render_legacy  # noqa: E402
 
 
@@ -67,8 +68,39 @@ def main() -> int:
         legacy = render_legacy(graph, cfg, root)["vision.html"]
         migrated = render(graph, cfg, root)["vision.html"]
 
+        queue_graph = Graph(items=[Item(id="story:queue", title="Queue story")])
+        queue_graph.active_work = [
+            ActiveWork(
+                story_id="story:queue", agent="Queue lead", task="Render queue",
+                state="active", completed=1, total=2,
+                updated_at="2026-12-21T12:10:00Z", stale_at="2026-12-21T14:10:00Z",
+                started_at="2026-12-21T12:00:00Z", vendor="claude", model_tier="opus",
+                tests_run=7, tests_passed=6, progress_done=1, progress_total=2,
+                team_members=[
+                    ActiveWorkMember("Queue lead", "claude", "opus"),
+                    ActiveWorkMember("UI scout", "codex", "sol"),
+                    ActiveWorkMember("Bench", "local", "Qwen 3", True),
+                ],
+            ),
+            ActiveWork(
+                story_id="story:queue", agent="Waiting agent", task="Wait",
+                state="queued", completed=0, total=0,
+                updated_at="2026-12-21T12:10:00Z", stale_at="2026-12-21T14:10:00Z",
+            ),
+            ActiveWork(
+                story_id="story:queue", agent="Solo", task="Review queue",
+                state="active", completed=0, total=1,
+                updated_at="2026-12-21T12:10:00Z", stale_at="2026-12-21T14:10:00Z",
+                started_at="2026-12-21T12:00:00Z", vendor="codex", model_tier="luna",
+            ),
+        ]
+        constellation = render_all(queue_graph, cfg, root, only={"constellation"})[
+            "constellation.html"
+        ]
+
     (legacy_dir / "vision.html").write_text(legacy, encoding="utf-8")
     (output_dir / "vision.html").write_text(migrated, encoding="utf-8")
+    (output_dir / "constellation.html").write_text(constellation, encoding="utf-8")
     return 0
 
 

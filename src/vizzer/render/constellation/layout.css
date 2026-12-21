@@ -164,6 +164,17 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
   transform:translateX(105%);transition:none}
 #dossier.open{transform:none}
 html.dossier-open #viewpanel{right:var(--dossier-width)}
+#workqueue{position:fixed;z-index:5;top:calc(var(--rail-top) + 8px);right:12px;width:min(300px,calc(100vw - var(--rail-width) - 28px));max-height:calc(100dvh - var(--rail-top) - 20px);overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);box-shadow:0 10px 28px color-mix(in srgb,var(--bg) 45%,transparent);font:11px/1.3 var(--font-mono)}
+#workqueue[hidden]{display:none}
+#workqueue header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);color:var(--mut);letter-spacing:.08em;text-transform:uppercase}
+#workqueue header small{padding:0 8px;border:1px solid var(--line);border-radius:10px;color:var(--ink)}
+.workqueue-row{display:grid;gap:5px;padding:9px 10px;border-bottom:1px solid color-mix(in srgb,var(--line) 65%,transparent)}
+.workqueue-row:last-child{border-bottom:0}.workqueue-row.queued{border-left:3px solid var(--ready);padding-left:7px}
+.workqueue-row>button{min-width:0;padding:3px 8px;border:0;border-radius:4px;background:transparent;color:var(--ink);font:600 11px/1.3 var(--font-mono);text-align:left;cursor:pointer;overflow-wrap:anywhere}.workqueue-row>button:hover,.workqueue-row>button:focus-visible{background:var(--bg2)}
+.workqueue-agent{display:grid;gap:1px;padding:0 8px}.workqueue-agent small,.workqueue-team li small{color:var(--mut)}
+.workqueue-team{padding:0 8px}.workqueue-team summary{padding:3px 8px;cursor:pointer}.workqueue-team ul{display:grid;gap:3px;margin:4px 0 0;padding:0;list-style:none}.workqueue-team li{display:grid;gap:1px;padding:2px 8px}
+.workqueue-metrics{display:flex;flex-wrap:wrap;gap:3px 8px;padding:0 8px;color:var(--mut);font-variant-numeric:tabular-nums}.workqueue-metrics time{color:var(--active)}
+html.dossier-open #workqueue{right:var(--dossier-width);border-radius:8px 0 0 8px;width:min(300px,calc(100vw - var(--rail-width) - var(--dossier-width) - 12px))}
 @media (prefers-reduced-motion:reduce){.chip{scroll-behavior:auto}}
 #dossierresize{position:absolute;z-index:8;left:0;top:0;bottom:0;width:10px;margin:0;padding:0;border:0;border-radius:0;background:transparent;cursor:ew-resize;touch-action:none}
 #dossierresize::after{content:'';position:absolute;left:2px;top:50%;width:3px;height:44px;border-radius:2px;background:var(--line);transform:translateY(-50%)}

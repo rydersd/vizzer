@@ -47,6 +47,7 @@ FRONTEND_RESOURCES = (
     ("__VIZZER_QUESTIONS_JS__", "questions.js"),
     ("__VIZZER_PLANNING_JS__", "planning.js"),
     ("__VIZZER_DOSSIER_JS__", "dossier.js"),
+    ("__VIZZER_WORK_QUEUE_JS__", "work_queue.js"),
     ("__VIZZER_WORK_NAVIGATION_JS__", "work_navigation.js"),
     ("__VIZZER_QUESTION_NAVIGATION_JS__", "question_navigation.js"),
     ("__VIZZER_RUNNERS_JS__", "runners.js"),
@@ -799,7 +800,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
         if node_index is None:
             continue
         work_index = len(work)
-        work.append({
+        queue_entry = {
             "n": node_index,
             "agent": entry.agent,
             "task": entry.task,
@@ -811,7 +812,27 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
             "staleAt": entry.stale_at,
             "checkpoint": entry.checkpoint or "",
             "blockedBy": entry.blocked_by,
-        })
+        }
+        if entry.team_members:
+            queue_entry["team"] = [{
+                "name": member.name,
+                "vendor": member.vendor or "",
+                "tier": member.model_tier or "",
+                "local": member.local,
+            } for member in entry.team_members]
+        if entry.vendor:
+            queue_entry["vendor"] = entry.vendor
+        if entry.model_tier:
+            queue_entry["tier"] = entry.model_tier
+        if entry.local:
+            queue_entry["local"] = True
+        if entry.tests_run is not None:
+            queue_entry["testsRun"] = entry.tests_run
+            queue_entry["testsPassed"] = entry.tests_passed
+        if entry.progress_done is not None:
+            queue_entry["progressDone"] = entry.progress_done
+            queue_entry["progressTotal"] = entry.progress_total
+        work.append(queue_entry)
         nodes[node_index].setdefault("aw", []).append(work_index)
         # codex-sequence-2026-08-08: activity is searchable without becoming
         # lifecycle or priority truth. Keep every human-facing text field.

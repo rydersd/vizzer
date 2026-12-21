@@ -46,6 +46,16 @@ class Relation:
 
 
 # codex-sequence-2026-08-08: live work is an overlay, never lifecycle truth.
+@dataclass(frozen=True)
+class ActiveWorkMember:
+    """One named agent in a live-work team, with its display identity."""
+
+    name: str
+    vendor: str | None = None
+    model_tier: str | None = None
+    local: bool = False
+
+
 @dataclass
 class ActiveWork:
     story_id: str
@@ -63,6 +73,16 @@ class ActiveWork:
     # related_story_ids is only navigation and may not satisfy a blocker gate.
     blocked_by: list[str] = field(default_factory=list)
     blocked_since: str | None = None
+    # Queue metadata is optional telemetry. Missing values must not hide a
+    # valid activity record authored by an older agent.
+    team_members: list[ActiveWorkMember] = field(default_factory=list)
+    vendor: str | None = None
+    model_tier: str | None = None
+    local: bool = False
+    tests_run: int | None = None
+    tests_passed: int | None = None
+    progress_done: int | None = None
+    progress_total: int | None = None
 
 
 @dataclass

@@ -16,13 +16,18 @@ from pathlib import Path
 
 from .config import Config
 from .model import (
-    NOT_PROVIDED, ActiveWork, Graph, OwnerDecision,
+    NOT_PROVIDED, ActiveWork, ActiveWorkMember, Graph, OwnerDecision,
     owner_question_fingerprint, owner_question_from_dict,
 )
 from .story_aliases import load_story_aliases
 
 
-_STATES = {"active", "blocked", "paused", "complete"}
+_STATES = {"active", "blocked", "paused", "complete", "queued"}
+_VENDOR_TIERS = {
+    "claude": {"fable", "opus", "sonnet", "haiku"},
+    "codex": {"sol", "terra", "luna"},
+    "local": None,
+}
 GRANDFATHER_RELPATH = "vizzer/blocked-gate-grandfathered.json"
 
 
@@ -214,6 +219,73 @@ def _utc_timestamp(value: object) -> tuple[str | None, datetime | None]:
     return canonical, parsed
 
 
+def _queue_identity(raw: object, label: str, warnings: list[str]) -> tuple[
+    str | None, str | None, bool
+]:
+    """Read optional provider metadata without discarding valid activity."""
+    if not isinstance(raw, dict):
+        warnings.append(f"{label} provider metadata must be an object (metadata omitted)")
+        return None, None, False
+    vendor = raw.get("vendor")
+    tier = raw.get("modelTier")
+    local = raw.get("local", False)
+    if vendor is not None and (not isinstance(vendor, str) or vendor not in _VENDOR_TIERS):
+        warnings.append(f"{label} vendor must be claude, codex, or local (metadata omitted)")
+        return None, None, False
+    if not isinstance(local, bool):
+        warnings.append(f"{label} local must be a boolean (metadata omitted)")
+        return None, None, False
+    if tier is not None and (not isinstance(tier, str) or not tier.strip()):
+        warnings.append(f"{label} modelTier must be a non-empty string (metadata omitted)")
+        return None, None, False
+    if tier is not None and vendor in {"claude", "codex"} and tier.lower() not in _VENDOR_TIERS[vendor]:
+        warnings.append(f"{label} modelTier is not valid for {vendor} (metadata omitted)")
+        return None, None, False
+    if local and vendor not in {None, "local"}:
+        warnings.append(f"{label} local requires vendor local (metadata omitted)")
+        return None, None, False
+    return vendor, tier.strip() if isinstance(tier, str) else None, vendor == "local" or local
+
+
+def _queue_team(raw: object, label: str, warnings: list[str]) -> list[ActiveWorkMember]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        warnings.append(f"{label} teamMembers must be an array (metadata omitted)")
+        return []
+    members: list[ActiveWorkMember] = []
+    for member_index, member in enumerate(raw, 1):
+        member_label = f"{label} team member #{member_index}"
+        if not isinstance(member, dict) or not isinstance(member.get("name"), str) \
+                or not member["name"].strip():
+            warnings.append(f"{member_label} needs a non-empty name (member omitted)")
+            continue
+        vendor, tier, local = _queue_identity(member, member_label, warnings)
+        members.append(ActiveWorkMember(
+            name=member["name"].strip(), vendor=vendor, model_tier=tier, local=local,
+        ))
+    return members
+
+
+def _queue_counts(raw: object, label: str, warnings: list[str], *, done_key: str,
+                  total_key: str) -> tuple[int | None, int | None]:
+    """Return optional done/total counts; malformed metadata only warns."""
+    if raw is None:
+        return None, None
+    if not isinstance(raw, dict):
+        warnings.append(f"{label} must be an object (metadata omitted)")
+        return None, None
+    done, total = raw.get(done_key), raw.get(total_key)
+    if (isinstance(done, bool) or not isinstance(done, int)
+            or isinstance(total, bool) or not isinstance(total, int)
+            or done < 0 or total < 0 or done > total):
+        warnings.append(
+            f"{label} requires integers 0 <= {done_key} <= {total_key} (metadata omitted)"
+        )
+        return None, None
+    return done, total
+
+
 def _safe_feed_path(root: Path, configured: object) -> tuple[Path | None, str | None]:
     if not isinstance(configured, str) or not configured.strip():
         return None, None
@@ -316,6 +388,21 @@ def load_active_work(graph: Graph, cfg: Config, root: Path) -> list[str]:
                 )
                 continue
 
+        vendor, model_tier, local = _queue_identity({
+            "vendor": raw.get("vendor"),
+            "modelTier": raw.get("modelTier"),
+            "local": raw.get("local", False),
+        }, label, warnings)
+        team_members = _queue_team(raw.get("teamMembers"), label, warnings)
+        tests_passed, tests_run = _queue_counts(
+            raw.get("tests"), f"{label} tests", warnings,
+            done_key="passed", total_key="run",
+        )
+        progress_done, progress_total = _queue_counts(
+            raw.get("progress"), f"{label} progress", warnings,
+            done_key="done", total_key="total",
+        )
+
         checkpoints = raw.get("checkpoints")
         if not isinstance(checkpoints, dict):
             warnings.append(f"{label} checkpoints must be an object (record dropped)")
@@ -412,6 +499,14 @@ def load_active_work(graph: Graph, cfg: Config, root: Path) -> list[str]:
             related_story_ids=sorted(kept_related),
             blocked_by=sorted(kept_blocked_by),
             blocked_since=blocked_since,
+            team_members=team_members,
+            vendor=vendor,
+            model_tier=model_tier,
+            local=local,
+            tests_run=tests_run,
+            tests_passed=tests_passed,
+            progress_done=progress_done,
+            progress_total=progress_total,
         ))
 
     graph.active_work = sorted(
