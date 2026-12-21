@@ -20,7 +20,7 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
 #viewmenu summary::-webkit-details-marker{display:none}
 #viewmenu summary::after{content:' ▾';color:var(--mut)}
 #viewmenu[open] summary{border-color:var(--accent)}
-#viewmenu>div{position:absolute;top:calc(100% + 5px);right:0;max-height:calc(100dvh - 60px);overflow-y:auto;display:grid;min-width:150px;padding:5px;border:1px solid var(--line);border-radius:8px;background:var(--panel);backdrop-filter:blur(10px);box-shadow:0 10px 28px #0006}
+#viewmenu>div{position:absolute;top:calc(100% + 5px);right:0;max-height:calc(100dvh - 60px);overflow-y:auto;display:grid;min-width:150px;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);backdrop-filter:blur(10px);box-shadow:0 10px 28px #0006}
 #viewmenu a{padding:6px 8px;border-radius:5px;color:var(--mut);text-decoration:none;white-space:nowrap}
 #viewmenu a:hover,#viewmenu a:focus-visible{color:var(--ink);background:var(--bg2);outline:none}
 #viewmenu a[aria-current="page"]{color:var(--accent);font-weight:700}
@@ -29,7 +29,7 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
 #exportmenu summary::-webkit-details-marker{display:none}
 #exportmenu summary::after{content:' ▾';color:var(--mut)}
 #exportmenu[open] summary{color:var(--ink);border-color:var(--mut)}
-#exportmenu>div{position:absolute;top:calc(100% + 5px);left:0;display:grid;min-width:190px;padding:5px;border:1px solid var(--line);border-radius:8px;background:var(--panel);backdrop-filter:blur(10px);box-shadow:0 10px 28px #0006}
+#exportmenu>div{position:absolute;top:calc(100% + 5px);left:0;display:grid;min-width:190px;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);backdrop-filter:blur(10px);box-shadow:0 10px 28px #0006}
 #exportmenu a{padding:6px 8px;border-radius:5px;color:var(--mut);text-decoration:none;white-space:nowrap}
 #exportmenu a:hover,#exportmenu a:focus-visible{color:var(--ink);background:var(--bg2);outline:none}
 #meter{grid-column:1 / -1;grid-row:2;display:flex;align-items:center;justify-self:stretch;gap:8px;min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:thin}
@@ -40,9 +40,9 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
    meter row. */
 /* Own row under the chips at every width, wrapping rather than scrolling, so
    no indicator is ever off-screen; narrow widths: the max-width:760px block. */
-#runners{grid-column:1 / -1;grid-row:4;justify-self:end;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;max-width:100%;min-width:0;padding:2px}
+#runners{grid-column:1 / -1;grid-row:4;justify-self:end;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;max-width:100%;min-width:0;padding:2px 8px}
 #runners[hidden]{display:none}
-#runners .runner{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--mut);font:11px/1 ui-monospace,"SF Mono",Menlo,monospace;white-space:nowrap;cursor:default}
+#runners .runner{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--mut);font:11px/1 ui-monospace,"SF Mono",Menlo,monospace;white-space:nowrap;cursor:default}
 #runners .runnerdot{width:7px;height:7px;border-radius:50%;border:1.5px solid var(--ready);box-sizing:border-box;flex:none}
 #runners .runnerlane{max-width:230px;overflow:hidden;text-overflow:ellipsis}
 #runners .runner.busy{color:var(--ink)}
@@ -62,10 +62,10 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
 #meterbar i{display:block;height:100%;background:var(--progress-fill)}
 #meterlab{white-space:nowrap;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
 #meterlab .defectcount{color:var(--buggap)}
-#meterlab .questioncount{border:1px solid var(--owner-override);border-radius:5px;background:var(--bg2);color:var(--owner-override);font:800 10px/1.2 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.06em;text-transform:uppercase;padding:3px 6px;cursor:pointer;box-shadow:0 0 0 1px color-mix(in srgb,var(--owner-override) 24%,transparent)}
+#meterlab .questioncount{border:1px solid var(--owner-override);border-radius:5px;background:var(--bg2);color:var(--owner-override);font:800 10px/1.2 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;cursor:pointer;box-shadow:0 0 0 1px color-mix(in srgb,var(--owner-override) 24%,transparent)}
 #meterlab .questioncount::before{content:'\00d7';display:inline-block;margin-right:5px;font-size:13px;line-height:.7;vertical-align:-1px}
 #meterlab .questioncount.on{color:var(--bg);background:var(--owner-override);text-shadow:none}
-#meterlab .questioncount:disabled{opacity:.45;cursor:default}
+#meterlab .questioncount:disabled{color:var(--mut);border-color:var(--line);box-shadow:none;cursor:default}
 #meterlab .questioncount:focus-visible{outline:2px solid var(--owner-override);outline-offset:3px;border-radius:2px}
 #chips{grid-column:1 / -1;grid-row:3;display:flex;gap:6px;flex-wrap:wrap;min-width:0;max-height:25vh;overflow:auto;margin-left:0;padding-bottom:2px;scrollbar-width:thin}
 .chip{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;letter-spacing:.05em;padding:3px 10px;border-radius:20px;
@@ -106,7 +106,7 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
 .symbol.fill{fill:currentColor;stroke:none}
 .symbol-defs{position:absolute;width:0;height:0;overflow:hidden}
 #searchcount{grid-column:1 / -1;grid-row:2;color:var(--mut);font:9px/1 ui-monospace,"SF Mono",Menlo,monospace;
-  font-variant-numeric:tabular-nums;padding-left:2px}
+  font-variant-numeric:tabular-nums;padding-left:8px}
 #rail{position:fixed;left:0;top:var(--rail-top);bottom:0;width:var(--rail-width);padding:8px 12px 20px;overflow-y:auto;z-index:4;
   background:linear-gradient(to right,var(--bg) 55%,transparent)}
 #railcollapsed{position:fixed;z-index:4;left:0;top:var(--rail-top);bottom:0;width:var(--rail-collapsed-width);padding:8px;background:linear-gradient(to right,var(--bg),var(--bg2));border-right:1px solid var(--line)}
@@ -141,15 +141,15 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
 .railcapability>summary::before{content:'';position:absolute;left:12px;top:calc(7px + var(--sidebar-type-size)*.625 - 8px);width:16px;height:16px;background:var(--ink);mask:var(--accordion-chevron) center / 12px 12px no-repeat;transform-origin:50% 50%;transition:transform .16s ease}
 .railcapability[open]>summary::before{transform:rotate(90deg)}
 .railcapability>summary .caphead,.railcapability>summary .capbar{margin-left:38px}
-.railcapabilitybody{display:grid;gap:1px;padding:0 5px 6px 6px;border-top:1px solid color-mix(in srgb,var(--line) 62%,transparent)}
-.railcapabilitybody .cap{padding:7px 6px}
+.railcapabilitybody{display:grid;gap:1px;padding:0 8px 6px 8px;border-top:1px solid color-mix(in srgb,var(--line) 62%,transparent)}
+.railcapabilitybody .cap{padding:7px 8px}
 .railcapabilitybody .cap:first-child{margin-top:4px}
 .railgroup{min-width:0;margin:2px 0;border-left:1px solid var(--line)}
-.railgroup>summary{list-style:none;cursor:pointer;padding:3px 2px}
+.railgroup>summary{list-style:none;cursor:pointer;padding:3px 8px}
 .railgroup>summary::-webkit-details-marker{display:none}
-.railgroupbody{display:grid;gap:1px;padding:1px 0 3px 5px}
-.railgroup .cap{padding:5px 4px}
-.railstory{display:block;width:100%;min-width:0;padding:5px 5px 5px 10px;border:0;border-radius:6px;background:transparent;color:var(--ink);text-align:left;font:inherit;line-height:1.25;overflow-wrap:anywhere;cursor:pointer}
+.railgroupbody{display:grid;gap:1px;padding:1px 0 3px 8px}
+.railgroup .cap{padding:5px 8px}
+.railstory{display:block;width:100%;min-width:0;padding:5px 8px 5px 10px;border:0;border-radius:6px;background:transparent;color:var(--ink);text-align:left;font:inherit;line-height:1.25;overflow-wrap:anywhere;cursor:pointer}
 .railstory:hover,.railstory:focus-visible{background:var(--bg2)}
 /* The selected story's location in the rail. */
 .railcapability.context>summary,.railgroup>summary.context,.cap.context{box-shadow:inset 3px 0 0 var(--accent)}
@@ -159,9 +159,9 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
 .dossiercrumbs .crumb:hover,.dossiercrumbs .crumb:focus-visible{color:var(--ink)}
 .dossiercrumbs small{flex-basis:100%;font-size:10px}
 .railgroup .caphead{font-size:calc(var(--sidebar-type-size) - 1px)}
-.railhead{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mut);margin:2px 4px 8px}
+.railhead{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mut);margin:2px 4px 8px;padding:0 8px}
 .railseg{width:100%;margin-bottom:8px}
-.railseg button{flex:1;padding-left:6px;padding-right:6px}
+.railseg button{flex:1;padding-left:8px;padding-right:8px}
 @media (prefers-reduced-motion:reduce){.railcapability>summary::before{transition:none}}
 :root{--dossier-width:clamp(360px,36vw,560px)}
 #dossier{position:fixed;right:0;top:110px;bottom:0;width:var(--dossier-width);min-width:320px;max-width:calc(100vw - var(--rail-width) - 24px);display:flex;flex-direction:column;overflow:hidden;overflow:clip;z-index:6;
@@ -199,8 +199,8 @@ html.dossier-open #viewpanel{right:var(--dossier-width)}
   border:1px solid var(--accent);border-radius:6px;padding:6px 12px;text-decoration:none;margin:0 8px 16px 0;background:transparent;cursor:pointer}
 #dossier .story:hover{background:var(--accent);color:var(--bg)}
 #dossier .story:disabled{opacity:.6;cursor:progress}
-.deeplink{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;align-items:end;margin:0 0 14px}.deeplink label{display:grid;gap:4px;color:var(--mut);font:10px/1.2 ui-monospace,"SF Mono",Menlo,monospace;text-transform:uppercase;letter-spacing:.08em}.deeplink input{min-width:0;width:100%;height:28px;padding:4px 7px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:10px/1.2 ui-monospace,"SF Mono",Menlo,monospace;text-transform:none;letter-spacing:0}.deeplink button{height:28px;padding:0 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg2);color:var(--ink);cursor:pointer;font:10px/1 ui-monospace,"SF Mono",Menlo,monospace}
-.workcard{border-left:2px solid var(--active);padding:4px 0 4px 9px;margin:8px 0;font-size:inherit}
+.deeplink{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;align-items:end;margin:0 0 14px}.deeplink label{display:grid;gap:4px;color:var(--mut);font:10px/1.2 ui-monospace,"SF Mono",Menlo,monospace;text-transform:uppercase;letter-spacing:.08em}.deeplink input{min-width:0;width:100%;height:28px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:10px/1.2 ui-monospace,"SF Mono",Menlo,monospace;text-transform:none;letter-spacing:0}.deeplink button{height:28px;padding:0 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg2);color:var(--ink);cursor:pointer;font:10px/1 ui-monospace,"SF Mono",Menlo,monospace}
+.workcard{border-left:2px solid var(--active);padding:4px 8px 4px 9px;margin:8px 0;font-size:inherit}
 .workcard.blocked{border-color:var(--buggap)}
 .workcard.stale{border-color:var(--mut);color:var(--mut)}
 .workcard b,.workcard small{display:block}.workcard small{color:var(--mut)}
@@ -208,12 +208,15 @@ html.dossier-open #viewpanel{right:var(--dossier-width)}
 /* Keep segmented controls intact when the self-hosted app runs in a narrow panel. */
 #chips>*{flex-shrink:0}
 
-#themechoice{box-sizing:border-box;height:var(--toolbar-control-height);background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--ink);font:11px/1.2 var(--font-mono);padding:0 6px;cursor:pointer}
+#themechoice{box-sizing:border-box;height:var(--toolbar-control-height);background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--ink);font:11px/1.2 var(--font-mono);padding:0 8px;cursor:pointer}
 #themechoice option{background:var(--panel);color:var(--ink)}
-:root[data-theme="slate"] #top,
-:root[data-theme="slate"] :is(#dossierhead,.viewhead,.railhead,#background-panel>header,#historydock>header){background:var(--bar);color:var(--bar-ink);font-weight:700}
-:root[data-theme="slate"] #top :is(#title,#title b,#title small){color:var(--bar-ink);font-weight:700}
-:root[data-theme="slate"] :is(#top,#dossierhead,.viewhead,.railhead,#background-panel>header,#historydock>header){--ink:var(--bar-ink);--mut:#3d3a2a;--faint:#3d3a2a;--line:#3d3a2a;--buggap:#8a0015;--panel:#fff1a6;--bg2:#e0b800;--accent:var(--bar-ink)}
+/* Slate: yellow is the accent (owner 2026-12-21), a rule under the header and an edge on section heads, never a fill. */
+:root[data-theme="slate"] #top{box-shadow:inset 0 -3px 0 var(--accent)}
+:root[data-theme="slate"] #top :is(#title,#title b){color:var(--accent)}
+:root[data-theme="slate"] :is(#dossierhead,.viewhead,.railhead,#background-panel>header,#historydock>header){box-shadow:inset 3px 0 0 var(--accent)}
+:root[data-theme="slate"] :is(.viewhead,.railhead,#background-panel>header,#historydock>header){padding-left:12px}
+:root[data-theme="slate"] #dossier .story:hover,:root[data-theme="slate"] .questionstorybtn:hover:not(:disabled){background:var(--bg2);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+:root[data-theme="slate"] .storycommentadd{background:var(--panel);color:var(--accent)}
 :where(button,a,input,select,summary):focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 input::placeholder{color:var(--mut);opacity:1}
 @media(max-width:760px){#top{grid-template-columns:minmax(0,1fr) repeat(2,max-content);grid-template-rows:32px 28px 28px auto;column-gap:6px}#title{grid-row:1;grid-column:1;letter-spacing:0}#viewmenu{grid-row:1;grid-column:2}#exportmenu{grid-row:1;grid-column:3}#sidebartype{grid-row:3;grid-column:1;justify-self:start}#themechoice{grid-row:3;grid-column:2 / -1;justify-self:end}#chips{grid-row:4;flex-wrap:nowrap;max-height:36px}#runners{grid-row:5;justify-self:start;justify-content:flex-start}}

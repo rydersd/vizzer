@@ -30,6 +30,6 @@
 mark.storycommentmark{background:color-mix(in srgb,var(--accent) 35%,transparent);color:inherit;border-radius:2px}
 .storycommentform{position:fixed;z-index:1003;width:320px;padding:12px;border:1px solid var(--accent);border-radius:8px;background:var(--panel);box-shadow:0 8px 28px rgba(0,0,0,.45)}
 .storycommentform blockquote{margin:0 0 8px;padding-left:8px;border-left:3px solid var(--accent);color:var(--mut);font:11px/1.4 var(--sans);overflow-wrap:anywhere}
-.storycommentform textarea{width:100%;box-sizing:border-box;min-height:84px;font:12px/1.5 var(--sans);color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px;resize:vertical}
+.storycommentform textarea{width:100%;box-sizing:border-box;min-height:84px;font:12px/1.5 var(--sans);color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;resize:vertical}
 .storycommentactions{display:flex;gap:8px;margin-top:8px}
 @media(max-width:820px){.storyreaderlayout{flex-direction:column}.storycomments{width:auto;border-left:0;border-top:1px solid var(--line);max-height:40%}}

@@ -74,7 +74,7 @@ def test_nested_platform_capability_epic_and_legacy_capability_share_generic_con
     # UI must render them as text rather than deriving display labels from IDs.
     assert nodes["story:deep-unique"]["t"] == "Deep story: [A&B]"
     assert "grid-template-columns:minmax(0,1fr)" in html
-    assert ".railgroupbody{display:grid;gap:1px;padding:1px 0 3px 5px}" in html
+    assert ".railgroupbody{display:grid;gap:1px;padding:1px 0 3px 8px}" in html
     assert ".capcount{min-width:0" in html and "overflow-wrap:anywhere" in html
     assert "vizzer.rail.expanded." in html and "sessionStorage.setItem" in html
     assert "catch(_){}" in html

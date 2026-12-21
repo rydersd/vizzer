@@ -130,38 +130,6 @@
       "raisedAt": "2026-12-21T16:00:00Z"
     },
     {
-      "id": "question:last-two-items",
-      "storyId": "story:map-node-menu",
-      "owner": "Ryder",
-      "prompt": "You wrote 'The last two items are global features.' Which two items did you mean?",
-      "options": [
-        {
-          "id": "header-counts",
-          "label": "The last two counts in the header (tests and completion)",
-          "tradeoff": "They describe the whole project, so they stay put and never change with what is selected."
-        },
-        {
-          "id": "story-bullets",
-          "label": "The last two bullets of the dependency Story",
-          "tradeoff": "Escape/close returning nodes and the 60 ms budget are app-wide rules; I drop them from that Story and point to the app-wide rule."
-        },
-        {
-          "id": "other",
-          "label": "Something else (tell me)",
-          "tradeoff": "I change nothing until I know."
-        }
-      ],
-      "recommendation": {
-        "optionId": "other",
-        "rationale": "I can't tell from the note alone. Default if no answer: no change."
-      },
-      "falsifier": "",
-      "evidence": [
-        "product-spec/stories/open-dependency-periphery.md:30"
-      ],
-      "raisedAt": "2026-12-21T16:00:00Z"
-    },
-    {
       "id": "question:map-icons-zoom",
       "storyId": "story:map-node-menu",
       "owner": "Ryder",
