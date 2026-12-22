@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import feedback_page_props
 from vizzer.cli import main
 from vizzer.config import Config, ConfigError
 from vizzer.feedback import (
@@ -294,7 +295,10 @@ def test_served_feedback_page_has_paste_box(tmp_path, make_repo):
     assert main(["refresh", "--root", str(repo)]) == 0
     graph = Graph.from_dict(json.loads((repo / "vizzer" / "vizzer-graph.json").read_text()))
     html = render_all(graph, Config.load(repo), repo, only={"feedback"})["feedback.html"]
-    assert 'id="feedback-paste"' in html and "<textarea" in html
+    # The React feedback view always shows the paste box (web/tests/feedback.test.tsx
+    # checks it on screen); here the served page must be that view, built from its data.
+    assert 'data-vizzer-view="feedback"' in html and 'id="vizzer-root"' in html
+    feedback_page_props(html)
     assert "/api/feedback" in html and "X-Vizzer-CSRF" in html
 
     server, thread, host = _serve(repo)

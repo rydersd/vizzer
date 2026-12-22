@@ -52,12 +52,18 @@ test("renders_sections_empty_lists_and_feedback_capture_controls", () => {
   expect(html).toContain('name="source"');
   expect(html).toContain('name="text"');
   expect(html).toContain('name="summary"');
+  expect(html).toMatch(/<textarea[^>]*name="text"/);
   expect(html).toContain("1 untriaged");
   for (const heading of ["Awaiting ruling", "Parked", "Accepted", "Declined", "Drafted items"]) {
     expect(html).toContain(heading);
   }
   expect(html).toContain("Proposed");
   expect(html).toContain("pillar:pen-feel");
+  expect(html).toMatch(/Awaiting ruling<\/h2><ul><li><code>notes:two<\/code>/);
+  expect(html).toMatch(/Parked<\/h2><ul><li><code>notes:three<\/code>/);
+  for (const claim of ["working", "triaging now", "in progress", "drafting now", "running"]) {
+    expect(html.toLowerCase()).not.toContain(claim);
+  }
   expect(renderToStaticMarkup(<FeedbackView {...props} untriaged={[]} drafts={[]}
     rulings={{ "Awaiting ruling": [], Parked: [], Accepted: [], Declined: [] }} />))
     .toContain("0 untriaged");
