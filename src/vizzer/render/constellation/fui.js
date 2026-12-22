@@ -38,17 +38,17 @@ function positionNodeTip(tip,x,y,changed){
 
 // One short glitch at a time. No frame loop or timers in other themes,
 // background tabs, reduced motion, or forced-colour mode.
-function startCyperGlitches(){
+function startCyberGlitches(){
   const root=document.documentElement;
   const motion=mediaQuery('(prefers-reduced-motion: reduce)');
   const forced=mediaQuery('(forced-colors: active)');
   let timer=0,target=null,clone=null;
-  const allowed=()=>root.getAttribute('data-theme')==='cyper'&&!document.hidden&&!motion.matches&&!forced.matches;
+  const allowed=()=>root.getAttribute('data-theme')==='cyber'&&!document.hidden&&!motion.matches&&!forced.matches;
   const reading=()=>Boolean(document.getSelection?.()?.toString())||document.activeElement?.isContentEditable||
     ['INPUT','TEXTAREA'].includes(document.activeElement?.tagName);
   function reset(){
     clearTimeout(timer);
-    if(target)target.classList.remove('cyper-glitching');
+    if(target)target.classList.remove('cyber-glitching');
     clone?.remove();target=null;clone=null;
   }
   function schedule(){
@@ -71,8 +71,8 @@ function startCyperGlitches(){
     const corrupt=letters.slice(start,start+5);
     const glyphs='0X1#%/+=?';
     clone=document.createElement('span');
-    clone.className='cyper-glyphs';clone.setAttribute('aria-hidden','true');
-    target.classList.add('cyper-glitching');target.appendChild(clone);
+    clone.className='cyber-glyphs';clone.setAttribute('aria-hidden','true');
+    target.classList.add('cyber-glitching');target.appendChild(clone);
     let step=0;
     function retype(){
       if(!allowed()||reading()||!target.isConnected||step>corrupt.length){schedule();return;}
@@ -93,6 +93,46 @@ function startCyperGlitches(){
     else query.addListener?.(schedule);
   }
   schedule();
+}
+
+// Where node discs overlap on screen, strongest first. Strength runs from 0 at
+// first touch to 1 when one disc covers the other, so a glare grows and fades
+// with the motion of the map. Crowded nodes share their light instead of adding
+// up to a white patch.
+function overlapGlares(indices,points,radius,limit=160){
+  const discs=[],cells=new Map();let reach=0;
+  // Nearest first: the painter's order runs back to front.
+  for(const i of [...indices].reverse()){
+    const disc={x:points[i].x,y:points[i].y,r:radius(i),load:0};
+    if(!Number.isFinite(disc.x+disc.y))continue;
+    discs.push(disc);reach=Math.max(reach,disc.r*2);
+  }
+  const found=[];
+  for(const b of discs){
+    const cx=Math.floor(b.x/reach),cy=Math.floor(b.y/reach);
+    for(let gx=cx-1;gx<=cx+1;gx++)for(let gy=cy-1;gy<=cy+1;gy++){
+      for(const a of cells.get(gx+','+gy)||[]){
+        const dx=b.x-a.x,dy=b.y-a.y,distance=Math.hypot(dx,dy);
+        if(distance>=a.r+b.r)continue;
+        const small=Math.min(a.r,b.r),strength=Math.min(1,(a.r+b.r-distance)/(2*small));
+        // Midpoint of the shared span along the line between the centres.
+        const along=(Math.max(-a.r,distance-b.r)+Math.min(a.r,distance+b.r))/2;
+        const t=distance?along/distance:0;
+        a.load+=strength;b.load+=strength;
+        found.push({a,b,x:a.x+dx*t,y:a.y+dy*t,strength,size:small*2});
+      }
+    }
+    const key=cx+','+cy;
+    const cell=cells.get(key);
+    // A packed cell is already saturated. Bounding it keeps a zoomed-out map
+    // from comparing every pair of nodes on every frame.
+    if(!cell)cells.set(key,[b]);else if(cell.length<12)cell.push(b);
+  }
+  for(const glare of found){
+    const share=1/(1+.7*(glare.a.load+glare.b.load-2*glare.strength));
+    glare.alpha=Math.sqrt(glare.strength)*share;glare.strength*=share;
+  }
+  return found.sort((p,q)=>q.strength-p.strength).slice(0,limit);
 }
 
 // Explore hard edges only when the dossier opens. Remember one shortest

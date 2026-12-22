@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).parents[1] / 'src/vizzer/render/constellation'
 
 
-THEMES = ('cyper', 'rez', 'orange', 'slate')
+THEMES = ('cyber', 'rez', 'orange', 'slate')
 
 
 def theme(name):
@@ -107,7 +107,7 @@ def test_named_themes_are_complete_and_keep_problems_outside_the_ramp():
 def test_theme_choice_persists_and_system_removes_override():
     options = re.findall(r'<option value="([^"]+)"', (ROOT/'shell.html').read_text()
                          .split('<select id="themechoice"', 1)[1].split('</select>', 1)[0])
-    assert options == ['system', 'light', 'dark', 'cyper', 'rez', 'orange', 'slate']
+    assert options == ['system', 'light', 'dark', 'cyber', 'rez', 'orange', 'slate']
     source = (ROOT/'preferences.js').read_text().split('// ---- title-bar',1)[0]
     script = '''
 const assert=require('assert');const attrs={},store={};let change;
@@ -121,11 +121,76 @@ for(const mode of ''' + json.dumps(options[1:]) + '''){
   pick(mode);assert.equal(attrs['data-theme'],mode);assert.equal(store['vizzer:color-mode'],mode);}
 pick('system');assert.equal(attrs['data-theme'],undefined);assert.equal(store['vizzer:color-mode'],'system');
 assert.equal(recolors,8);
-applyColorMode('matrix',{persist:true});assert.equal(attrs['data-theme'],'cyper');assert.equal(store['vizzer:color-mode'],'cyper');
 applyColorMode('retired-theme');assert.equal(attrs['data-theme'],undefined);assert.equal(select.value,'system');
 '''
     subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
                    text=True, check=True, timeout=5)
+
+
+def test_earlier_cyber_names_keep_the_saved_theme_and_depth():
+    theme_source = (ROOT/'preferences.js').read_text().split('// ---- title-bar', 1)[0]
+    canvas = (ROOT/'canvas.js').read_text()
+    depth_source = canvas[canvas.index('const depthControl='):canvas.index('let depthCluster=')]
+    script = '''
+const assert=require('assert');
+function boot(store){
+  const attrs={},controls={};
+  const control=id=>controls[id]??={value:id==='cyber-depth'?'65':'',on:{},setAttribute(){},addEventListener(k,f){this.on[k]=f;}};
+  const document={documentElement:{setAttribute(k,v){attrs[k]=v},removeAttribute(k){delete attrs[k]}},getElementById:control};
+  const localStorage={getItem:k=>store[k]??null,setItem(k,v){store[k]=String(v)}};
+  const recolor=()=>{},markInteraction=()=>{};
+''' + theme_source + depth_source + '''
+  return {theme:attrs['data-theme'],depth:cyberDepth,control:controls['cyber-depth']};
+}
+for(const old of ['matrix','cyper']){
+  const store={'vizzer:color-mode':old,'vizzer:cyper-depth':'20'};
+  const page=boot(store);
+  assert.equal(page.theme,'cyber');assert.equal(store['vizzer:color-mode'],'cyber');
+  assert.equal(page.depth,.2);
+  // A later choice wins over the value saved under the old name.
+  page.control.value='0';page.control.on.input();page.control.on.change();
+  assert.equal(boot(store).depth,0);
+}
+'''
+    subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
+                   text=True, check=True, timeout=5)
+
+
+def test_cyber_scanlines_crawl_seamlessly_and_hold_still_for_reduced_motion():
+    css = (ROOT / 'fui.css').read_text()
+    raster = css.split(':root[data-theme="cyber"] body::after{', 1)[1].split('}', 1)[0]
+    period = int(re.search(r'(\d+)px\);', raster).group(1))
+    assert re.search(r'animation:cyber-scan [\d.]+s steps\(%d\) infinite' % period, raster)
+    # One whole raster period per loop, moved by the compositor without repaint.
+    frames = css.split('@keyframes cyber-scan{', 1)[1].split('}}', 1)[0]
+    assert frames.strip() == 'to{transform:translateY(%dpx)' % period
+    # The layer starts a period above the screen so the crawl never bares an edge.
+    assert 'inset:-%dpx 0 0' % period in raster
+    reduced = css.split('@media(prefers-reduced-motion:reduce){', 1)[1].split('\n}', 1)[0]
+    assert ':root[data-theme="cyber"] body::after{animation:none}' in reduced
+
+
+def test_cyber_glare_appears_only_where_nodes_overlap_and_stays_bounded():
+    source = (ROOT / 'fui.js').read_text()
+    script = '''
+const assert=require('assert');
+''' + source + '''
+const glare=(points,radius=()=>10,limit)=>overlapGlares(points.map((_,i)=>i),points,radius,limit);
+const at=x=>({x,y:0});
+assert.deepEqual(glare([at(0),at(20),at(60)]),[]);           // touching or apart: none
+const [slight]=glare([at(0),at(18)]),[deep]=glare([at(0),at(6)]);
+assert(slight.strength>0&&deep.strength>slight.strength&&deep.strength<=1);
+assert.equal(slight.x,9);assert.equal(slight.y,0);           // sits on the overlap
+const [uneven]=glare([at(0),at(28)],i=>i?10:20);
+assert.equal(uneven.x,19);
+assert.equal(glare([at(-3),at(3)]).length,1);                // across a grid cell boundary
+const crowd=Array.from({length:400},(_,i)=>({x:i%20,y:Math.floor(i/20)}));
+const dense=glare(crowd,undefined,50);
+assert.equal(dense.length,50);
+assert(dense.every(g=>g.alpha<.2*deep.alpha));               // a crowd does not white out
+'''
+    subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
+                   text=True, check=True, timeout=20)
 
 
 def test_cluster_focus_preserves_context_but_respects_explicit_filters(tmp_path):
@@ -207,7 +272,7 @@ assert(!isolated.includes('Unshipped prerequisite'));
                    text=True, check=True, timeout=5)
 
 
-def test_cyper_glitch_schedule_respects_theme_visibility_and_reduced_motion():
+def test_cyber_glitch_schedule_respects_theme_visibility_and_reduced_motion():
     source = (ROOT / 'fui.js').read_text()
     script = """
 const assert=require('assert');
@@ -221,10 +286,10 @@ const setTimeout=(fn,delay)=>{assert(delay>=5000&&delay<=13500);timer=fn;return 
 const clearTimeout=()=>{timer=null};
 class MutationObserver{constructor(fn){changed=fn}observe(){}}
 """ + source + """
-startCyperGlitches();assert.equal(timer,null);
-mode='cyper';changed();assert.equal(typeof timer,'function');
+startCyberGlitches();assert.equal(timer,null);
+mode='cyber';changed();assert.equal(typeof timer,'function');
 mode='rez';changed();assert.equal(timer,null);
-mode='cyper';motion.matches=true;changed();assert.equal(timer,null);
+mode='cyber';motion.matches=true;changed();assert.equal(timer,null);
 motion.matches=false;motion.change();assert.equal(typeof timer,'function');
 document.hidden=true;visibility();assert.equal(timer,null);
 document.hidden=false;visibility();assert.equal(typeof timer,'function');
