@@ -608,7 +608,9 @@ class Handler:
     def __init__(self): self.responses=[]
     def _send_json(self,status,body): self.responses.append((status,body))
 handler=Handler()
-with patch('vizzer.session_history.Path.home',return_value=h.Path(sys.argv[2])):
+# Under WSL, discovery would otherwise also read this machine's Windows profiles.
+with patch('vizzer.session_history.Path.home',return_value=h.Path(sys.argv[2])), \
+        patch('vizzer.wsl.windows_homes',return_value=[]):
     handled=h.handle(handler,h.Path(sys.argv[1]),urlsplit('/api/work-history?summary=1'))
 key=(sys.argv[1],(),())
 print(json.dumps({'handled':handled,'status':handler.responses[0][0],

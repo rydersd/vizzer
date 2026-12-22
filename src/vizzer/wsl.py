@@ -15,7 +15,7 @@ import sys
 import time
 from pathlib import Path
 
-TRANSCRIPT_FOLDERS = (".claude/projects", ".codex/sessions")
+TRANSCRIPT_FOLDERS = (".claude/projects", ".codex/sessions", ".codex/archived_sessions")
 # Drives are mounted rarely, and a scan translates thousands of paths.
 MOUNTS_TTL = 30.0
 _mounts: tuple[float, dict[str, Path]] | None = None
@@ -130,12 +130,13 @@ def worktree_common_dir(checkout: Path) -> Path | None:
         else:
             return None
         prefix, _, pointer = marker.read_text(encoding="utf-8").strip().partition(": ")
-        target = local_path(pointer)
-        if prefix != "gitdir" or target == pointer:
+        if prefix != "gitdir":
             return None
-        record = Path(target).resolve(strict=True)
-        registered = Path(local_path(
-            (record / "gitdir").read_text(encoding="utf-8").strip()))
+        record = (folder / local_path(pointer)).resolve(strict=True)
+        # Git (worktree.useRelativePaths) may record the way back relative to
+        # the record itself.
+        registered = record / local_path(
+            (record / "gitdir").read_text(encoding="utf-8").strip())
         # The record must name this folder's own `.git`: a link or copy of
         # another worktree's pointer names that worktree's folder instead.
         if registered.name != ".git" or not os.path.samefile(registered.parent, folder):

@@ -7,6 +7,7 @@ file locks, so it runs under WSL, where the same checkout is ``/mnt/g/work/demo`
 The fixtures build a made-up drive G in a temp folder and stand in for the WSL
 drive table, so these tests run on any system. No real transcript is read.
 """
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -200,6 +201,28 @@ class WslHistoryTest(unittest.TestCase):
             self.codex(name, cwd)
         self.assertEqual(self.scan(self.history(Path("."))), set())
 
+    def test_a_network_path_written_with_forward_slashes_stays_out(self):
+        # Windows reads //mnt/g/... as share "g" on server "mnt", not as this drive.
+        self.codex("unc", "/" + str(self.repo))
+        self.assertEqual(self.scan(self.history()), set())
+
+    def test_worktree_records_with_relative_paths_are_followed(self):
+        checkout = self.windows_worktree(self.repo, "relative")
+        (checkout / ".git").write_text("gitdir: ../../../.git/worktrees/relative\n")
+        (self.repo / ".git/worktrees/relative/gitdir").write_text(
+            "../../../.claude/worktrees/relative/.git\n")
+        self.assertEqual(wsl.worktree_common_dir(checkout),
+                         (self.repo / ".git").resolve())
+        copy = self.drive / "work/copy"
+        copy.mkdir()
+        (copy / ".git").write_text("gitdir: ../demo/.git/worktrees/relative\n")
+        self.assertIsNone(wsl.worktree_common_dir(copy))
+
+    def test_a_profile_with_only_archived_codex_sessions_is_read(self):
+        archived = self.windows / "Users/archived/.codex/archived_sessions"
+        archived.mkdir(parents=True)
+        self.assertIn(self.windows / "Users/archived", wsl.windows_homes())
+
     def forged_record(self, name, *, commondir):
         """A checkout whose own worktree record points back at it and claims *commondir*."""
         checkout = self.drive / "work" / name
@@ -268,6 +291,15 @@ class WslHistoryTest(unittest.TestCase):
         self.scan(index)
         self.assertEqual(index.session("codex:deep")["title"], "Inner")
 
+    def test_app_metadata_without_a_directory_is_not_applied(self):
+        self.codex("blank", r"G:\work\demo")
+        self.titles(self.home, ("blank", "Nowhere", None, "other", "m"))
+        index = self.history()
+        self.scan(index)
+        session = index.session("codex:blank")
+        self.assertEqual((session["cwd"], session["branch"]), (r"G:\work\demo", ""))
+        self.assertIn("demo", index.log("codex:blank")["markdown"])
+
     def test_app_metadata_that_leaves_the_project_is_not_applied(self):
         worktree = self.windows_worktree(self.repo, "real")
         place = r"G:\work\demo\.claude\worktrees\real"
@@ -289,7 +321,8 @@ class WslHistoryTest(unittest.TestCase):
         with patch.object(h.History, "_update_codex_labels",
                           side_effect=PermissionError(13, "Permission denied")):
             self.assertEqual(self.scan(index), {"codex:mine"})
-        self.assertTrue(any(index.cache.glob("work-history/*.md")))
+        name = hashlib.sha256(b"codex:mine").hexdigest()[:20] + ".md"
+        self.assertIn("story:made-up", (index.cache / "work-history" / name).read_text())
 
     def test_a_newly_mounted_drive_rebuilds_the_cache(self):
         self.codex("mine", r"G:\work\demo")
@@ -384,9 +417,10 @@ class DrivePathTest(unittest.TestCase):
     def test_drive_paths_stay_on_their_drive(self):
         with patch.object(wsl, "active", lambda: True), \
                 patch.object(wsl, "drive_mounts", lambda: {"g": Path("/mnt/g")}):
-            self.assertEqual(wsl.local_path("G:\\..\\c\\work"), "/mnt/g/c/work")
-            self.assertEqual(wsl.local_path("G:\\work\\.\\x\\..\\demo\\"), "/mnt/g/work/demo")
-            self.assertEqual(wsl.local_path("G:\\"), "/mnt/g")
+            self.assertEqual(Path(wsl.local_path("G:\\..\\c\\work")), Path("/mnt/g/c/work"))
+            self.assertEqual(Path(wsl.local_path("G:\\work\\.\\x\\..\\demo\\")),
+                             Path("/mnt/g/work/demo"))
+            self.assertEqual(Path(wsl.local_path("G:\\")), Path("/mnt/g"))
             # Drive-relative and unmounted paths are not translated.
             self.assertEqual(wsl.local_path("G:"), "G:")
             self.assertEqual(wsl.local_path("G:work"), "G:work")
@@ -403,7 +437,7 @@ class DrivePathTest(unittest.TestCase):
                 patch.object(wsl, "_read_mounts", read), \
                 patch.object(wsl, "_mounts", None):
             for _ in range(100):
-                self.assertEqual(wsl.local_path("g:/work"), "/mnt/g/work")
+                self.assertEqual(Path(wsl.local_path("g:/work")), Path("/mnt/g/work"))
         self.assertEqual(len(reads), 1)
 
     def test_posix_paths_are_left_alone(self):

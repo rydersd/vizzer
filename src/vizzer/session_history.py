@@ -478,11 +478,15 @@ class History:
             return wsl.worktree_common_dir(checkout)
 
     def _same_project_checkout(self, cwd):
-        candidate = Path(wsl.local_path(cwd or '')).expanduser()
+        raw = str(cwd or '')
+        local = wsl.local_path(raw)
+        candidate = Path(local).expanduser()
         # A missing, relative or untranslatable directory would otherwise
         # resolve against the server's own working directory.
-        if not str(cwd or '').strip() or not candidate.is_absolute():
+        if not raw.strip() or not candidate.is_absolute():
             return False
+        if wsl.active() and local == raw and raw[:2] in ('//', '\\\\'):
+            return False  # A network path recorded by Windows, not this drive.
         candidate = candidate.resolve(strict=False)
         candidate_common_dir = self._git_common_dir(candidate)
         if candidate_common_dir is not None:
@@ -748,7 +752,7 @@ class History:
                     if len(self.homes) > 1 and self._source_home(row['source']) != home:
                         continue  # Another profile's database says nothing about it.
                     source=app.execute('SELECT title,cwd,git_branch,model FROM threads WHERE id=?',(row['id'].split(':',1)[1],)).fetchone()
-                    if source and source[1] and not self._admitted(source[1]):
+                    if source and not self._admitted(source[1] or ''):
                         continue  # The app places it outside this project.
                     if source:
                         c.execute('UPDATE sessions SET title=?,cwd=?,branch=?,model=? WHERE id=?',(session_label(source[0],source[1],row['id']),source[1],source[2] or '',source[3] or '',row['id']))
