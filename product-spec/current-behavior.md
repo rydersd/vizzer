@@ -2,7 +2,7 @@
 
 ## Rolling agent-session history
 
-Projects can opt into a rolling three-day Claude and Codex history directly on
+Projects can opt into a rolling 14-day Claude and Codex history directly on
 the constellation. Explicit Story touches form fading, model-colored trails;
 provider, session, and length filters constrain the view, and double-clicking a
 trail isolates it until the visible banner is dismissed. The existing dossier

@@ -19,7 +19,7 @@ history; downstream changes enter here only after comparison.
 
 | Wiki consolidation: nine guides, concepts and historical records | Documentation migration | [Story](stories/wiki-documentation-migration.md) |
 | Bounded adversarial test-review packets, durable review requests and constellation test-state presentation | This change | [Guide](../wiki/guides/adversarial-test-design.md) |
-| Rolling three-day Claude/Codex constellation trails and filterable public work logs | This change | [Completed Story](stories/session-history-upstream-integration.md) |
+| Rolling 14-day Claude/Codex constellation trails and filterable public work logs | This change | [Completed Story](stories/session-history-upstream-integration.md) |
 | Previous \| N of M \| Next across open owner questions (from illtool-standalone, owner directive 2026-09-26) | This change | [Story](stories/owner-question-prev-next-navigation.md) |
 | Owner answers can be corrected, and answers to retired questions stay in the journal (from illtool-standalone) | [PR #45](https://github.com/rydersd/vizzer/pull/45) | [Story](stories/owner-answer-corrections.md) |
 | One Theme selector with Matrix and Orange themes (from illtool-standalone) | [PR #45](https://github.com/rydersd/vizzer/pull/45) | [Story](stories/constellation-named-themes.md) |

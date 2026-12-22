@@ -118,11 +118,11 @@ __VIZZER_RADAR_LINK__
      indicator in #runners is hovered or focused; empty in the file. -->
 <div id="runnercard" role="tooltip" hidden></div>
 <div id="historyisolation" hidden><button id="historyall" type="button"><span id="historyisolatedlabel">Path isolated</span><strong>Show all paths ×</strong></button></div>
-<section id="historydock" __VIZZER_SESSION_HISTORY_HIDDEN__ aria-label="Rolling three-day agent history">
-  <header><strong>Snail trails · 3 days</strong>
+<section id="historydock" __VIZZER_SESSION_HISTORY_HIDDEN__ aria-label="Rolling __VIZZER_HISTORY_DAYS__-day agent history">
+  <header><strong>Snail trails · __VIZZER_HISTORY_DAYS__ days</strong>
     <label>Provider <select id="historyprovider"><option value="">Claude + Codex</option><option>Claude</option><option>Codex</option></select></label>
     <label>Session <select id="historysession"><option value="">All sessions</option></select></label>
-    <label class="historylength">Trail length <input id="historylength" type="range" min="1" max="72" value="72" step="1" aria-label="Trail length in hours"><output id="historylengthvalue" for="historylength">3 days</output></label>
+    <label class="historylength">Trail length <input id="historylength" type="range" min="1" max="__VIZZER_HISTORY_HOURS__" value="__VIZZER_HISTORY_HOURS__" step="1" aria-label="Trail length in hours"><output id="historylengthvalue" for="historylength">__VIZZER_HISTORY_DAYS__ days</output></label>
     <button id="historyrefresh" type="button">Refresh</button><button id="historydetails" type="button">Work log</button>
   </header>
   <div id="historystatus" role="status">Loading recorded activity…</div>

@@ -13,7 +13,9 @@ behind a Story touch without leaving the map.
 
 ## Acceptance criteria
 
-- The constellation may opt into a rolling 72-hour Claude and Codex overlay.
+- The constellation may opt into a rolling 14-day Claude and Codex overlay.
+- The window is 14 days. `WINDOW_DAYS` in `session_history.py` is its only definition; the
+  index, served payload, dock label, length slider, and fade scale all follow it.
 - Trails use explicit Story references only, fade with age, distinguish models,
   and never draw an ordered hop from one message that names multiple Stories.
 - The owner can filter provider/session/time, double-click a trail to isolate it,
