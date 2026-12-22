@@ -98,7 +98,7 @@ function drawSessionHistory(){
 }
 function hitSessionHistory(x,y){
  if(!lens.activity)return null;let found=null,best=6;
- for(const s of sessionHistory.segments){const q=historyCurve(s);if(!q||!historyOpacity(s.a.timestamp))continue;for(let t=0;t<=1;t+=.05){const p=historyCurveAt(q,t),d=Math.hypot(x-p.x,y-p.y);if(d<best){best=d;found=s;}}}
+ for(const s of sessionHistory.segments){const q=historyCurve(s);if(!q||!historyOpacity(s.a.timestamp))continue;for(let t=0;t<=1;t+=.05){const p=historyCurveAt(q,t),d=Math.hypot(x-p.x,y-p.y);if(d<=best){best=d;found=s;}}}
  // A point beats a segment within 2px, but among points the nearest wins, so
  // dense hourly touches of one Story cannot steal an exact hit from each other.
  // Equal distances go to the last painted point, the one visibly on top.

@@ -288,12 +288,14 @@ vm.runInContext(fs.readFileSync(process.argv[1],'utf8').replace(/__VIZZER_HISTOR
 // Many sessions and points, as 14 days of history produces.
 const sessions=[],references=[],now=Date.now()/1000;
 for(let i=0;i<400;i++){sessions.push({id:'s'+i,provider:'Codex',model:'m'+(i%7),title:'t'+i});c.nodeById.set('story:'+i,i);c.P.push({x:i*30,y:0,on:true})}
-for(let i=0;i<2400;i++)references.push({session:'s'+(i%400),storyId:'story:'+(i%400),event:'e'+i,timestamp:now-3600-i,eventStoryCount:1});
+for(let i=0;i<2400;i++)references.push({session:'s'+(i%400),storyId:'story:'+(i%7),event:'e'+i,timestamp:now-3600*300+i*60,eventStoryCount:1});
 c.sessions=sessions;c.references=references;
 vm.runInContext('sessionHistory.payload={sessions,bins:[],references}',c);
 let finds=0;const find=sessions.find;sessions.find=function(){finds++;return find.apply(this,arguments)};
+const iterate=sessions[Symbol.iterator];sessions[Symbol.iterator]=function(){finds++;return iterate.call(this)};
 vm.runInContext('historyRenderDock();drawSessionHistory();hitSessionHistory(5,5)',c);
 assert.ok(sessionHistoryCount(),'points were drawn');
+assert.ok(vm.runInContext('sessionHistory.segments.length',c)>1000,'the fixture draws segments too');
 function sessionHistoryCount(){return vm.runInContext('sessionHistory.points.length',c)}
 assert.ok(finds<=2,'session lookups per redraw must not scale with points: '+finds);
 // A week of hourly touches of one Story crowds its ring of dots. A click on a dot
@@ -310,6 +312,15 @@ for(const s of spots){
  assert.equal(vm.runInContext(`hitSessionHistory(${s.x},${s.y}).event`,c),expected,'hit on '+s.event);
 }
 assert.ok(crowded>10,'the fixture has dots within 2px of each other: '+crowded);
+// Two sessions touching one Story at the same step share a dot position; the one painted last is on top.
+vm.runInContext("nodeById=new Map([['story:a',0]]);P=[{x:100,y:100,on:true}];sessionHistory.payload={sessions:[{id:'p',provider:'Codex',model:'m',title:'t'},{id:'q',provider:'Codex',model:'m',title:'t'}],bins:[],references:['p','q'].map(s=>({session:s,storyId:'story:a',event:s+'1',timestamp:Date.now()/1000-3600,eventStoryCount:2}))};historyRenderDock()",c);
+const dot=vm.runInContext('historyPoint(sessionHistory.points[0])',c);
+assert.equal(vm.runInContext(`hitSessionHistory(${dot.x},${dot.y}).session`,c),'q');
+// Two sessions walking the same two Stories lie on one curve; the one painted last is on top.
+vm.runInContext("nodeById=new Map([['story:a',0],['story:b',1]]);P=[{x:100,y:100,on:true},{x:300,y:100,on:true}];sessionHistory.payload={sessions:[{id:'p',provider:'Codex',model:'m',title:'t'},{id:'q',provider:'Codex',model:'m',title:'t'}],bins:[],references:['p','q'].flatMap(s=>[['story:a',2],['story:b',1]].map(([storyId,hours])=>({session:s,storyId,event:s+storyId,timestamp:Date.now()/1000-3600*hours,eventStoryCount:1})))};historyRenderDock()",c);
+assert.equal(vm.runInContext('sessionHistory.segments.length',c),2);
+const mid=vm.runInContext('(()=>{const q=historyCurve(sessionHistory.segments[1]);return historyCurveAt(q,.5)})()',c);
+assert.equal(vm.runInContext(`hitSessionHistory(${mid.x},${mid.y}).session`,c),'q');
 '''
         result=subprocess.run(['node','-e',script,str(frontend),str(h.WINDOW_HOURS)],capture_output=True,text=True,timeout=30)
         self.assertEqual(result.returncode,0,result.stderr)
@@ -795,6 +806,35 @@ print(json.dumps({'handled':handled,'status':handler.responses[0][0],
             hours=sorted({int(r['event'].split('-')[1]) for r in points})
             self.assertEqual(hours,list(range(len(hours))),lane)
 
+    def test_more_sessions_than_slots_leaves_out_the_oldest_not_the_newest(self):
+        self.assertEqual(h.TRAIL_POINTS_TOTAL,2400)
+        with self.index.connect() as c:
+            for lane in range(h.TRAIL_POINTS_TOTAL+1):
+                c.execute("INSERT INTO sessions VALUES(?,?,?,?,?,?,?)",('codex:l%d'%lane,'Codex','t','','','m','s'))
+                event='e%d'%lane
+                # lane 0 is the newest, the last lane the oldest
+                c.execute('INSERT INTO events VALUES(?,?,?,?,?,?,?)',(event,'codex:l%d'%lane,self.now-60-lane,'progress','x','',lane))
+                c.execute('INSERT INTO event_story_refs VALUES(?,?)',(event,'story:s'))
+        refs=self.index.payload('summary=1')['references']
+        self.assertEqual(len(refs),h.TRAIL_POINTS_TOTAL)
+        events={r['event'] for r in refs}
+        self.assertIn('e0',events)
+        self.assertNotIn('e%d'%h.TRAIL_POINTS_TOTAL,events)
+
+    def test_one_oversized_session_keeps_exactly_its_newest_points(self):
+        self.assertEqual(h.TRAIL_POINTS_PER_SESSION,448)
+        with self.index.connect() as c:
+            c.execute("INSERT INTO sessions VALUES(?,?,?,?,?,?,?)",('codex:one','Codex','t','','','m','s'))
+            for i in range(h.WINDOW_HOURS-2):
+                event='o%d'%i
+                c.execute('INSERT INTO events VALUES(?,?,?,?,?,?,?)',(event,'codex:one',self.now-(i+1)*3600+5,'progress','x','',i))
+                for k in range(3):
+                    c.execute('INSERT INTO event_story_refs VALUES(?,?)',(event,'story:s%d'%k))
+        refs=self.index.payload('summary=1')['references']
+        self.assertEqual(len(refs),448)
+        hours={int(r['event'][1:]) for r in refs}
+        self.assertEqual(sorted(hours),list(range(len(hours))),'the newest hours are the ones kept')
+
     def test_changed_window_forgets_offsets_so_older_records_backfill(self):
         day=86400
         self.write([self.meta(),self.message('Eight days ago.',self.now-8*day),self.message('Today.')])
@@ -816,7 +856,11 @@ print(json.dumps({'handled':handled,'status':handler.responses[0][0],
         with reopened.connect() as c:
             offsets=c.execute('SELECT * FROM files').fetchall()
         self.assertTrue(offsets,'the backfill pass recorded offsets again')
-        again=h.History(self.base/'repo',self.base,self.base/'cache');again.ingest(self.path,'Codex',self.now)
+        again=h.History(self.base/'repo',self.base,self.base/'cache')
+        with again.connect() as c:
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM files').fetchone()[0],len(offsets),
+                             'starting again must not forget the offsets before anything is read')
+        again.ingest(self.path,'Codex',self.now)
         self.assertEqual(len(self.rows()),2)
         with again.connect() as c:
             self.assertEqual([tuple(r) for r in c.execute('SELECT * FROM files').fetchall()],[tuple(r) for r in offsets],
