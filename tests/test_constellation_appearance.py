@@ -166,9 +166,13 @@ def test_cyber_scanlines_crawl_seamlessly_and_hold_still_for_reduced_motion():
     assert int(steps) >= 8 and int(steps)/float(seconds) >= 24
     # A broad band rolls the whole screen, so the direction is unmistakable.
     band = css.split(':root[data-theme="cyber"] body::before{', 1)[1].split('}', 1)[0]
-    assert 'animation:cyber-roll' in band and 'pointer-events:none' in band
+    assert re.search(r'animation:cyber-roll \d+s linear infinite', band)  # it glides
+    assert 'pointer-events:none' in band
     roll = css.split('@keyframes cyber-roll{', 1)[1].split('}}', 1)[0]
-    assert 'translateY(-100%)' in roll and 'translateY(100vh)' in roll
+    assert roll == 'from{transform:translateY(-100%)}to{transform:translateY(100vh)'
+    forced = [b.split('\n}', 1)[0] for b in css.split('@media(forced-colors:active){')[1:]]
+    for layer in ('before', 'after'):
+        assert any('body::%s' % layer in b and 'display:none!important' in b for b in forced)
     # One whole raster period per loop, moved by the compositor without repaint.
     frames = css.split('@keyframes cyber-scan{', 1)[1].split('}}', 1)[0]
     assert frames.strip() == 'to{transform:translateY(%dpx)' % period

@@ -37,7 +37,7 @@
   content:"";position:fixed;left:0;right:0;top:0;height:26vh;z-index:100;pointer-events:none;
   /* Brightest at the leading (lower) edge, with a fading phosphor trail. */
   background:linear-gradient(to bottom,transparent,#59ff941c 88%,#59ff9430 98%,transparent);
-  animation:cyber-roll 6s steps(180) infinite;
+  animation:cyber-roll 6s linear infinite;
 }
 @keyframes cyber-roll{from{transform:translateY(-100%)}to{transform:translateY(100vh)}}
 @media(prefers-reduced-motion:reduce){
