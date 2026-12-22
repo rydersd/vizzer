@@ -159,3 +159,21 @@ def test_checkbox_outside_phase_sections_does_not_hide_real_phases(tmp_path):
         "Run the full suite.",
     ]
     assert "CI is green" not in {item.title for item in res.items}
+
+
+def test_unconfirmed_and_one_line_now_phases_and_long_titles(tmp_path):
+    d = tmp_path / "thoughts" / "ledgers"
+    d.mkdir(parents=True)
+    long = "Phase 9: " + "very long phase text " * 40
+    (d / "CONTINUITY_CLAUDE-owner.md").write_text(
+        "## Goal\nShip.\n\n## State\n- Done:\n  - [x] Confirmed\n  - [~] Built, unconfirmed\n"
+        "- Now: [→] Current phase\n- Next: [ ] Upcoming phase\n- Remaining:\n  - [ ] " + long + "\n"
+        "- Final-review fix wave (2026-10-11): [~] not a phase line\n"
+    )
+    cfg = Config(data=deep_merge(DEFAULTS, {"sources": {"ledgers": {"enabled": True}}}))
+    res = ledgers.scan(cfg, tmp_path)
+    assert [i.status for i in res.items] == [
+        "shipped", "in-flight", "building", "backlog", "backlog"]
+    assert res.items[2].title == "Current phase"
+    assert len(res.items[4].title) <= 200 and res.items[4].title.endswith("…")
+    assert all(len(i.id) < 300 for i in res.items)

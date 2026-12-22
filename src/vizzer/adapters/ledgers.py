@@ -8,8 +8,20 @@ from ..model import Group, Item
 from . import ScanResult, slugify
 
 
-_CHECKBOX_RE = re.compile(r"^\s*- \[(x|→|->| )\]\s+(.+?)\s*$", re.MULTILINE)
-_TABLE_CHECKBOX_RE = re.compile(r"^`?\[(x|→|->| )\]`?$")
+# `[~]` is "built, not yet confirmed"; `- Now: [→] ...` is the one-line form of the
+# current phase. Both are part of the owner's ledger format.
+_CHECKBOX_RE = re.compile(
+    r"^\s*- (?:(?:Done|Now|Next|Remaining)\s*:\s*)?\[(x|→|->|~| )\]\s+(.+?)\s*$",
+    re.MULTILINE,
+)
+_TABLE_CHECKBOX_RE = re.compile(r"^`?\[(x|→|->|~| )\]`?$")
+# Phase lines can be whole paragraphs; items keep a bounded title (full text stays in the ledger).
+_MAX_TITLE = 200
+
+
+def _bounded(title: str) -> str:
+    title = " ".join(title.split())
+    return title if len(title) <= _MAX_TITLE else title[:_MAX_TITLE - 1].rstrip() + "…"
 _TABLE_SEPARATOR_RE = re.compile(r"^:?-{3,}:?$")
 _PHASE_HEADING_RE = re.compile(
     r"^##[ \t]+(Done|Now|Next|Remaining)(?:[ \t]+.*?)?[ \t]*$",
@@ -83,7 +95,7 @@ def _outside_phase_sections(text: str) -> str:
 
 def _checkbox_phases(text: str) -> list[tuple[str, str]]:
     status_map = {"x": "shipped", "→": "building", "->": "building",
-                  " ": "backlog"}
+                  "~": "in-flight", " ": "backlog"}
     phases = []
     for line in text.splitlines():
         checkbox = _CHECKBOX_RE.fullmatch(line)
@@ -120,7 +132,7 @@ def _checkbox_phases(text: str) -> list[tuple[str, str]]:
 def _table_phases(text: str) -> list[tuple[str, str]]:
     """Parse checkbox phase tables without admitting ordinary checkboxes."""
     status_map = {"x": "shipped", "→": "building", "->": "building",
-                  " ": "backlog"}
+                  "~": "in-flight", " ": "backlog"}
     phases = []
     for line in text.splitlines():
         stripped = line.strip()
@@ -195,6 +207,7 @@ def scan(cfg, root: Path) -> ScanResult:
             phases = _checkbox_phases(text)
 
         for index, (status, title) in enumerate(phases, 1):
+            title = _bounded(title)
             items.append(Item(
                 id=(f"phase:{ledger_slug}/{index:02d}-"
                     f"{slugify(title)}"),
