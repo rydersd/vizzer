@@ -160,7 +160,15 @@ def test_cyber_scanlines_crawl_seamlessly_and_hold_still_for_reduced_motion():
     css = (ROOT / 'fui.css').read_text()
     raster = css.split(':root[data-theme="cyber"] body::after{', 1)[1].split('}', 1)[0]
     period = int(re.search(r'(\d+)px\);', raster).group(1))
-    assert re.search(r'animation:cyber-scan [\d.]+s steps\(%d\) infinite' % period, raster)
+    seconds, steps = re.search(r'animation:cyber-scan ([\d.]+)s steps\((\d+)\) infinite', raster).groups()
+    # Eye test, 2026-12-22: quarter-period jumps at 8 a second flickered in place.
+    # Motion needs small jumps, quickly.
+    assert int(steps) >= 8 and int(steps)/float(seconds) >= 24
+    # A broad band rolls the whole screen, so the direction is unmistakable.
+    band = css.split(':root[data-theme="cyber"] body::before{', 1)[1].split('}', 1)[0]
+    assert 'animation:cyber-roll' in band and 'pointer-events:none' in band
+    roll = css.split('@keyframes cyber-roll{', 1)[1].split('}}', 1)[0]
+    assert 'translateY(-100%)' in roll and 'translateY(100vh)' in roll
     # One whole raster period per loop, moved by the compositor without repaint.
     frames = css.split('@keyframes cyber-scan{', 1)[1].split('}}', 1)[0]
     assert frames.strip() == 'to{transform:translateY(%dpx)' % period
@@ -168,6 +176,7 @@ def test_cyber_scanlines_crawl_seamlessly_and_hold_still_for_reduced_motion():
     assert 'inset:-%dpx 0 0' % period in raster
     reduced = css.split('@media(prefers-reduced-motion:reduce){', 1)[1].split('\n}', 1)[0]
     assert ':root[data-theme="cyber"] body::after{animation:none}' in reduced
+    assert ':root[data-theme="cyber"] body::before{display:none}' in reduced
 
 
 def test_cyber_glare_appears_only_where_nodes_overlap_and_stays_bounded():

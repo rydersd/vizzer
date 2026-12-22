@@ -22,18 +22,27 @@
 :root[data-theme="cyber"] #title b{font-weight:700}
 :root[data-theme="rez"] #title b{font-weight:700;letter-spacing:.19em}
 
-/* A fine phosphor raster that crawls down the tube. Only the compositor moves
-   it, one pixel at a time and at the idle map's own rate, so an open page does
-   not repaint for it. A hidden tab paints no frames of it. */
+/* A phosphor raster that crawls down the tube under a slow rolling band. Only
+   the compositor moves them, so the page does not repaint. The crawl takes half
+   a pixel at 30 steps a second: larger, slower jumps read as flicker, because
+   each row then just cycles bright and dark. A hidden tab paints no frames. */
 :root[data-theme="cyber"] body::after{
   content:"";position:fixed;inset:-4px 0 0;z-index:100;pointer-events:none;
   /* A lit phosphor row followed by a dark gap. Integer stops keep type crisp. */
   background:repeating-linear-gradient(to bottom,#59ff9410 0 1px,transparent 1px 3px,#0003 3px 4px);
-  animation:cyber-scan .5s steps(4) infinite;
+  animation:cyber-scan .2667s steps(8) infinite;
 }
 @keyframes cyber-scan{to{transform:translateY(4px)}}
+:root[data-theme="cyber"] body::before{
+  content:"";position:fixed;left:0;right:0;top:0;height:26vh;z-index:100;pointer-events:none;
+  /* Brightest at the leading (lower) edge, with a fading phosphor trail. */
+  background:linear-gradient(to bottom,transparent,#59ff941c 88%,#59ff9430 98%,transparent);
+  animation:cyber-roll 6s steps(180) infinite;
+}
+@keyframes cyber-roll{from{transform:translateY(-100%)}to{transform:translateY(100vh)}}
 @media(prefers-reduced-motion:reduce){
   :root[data-theme="cyber"] body::after{animation:none}
+  :root[data-theme="cyber"] body::before{display:none}
 }
 :root:is([data-theme="cyber"],[data-theme="rez"]) #top{
   background:linear-gradient(180deg,var(--bg) 58%,var(--bg2));
@@ -186,7 +195,7 @@
   :root[data-theme="cyber"] .cyber-glitching>.cyber-glyphs{display:none}
 }
 @media(forced-colors:active){
-  :root[data-theme="cyber"] body::after,#fui-field{display:none!important}
+  :root[data-theme="cyber"] body::before,:root[data-theme="cyber"] body::after,#fui-field{display:none!important}
 }
 
 /* A vertical hard-edge diagram, with one branch per actual story. */
