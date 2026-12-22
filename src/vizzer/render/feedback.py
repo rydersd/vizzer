@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from datetime import datetime
-from html import escape
+from html import escape, unescape
+from importlib.resources import files
 import json
 from pathlib import Path
 import re
@@ -79,11 +80,21 @@ _PASTE_BOX = """<h2>Add feedback</h2>
 </script>"""
 
 
-def render(graph, cfg, root: Path) -> dict[str, str]:
-    """Render ledger proposals without opening any raw feedback cache records."""
+def _script_safe(value: str) -> str:
+    # Keep the tag's own letters so text such as "</SCRIPT" reads back unchanged.
+    value = re.sub(r"</(script)", r"<\\/\1", value, flags=re.IGNORECASE)
+    return value.replace("<!--", "\\u003c!--")
+
+
+def _style_safe(value: str) -> str:
+    return re.sub(r"</style", r"<\\/style", value, flags=re.IGNORECASE)
+
+
+def _page_props(cfg, root: Path) -> dict | None:
+    """Build safe ledger-only props; raw feedback cache data never enters a page."""
     path = ledger_path(cfg, root)
     if not cfg.feedback_sources() and not path.exists():
-        return {}
+        return None
     try:
         ledger = read_ledger(cfg, root)
         problem = ""
@@ -97,51 +108,131 @@ def render(graph, cfg, root: Path) -> dict[str, str]:
     parked = [item for item in drafted if ruled.get(item, {}).get("ruling") == "park"]
     accepted = [item for item in drafted if ruled.get(item, {}).get("ruling") == "accept"]
     declined = [item for item in drafted if ruled.get(item, {}).get("ruling") == "decline"]
+    return {
+        "watcherStatus": unescape(_watcher_status(cfg, root)),
+        "problem": problem,
+        "untriaged": [
+            {"id": entry["id"], "captured": entry["captured"]}
+            for entry in untriaged
+        ],
+        "rulings": {
+            "Awaiting ruling": [{"item": item} for item in awaiting],
+            "Parked": [{"item": item} for item in parked],
+            "Accepted": [
+                {"item": item, "proposal": ruled[item]["proposal"]}
+                for item in accepted
+            ],
+            "Declined": [{"item": item} for item in declined],
+        },
+        "drafts": [
+            {
+                "item": draft["item"],
+                "fields": [
+                    {"label": "Verdict", "value": draft["verdict"]},
+                    {"label": "Clause", "value": draft["clause"]},
+                    {"label": "Capability", "value": draft["capability"]},
+                    {"label": "Spec check", "value": draft["spec"]},
+                    {"label": "Reason", "value": draft["reason"]},
+                    {"label": "Summary", "value": draft["summary"]},
+                    {"label": "By", "value": draft["by"]},
+                    {"label": "Drafted", "value": draft["drafted"]},
+                ],
+            }
+            for draft in latest.values()
+        ],
+        "messages": {
+            "noManualSources": "No manual feedback source is configured.",
+            "unavailable": "Open this page through vizzer serve to add feedback.",
+            "savedPrefix": "Saved as ",
+            "savedSuffix": ". It appears below after the next refresh.",
+            "notSavedPrefix": "Not saved: ",
+            "notSaved": "not saved",
+        },
+    }
+
+
+def render_legacy(graph, cfg, root: Path) -> dict[str, str]:
+    """Render the pre-React page for fixture parity during migration."""
+    del graph
+    props = _page_props(cfg, root)
+    if props is None:
+        return {}
 
     def text(value: str) -> str:
         return escape(value, quote=True)
 
+    tokens = (files(__package__) / "constellation" / "tokens.css").read_text(
+        encoding="utf-8"
+    )
     parts = [
         "<!doctype html>",
         '<html lang="en"><head><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
         "<title>Feedback proposals</title>",
-        "<style>body{max-width:860px;margin:48px auto;padding:0 24px;"
-        "background:#0b0d13;color:#e7e9ef;font:16px/1.6 system-ui,sans-serif}"
+        "<style>" + _style_safe(tokens) + "body{max-width:860px;margin:48px auto;padding:0 24px;"
+        "background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif}"
         "h1{font-size:30px}h2{margin-top:32px;font-size:21px}"
-        "section{border:1px solid #30384d;border-radius:8px;padding:16px;margin:12px 0}"
-        ".badge{background:#b5f9ba;color:#112015;border-radius:12px;padding:2px 8px;font-weight:700}"
-        "code{color:#b5f9ba}dt{font-weight:700}dd{margin:0 0 10px}</style></head><body>",
+        "section{border:1px solid var(--line);border-radius:8px;padding:16px;margin:12px 0}"
+        ".badge{background:var(--ready);color:var(--bg);border-radius:12px;padding:2px 8px;font-weight:700}"
+        "code{color:var(--accent)}dt{font-weight:700}dd{margin:0 0 10px}"
+        "textarea,input,select,button{box-sizing:border-box;padding:8px;border:1px solid var(--line);border-radius:4px;"
+        "background:var(--bg2);color:var(--ink);font:inherit}button{cursor:pointer}button:disabled{cursor:not-allowed;opacity:.65}"
+        "textarea:focus-visible,input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+        "</style></head><body>",
         "<h1>Feedback proposals</h1>",
-        f"<p>{_watcher_status(cfg, root)}</p>",
-        f'<p class="problem">{text(problem)}</p>' if problem else "",
+        f"<p>{text(props['watcherStatus'])}</p>",
+        f'<p class="problem">{text(props["problem"])}</p>' if props["problem"] else "",
         _PASTE_BOX,
-        f"<h2>{len(untriaged)} untriaged</h2><ul>",
+        f"<h2>{len(props['untriaged'])} untriaged</h2><ul>",
     ]
     parts.extend(
         f"<li><code>{text(entry['id'])}</code> — {text(entry['captured'])}</li>"
-        for entry in untriaged
+        for entry in props["untriaged"]
     )
     parts.append("</ul>")
-    for heading, items in (("Awaiting ruling", awaiting), ("Parked", parked),
-                           ("Accepted", accepted), ("Declined", declined)):
+    for heading, items in props["rulings"].items():
         parts.append(f"<h2>{heading}</h2><ul>")
-        for item in items:
-            suffix = (f" — {text(ruled[item]['proposal'])}" if heading == "Accepted" else "")
-            parts.append(f"<li><code>{text(item)}</code>{suffix}</li>")
+        for ruling in items:
+            suffix = (f" — {text(ruling['proposal'])}" if heading == "Accepted" else "")
+            parts.append(f"<li><code>{text(ruling['item'])}</code>{suffix}</li>")
         parts.append("</ul>")
     parts.append("<h2>Drafted items</h2>")
-    for draft in latest.values():
-        fields = (
-            ("Verdict", draft["verdict"]), ("Clause", draft["clause"]),
-            ("Capability", draft["capability"]), ("Spec check", draft["spec"]),
-            ("Reason", draft["reason"]), ("Summary", draft["summary"]),
-            ("By", draft["by"]), ("Drafted", draft["drafted"]),
-        )
+    for draft in props["drafts"]:
         parts.append(
             f"<section><h3><span class=\"badge\">Proposed</span> {text(draft['item'])}</h3><dl>"
         )
-        parts.extend(f"<dt>{label}</dt><dd>{text(value)}</dd>" for label, value in fields)
+        parts.extend(
+            f"<dt>{field['label']}</dt><dd>{text(field['value'])}</dd>"
+            for field in draft["fields"]
+        )
         parts.append("</dl></section>")
     parts.append("</body></html>\n")
     return {"feedback.html": "".join(parts)}
+
+
+def render(graph, cfg, root: Path) -> dict[str, str]:
+    """Render React feedback proposals without opening raw feedback cache records."""
+    del graph
+    props = _page_props(cfg, root)
+    if props is None:
+        return {}
+    frontend = files(__package__) / "web"
+    stylesheet = _style_safe((frontend / "feedback.css").read_text(encoding="utf-8"))
+    script = _script_safe((frontend / "feedback.js").read_text(encoding="utf-8"))
+    serialized = _script_safe(json.dumps(
+        props, ensure_ascii=False, separators=(",", ":"),
+    ))
+    page = "".join([
+        "<!doctype html>",
+        '<html lang="en" data-vizzer-view="feedback"><head>',
+        '<meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width,initial-scale=1">',
+        "<title>Feedback proposals</title>",
+        f"<style>{stylesheet}</style>",
+        "</head><body>",
+        '<div id="vizzer-root"></div>',
+        f'<script id="vizzer-props" type="application/json">{serialized}</script>',
+        f"<script>{script}</script>",
+        "</body></html>\n",
+    ])
+    return {"feedback.html": page}

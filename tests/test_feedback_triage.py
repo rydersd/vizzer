@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import feedback_page_props
 from vizzer.cli import main
 from vizzer.config import Config
 from vizzer.feedback import (
@@ -197,10 +198,10 @@ def test_page_never_claims_agent_working(tmp_path, make_repo, capsys):
     add_manual(cfg, repo, "notes", "Lag.", today="2026-12-20")
     graph = _graph(repo)
 
-    html = render_all(graph, cfg, repo, only={"feedback"})["feedback.html"]
-    lowered = html.lower()
+    props = feedback_page_props(render_all(graph, cfg, repo, only={"feedback"})["feedback.html"])
+    lowered = json.dumps(props).lower()
     assert "no drafting agent has been seen" in lowered
-    assert "1 untriaged" in lowered
+    assert len(props["untriaged"]) == 1  # the page shows "1 untriaged" (web/tests/feedback.test.tsx)
     for claim in ("working", "triaging now", "in progress", "drafting now", "running"):
         assert claim not in lowered, claim
 
@@ -208,8 +209,8 @@ def test_page_never_claims_agent_working(tmp_path, make_repo, capsys):
     # the time it was last seen, still without claiming it is working now
     assert main(["feedback", "queue", "--root", str(repo), "--by", "desktop-watcher"]) == 0
     capsys.readouterr()
-    html = render_all(graph, cfg, repo, only={"feedback"})["feedback.html"]
-    lowered = html.lower()
+    props = feedback_page_props(render_all(graph, cfg, repo, only={"feedback"})["feedback.html"])
+    lowered = json.dumps(props).lower()
     assert "drafting agent desktop-watcher last seen" in lowered
     for claim in ("working", "triaging now", "in progress", "drafting now", "running"):
         assert claim not in lowered, claim
