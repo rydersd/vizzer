@@ -997,17 +997,16 @@ function draw(){
   }
   // Under the owner marks, so a glare never hides a decision. Quiet nodes
   // (dimmed, filtered or out of focus) do not flare.
-  drawOverlapGlare(order.filter(i=>!P[i].distant&&!(sel>=0&&!selSet.has(i))&&!outsideCluster(DATA.nodes[i])
-    &&!(searchTerms.length&&!searchMatches[i])&&!focusBackground(i)));
+  const dimmed=i=>(sel>=0&&!selSet.has(i))||outsideCluster(DATA.nodes[i])||
+    ((searchTerms.length>0&&!searchMatches[i]||focusBackground(i))&&!inDependencyFocus(i));
+  drawOverlapGlare(order.filter(i=>!P[i].distant&&!dimmed(i)));
   // Owner decisions use one centered, static X on a dedicated top layer.
   // Pulses and offset badges made the signal look like a neighboring Story;
   // letting ordinary nodes paint over the X made its advertised target lie.
   for(const i of order){
     if(P[i].distant)continue;
     const p=P[i],rr=nodeRadius(i),unresolved=ownerQuestions(i);
-    const searchDim=searchTerms.length>0&&!searchMatches[i]&&!inDependencyFocus(i);
-    const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||(focusBackground(i)&&!inDependencyFocus(i));
-    if(!unresolved.length||dim)continue;
+    if(!unresolved.length||dimmed(i))continue;
     ctx.globalAlpha=.95;
     if(indicatorGlyphFits(rr*.72)){
       ctx.strokeStyle=C.owner;ctx.lineWidth=1.5;xPath(p.x,p.y,Math.max(4,rr*.72));ctx.stroke();

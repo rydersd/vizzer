@@ -114,7 +114,8 @@ This supersedes the Cyper name everywhere it appears in the specs, and the
 - The green-on-black theme is **Cyber**. A saved Matrix or Cyper choice opens
   as Cyber, and the saved depth-of-field setting carries over.
 - The scanlines crawl down the screen continuously. They hold still with
-  reduced motion, pause in hidden tabs and disappear with forced colours.
+  reduced motion, paint nothing in hidden tabs and disappear with forced
+  colours.
 - On the Cyber map, a glare appears where two nodes overlap: a bright core with
   a horizontal lens streak. It grows with the overlap and fades as the nodes
   part. Crowded nodes share the light so state colours survive. Dimmed,

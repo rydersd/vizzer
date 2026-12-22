@@ -24,7 +24,7 @@
 
 /* A fine phosphor raster that crawls down the tube. Only the compositor moves
    it, one pixel at a time and at the idle map's own rate, so an open page does
-   not repaint for it. Browsers pause the animation in hidden tabs. */
+   not repaint for it. A hidden tab paints no frames of it. */
 :root[data-theme="cyber"] body::after{
   content:"";position:fixed;inset:-4px 0 0;z-index:100;pointer-events:none;
   /* A lit phosphor row followed by a dark gap. Integer stops keep type crisp. */
