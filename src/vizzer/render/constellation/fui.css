@@ -124,6 +124,24 @@
 }
 :root:is([data-theme="cyber"],[data-theme="rez"]).dossier-open[data-view="constellation"] #fui-field{right:calc(var(--dossier-width) + 12px)}
 @media(max-width:760px){:root:is([data-theme="cyber"],[data-theme="rez"])[data-view="constellation"] #fui-field{left:12px}}
+/* Glass panels over the Cyber map. The opacity keeps 4.5:1 text contrast even
+   with a full white glare behind the glass. */
+@media(min-width:761px){
+  :root[data-theme="cyber"]{--fui-glass:color-mix(in srgb,var(--panel) 87%,transparent)}
+  :root[data-theme="cyber"] :is(#rail,#workqueue,#dossier){background:var(--fui-glass);backdrop-filter:none;-webkit-backdrop-filter:none}
+}
+/* Overexpose whatever is in front of a node: lit text burns toward white while
+   the dark glass barely lifts. Nothing is blurred or covered, so a flare can
+   never cost a letter. */
+.fui-flare{display:none}
+:root[data-theme="cyber"] .fui-flare:not([hidden]){
+  display:block;position:fixed;left:0;top:0;z-index:7;pointer-events:none;
+  background:radial-gradient(closest-side,var(--fui-trace),transparent);
+  -webkit-backdrop-filter:saturate(.4) brightness(2);backdrop-filter:saturate(.4) brightness(2);
+  -webkit-mask-image:radial-gradient(closest-side,#000 35%,transparent);
+  mask-image:radial-gradient(closest-side,#000 35%,transparent);
+}
+@media(forced-colors:active){:root[data-theme="cyber"] .fui-flare{display:none!important}}
 /* Dependency readout: actual hard edges, readiness and outstanding impact. */
 .fui-node-flow{display:none}
 :root:is([data-theme="cyber"],[data-theme="rez"]) .fui-node-flow{

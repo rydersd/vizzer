@@ -45,6 +45,9 @@ function canvasInteractionBounds(){
 }
 const insideCanvasInteractionBounds=(x,y,bounds=canvasInteractionBounds())=>
   x>=bounds.left&&x<=bounds.right&&y>=bounds.top&&y<=bounds.bottom;
+// Cyber's side panels are glass, so the map also paints behind them. Pointer
+// targets and labels stay on the open map.
+const glassPaintBounds=bounds=>C.fuiMode==='cyber'&&W>760?{...bounds,left:0,right:W}:bounds;
 function trianglePath(x,y,radius){
   ctx.beginPath();ctx.moveTo(x,y-radius);ctx.lineTo(x+radius*.88,y+radius*.68);ctx.lineTo(x-radius*.88,y+radius*.68);ctx.closePath();
 }
@@ -107,7 +110,7 @@ function project(){
   if(W!==innerWidth||H!==innerHeight)size();
   const cy=Math.cos(ry), sy=Math.sin(ry), cx=Math.cos(rx), sx=Math.sin(rx);
   const F = 900*zoom, cxp=W/2+40+panX, cyp=H/2+panY;
-  const bounds=canvasInteractionBounds();
+  const bounds=canvasInteractionBounds(),glass=glassPaintBounds(bounds);
   DATA.nodes.forEach((n,i)=>{
     const q = spreadPos(n), nx = q.x-cc.x, ny = q.y-cc.y, nz = q.z-cc.z;
     const x1 = nx*cy + nz*sy, z1 = -nx*sy + nz*cy;
@@ -118,6 +121,8 @@ function project(){
     // Never advertise a canvas target underneath interactive HTML chrome. A
     // visible-but-unclickable node is worse than a clipped node: it lies.
     p.on = canvasVisible(n)&&insideCanvasInteractionBounds(p.x,p.y,bounds);
+    // Paint only: light seen through a glass panel, never a target.
+    p.behind = !p.on&&glass!==bounds&&canvasVisible(n)&&insideCanvasInteractionBounds(p.x,p.y,glass);
   });
   positionDependencyPeriphery(bounds);
 }
@@ -721,9 +726,10 @@ function drawLinkLabels(bounds,order){
 function draw(){
   bgctx.clearRect(0,0,W,H);nodeCtx.clearRect(0,0,W,H);ctx=bgctx;
   const bounds=canvasInteractionBounds();
+  const paint=glassPaintBounds(bounds);
   for(const context of [bgctx,nodeCtx]){
-    context.save();context.beginPath();context.rect(bounds.left,bounds.top,
-      Math.max(0,bounds.right-bounds.left),Math.max(0,bounds.bottom-bounds.top));context.clip();
+    context.save();context.beginPath();context.rect(paint.left,bounds.top,
+      Math.max(0,paint.right-paint.left),Math.max(0,bounds.bottom-bounds.top));context.clip();
   }
   depthOfField();
   drawCapabilityRegions(bounds);
@@ -999,7 +1005,18 @@ function draw(){
   // (dimmed, filtered or out of focus) do not flare.
   const dimmed=i=>(sel>=0&&!selSet.has(i))||outsideCluster(DATA.nodes[i])||
     ((searchTerms.length>0&&!searchMatches[i]||focusBackground(i))&&!inDependencyFocus(i));
-  drawOverlapGlare(order.filter(i=>!P[i].distant&&!dimmed(i)));
+  const lit=order.filter(i=>!P[i].distant&&!dimmed(i));
+  drawOverlapGlare(lit);
+  // Behind the glass a node is ambient light, so selection does not dim it.
+  const behind=P.flatMap((p,i)=>p.behind&&!outsideCluster(DATA.nodes[i])&&!focusBackground(i)
+    &&!(searchTerms.length&&!searchMatches[i])?[i]:[]);
+  ctx.globalAlpha=.9;
+  for(const i of behind){
+    const p=P[i],r=nodeRadius(i);ctx.fillStyle=rgbCss(nodeColor(DATA.nodes[i]));
+    if(DATA.nodes[i].g==='shipped')trianglePath(p.x,p.y,r);else{ctx.beginPath();ctx.arc(p.x,p.y,r,0,7);}
+    ctx.fill();
+  }
+  syncPanelFlares(lit.concat(behind));
   // Owner decisions use one centered, static X on a dedicated top layer.
   // Pulses and offset badges made the signal look like a neighboring Story;
   // letting ordinary nodes paint over the X made its advertised target lie.

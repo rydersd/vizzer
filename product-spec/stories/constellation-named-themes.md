@@ -122,16 +122,26 @@ This supersedes the Cyper name everywhere it appears in the specs, and the
   filtered and out-of-focus nodes do not flare, and owner-question marks always
   draw above the glare. Other themes have none.
 
-Interpretation to confirm: "things" is read as nodes on the map. Panels and
-menus over the map do not flare.
+Ryder confirmed the reading and extended it: "nodes on the map. maybe the
+panels are semi-opaque but some of the nodes behind show through. those cause
+te text to flare."
+
+- In Cyber the sidebar, active-work panel and story dossier are glass: nodes
+  behind them show through faintly. Text in front of a node burns toward white
+  as the node passes. Text keeps 4.5:1 contrast on the glass, and a flare never
+  covers a letter. Nodes behind a panel are light only; they cannot be hovered
+  or clicked. The title bar, menus and tooltip stay solid, as do narrow screens.
 
 Focused tests:
 - `tests/test_constellation_appearance.py::test_earlier_cyber_names_keep_the_saved_theme_and_depth`
 - `tests/test_constellation_appearance.py::test_cyber_scanlines_crawl_seamlessly_and_hold_still_for_reduced_motion`
 - `tests/test_constellation_appearance.py::test_cyber_glare_appears_only_where_nodes_overlap_and_stays_bounded`
+- `tests/test_constellation_appearance.py::test_cyber_glass_panels_keep_text_contrast_over_the_brightest_node`
+- `tests/test_constellation_appearance.py::test_cyber_text_flares_only_over_nodes_behind_a_panel`
 - `test_cyper_glitch_schedule_respects_theme_visibility_and_reduced_motion` is
   now `test_cyber_glitch_schedule_respects_theme_visibility_and_reduced_motion`
 
 Test plan (RC, not automated): in Safari, leave Cyber open and idle and check
 GPU use; orbit a large project and judge the glare's strength; read text under
-the moving scanlines at each sidebar type size.
+the moving scanlines at each sidebar type size; in Safari, confirm text whitens
+over a node (headless WebKit does not draw the filter).

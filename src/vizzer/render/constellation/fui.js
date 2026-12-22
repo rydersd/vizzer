@@ -135,6 +135,53 @@ function overlapGlares(indices,points,radius,limit=160){
   return found.sort((p,q)=>q.strength-p.strength).slice(0,limit);
 }
 
+// Nodes behind a glass panel light the text in front of them. Each flare is
+// clipped to its panel and eases in as the node slides under the edge.
+function panelFlares(indices,points,radius,panels,limit=10){
+  const flares=[];
+  for(const i of indices){
+    const {x,y}=points[i],r=radius(i);
+    for(const box of panels){
+      const inside=Math.min(x-box.left,box.right-x,y-box.top,box.bottom-y);
+      if(!(inside>0))continue;
+      const size=Math.min(150,48+r*4),half=size/2;
+      flares.push({i,x,y,size,alpha:Math.min(1,inside/(r+8)),
+        clip:[box.top-y+half,x+half-box.right,y+half-box.bottom,box.left-x+half].map(v=>Math.max(0,v))});
+      break;
+    }
+  }
+  // One flare per spot. Each brightens what is beneath it, so stacked flares
+  // would compound to white and swallow the letters.
+  const kept=[];
+  for(const flare of flares.sort((a,b)=>b.size*b.alpha-a.size*a.alpha)){
+    if(kept.length===limit)break;
+    if(kept.every(k=>Math.hypot(k.x-flare.x,k.y-flare.y)>=.7*(k.size+flare.size)/2))kept.push(flare);
+  }
+  return kept;
+}
+const flareLights=[];
+function syncPanelFlares(indices){
+  const panels=C.fuiMode==='cyber'&&W>760?['rail','workqueue','dossier'].flatMap(id=>{
+    const panel=document.getElementById(id);
+    if(!panel||panel.hidden||id==='dossier'&&!panel.classList.contains('open'))return [];
+    const box=panel.getBoundingClientRect();return box.width&&box.height?[box]:[];
+  }):[];
+  const flares=panels.length?panelFlares(indices,P,nodeRadius,panels):[];
+  while(flareLights.length<flares.length){
+    const light=document.createElement('i');
+    light.className='fui-flare';light.setAttribute('aria-hidden','true');
+    document.body.appendChild(light);flareLights.push(light);
+  }
+  flareLights.forEach((light,k)=>{
+    const flare=flares[k];light.hidden=!flare;
+    if(!flare)return;
+    light.style.width=light.style.height=flare.size+'px';
+    light.style.transform=`translate(${flare.x-flare.size/2}px,${flare.y-flare.size/2}px)`;
+    light.style.clipPath=`inset(${flare.clip.map(v=>v+'px').join(' ')})`;
+    light.style.opacity=flare.alpha;
+  });
+}
+
 // Explore hard edges only when the dossier opens. Remember one shortest
 // route per story, so a diamond counts once and even a bad cycle terminates.
 function downstreamRoutes(root){

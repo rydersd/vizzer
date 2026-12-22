@@ -515,3 +515,37 @@ def test_ui_elements_keep_at_least_8px_side_padding():
     assert small == []
     railhead = [value for _name, selector, value in _horizontal_paddings() if selector == '.railhead']
     assert railhead and min(railhead) >= 8, 'rail section heads are padded'
+
+
+def test_cyber_glass_panels_keep_text_contrast_over_the_brightest_node():
+    css = (ROOT / 'fui.css').read_text()
+    opacity = int(re.search(r'--fui-glass:color-mix\(in srgb,var\(--panel\) (\d+)%,transparent\)', css).group(1))/100
+    assert opacity < 1
+    palette = theme('cyber')
+    worst = [v*opacity+255*(1-opacity) for v in rgb(palette['panel'])]  # full white glare behind
+    for key in ['ink', 'mut', 'active', 'ready', 'buggap', 'shipped', 'accent', 'owner-override']:
+        assert ratio(rgb(palette[key]), worst) >= 4.5, key
+
+
+def test_cyber_text_flares_only_over_nodes_behind_a_panel():
+    source = (ROOT / 'fui.js').read_text()
+    script = """
+const assert=require('assert');
+""" + source + """
+const panel={left:100,top:100,right:300,bottom:400};
+const points=[{x:200,y:200},{x:50,y:200},{x:101,y:300},{x:NaN,y:0},{x:250,y:390}];
+const flares=panelFlares([0,1,2,3,4],points,()=>10,[panel]);
+assert.deepEqual(flares.map(f=>f.i).sort(),[0,2,4]);          // open map: no text to light
+const by=i=>flares.find(f=>f.i===i);
+assert.equal(by(0).alpha,1);assert(by(2).alpha<.2);           // eases in at the panel edge
+const f=by(4),bottom=f.y+f.size/2-f.clip[2];
+assert(bottom<=panel.bottom+1e-6);                            // never spills past the panel
+const many=Array.from({length:300},(_,i)=>({x:110+i%180,y:200}));
+const crowd=panelFlares(many.map((_,i)=>i),many,()=>10,[panel]);
+assert(crowd.length>=1&&crowd.length<=10);
+// Stacked flares would compound to white and swallow the letters.
+for(const a of crowd)for(const b of crowd)
+  assert(a===b||Math.hypot(a.x-b.x,a.y-b.y)>=.7*(a.size+b.size)/2);
+"""
+    subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
+                   text=True, check=True, timeout=5)
