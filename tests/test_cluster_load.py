@@ -324,3 +324,19 @@ process.stdout.write(host.innerHTML);
     for name in ("rezmac", "rezbox", "doombook"):
         assert f"<b>{name}</b>" in result.stdout
     assert "cluster-more" not in result.stdout
+
+
+def test_tests_never_read_the_machines_live_local_cluster(tmp_path, make_repo):
+    # A project that leaves cluster_load_url at its default must not see
+    # whatever LocalCluster happens to run on the test machine.
+    from test_question_http import _prepare_repo, _request, _start, _stop
+
+    repo = _prepare_repo(tmp_path, make_repo)
+    server, thread, connection, _guarded = _start(repo)
+    try:
+        status, data = _request(connection, "GET", "/api/cluster-load")
+    finally:
+        _stop(server, thread, connection)
+    assert status == 200
+    assert data["source"] == "unavailable", data
+    assert data["machines"] == []
