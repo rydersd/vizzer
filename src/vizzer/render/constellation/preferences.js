@@ -91,3 +91,17 @@ railResize?.addEventListener('keydown',event=>{
   applyRailWidth(event.key==='Home'?236:railWidth+(event.key==='ArrowLeft'?-step:step),{persist:true});
 });
 addEventListener('resize',()=>{if(innerWidth>RAIL_COMPACT)applyRailWidth(railWidth);showRailCollapsed();});
+
+// ---- Cyber scanlines: on unless this browser turned them off ----
+const scanlineToggle=document.getElementById('cyber-scanlines'),scanlineKey='vizzer:cyber-scanlines';
+if(scanlineToggle){
+  const showScanlines=()=>{
+    if(scanlineToggle.checked)delete document.documentElement.dataset.scanlines;
+    else document.documentElement.dataset.scanlines='off';
+  };
+  try{scanlineToggle.checked=localStorage.getItem(scanlineKey)!=='off';}catch(_){}
+  showScanlines();
+  scanlineToggle.addEventListener('change',()=>{
+    showScanlines();try{localStorage.setItem(scanlineKey,scanlineToggle.checked?'on':'off');}catch(_){}
+  });
+}

@@ -29,17 +29,20 @@
 :root[data-theme="cyber"] body::after{
   content:"";position:fixed;inset:-4px 0 0;z-index:100;pointer-events:none;
   /* A lit phosphor row followed by a dark gap. Integer stops keep type crisp. */
-  background:repeating-linear-gradient(to bottom,#59ff9410 0 1px,transparent 1px 3px,#0003 3px 4px);
+  background:repeating-linear-gradient(to bottom,#59ff940b 0 1px,transparent 1px 3px,#0002 3px 4px);
   animation:cyber-scan .2667s steps(8) infinite;
 }
 @keyframes cyber-scan{to{transform:translateY(4px)}}
 :root[data-theme="cyber"] body::before{
   content:"";position:fixed;left:0;right:0;top:0;height:26vh;z-index:100;pointer-events:none;
   /* Brightest at the leading (lower) edge, with a fading phosphor trail. */
-  background:linear-gradient(to bottom,transparent,#59ff941c 88%,#59ff9430 98%,transparent);
+  background:linear-gradient(to bottom,transparent,#59ff940d 88%,#59ff9418 98%,transparent);
   animation:cyber-roll 6s linear infinite;
 }
 @keyframes cyber-roll{from{transform:translateY(-100%)}to{transform:translateY(100vh)}}
+/* Switched off in the Background panel, beside Depth of field. */
+:root[data-theme="cyber"][data-scanlines="off"] body::before,
+:root[data-theme="cyber"][data-scanlines="off"] body::after{display:none}
 @media(prefers-reduced-motion:reduce){
   :root[data-theme="cyber"] body::after{animation:none}
   :root[data-theme="cyber"] body::before{display:none}
@@ -257,6 +260,7 @@
 #cyber-optics{display:none}
 :root[data-theme="cyber"] #cyber-optics{display:grid;gap:8px;padding:10px 0 12px;border-block:1px solid var(--line)}
 #cyber-optics label{display:flex;justify-content:space-between;align-items:center;font-weight:600}
+#cyber-scanlines{width:16px;height:16px;margin:0;accent-color:var(--active);cursor:pointer}
 #cyber-depth{width:100%;accent-color:var(--active);cursor:pointer}
 #cyber-depth-value{color:var(--active);font-variant-numeric:tabular-nums}
 :root[data-theme="cyber"] #background-panel{max-height:calc(100dvh - 66px);overflow:auto}

@@ -562,3 +562,32 @@ for(const a of crowd)for(const b of crowd)
 """
     subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
                    text=True, check=True, timeout=5)
+
+
+def test_cyber_scanlines_switch_off_and_stay_off():
+    source = (ROOT/'preferences.js').read_text().split('// ---- Cyber scanlines', 1)[1]
+    script = '''
+const assert=require('assert');
+function boot(store,broken=false){
+  const dataset={},toggle={checked:true,addEventListener(k,f){if(k==='change')this.change=f;}};
+  const document={documentElement:{dataset},getElementById:id=>id==='cyber-scanlines'?toggle:null};
+  const localStorage={getItem(k){if(broken)throw Error('blocked');return store[k]??null;},
+    setItem(k,v){if(broken)throw Error('blocked');store[k]=String(v);}};
+  // ''' + source + '''
+  return {dataset,pick(on){toggle.checked=on;toggle.change();},toggle};
+}
+const store={};let page=boot(store);
+assert.equal(page.toggle.checked,true);assert.equal(page.dataset.scanlines,undefined);
+page.pick(false);assert.equal(page.dataset.scanlines,'off');
+page=boot(store);assert.equal(page.toggle.checked,false);assert.equal(page.dataset.scanlines,'off');
+page.pick(true);assert.equal(page.dataset.scanlines,undefined);
+assert.equal(boot(store).toggle.checked,true);
+page=boot({},true);page.pick(false);assert.equal(page.dataset.scanlines,'off');  // storage blocked
+'''
+    subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
+                   text=True, check=True, timeout=5)
+    css = (ROOT/'fui.css').read_text()
+    off = ':root[data-theme="cyber"][data-scanlines="off"] body::'
+    assert off+'before,' in css and off+'after{display:none}' in css
+    optics = (ROOT/'shell.html').read_text().split('<div id="cyber-optics">', 1)[1].split('</div>', 1)[0]
+    assert 'id="cyber-scanlines" type="checkbox" checked' in optics

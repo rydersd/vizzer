@@ -118,6 +118,10 @@ This supersedes the Cyper name everywhere it appears in the specs, and the
   scanlines don't move, they just alternate brightness".) They hold still with
   reduced motion, paint nothing in hidden tabs and disappear with forced
   colours.
+- Ryder, after seeing them move: "tone the scanline down a little bit, make it
+  more subtle. and allow users to turn off in view settings but it's good". The
+  lines and band are softer, and a Scanlines switch in the Background panel,
+  beside Depth of field, turns both off. The browser remembers the choice.
 - On the Cyber map, a glare appears where two nodes overlap: a bright core with
   a horizontal lens streak. It grows with the overlap and fades as the nodes
   part. Crowded nodes share the light so state colours survive. Dimmed,
@@ -140,6 +144,7 @@ Focused tests:
 - `tests/test_constellation_appearance.py::test_cyber_glare_appears_only_where_nodes_overlap_and_stays_bounded`
 - `tests/test_constellation_appearance.py::test_cyber_glass_panels_keep_text_contrast_over_the_brightest_node`
 - `tests/test_constellation_appearance.py::test_cyber_text_flares_only_over_nodes_behind_a_panel`
+- `tests/test_constellation_appearance.py::test_cyber_scanlines_switch_off_and_stay_off`
 - `test_cyper_glitch_schedule_respects_theme_visibility_and_reduced_motion` is
   now `test_cyber_glitch_schedule_respects_theme_visibility_and_reduced_motion`
 
