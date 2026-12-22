@@ -61,6 +61,12 @@ test("renders_sections_empty_lists_and_feedback_capture_controls", () => {
   expect(html).toContain("pillar:pen-feel");
   expect(html).toMatch(/Awaiting ruling<\/h2><ul><li><code>notes:two<\/code>/);
   expect(html).toMatch(/Parked<\/h2><ul><li><code>notes:three<\/code>/);
+  expect(html).toMatch(/Accepted<\/h2><ul><li><code>notes:four<\/code> — fp-1234abcd/);
+  expect(html).toMatch(/Declined<\/h2><ul><li><code>notes:five<\/code>/);
+  expect(html).toContain("<code>notes:one</code> — 2026-12-21");
+  for (const field of props.drafts[0].fields) {
+    expect(html).toContain(`<dt>${field.label}</dt><dd>${field.value}</dd>`);
+  }
   for (const claim of ["working", "triaging now", "in progress", "drafting now", "running"]) {
     expect(html.toLowerCase()).not.toContain(claim);
   }

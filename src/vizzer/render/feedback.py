@@ -81,7 +81,8 @@ _PASTE_BOX = """<h2>Add feedback</h2>
 
 
 def _script_safe(value: str) -> str:
-    value = re.sub(r"</script", r"<\\/script", value, flags=re.IGNORECASE)
+    # Keep the tag's own letters so text such as "</SCRIPT" reads back unchanged.
+    value = re.sub(r"</(script)", r"<\\/\1", value, flags=re.IGNORECASE)
     return value.replace("<!--", "\\u003c!--")
 
 

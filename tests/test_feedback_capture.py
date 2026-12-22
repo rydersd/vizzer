@@ -436,3 +436,22 @@ def test_manual_id_collision_is_retried(tmp_path, make_repo, monkeypatch):
     assert first["id"] != second["id"]
     cache = repo / "vizzer" / ".feedback-cache" / "notes"
     assert json.loads((cache / "aaaaaaaaaaaaaaaa.json").read_text())["text"] == "first"
+
+
+def test_feedback_text_cannot_break_out_of_the_page_data(tmp_path, make_repo, monkeypatch):
+    # Draft summaries and item ids come from feedback; embedded as page data they
+    # must never close the data script or open an HTML comment.
+    from vizzer.render import feedback as feedback_render
+    hostile = '</script><script>alert(1)</script><!-- </SCRIPT >'
+    repo = _repo(tmp_path, make_repo)
+    props = {
+        "watcherStatus": hostile, "problem": "", "untriaged": [],
+        "rulings": {"Awaiting ruling": [{"item": hostile}], "Parked": [], "Accepted": [], "Declined": []},
+        "drafts": [{"item": hostile, "fields": [{"label": "Summary", "value": hostile}]}],
+        "messages": {},
+    }
+    monkeypatch.setattr(feedback_render, "_page_props", lambda cfg, root: props)
+    html = feedback_render.render(None, Config.load(repo), repo)["feedback.html"]
+    data_block = html.split('<script id="vizzer-props" type="application/json">', 1)[1].split("</script>", 1)[0]
+    assert "</script" not in data_block.lower() and "<!--" not in data_block
+    assert feedback_page_props(html) == props
