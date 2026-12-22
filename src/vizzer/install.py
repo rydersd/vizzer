@@ -515,6 +515,16 @@ path = ""
 stale_after_minutes = 120
 trail_rounds = 5
 
+# Machine-local rolling index of Claude and Codex public messages: snail trails
+# and work logs on the served constellation. Nothing leaves this machine.
+[session_history]
+enabled = false
+# Checkouts whose transcripts still count after the folder is gone (absolute paths).
+checkout_roots = []
+# Homes holding .claude and .codex. Empty: this user's home and, when the engine
+# runs under WSL, the Windows homes on drive C.
+homes = []
+
 # Versioned workstream intent plus machine-local leased sessions. Agents use the
 # CLI/server writer; they do not race by editing the JSON stores directly.
 [workstreams]

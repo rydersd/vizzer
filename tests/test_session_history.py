@@ -610,7 +610,7 @@ class Handler:
 handler=Handler()
 with patch('vizzer.session_history.Path.home',return_value=h.Path(sys.argv[2])):
     handled=h.handle(handler,h.Path(sys.argv[1]),urlsplit('/api/work-history?summary=1'))
-key=(sys.argv[1],())
+key=(sys.argv[1],(),())
 print(json.dumps({'handled':handled,'status':handler.responses[0][0],
                   'hours':handler.responses[0][1]['hours'],
                   'instance':isinstance(h._instances.get(key),h.History)}))

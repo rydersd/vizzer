@@ -13,9 +13,12 @@ import sqlite3
 import tempfile
 import threading
 import time
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, unquote
+
+from . import wsl
 
 # The single definition of how far back session history reaches. The Python
 # index, the served payload, and the constellation dock (shell.html and
@@ -134,7 +137,7 @@ def session_label(text, cwd='', sid=''):
     text = next((line.strip().lstrip('# ') for line in text.splitlines()
                  if line.strip() and not line.startswith('[Team message')), '')
     if not text or text == '[attached context omitted]':
-        text = Path(cwd).name + ' · ' + sid[-12:]
+        text = Path(wsl.local_path(cwd)).name + ' · ' + sid[-12:]
     if text.startswith('/'):
         text = Path(text).name + ' · ' + Path(text).parent.name
     return text[:110] + ('…' if len(text)>110 else '')
@@ -200,7 +203,12 @@ def public_events(record, provider):
 
 def history_cache_dir(root, home=None):
     """The machine-local history cache folder for a project root (never created here)."""
-    key = hashlib.sha256(str(Path(root)).encode()).hexdigest()[:16]
+    root = Path(root)
+    if wsl.active():
+        # `vizzer serve` defaults to root ".", which would give every project
+        # started that way one shared cache of transcripts.
+        root = root.resolve()
+    key = hashlib.sha256(str(root).encode()).hexdigest()[:16]
     return Path(home or Path.home()) / '.cache' / 'vizzer' / ('history-' + key)
 
 
@@ -208,12 +216,20 @@ HISTORY_DATABASE = 'history-v3.sqlite3'
 
 
 class History:
-    def __init__(self, root, home=None, cache=None, checkout_roots=None):
+    def __init__(self, root, home=None, cache=None, checkout_roots=None, homes=None):
         self.root = Path(root)
         self.home = Path(home or Path.home())
+        configured_homes = [Path(wsl.local_path(value)) for value in (homes or [])]
+        # Under WSL, Claude and Codex usually run on Windows and keep their
+        # transcripts in the Windows home. The cache stays in this one.
+        self.homes = tuple(dict.fromkeys(
+            configured_homes
+            or [self.home, *([] if home else wsl.windows_homes())]
+        ))
+        self._scope_answers = None
         self.project_name = self._project_name()
         self.checkout_roots = tuple(
-            Path(value).expanduser().resolve(strict=False)
+            Path(wsl.local_path(value)).expanduser().resolve(strict=False)
             for value in (checkout_roots or [])
         )
         self.project_common_dir = self._git_common_dir(self.root)
@@ -247,11 +263,20 @@ class History:
                 CREATE INDEX IF NOT EXISTS event_session ON events(session,timestamp);
                 CREATE INDEX IF NOT EXISTS story_ref_event ON event_story_refs(event);
             ''')
-            scope_fingerprint = hashlib.sha256(json.dumps({
+            scope = {
                 'root': str(self.root.resolve(strict=False)),
                 'commonDir': str(self.project_common_dir or ''),
                 'checkoutRoots': sorted(str(path) for path in self.checkout_roots),
-            }, sort_keys=True).encode()).hexdigest()
+            }
+            if configured_homes:
+                scope['homes'] = sorted(str(path) for path in configured_homes)
+            if wsl.active():
+                # Files read before Windows paths were understood were recorded
+                # as finished although their sessions had been refused.
+                scope['windowsPaths'] = True
+            scope_fingerprint = hashlib.sha256(
+                json.dumps(scope, sort_keys=True).encode()
+            ).hexdigest()
             self.scope_fingerprint = scope_fingerprint
             with self.lock:
                 previous_scope = c.execute(
@@ -421,9 +446,11 @@ class History:
             if not common_path.is_absolute():
                 common_path = self.root / common_path
             common_path = common_path.resolve()
-            return common_path.parent.name if common_path.name == '.git' else self.root.name
         except (OSError, subprocess.SubprocessError):
-            return self.root.name
+            common_path = wsl.worktree_common_dir(self.root)
+        if common_path is not None and common_path.name == '.git':
+            return common_path.parent.name
+        return self.root.name
 
     @staticmethod
     def _git_common_dir(checkout):
@@ -441,27 +468,32 @@ class History:
                 common_path = checkout / common_path
             return common_path.resolve(strict=True)
         except (OSError, subprocess.SubprocessError):
-            return None
+            return wsl.worktree_common_dir(checkout)
 
     def _same_project_checkout(self, cwd):
-        candidate = Path(str(cwd or '')).expanduser().resolve(strict=False)
+        candidate = Path(wsl.local_path(cwd or '')).expanduser().resolve(strict=False)
         candidate_common_dir = self._git_common_dir(candidate)
         if candidate_common_dir is not None:
             return bool(
                 self.project_common_dir is not None
-                and candidate_common_dir == self.project_common_dir
+                and wsl.same_path(candidate_common_dir, self.project_common_dir)
             )
-        if candidate == self.root.resolve(strict=False) or candidate in self.checkout_roots:
-            return True
-        return False
+        return any(
+            wsl.same_path(candidate, allowed)
+            for allowed in (self.root.resolve(strict=False), *self.checkout_roots)
+        )
 
     def paths(self):
-        for folder in (self.home / '.codex/sessions', self.home / '.codex/archived_sessions'):
+        for home in self.homes:
+            yield from self._home_paths(home)
+
+    def _home_paths(self, home):
+        for folder in (home / '.codex/sessions', home / '.codex/archived_sessions'):
             if folder.is_dir():
                 for p in folder.rglob('*.jsonl'):
                     if self._confined_regular_file(p, folder):
                         yield 'Codex', p
-        folder = self.home / '.claude/projects'
+        folder = home / '.claude/projects'
         if folder.is_dir():
             for project in folder.iterdir():
                 if project.is_dir() and self.project_name in project.name:
@@ -523,7 +555,12 @@ class History:
         # merely mention the project somewhere in their message body.
         if metadata.get('_scope_cwd') != cwd:
             metadata['_scope_cwd'] = cwd
-            metadata['_scope_ok'] = self._same_project_checkout(cwd)
+            # Each answer starts Git, which is slow on a Windows drive under
+            # WSL, so one scan asks once per working directory.
+            answers = {} if self._scope_answers is None else self._scope_answers
+            if cwd not in answers:
+                answers[cwd] = self._same_project_checkout(cwd)
+            metadata['_scope_ok'] = answers[cwd]
         return bool(metadata.get('_scope_ok'))
 
     def ingest(self, path, provider, now):
@@ -545,7 +582,8 @@ class History:
                 return changed
             if not offset:
                 meta = {'line': 0}
-            with path.open('rb') as f:
+            # Large reads: each one is a round trip on a Windows drive under WSL.
+            with path.open('rb', buffering=1024 * 1024) as f:
                 f.seek(offset)
                 while True:
                     start = f.tell()
@@ -625,6 +663,7 @@ class History:
     def _scan_locked(self):
         now = time.time()
         counts = {'Codex': 0, 'Claude': 0, 'unreadable': 0}
+        self._scope_answers = {}
         try:
             changed = set()
             for provider, path in self.paths():
@@ -644,17 +683,26 @@ class History:
         except Exception as exc:
             self.error = type(exc).__name__ + ': ' + clean(str(exc), 200)
         finally:
+            self._scope_answers = None
             with self.state_lock:
                 self.last_scan = time.time()
                 self.refreshing = False
 
     def update_codex_labels(self):
         """Use the app's current recorded title, only for already scoped sessions."""
-        path=self.home/'.codex/state_5.sqlite'
+        for home in self.homes:
+            self._update_codex_labels(home)
+
+    def _update_codex_labels(self, home):
+        path=home/'.codex/state_5.sqlite'
         if not path.is_file():
             return
+        # SQLite locks and shared memory do not reach a Windows process from
+        # WSL. Read the file alone there, so the app's live database is never
+        # touched; at worst a title is a little old.
+        mode='?immutable=1' if wsl.active() else '?mode=ro'
         try:
-            with sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=2) as app, self.connect() as c:
+            with closing(sqlite3.connect(path.as_uri()+mode,uri=True,timeout=2)) as app, self.connect() as c:
                 for row in c.execute("SELECT id FROM sessions WHERE provider='Codex'").fetchall():
                     source=app.execute('SELECT title,cwd,git_branch,model FROM threads WHERE id=?',(row['id'].split(':',1)[1],)).fetchone()
                     if source:
@@ -809,11 +857,12 @@ class History:
         return {'session':sid,'markdown':self.markdown(s,events),'eventCount':len(events),'totalEvents':total,'matchingEvents':matching,'tools':tool_names,'offset':offset,'nextOffset':offset+len(events) if offset+len(events)<matching else None,'path':'machine-local work-history/'+hashlib.sha256(sid.encode()).hexdigest()[:20]+'.md'}
 
 
-def instance(root, checkout_roots=None):
+def instance(root, checkout_roots=None, homes=None):
     with _instances_lock:
-        key = (str(root), tuple(sorted(str(value) for value in (checkout_roots or []))))
+        key = (str(root), tuple(sorted(str(value) for value in (checkout_roots or []))),
+               tuple(sorted(str(value) for value in (homes or []))))
         if key not in _instances:
-            _instances[key] = History(root, checkout_roots=checkout_roots)
+            _instances[key] = History(root, checkout_roots=checkout_roots, homes=homes)
         return _instances[key]
 
 
