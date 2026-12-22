@@ -17,7 +17,6 @@ _CHECKBOX_RE = re.compile(
 _TABLE_CHECKBOX_RE = re.compile(r"^`?\[(x|→|->|~| )\]`?$")
 # Phase lines can be whole paragraphs; items keep a bounded title (full text stays in the ledger).
 _MAX_TITLE = 200
-_CHECKBOX_ENTRY_RE = re.compile(r"^\[(?:x|→|->|~| )\]\s")
 _TABLE_SEPARATOR_RE = re.compile(r"^:?-{3,}:?$")
 _PHASE_HEADING_RE = re.compile(
     r"^##[ \t]+(Done|Now|Next|Remaining)(?:[ \t]+.*?)?[ \t]*$",
@@ -58,7 +57,16 @@ def _goal(text: str) -> str:
     return ""
 
 
-def _heading_phases(text: str) -> list[tuple[str, str, bool]]:
+# A phase is (status, title, kind). `plain` is anything the adapter always read.
+# `tilde` is a `[~]` line and `label` a one-line `- Now: [→] ...`; both were skipped
+# before, so they must not renumber the ids of the phases that were read.
+Phase = tuple[str, str, str]
+
+_CHECKBOX_STATUS = {"x": "shipped", "→": "building", "->": "building",
+                    "~": "in-flight", " ": "backlog"}
+
+
+def _heading_phases(text: str) -> list[Phase]:
     status_map = {"done": "shipped", "now": "building",
                   "next": "backlog", "remaining": "backlog"}
     phases = []
@@ -66,24 +74,27 @@ def _heading_phases(text: str) -> list[tuple[str, str, bool]]:
         next_heading = _H2_RE.search(text, heading.end())
         end = next_heading.start() if next_heading else len(text)
         section = text[heading.end():end]
-        checkbox_phases = _checkbox_phases(section)
-        status = status_map[heading.group(1).lower()]
-        entries = [match.group(1) for match in _LIST_ENTRY_RE.finditer(section)]
-        if checkbox_phases:
-            phases.extend(checkbox_phases)
-            if all(new for _, _, new in checkbox_phases):
-                # Only `[~]` / labelled lines are checkboxes here: keep the plain
-                # entries that used to be this section's phases.
-                phases.extend((status, title, False) for title in entries
-                              if not _CHECKBOX_ENTRY_RE.match(title))
+        checkbox = _checkbox_lines(section)
+        if any(kind == "plain" for _, _, _, kind in checkbox):
+            # An ordinary checkbox takes the whole section over, as it always has.
+            phases.extend(row[1:] for row in checkbox)
             continue
 
-        phases.extend((status, title, False) for title in entries)
+        status = status_map[heading.group(1).lower()]
+        taken = {row[0] for row in checkbox}
+        entries = [(section.count("\n", 0, match.start(1)), match.group(1))
+                   for match in _LIST_ENTRY_RE.finditer(section)]
+        # Only `[~]` and one-line labelled checkboxes here: they join the plain
+        # entries, in the order they are written.
+        rows = [(line, status, title, "plain") for line, title in entries
+                if line not in taken]
+        rows.extend(checkbox)
+        phases.extend(row[1:] for row in sorted(rows, key=lambda row: row[0]))
 
         if status == "building" and not entries:
             prose = " ".join(section.split())
             if prose:
-                phases.append((status, prose[:120], False))
+                phases.append((status, prose[:120], "plain"))
     return phases
 
 
@@ -99,86 +110,61 @@ def _outside_phase_sections(text: str) -> str:
     return "".join(pieces)
 
 
-_CHECKBOX_STATUS = {"x": "shipped", "→": "building", "->": "building",
-                    "~": "in-flight", " ": "backlog"}
+def _table_row(line: str):
+    """(status, title, kind) for a checkbox phase table row, else None."""
+    stripped = line.strip()
+    if "|" not in stripped:
+        return None
+    cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+    state_index = next(
+        (index for index, cell in enumerate(cells)
+         if _TABLE_CHECKBOX_RE.fullmatch(cell)),
+        None,
+    )
+    if state_index is None:
+        return None
+    title = next(
+        (cell.strip("`").strip() for index, cell in enumerate(cells)
+         if index != state_index
+         and cell.strip("`").strip()
+         and not cell.strip("`").strip().isdigit()
+         and not _TABLE_SEPARATOR_RE.fullmatch(cell.strip("`").strip())),
+        "",
+    )
+    if not title:
+        return None
+    mark = _TABLE_CHECKBOX_RE.fullmatch(cells[state_index]).group(1)
+    return (_CHECKBOX_STATUS[mark], title, "tilde" if mark == "~" else "plain")
 
 
-def _checkbox_phases(text: str) -> list[tuple[str, str, bool]]:
-    status_map = {"x": "shipped", "→": "building", "->": "building",
-                  "~": "in-flight", " ": "backlog"}
-    phases = []
-    for line in text.splitlines():
+def _checkbox_lines(text: str) -> list[tuple[int, str, str, str]]:
+    """Checkbox list lines and table rows as (line number, status, title, kind)."""
+    rows = []
+    for number, line in enumerate(text.splitlines()):
         checkbox = _CHECKBOX_RE.fullmatch(line)
         if checkbox:
-            phases.append((status_map[checkbox.group(2)], checkbox.group(3),
-                           checkbox.group(1) is not None
-                           or checkbox.group(2) == "~"))
+            label, mark, title = checkbox.groups()
+            kind = "label" if label else "tilde" if mark == "~" else "plain"
+            rows.append((number, _CHECKBOX_STATUS[mark], title, kind))
             continue
-
-        stripped = line.strip()
-        if "|" not in stripped:
-            continue
-        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
-        state_index = next(
-            (index for index, cell in enumerate(cells)
-             if _TABLE_CHECKBOX_RE.fullmatch(cell)),
-            None,
-        )
-        if state_index is None:
-            continue
-
-        title = next(
-            (cell.strip("`").strip() for index, cell in enumerate(cells)
-             if index != state_index
-             and cell.strip("`").strip()
-             and not cell.strip("`").strip().isdigit()
-             and not _TABLE_SEPARATOR_RE.fullmatch(cell.strip("`").strip())),
-            "",
-        )
-        if title:
-            state = _TABLE_CHECKBOX_RE.fullmatch(cells[state_index])
-            phases.append((status_map[state.group(1)], title,
-                           state.group(1) == "~"))
-    return phases
+        row = _table_row(line)
+        if row:
+            rows.append((number, *row))
+    return rows
 
 
-def _labelled_phases(text: str) -> list[tuple[str, str, bool]]:
+def _checkbox_phases(text: str) -> list[Phase]:
+    return [row[1:] for row in _checkbox_lines(text)]
+
+
+def _labelled_phases(text: str) -> list[Phase]:
     """One-line `- Now: [→] ...` phases; plain checkboxes outside headings stay out."""
-    return [phase for phase in (
-        (_CHECKBOX_STATUS[match.group(2)], match.group(3), True)
-        for match in _CHECKBOX_RE.finditer(text) if match.group(1))]
+    return [row[1:] for row in _checkbox_lines(text) if row[3] == "label"]
 
 
-def _table_phases(text: str) -> list[tuple[str, str, bool]]:
+def _table_phases(text: str) -> list[Phase]:
     """Parse checkbox phase tables without admitting ordinary checkboxes."""
-    status_map = {"x": "shipped", "→": "building", "->": "building",
-                  "~": "in-flight", " ": "backlog"}
-    phases = []
-    for line in text.splitlines():
-        stripped = line.strip()
-        if "|" not in stripped:
-            continue
-        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
-        state_index = next(
-            (index for index, cell in enumerate(cells)
-             if _TABLE_CHECKBOX_RE.fullmatch(cell)),
-            None,
-        )
-        if state_index is None:
-            continue
-        title = next(
-            (cell.strip("`").strip() for index, cell in enumerate(cells)
-             if index != state_index
-             and cell.strip("`").strip()
-             and not cell.strip("`").strip().isdigit()
-             and not _TABLE_SEPARATOR_RE.fullmatch(cell.strip("`").strip())),
-            "",
-        )
-        if title:
-            state = _TABLE_CHECKBOX_RE.fullmatch(cells[state_index])
-            phases.append((status_map[state.group(1)], title,
-                           state.group(1) == "~"))
-    return phases
+    return [row for row in map(_table_row, text.splitlines()) if row]
 
 
 def scan(cfg, root: Path) -> ScanResult:
@@ -229,13 +215,18 @@ def scan(cfg, root: Path) -> ScanResult:
         else:
             phases = _checkbox_phases(text)
 
-        # Ids already stored for a project must not move. Phases the adapter used
-        # to skip are numbered on their own (`x01-`), so they never renumber the rest.
-        counts = {False: 0, True: 0}
-        for status, title, new_form in phases:
-            counts[new_form] += 1
-            prefix = (f"x{counts[True]:02d}" if new_form
-                      else f"{counts[False]:02d}")
+        # Ids already stored for a project must not move, and an id must not depend
+        # on a phase's marker ([→] becoming [~] becoming [x] keeps its number). Only
+        # one-line labelled phases, which were skipped before, are numbered apart
+        # (`02x01-`: after phase 02), so they never renumber the rest.
+        ordinary = labelled = 0
+        for status, title, kind in phases:
+            if kind == "label":
+                labelled += 1
+                prefix = f"{ordinary:02d}x{labelled:02d}"
+            else:
+                ordinary += 1
+                prefix = f"{ordinary:02d}"
             slug = slugify(title)
             title = _bounded(title)
             items.append(Item(

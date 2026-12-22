@@ -168,7 +168,8 @@ def test_unconfirmed_and_one_line_now_phases_and_long_titles(tmp_path):
     (d / "CONTINUITY_CLAUDE-owner.md").write_text(
         "## Goal\nShip.\n\n## State\n- Done:\n  - [x] Confirmed\n  - [~] Built, unconfirmed\n"
         "- Now: [→] Current phase\n- Next: [ ] Upcoming phase\n- Remaining:\n  - [ ] " + long + "\n"
-        "- Final-review fix wave (2026-10-11): [~] not a phase line\n"
+        "- Final-review fix wave (2026-10-11): [~] not a phase line\n",
+        encoding="utf-8",
     )
     cfg = Config(data=deep_merge(DEFAULTS, {"sources": {"ledgers": {"enabled": True}}}))
     res = ledgers.scan(cfg, tmp_path)
@@ -187,11 +188,19 @@ def _scan_text(tmp_path, text):
     return ledgers.scan(cfg, tmp_path)
 
 
-def test_a_newly_read_phase_does_not_renumber_ids_that_already_exist(tmp_path):
-    res = _scan_text(tmp_path, "## State\n- [x] Build\n- [~] Test\n- [→] Release\n- [ ] Announce\n")
+def test_a_phase_keeps_its_id_as_its_marker_moves_from_building_to_unconfirmed_to_shipped(tmp_path):
+    ids = []
+    for mark in ("→", "~", "x"):
+        res = _scan_text(tmp_path / mark, f"## State\n- [x] Build\n- [{mark}] Release\n- [ ] Announce\n")
+        ids.append([i.id for i in res.items])
+    assert ids[0] == ids[1] == ids[2] == ["phase:l/01-build", "phase:l/02-release", "phase:l/03-announce"]
+
+
+def test_one_line_phases_are_numbered_apart_and_never_renumber_the_rest(tmp_path):
+    res = _scan_text(tmp_path, "## State\n- [x] Build\n- Now: [→] Urgent\n- [→] Release\n- [ ] Announce\n")
     assert [(i.id, i.status) for i in res.items] == [
         ("phase:l/01-build", "shipped"),
-        ("phase:l/x01-test", "in-flight"),
+        ("phase:l/01x01-urgent", "building"),
         ("phase:l/02-release", "building"),
         ("phase:l/03-announce", "backlog"),
     ]
@@ -212,11 +221,26 @@ def test_long_titles_sharing_a_prefix_stay_separate_items(tmp_path):
     assert len({i.title for i in res.items}) == 1  # identical once bounded
 
 
-def test_unconfirmed_phase_under_a_heading_keeps_the_plain_entries(tmp_path):
-    res = _scan_text(tmp_path, "## Done\n\n- Plain one.\n- [~] Await review\n- Plain two.\n\n## Next\n\n- Later.\n")
+def test_unconfirmed_phase_under_a_heading_keeps_the_plain_entries_in_order(tmp_path):
+    res = _scan_text(tmp_path, "## Done\n\n- Plain one.\n- [~] Await review\n- Plain two.\n1. [x] Numbered\n\n## Next\n\n- Later.\n")
     assert [(i.title, i.status) for i in res.items] == [
-        ("Await review", "in-flight"), ("Plain one.", "shipped"),
-        ("Plain two.", "shipped"), ("Later.", "backlog")]
+        ("Plain one.", "shipped"), ("Await review", "in-flight"),
+        ("Plain two.", "shipped"), ("[x] Numbered", "shipped"), ("Later.", "backlog")]
+
+
+def test_heading_entries_keep_the_ids_they_had_before_tilde_was_read(tmp_path):
+    res = _scan_text(tmp_path, "## Done\n\n- [~] Wait\n- Verify\n")
+    assert [i.id for i in res.items] == ["phase:l/01-wait", "phase:l/02-verify"]
+
+
+def test_a_labelled_line_under_a_phase_heading_is_one_phase_not_two(tmp_path):
+    res = _scan_text(tmp_path, "## Now\n\n- Next: [ ] Ship\n")
+    assert [(i.title, i.status) for i in res.items] == [("Ship", "backlog")]
+
+
+def test_an_empty_labelled_line_does_not_swallow_the_next_line(tmp_path):
+    res = _scan_text(tmp_path, "## State\n- Now: [→]\n- Next: [ ] Deploy\n\n## Done\n\n- Earlier.\n")
+    assert [(i.title, i.status) for i in res.items] == [("Earlier.", "shipped"), ("Deploy", "backlog")]
 
 
 def test_one_line_now_is_read_when_phase_headings_exist_elsewhere(tmp_path):
@@ -229,7 +253,7 @@ def test_unconfirmed_marker_in_a_phase_table(tmp_path):
     res = _scan_text(tmp_path, "## Done\n\n- Earlier.\n\n## Plan\n\n| Phase | State |\n| --- | --- |\n| Wire it | `[~]` |\n| Test it | `[ ]` |\n")
     assert [(i.title, i.status) for i in res.items] == [
         ("Earlier.", "shipped"), ("Wire it", "in-flight"), ("Test it", "backlog")]
-    assert res.items[1].id.startswith("phase:l/x01-")
+    assert res.items[1].id == "phase:l/02-wire-it"
 
 
 def test_the_ledger_table_names_the_phase_in_progress_over_one_awaiting_confirmation(tmp_path):
