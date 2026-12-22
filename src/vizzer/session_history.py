@@ -33,12 +33,14 @@ TRAIL_POINTS_PER_SESSION = 96 * WINDOW_HOURS // 72
 TRAIL_POINTS_TOTAL = 2400
 
 
-def _lane_quotas(sizes, total):
+def _lane_quotas(sizes, total, newest):
     """How many of each lane's newest points fit in `total`, trimming the longest lanes first.
 
     Every lane keeps min(size, q) points for the largest q that fits; leftover
-    slots go one each to the lanes that were cut, in order. A quiet session is
-    never crowded off the map by busy ones.
+    slots go one each to the lanes that were cut, most recently active first
+    (`newest` is each lane's latest timestamp). A quiet session is never crowded
+    off the map by busy ones, and when there are more lanes than slots the
+    oldest lanes are the ones left out.
     """
     if sum(sizes) <= total:
         return list(sizes)
@@ -51,8 +53,8 @@ def _lane_quotas(sizes, total):
             high = mid - 1
     quotas = [min(size, low) for size in sizes]
     spare = total - sum(quotas)
-    for index, size in enumerate(sizes):
-        if spare and size > quotas[index]:
+    for index in sorted(range(len(sizes)), key=lambda i: newest[i], reverse=True):
+        if spare and sizes[index] > quotas[index]:
             quotas[index] += 1
             spare -= 1
     return quotas
@@ -801,7 +803,8 @@ class History:
             for ref in sorted(buckets.values(),key=lambda r:(r['timestamp'],r['event'])):
                 trails.setdefault(ref['session'],[]).append(ref)
             lanes = [lane[-TRAIL_POINTS_PER_SESSION:] for lane in trails.values()]
-            quotas = _lane_quotas([len(lane) for lane in lanes], TRAIL_POINTS_TOTAL)
+            quotas = _lane_quotas([len(lane) for lane in lanes], TRAIL_POINTS_TOTAL,
+                                  [lane[-1]['timestamp'] for lane in lanes])
             references=sorted(
                 (ref for lane, quota in zip(lanes, quotas) for ref in lane[len(lane) - quota:]),
                 key=lambda r: (r['timestamp'], r['event'], r['storyId']),

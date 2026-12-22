@@ -296,11 +296,20 @@ vm.runInContext('historyRenderDock();drawSessionHistory();hitSessionHistory(5,5)
 assert.ok(sessionHistoryCount(),'points were drawn');
 function sessionHistoryCount(){return vm.runInContext('sessionHistory.points.length',c)}
 assert.ok(finds<=2,'session lookups per redraw must not scale with points: '+finds);
-// Hourly touches of one Story sit on top of each other; the exact one is selected.
-c.nodeById=new Map([['story:a',0]]);c.P=[{x:100,y:100,on:true}];
-vm.runInContext("nodeById=new Map([['story:a',0]]);P=[{x:100,y:100,on:true}];sessionHistory.payload={sessions:[{id:'x',provider:'Codex',model:'m',title:'t'}],bins:[],references:[0,1,2,3].map(i=>({session:'x',storyId:'story:a',event:'h'+i,timestamp:Date.now()/1000-3600*(i+1),eventStoryCount:2}))};historyRenderDock()",c);
+// A week of hourly touches of one Story crowds its ring of dots. A click on a dot
+// selects the nearest one; equal distances go to the last painted, the one on top.
+vm.runInContext("nodeById=new Map([['story:a',0]]);P=[{x:100,y:100,on:true}];sessionHistory.payload={sessions:[{id:'x',provider:'Codex',model:'m',title:'t'}],bins:[],references:Array.from({length:330},(_,i)=>({session:'x',storyId:'story:a',event:'h'+i,timestamp:Date.now()/1000-3600*(330-i),eventStoryCount:2}))};historyRenderDock()",c);
 const spots=vm.runInContext('sessionHistory.points.map(p=>({event:p.event,...historyPoint(p)}))',c);
-for(const s of spots)assert.equal(vm.runInContext(`hitSessionHistory(${s.x},${s.y}).event`,c),s.event,'exact hit on '+s.event);
+assert.equal(spots.length,330);
+let crowded=0;
+for(const s of spots){
+ const near=spots.map(o=>({o,d:Math.hypot(o.x-s.x,o.y-s.y)}));
+ const best=Math.min(...near.map(n=>n.d));
+ const expected=near.filter(n=>n.d<=best+1e-9).pop().o.event;
+ if(near.some(n=>n.o!==s&&n.d>1e-9&&n.d<2))crowded++;
+ assert.equal(vm.runInContext(`hitSessionHistory(${s.x},${s.y}).event`,c),expected,'hit on '+s.event);
+}
+assert.ok(crowded>10,'the fixture has dots within 2px of each other: '+crowded);
 '''
         result=subprocess.run(['node','-e',script,str(frontend),str(h.WINDOW_HOURS)],capture_output=True,text=True,timeout=30)
         self.assertEqual(result.returncode,0,result.stderr)
