@@ -250,6 +250,53 @@ class WslHistoryTest(unittest.TestCase):
             self.assertEqual(session["cwd"], r"G:\work\demo")
             self.assertNotIn(session["title"], {"Second's private title", "Elsewhere"})
 
+    def test_another_profiles_title_database_is_ignored_even_inside_the_project(self):
+        second = self.windows / "Users/second"
+        self.codex("mine", r"G:\work\demo")
+        (second / ".codex/sessions").mkdir(parents=True)
+        self.titles(second, ("mine", "Second's title", r"G:\work\demo", "b", "m"))
+        index = self.history()
+        self.scan(index)
+        self.assertNotEqual(index.session("codex:mine")["title"], "Second's title")
+
+    def test_a_session_takes_titles_from_its_innermost_configured_home(self):
+        inner = self.home / "inner"
+        self.codex("deep", r"G:\work\demo", home=inner)
+        self.titles(self.home, ("deep", "Outer", r"G:\work\demo", "b", "m"))
+        self.titles(inner, ("deep", "Inner", r"G:\work\demo", "b", "m"))
+        index = self.history(homes=[str(inner), str(self.home)])
+        self.scan(index)
+        self.assertEqual(index.session("codex:deep")["title"], "Inner")
+
+    def test_app_metadata_that_leaves_the_project_is_not_applied(self):
+        worktree = self.windows_worktree(self.repo, "real")
+        place = r"G:\work\demo\.claude\worktrees\real"
+        self.codex("moved", r"G:\work\demo")
+        self.titles(self.home, ("moved", "Inside", place, "main", "m"))
+        index = self.history()
+        self.scan(index)
+        self.assertEqual(index.session("codex:moved")["title"], "Inside")
+        shutil.rmtree(worktree)
+        with sqlite3.connect(self.home / ".codex/state_5.sqlite") as app:
+            app.execute("UPDATE threads SET title='Elsewhere', git_branch='other'")
+        self.scan(index)
+        session = index.session("codex:moved")
+        self.assertEqual((session["title"], session["branch"]), ("Inside", "main"))
+
+    def test_a_failing_title_database_does_not_stop_the_scan(self):
+        self.codex("mine", r"G:\work\demo")
+        index = self.history()
+        with patch.object(h.History, "_update_codex_labels",
+                          side_effect=PermissionError(13, "Permission denied")):
+            self.assertEqual(self.scan(index), {"codex:mine"})
+        self.assertTrue(any(index.cache.glob("work-history/*.md")))
+
+    def test_a_newly_mounted_drive_rebuilds_the_cache(self):
+        self.codex("mine", r"G:\work\demo")
+        with patch.object(wsl, "drive_mounts", lambda: {"c": self.windows}):
+            self.assertEqual(self.scan(self.history()), set())
+        self.assertEqual(self.scan(self.history()), {"codex:mine"})
+
     def test_codex_title_database_is_opened_immutable_only_under_wsl(self):
         self.codex("titled", r"G:\work\demo")
         self.titles(self.home, ("titled", "Title", r"G:\work\demo", "main", "m"))

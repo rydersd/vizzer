@@ -274,6 +274,10 @@ class History:
                 # a profile that is no longer read takes its sessions along.
                 scope['homes'] = sorted(str(path) for path in self.homes)
             if wsl.active():
+                # A drive mounted later must re-read the transcripts that
+                # were refused while their drive paths could not be followed.
+                scope['drives'] = sorted(wsl.drive_mounts())
+            if wsl.active():
                 # Files read before Windows paths were understood were recorded
                 # as finished although their sessions had been refused.
                 scope['windowsPaths'] = True
@@ -711,18 +715,24 @@ class History:
                 self.last_scan = time.time()
                 self.refreshing = False
 
-    @staticmethod
-    def _from_home(source, home):
-        try:
-            Path(source).relative_to(home)
-            return True
-        except ValueError:
-            return False
+    def _source_home(self, source):
+        """The innermost read home that holds a transcript."""
+        holders = []
+        for home in self.homes:
+            try:
+                Path(source).relative_to(home)
+                holders.append(home)
+            except ValueError:
+                pass
+        return max(holders, key=lambda home: len(home.parts), default=None)
 
     def update_codex_labels(self):
         """Use the app's current recorded title, only for already scoped sessions."""
         for home in self.homes:
-            self._update_codex_labels(home)
+            try:
+                self._update_codex_labels(home)
+            except (OSError, sqlite3.Error):
+                pass  # Titles are optional; one profile's database must not stop exports.
 
     def _update_codex_labels(self, home):
         path=home/'.codex/state_5.sqlite'
@@ -735,11 +745,11 @@ class History:
         try:
             with closing(sqlite3.connect(path.as_uri()+mode,uri=True,timeout=2)) as app, self.connect() as c:
                 for row in c.execute("SELECT id,cwd,source FROM sessions WHERE provider='Codex'").fetchall():
-                    if len(self.homes) > 1 and not self._from_home(row['source'], home):
+                    if len(self.homes) > 1 and self._source_home(row['source']) != home:
                         continue  # Another profile's database says nothing about it.
                     source=app.execute('SELECT title,cwd,git_branch,model FROM threads WHERE id=?',(row['id'].split(':',1)[1],)).fetchone()
-                    if source and source[1] != row['cwd'] and not self._admitted(source[1]):
-                        continue  # The app moved it out of this project.
+                    if source and source[1] and not self._admitted(source[1]):
+                        continue  # The app places it outside this project.
                     if source:
                         c.execute('UPDATE sessions SET title=?,cwd=?,branch=?,model=? WHERE id=?',(session_label(source[0],source[1],row['id']),source[1],source[2] or '',source[3] or '',row['id']))
         except sqlite3.Error:
