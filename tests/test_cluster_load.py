@@ -340,3 +340,17 @@ def test_tests_never_read_the_machines_live_local_cluster(tmp_path, make_repo):
     assert status == 200
     assert data["source"] == "unavailable", data
     assert data["machines"] == []
+
+
+def test_default_feed_is_localclusters_local_only_port():
+    # LocalCluster serves the machines feed only on its 127.0.0.1 control
+    # listener (8089); its model port (8090) answers 421 for that route.
+    # Read the default in a child process: the autouse isolation fixture
+    # patches it in this one.
+    import subprocess
+    import sys
+    shipped = subprocess.run(
+        [sys.executable, "-c",
+         "from vizzer import config; print(config.DEFAULTS['cluster_load_url'])"],
+        capture_output=True, text=True, check=True).stdout.strip()
+    assert shipped == "http://127.0.0.1:8089/_llm-switcher/machines"
