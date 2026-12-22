@@ -129,8 +129,8 @@ te text to flare."
 - In Cyber the sidebar, active-work panel and story dossier are glass: nodes
   behind them show through faintly. Text in front of a node burns toward white
   as the node passes. Text keeps 4.5:1 contrast on the glass, and a flare never
-  covers a letter. Nodes behind a panel are light only; they cannot be hovered
-  or clicked. The title bar, menus and tooltip stay solid, as do narrow screens.
+  covers a letter. Nodes behind a panel cannot be hovered or clicked there.
+  Opening a story does not switch these flares off, although it blurs the map. The title bar, menus and tooltip stay solid, as do narrow screens.
 
 Focused tests:
 - `tests/test_constellation_appearance.py::test_earlier_cyber_names_keep_the_saved_theme_and_depth`

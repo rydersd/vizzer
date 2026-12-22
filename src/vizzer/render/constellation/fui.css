@@ -135,7 +135,8 @@
    never cost a letter. */
 .fui-flare{display:none}
 :root[data-theme="cyber"] .fui-flare:not([hidden]){
-  display:block;position:fixed;left:0;top:0;z-index:7;pointer-events:none;
+  /* Level with the dossier and later in the page: above it, below the tooltip. */
+  display:block;position:fixed;left:0;top:0;z-index:6;pointer-events:none;
   background:radial-gradient(closest-side,var(--fui-trace),transparent);
   -webkit-backdrop-filter:saturate(.4) brightness(2);backdrop-filter:saturate(.4) brightness(2);
   -webkit-mask-image:radial-gradient(closest-side,#000 35%,transparent);
