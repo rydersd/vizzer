@@ -1,0 +1,22 @@
+body {
+  max-width: 860px;
+  margin: 48px auto;
+  padding: 0 24px;
+  background: var(--vizzer-theme-bg);
+  color: var(--vizzer-theme-ink);
+  font: 16px/1.6 system-ui, sans-serif;
+}
+
+#vizzer-root { display: contents; }
+
+h1 { font-size: 30px; }
+h2 { margin-top: 32px; font-size: 21px; }
+section { border: 1px solid var(--vizzer-theme-line); border-radius: 8px; padding: 16px; margin: 12px 0; }
+.badge { background: var(--vizzer-theme-ready); color: var(--vizzer-theme-bg); border-radius: 12px; padding: 2px 8px; font-weight: 700; }
+code { color: var(--vizzer-theme-accent); }
+dt { font-weight: 700; }
+dd { margin: 0 0 10px; }
+textarea, input, select, button { box-sizing: border-box; padding: 8px; border: 1px solid var(--vizzer-theme-line); border-radius: 4px; background: var(--vizzer-theme-bg2); color: var(--vizzer-theme-ink); font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: 0.65; }
+textarea:focus-visible, input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--vizzer-theme-accent); outline-offset: 2px; }
