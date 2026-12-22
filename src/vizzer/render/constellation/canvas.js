@@ -45,6 +45,9 @@ function canvasInteractionBounds(){
 }
 const insideCanvasInteractionBounds=(x,y,bounds=canvasInteractionBounds())=>
   x>=bounds.left&&x<=bounds.right&&y>=bounds.top&&y<=bounds.bottom;
+// Cyber's side panels are glass, so the map also paints behind them. Pointer
+// targets and labels stay on the open map.
+const glassPaintBounds=bounds=>C.fuiMode==='cyber'&&W>760?{...bounds,left:0,right:W}:bounds;
 function trianglePath(x,y,radius){
   ctx.beginPath();ctx.moveTo(x,y-radius);ctx.lineTo(x+radius*.88,y+radius*.68);ctx.lineTo(x-radius*.88,y+radius*.68);ctx.closePath();
 }
@@ -107,7 +110,7 @@ function project(){
   if(W!==innerWidth||H!==innerHeight)size();
   const cy=Math.cos(ry), sy=Math.sin(ry), cx=Math.cos(rx), sx=Math.sin(rx);
   const F = 900*zoom, cxp=W/2+40+panX, cyp=H/2+panY;
-  const bounds=canvasInteractionBounds();
+  const bounds=canvasInteractionBounds(),glass=glassPaintBounds(bounds);
   DATA.nodes.forEach((n,i)=>{
     const q = spreadPos(n), nx = q.x-cc.x, ny = q.y-cc.y, nz = q.z-cc.z;
     const x1 = nx*cy + nz*sy, z1 = -nx*sy + nz*cy;
@@ -118,6 +121,8 @@ function project(){
     // Never advertise a canvas target underneath interactive HTML chrome. A
     // visible-but-unclickable node is worse than a clipped node: it lies.
     p.on = canvasVisible(n)&&insideCanvasInteractionBounds(p.x,p.y,bounds);
+    // Paint only: light seen through a glass panel, never a target.
+    p.behind = !p.on&&glass!==bounds&&canvasVisible(n)&&insideCanvasInteractionBounds(p.x,p.y,glass);
   });
   positionDependencyPeriphery(bounds);
 }
@@ -513,17 +518,18 @@ function drawCapabilityRegions(){
 // Cache the optical response of a point light. A feathered edge with a
 // faint lip keeps overlapping distant points legible at different depths.
 const apertureCache=new Map();
-const depthControl=document.getElementById('cyper-depth'),depthKey='vizzer:cyper-depth';
-let cyperDepth=.65;
+const depthControl=document.getElementById('cyber-depth'),depthKey='vizzer:cyber-depth';
+let cyberDepth=.65;
 if(depthControl){
   const readDepth=()=>{
-    cyperDepth=Number(depthControl.value)/100;
-    const label=cyperDepth?depthControl.value+'%':'Off';
-    document.getElementById('cyper-depth-value').value=label;
+    cyberDepth=Number(depthControl.value)/100;
+    const label=cyberDepth?depthControl.value+'%':'Off';
+    document.getElementById('cyber-depth-value').value=label;
     depthControl.setAttribute('aria-valuetext',label);
   };
   try{
-    const saved=localStorage.getItem(depthKey);
+    // The setting was first saved under the theme's earlier spelling.
+    const saved=localStorage.getItem(depthKey)??localStorage.getItem('vizzer:cyper-depth');
     if(saved!=null&&/^(?:100|[0-9]{1,2})$/.test(saved))depthControl.value=saved;
   }catch(_){}
   readDepth();
@@ -543,6 +549,37 @@ function apertureSprite(rgb){
   if(apertureCache.size>=64)apertureCache.clear();
   apertureCache.set(key,disk);return disk;
 }
+// Light where two nodes overlap on screen: a hot core with a wide, thin lens
+// streak. One cached sprite serves every glare, so a frame only pays for blits.
+let glareSprite=null,glareInk='';
+function glareLight(){
+  const key=mixA(RGB.ink,[255,255,255],.6).join(',');
+  if(glareInk===key)return glareSprite;
+  const light=document.createElement('canvas');light.width=256;light.height=64;
+  const g=light.getContext('2d');
+  if(!g.createRadialGradient)return null;
+  const glow=(rx,ry,stops)=>{
+    g.setTransform(rx,0,0,ry,128,32);
+    const fill=g.createRadialGradient(0,0,0,0,0,1);
+    for(const [r,alpha] of stops)fill.addColorStop(r,'rgba('+key+','+alpha+')');
+    g.fillStyle=fill;g.fillRect(-1,-1,2,2);
+  };
+  g.globalCompositeOperation='lighter';
+  glow(32,32,[[0,1],[.14,.6],[.4,.2],[1,0]]);
+  glow(128,3.5,[[0,1],[.3,.42],[1,0]]);
+  glareInk=key;glareSprite=light;return light;
+}
+function drawOverlapGlare(indices){
+  const light=C.fuiMode==='cyber'?glareLight():null;
+  if(!light)return;
+  ctx.globalCompositeOperation='lighter';
+  for(const {x,y,strength,size,alpha} of overlapGlares(indices,P,nodeRadius)){
+    const h=Math.min(110,size*(2+2*strength));
+    ctx.globalAlpha=alpha;
+    ctx.drawImage(light,x-h*1.7,y-h/2,h*3.4,h);
+  }
+  ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;
+}
 function apertureRadius(i){
   // Measure in scene units. A change in camera depth has twice the weight
   // of a lateral move. Panning the view never changes the focus distance.
@@ -551,7 +588,7 @@ function apertureRadius(i){
   const dz=P[i].d-(center?.d??0);
   const distance=Math.sqrt(.25*(dx*dx+dy*dy)+dz*dz);
   const falloff=distance/(distance+115);
-  return 2+cyperDepth*(2.5+16*falloff)*Math.min(2.3,Math.sqrt(zoom));
+  return 2+cyberDepth*(2.5+16*falloff)*Math.min(2.3,Math.sqrt(zoom));
 }
 // Estimate overlapping light on a coarse grid. Splat and sample smoothly so
 // a dense group stays dim as the camera moves across a cell boundary.
@@ -573,7 +610,7 @@ function depthOfField(){
   // use the item at the gesture instead of comparing empty cluster names.
   const anchor=sel>=0?sel:wheelAnchor,story=DATA.nodes[anchor];
   const active=sel>=0||zoom>1.08&&wheelAnchor>=0;
-  depthCluster=C.fuiMode!=='cyper'||!cyperDepth||dependencyFocus?null:clusterFocus??(active?story?.c:null);
+  depthCluster=C.fuiMode!=='cyber'||!cyberDepth||dependencyFocus?null:clusterFocus??(active?story?.c:null);
   if(depthCluster==null){
     for(const p of P)p.distant=false;
     return false;
@@ -689,9 +726,10 @@ function drawLinkLabels(bounds,order){
 function draw(){
   bgctx.clearRect(0,0,W,H);nodeCtx.clearRect(0,0,W,H);ctx=bgctx;
   const bounds=canvasInteractionBounds();
+  const paint=glassPaintBounds(bounds);
   for(const context of [bgctx,nodeCtx]){
-    context.save();context.beginPath();context.rect(bounds.left,bounds.top,
-      Math.max(0,bounds.right-bounds.left),Math.max(0,bounds.bottom-bounds.top));context.clip();
+    context.save();context.beginPath();context.rect(paint.left,bounds.top,
+      Math.max(0,paint.right-paint.left),Math.max(0,bounds.bottom-bounds.top));context.clip();
   }
   depthOfField();
   drawCapabilityRegions(bounds);
@@ -963,15 +1001,29 @@ function draw(){
       }
     }
   }
+  // Under the owner marks, so a glare never hides a decision. Quiet nodes
+  // (dimmed, filtered or out of focus) do not flare.
+  const dimmed=i=>(sel>=0&&!selSet.has(i))||outsideCluster(DATA.nodes[i])||
+    ((searchTerms.length>0&&!searchMatches[i]||focusBackground(i))&&!inDependencyFocus(i));
+  const lit=order.filter(i=>!P[i].distant&&!dimmed(i));
+  drawOverlapGlare(lit);
+  // Behind the glass a node is ambient light, so selection does not dim it.
+  const behind=P.flatMap((p,i)=>p.behind&&!outsideCluster(DATA.nodes[i])&&!focusBackground(i)
+    &&!(searchTerms.length&&!searchMatches[i])?[i]:[]);
+  ctx.globalAlpha=.9;
+  for(const i of behind){
+    const p=P[i],r=nodeRadius(i);ctx.fillStyle=rgbCss(nodeColor(DATA.nodes[i]));
+    if(DATA.nodes[i].g==='shipped')trianglePath(p.x,p.y,r);else{ctx.beginPath();ctx.arc(p.x,p.y,r,0,7);}
+    ctx.fill();
+  }
+  syncPanelFlares(lit.concat(behind));
   // Owner decisions use one centered, static X on a dedicated top layer.
   // Pulses and offset badges made the signal look like a neighboring Story;
   // letting ordinary nodes paint over the X made its advertised target lie.
   for(const i of order){
     if(P[i].distant)continue;
     const p=P[i],rr=nodeRadius(i),unresolved=ownerQuestions(i);
-    const searchDim=searchTerms.length>0&&!searchMatches[i]&&!inDependencyFocus(i);
-    const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||(focusBackground(i)&&!inDependencyFocus(i));
-    if(!unresolved.length||dim)continue;
+    if(!unresolved.length||dimmed(i))continue;
     ctx.globalAlpha=.95;
     if(indicatorGlyphFits(rr*.72)){
       ctx.strokeStyle=C.owner;ctx.lineWidth=1.5;xPath(p.x,p.y,Math.max(4,rr*.72));ctx.stroke();

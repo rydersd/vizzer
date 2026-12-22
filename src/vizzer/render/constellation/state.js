@@ -19,7 +19,7 @@ const mixA = (a,b,t)=> a.map((v,i)=>Math.round(v+(b[i]-v)*t));
 const rgbCss = a => 'rgb('+a.join(',')+')';
 function recolor(){
   const mode=css('fui-mode');
-  C.fuiMode=mode==='cyper'||mode==='rez'?mode:null;
+  C.fuiMode=mode==='cyber'||mode==='rez'?mode:null;
   contrastColors.clear(); for (const g of ['shipped','active','ready','buggap','specced','faint','parked','foundation']){ C[g]=css(g); RGB[g]=rgbOf(C[g]); }
   C.owner=css('owner-override'); RGB.owner=rgbOf(C.owner);
   C.conflict=css('conflict'); RGB.conflict=rgbOf(C.conflict);

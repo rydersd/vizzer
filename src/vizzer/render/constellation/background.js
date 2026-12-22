@@ -48,7 +48,7 @@
     remove.disabled=!record;slider.disabled=!record;
     syncVisibility();
   }
-  function toggle(show){panel.hidden=!show;open.setAttribute('aria-expanded',String(show));if(show){const depth=document.getElementById('cyper-depth');(depth?.offsetWidth?depth:file).focus();}else open.focus();}
+  function toggle(show){panel.hidden=!show;open.setAttribute('aria-expanded',String(show));if(show){const depth=document.getElementById('cyber-depth');(depth?.offsetWidth?depth:file).focus();}else open.focus();}
   open.addEventListener('click',()=>toggle(panel.hidden));
   document.getElementById('background-close').addEventListener('click',()=>toggle(false));
   panel.addEventListener('keydown',event=>{if(event.key==='Escape'){toggle(false);event.stopPropagation();}});

@@ -1251,7 +1251,11 @@ def test_constellation_excludes_interactive_chrome_from_canvas_targets(tmp_path)
     assert "const left=compact?0:railWidth;" in html
     assert "right:drawerOpen?(compact?0:Math.max(left,dossier.getBoundingClientRect().left)):W" in html
     assert "p.on = canvasVisible(n)&&insideCanvasInteractionBounds" in html
-    assert "context.rect(bounds.left,bounds.top" in html
+    # Painting stops at the chrome too, except behind Cyber's glass panels, where
+    # nodes are light only: "behind" is set exactly when a node is not a target.
+    assert "const glassPaintBounds=bounds=>C.fuiMode==='cyber'&&W>760?{...bounds,left:0,right:W}:bounds;" in html
+    assert "context.rect(paint.left,bounds.top" in html
+    assert "p.behind = !p.on&&glass!==bounds" in html
     assert "for(const context of [bgctx,nodeCtx])context.restore()" in html
     assert "if(target>=0){if(openNode(target))rememberNodePick(target,e);}" in html
     assert "if(target>=0&&P[target].on)" not in html

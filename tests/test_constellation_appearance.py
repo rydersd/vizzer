@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).parents[1] / 'src/vizzer/render/constellation'
 
 
-THEMES = ('cyper', 'rez', 'orange', 'slate')
+THEMES = ('cyber', 'rez', 'orange', 'slate')
 
 
 def theme(name):
@@ -107,7 +107,7 @@ def test_named_themes_are_complete_and_keep_problems_outside_the_ramp():
 def test_theme_choice_persists_and_system_removes_override():
     options = re.findall(r'<option value="([^"]+)"', (ROOT/'shell.html').read_text()
                          .split('<select id="themechoice"', 1)[1].split('</select>', 1)[0])
-    assert options == ['system', 'light', 'dark', 'cyper', 'rez', 'orange', 'slate']
+    assert options == ['system', 'light', 'dark', 'cyber', 'rez', 'orange', 'slate']
     source = (ROOT/'preferences.js').read_text().split('// ---- title-bar',1)[0]
     script = '''
 const assert=require('assert');const attrs={},store={};let change;
@@ -121,11 +121,89 @@ for(const mode of ''' + json.dumps(options[1:]) + '''){
   pick(mode);assert.equal(attrs['data-theme'],mode);assert.equal(store['vizzer:color-mode'],mode);}
 pick('system');assert.equal(attrs['data-theme'],undefined);assert.equal(store['vizzer:color-mode'],'system');
 assert.equal(recolors,8);
-applyColorMode('matrix',{persist:true});assert.equal(attrs['data-theme'],'cyper');assert.equal(store['vizzer:color-mode'],'cyper');
 applyColorMode('retired-theme');assert.equal(attrs['data-theme'],undefined);assert.equal(select.value,'system');
 '''
     subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
                    text=True, check=True, timeout=5)
+
+
+def test_earlier_cyber_names_keep_the_saved_theme_and_depth():
+    theme_source = (ROOT/'preferences.js').read_text().split('// ---- title-bar', 1)[0]
+    canvas = (ROOT/'canvas.js').read_text()
+    depth_source = canvas[canvas.index('const depthControl='):canvas.index('let depthCluster=')]
+    script = '''
+const assert=require('assert');
+function boot(store){
+  const attrs={},controls={};
+  const control=id=>controls[id]??={value:id==='cyber-depth'?'65':'',on:{},setAttribute(){},addEventListener(k,f){this.on[k]=f;}};
+  const document={documentElement:{setAttribute(k,v){attrs[k]=v},removeAttribute(k){delete attrs[k]}},getElementById:control};
+  const localStorage={getItem:k=>store[k]??null,setItem(k,v){store[k]=String(v)}};
+  const recolor=()=>{},markInteraction=()=>{};
+''' + theme_source + depth_source + '''
+  return {theme:attrs['data-theme'],depth:cyberDepth,control:controls['cyber-depth']};
+}
+for(const old of ['matrix','cyper']){
+  const store={'vizzer:color-mode':old,'vizzer:cyper-depth':'20'};
+  const page=boot(store);
+  assert.equal(page.theme,'cyber');assert.equal(store['vizzer:color-mode'],'cyber');
+  assert.equal(page.depth,.2);
+  // A later choice wins over the value saved under the old name.
+  page.control.value='0';page.control.on.input();page.control.on.change();
+  assert.equal(boot(store).depth,0);
+}
+'''
+    subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
+                   text=True, check=True, timeout=5)
+
+
+def test_cyber_scanlines_crawl_seamlessly_and_hold_still_for_reduced_motion():
+    css = (ROOT / 'fui.css').read_text()
+    raster = css.split(':root[data-theme="cyber"] body::after{', 1)[1].split('}', 1)[0]
+    period = int(re.search(r'(\d+)px\);', raster).group(1))
+    seconds, steps = re.search(r'animation:cyber-scan ([\d.]+)s steps\((\d+)\) infinite', raster).groups()
+    # Eye test, 2026-12-22: quarter-period jumps at 8 a second flickered in place.
+    # Motion needs small jumps, quickly.
+    assert int(steps) >= 8 and int(steps)/float(seconds) >= 24
+    # A broad band rolls the whole screen, so the direction is unmistakable.
+    band = css.split(':root[data-theme="cyber"] body::before{', 1)[1].split('}', 1)[0]
+    assert re.search(r'animation:cyber-roll \d+s linear infinite', band)  # it glides
+    assert 'pointer-events:none' in band
+    roll = css.split('@keyframes cyber-roll{', 1)[1].split('}}', 1)[0]
+    assert roll == 'from{transform:translateY(-100%)}to{transform:translateY(100vh)'
+    forced = [b.split('\n}', 1)[0] for b in css.split('@media(forced-colors:active){')[1:]]
+    for layer in ('before', 'after'):
+        assert any('body::%s' % layer in b and 'display:none!important' in b for b in forced)
+    # One whole raster period per loop, moved by the compositor without repaint.
+    frames = css.split('@keyframes cyber-scan{', 1)[1].split('}}', 1)[0]
+    assert frames.strip() == 'to{transform:translateY(%dpx)' % period
+    # The layer starts a period above the screen so the crawl never bares an edge.
+    assert 'inset:-%dpx 0 0' % period in raster
+    reduced = css.split('@media(prefers-reduced-motion:reduce){', 1)[1].split('\n}', 1)[0]
+    assert ':root[data-theme="cyber"] body::after{animation:none}' in reduced
+    assert ':root[data-theme="cyber"] body::before{display:none}' in reduced
+
+
+def test_cyber_glare_appears_only_where_nodes_overlap_and_stays_bounded():
+    source = (ROOT / 'fui.js').read_text()
+    script = '''
+const assert=require('assert');
+''' + source + '''
+const glare=(points,radius=()=>10,limit)=>overlapGlares(points.map((_,i)=>i),points,radius,limit);
+const at=x=>({x,y:0});
+assert.deepEqual(glare([at(0),at(20),at(60)]),[]);           // touching or apart: none
+const [slight]=glare([at(0),at(18)]),[deep]=glare([at(0),at(6)]);
+assert(slight.strength>0&&deep.strength>slight.strength&&deep.strength<=1);
+assert.equal(slight.x,9);assert.equal(slight.y,0);           // sits on the overlap
+const [uneven]=glare([at(0),at(28)],i=>i?10:20);
+assert.equal(uneven.x,19);
+assert.equal(glare([at(-3),at(3)]).length,1);                // across a grid cell boundary
+const crowd=Array.from({length:400},(_,i)=>({x:i%20,y:Math.floor(i/20)}));
+const dense=glare(crowd,undefined,50);
+assert.equal(dense.length,50);
+assert(dense.every(g=>g.alpha<.2*deep.alpha));               // a crowd does not white out
+'''
+    subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
+                   text=True, check=True, timeout=20)
 
 
 def test_cluster_focus_preserves_context_but_respects_explicit_filters(tmp_path):
@@ -207,7 +285,7 @@ assert(!isolated.includes('Unshipped prerequisite'));
                    text=True, check=True, timeout=5)
 
 
-def test_cyper_glitch_schedule_respects_theme_visibility_and_reduced_motion():
+def test_cyber_glitch_schedule_respects_theme_visibility_and_reduced_motion():
     source = (ROOT / 'fui.js').read_text()
     script = """
 const assert=require('assert');
@@ -221,10 +299,10 @@ const setTimeout=(fn,delay)=>{assert(delay>=5000&&delay<=13500);timer=fn;return 
 const clearTimeout=()=>{timer=null};
 class MutationObserver{constructor(fn){changed=fn}observe(){}}
 """ + source + """
-startCyperGlitches();assert.equal(timer,null);
-mode='cyper';changed();assert.equal(typeof timer,'function');
+startCyberGlitches();assert.equal(timer,null);
+mode='cyber';changed();assert.equal(typeof timer,'function');
 mode='rez';changed();assert.equal(timer,null);
-mode='cyper';motion.matches=true;changed();assert.equal(timer,null);
+mode='cyber';motion.matches=true;changed();assert.equal(timer,null);
 motion.matches=false;motion.change();assert.equal(typeof timer,'function');
 document.hidden=true;visibility();assert.equal(timer,null);
 document.hidden=false;visibility();assert.equal(typeof timer,'function');
@@ -450,3 +528,66 @@ def test_ui_elements_keep_at_least_8px_side_padding():
     assert small == []
     railhead = [value for _name, selector, value in _horizontal_paddings() if selector == '.railhead']
     assert railhead and min(railhead) >= 8, 'rail section heads are padded'
+
+
+def test_cyber_glass_panels_keep_text_contrast_over_the_brightest_node():
+    css = (ROOT / 'fui.css').read_text()
+    opacity = int(re.search(r'--fui-glass:color-mix\(in srgb,var\(--panel\) (\d+)%,transparent\)', css).group(1))/100
+    assert opacity < 1
+    palette = theme('cyber')
+    worst = [v*opacity+255*(1-opacity) for v in rgb(palette['panel'])]  # full white glare behind
+    for key in ['ink', 'mut', 'active', 'ready', 'buggap', 'shipped', 'accent', 'owner-override']:
+        assert ratio(rgb(palette[key]), worst) >= 4.5, key
+
+
+def test_cyber_text_flares_only_over_nodes_behind_a_panel():
+    source = (ROOT / 'fui.js').read_text()
+    script = """
+const assert=require('assert');
+""" + source + """
+const panel={left:100,top:100,right:300,bottom:400};
+const points=[{x:200,y:200},{x:50,y:200},{x:101,y:300},{x:NaN,y:0},{x:250,y:390}];
+const flares=panelFlares([0,1,2,3,4],points,()=>10,[panel]);
+assert.deepEqual(flares.map(f=>f.i).sort(),[0,2,4]);          // open map: no text to light
+const by=i=>flares.find(f=>f.i===i);
+assert.equal(by(0).alpha,1);assert(by(2).alpha<.2);           // eases in at the panel edge
+const f=by(4),bottom=f.y+f.size/2-f.clip[2];
+assert(bottom<=panel.bottom+1e-6);                            // never spills past the panel
+const many=Array.from({length:300},(_,i)=>({x:110+i%180,y:200}));
+const crowd=panelFlares(many.map((_,i)=>i),many,()=>10,[panel]);
+assert(crowd.length>=1&&crowd.length<=10);
+// Stacked flares would compound to white and swallow the letters.
+for(const a of crowd)for(const b of crowd)
+  assert(a===b||Math.hypot(a.x-b.x,a.y-b.y)>=.7*(a.size+b.size)/2);
+"""
+    subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
+                   text=True, check=True, timeout=5)
+
+
+def test_cyber_scanlines_switch_off_and_stay_off():
+    source = (ROOT/'preferences.js').read_text().split('// ---- Cyber scanlines', 1)[1]
+    script = '''
+const assert=require('assert');
+function boot(store,broken=false){
+  const dataset={},toggle={checked:true,addEventListener(k,f){if(k==='change')this.change=f;}};
+  const document={documentElement:{dataset},getElementById:id=>id==='cyber-scanlines'?toggle:null};
+  const localStorage={getItem(k){if(broken)throw Error('blocked');return store[k]??null;},
+    setItem(k,v){if(broken)throw Error('blocked');store[k]=String(v);}};
+  // ''' + source + '''
+  return {dataset,pick(on){toggle.checked=on;toggle.change();},toggle};
+}
+const store={};let page=boot(store);
+assert.equal(page.toggle.checked,true);assert.equal(page.dataset.scanlines,undefined);
+page.pick(false);assert.equal(page.dataset.scanlines,'off');
+page=boot(store);assert.equal(page.toggle.checked,false);assert.equal(page.dataset.scanlines,'off');
+page.pick(true);assert.equal(page.dataset.scanlines,undefined);
+assert.equal(boot(store).toggle.checked,true);
+page=boot({},true);page.pick(false);assert.equal(page.dataset.scanlines,'off');  // storage blocked
+'''
+    subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
+                   text=True, check=True, timeout=5)
+    css = (ROOT/'fui.css').read_text()
+    off = ':root[data-theme="cyber"][data-scanlines="off"] body::'
+    assert off+'before,' in css and off+'after{display:none}' in css
+    optics = (ROOT/'shell.html').read_text().split('<div id="cyber-optics">', 1)[1].split('</div>', 1)[0]
+    assert 'id="cyber-scanlines" type="checkbox" checked' in optics

@@ -1,7 +1,7 @@
 export const THEME_NAMES = [
   "dark",
   "light",
-  "cyper",
+  "cyber",
   "orange",
   "rez",
   "slate",
