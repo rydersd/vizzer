@@ -2,6 +2,8 @@ import os
 import shutil
 import socket
 import subprocess
+import json
+import re
 from pathlib import Path
 
 import pytest
@@ -9,6 +11,17 @@ import pytest
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FIXTURE_DATE = "2026-01-02T03:04:05Z"
+
+
+def feedback_page_props(html: str) -> dict:
+    """Decode the React feedback view props without inspecting its bundle."""
+    match = re.search(
+        r'<script id="vizzer-props" type="application/json">(.*?)</script>',
+        html,
+        re.DOTALL,
+    )
+    assert match, "feedback page did not embed React props"
+    return json.loads(match.group(1))
 
 
 @pytest.fixture(scope="session")
