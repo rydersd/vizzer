@@ -221,16 +221,37 @@ def test_long_titles_sharing_a_prefix_stay_separate_items(tmp_path):
     assert len({i.title for i in res.items}) == 1  # identical once bounded
 
 
-def test_unconfirmed_phase_under_a_heading_keeps_the_plain_entries_in_order(tmp_path):
-    res = _scan_text(tmp_path, "## Done\n\n- Plain one.\n- [~] Await review\n- Plain two.\n1. [x] Numbered\n\n## Next\n\n- Later.\n")
-    assert [(i.title, i.status) for i in res.items] == [
-        ("Plain one.", "shipped"), ("Await review", "in-flight"),
-        ("Plain two.", "shipped"), ("[x] Numbered", "shipped"), ("Later.", "backlog")]
+def test_a_labelled_line_under_a_heading_stays_one_entry_in_written_order(tmp_path):
+    res = _scan_text(tmp_path, "## Done\n\n- Build\n- Next: [ ] Deploy\n- Audit\n\n## Next\n\n- Later.\n")
+    assert [(i.id, i.title, i.status) for i in res.items] == [
+        ("phase:l/01-build", "Build", "shipped"),
+        ("phase:l/02-deploy", "Deploy", "backlog"),
+        ("phase:l/03-audit", "Audit", "shipped"),
+        ("phase:l/04-later", "Later.", "backlog"),
+    ]
 
 
-def test_heading_entries_keep_the_ids_they_had_before_tilde_was_read(tmp_path):
-    res = _scan_text(tmp_path, "## Done\n\n- [~] Wait\n- Verify\n")
-    assert [i.id for i in res.items] == ["phase:l/01-wait", "phase:l/02-verify"]
+def test_a_phase_under_a_heading_keeps_its_id_through_building_unconfirmed_and_shipped(tmp_path):
+    seen = []
+    for mark in ("→", "~", "x"):
+        res = _scan_text(tmp_path / mark, f"## Now\n\n1. Prepare\n- [{mark}] Build\n")
+        seen.append([(i.id, i.title) for i in res.items])
+    assert seen[0] == seen[1] == seen[2] == [("phase:l/01-build", "Build")]
+
+
+def test_an_unconfirmed_checkbox_takes_a_heading_section_over_like_any_other(tmp_path):
+    res = _scan_text(tmp_path, "## Done\n\n- Plain one.\n- [~] Await review\n\n## Next\n\n- Later.\n")
+    assert [(i.title, i.status) for i in res.items] == [("Await review", "in-flight"), ("Later.", "backlog")]
+
+
+def test_an_unconfirmed_table_row_under_now_is_one_phase_not_two(tmp_path):
+    res = _scan_text(tmp_path, "## Now\n\n| Phase | State |\n| --- | --- |\n| Wire it | `[~]` |\n")
+    assert [(i.title, i.status) for i in res.items] == [("Wire it", "in-flight")]
+
+
+def test_a_labelled_line_with_no_title_is_not_a_phase(tmp_path):
+    res = _scan_text(tmp_path, "## State\n- Now: [→]   \n- [ ] Real phase\n")
+    assert [i.title for i in res.items] == ["Real phase"]
 
 
 def test_a_labelled_line_under_a_phase_heading_is_one_phase_not_two(tmp_path):

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from bisect import bisect_left
 from pathlib import Path
 
 from ..model import Group, Item
@@ -75,21 +76,25 @@ def _heading_phases(text: str) -> list[Phase]:
         end = next_heading.start() if next_heading else len(text)
         section = text[heading.end():end]
         checkbox = _checkbox_lines(section)
-        if any(kind == "plain" for _, _, _, kind in checkbox):
-            # An ordinary checkbox takes the whole section over, as it always has.
+        if any(kind != "label" for _, _, _, kind in checkbox):
+            # A checkbox (`[x]`, `[→]`, ` `, `[~]`) takes the whole section over, as
+            # it always has, whatever its marker: a phase keeps its id as it is
+            # confirmed.
             phases.extend(row[1:] for row in checkbox)
             continue
 
+        # Without one, every list line is an entry, as before. A one-line labelled
+        # checkbox (`- Next: [ ] Ship`) stays one entry, now with its marker read.
         status = status_map[heading.group(1).lower()]
-        taken = {row[0] for row in checkbox}
-        entries = [(section.count("\n", 0, match.start(1)), match.group(1))
+        labelled = {row[0]: row for row in checkbox}
+        newlines = [index for index, char in enumerate(section) if char == "\n"]
+        entries = [(bisect_left(newlines, match.start(1)), match.group(1))
                    for match in _LIST_ENTRY_RE.finditer(section)]
-        # Only `[~]` and one-line labelled checkboxes here: they join the plain
-        # entries, in the order they are written.
-        rows = [(line, status, title, "plain") for line, title in entries
-                if line not in taken]
-        rows.extend(checkbox)
-        phases.extend(row[1:] for row in sorted(rows, key=lambda row: row[0]))
+        for line, title in entries:
+            if line in labelled:
+                phases.append(labelled[line][1:3] + ("plain",))
+            else:
+                phases.append((status, title, "plain"))
 
         if status == "building" and not entries:
             prose = " ".join(section.split())
@@ -144,6 +149,8 @@ def _checkbox_lines(text: str) -> list[tuple[int, str, str, str]]:
         checkbox = _CHECKBOX_RE.fullmatch(line)
         if checkbox:
             label, mark, title = checkbox.groups()
+            if not title.strip():
+                continue
             kind = "label" if label else "tilde" if mark == "~" else "plain"
             rows.append((number, _CHECKBOX_STATUS[mark], title, kind))
             continue
