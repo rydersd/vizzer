@@ -27,9 +27,37 @@ WINDOW = WINDOW_HOURS * 3600
 # is retained, and 96 points covered a 72-hour window, so the cap scales with it.
 TRAIL_POINTS_PER_SESSION = 96 * WINDOW_HOURS // 72
 # The canvas redraws and hit-tests every point on each frame, so a long window
-# across many sessions is capped overall. The oldest points go first; they are
-# also the most faded, and the full log stays available in the work-log sidebar.
+# across many sessions is capped overall. The oldest points of the longest lanes
+# go first (see _lane_quotas), so every session stays on the map; they are also
+# the most faded, and the full log stays available in the work-log sidebar.
 TRAIL_POINTS_TOTAL = 2400
+
+
+def _lane_quotas(sizes, total):
+    """How many of each lane's newest points fit in `total`, trimming the longest lanes first.
+
+    Every lane keeps min(size, q) points for the largest q that fits; leftover
+    slots go one each to the lanes that were cut, in order. A quiet session is
+    never crowded off the map by busy ones.
+    """
+    if sum(sizes) <= total:
+        return list(sizes)
+    low, high = 0, max(sizes)
+    while low < high:
+        mid = (low + high + 1) // 2
+        if sum(min(size, mid) for size in sizes) <= total:
+            low = mid
+        else:
+            high = mid - 1
+    quotas = [min(size, low) for size in sizes]
+    spare = total - sum(quotas)
+    for index, size in enumerate(sizes):
+        if spare and size > quotas[index]:
+            quotas[index] += 1
+            spare -= 1
+    return quotas
+
+
 PUBLIC_EVENT_SCHEMA = '2'
 PUBLIC_ARCHIVE_SCHEMA = '3'
 _instances = {}
@@ -772,10 +800,12 @@ class History:
             trails={}
             for ref in sorted(buckets.values(),key=lambda r:(r['timestamp'],r['event'])):
                 trails.setdefault(ref['session'],[]).append(ref)
+            lanes = [lane[-TRAIL_POINTS_PER_SESSION:] for lane in trails.values()]
+            quotas = _lane_quotas([len(lane) for lane in lanes], TRAIL_POINTS_TOTAL)
             references=sorted(
-                (ref for lane in trails.values() for ref in lane[-TRAIL_POINTS_PER_SESSION:]),
+                (ref for lane, quota in zip(lanes, quotas) for ref in lane[len(lane) - quota:]),
                 key=lambda r: (r['timestamp'], r['event'], r['storyId']),
-            )[-TRAIL_POINTS_TOTAL:]
+            )
         # Server-only provenance paths never become arbitrary filesystem routes.
         for s in sessions:
             s['sourceName'] = Path(s.pop('source')).name

@@ -14,7 +14,14 @@ const historyAgoLabel=h=>h>=48?historyDays(h)+' days ago':h+' hours ago';
 const historySetTimeout=typeof globalThis.setTimeout==='function'?globalThis.setTimeout.bind(globalThis):null;
 const historyClearTimeout=typeof globalThis.clearTimeout==='function'?globalThis.clearTimeout.bind(globalThis):()=>{};
 const historyShortId=id=>id.includes(':agent:')?id.split(':agent:')[1].slice(-12):(id.split(':')[1]||id).slice(0,8)+'…'+id.slice(-4);
-function historySession(id){return sessionHistory.payload?.sessions.find(s=>s.id===id)}
+// Redraw and hit-testing look a session up for every point and segment, so the
+// lookup is a Map rebuilt only when the payload (or its session list) changes.
+let historyIndexPayload=null,historyIndexSize=-1,historyIndex=new Map();
+function historySession(id){
+ const p=sessionHistory.payload;if(!p)return undefined;
+ if(historyIndexPayload!==p||historyIndexSize!==p.sessions.length){historyIndexPayload=p;historyIndexSize=p.sessions.length;historyIndex=new Map();for(const s of p.sessions)if(!historyIndex.has(s.id))historyIndex.set(s.id,s);}
+ return historyIndex.get(id);
+}
 function historyVisibleSessions(){return (sessionHistory.payload?.sessions||[]).filter(s=>!sessionHistory.provider||s.provider===sessionHistory.provider)}
 function historyModel(s){return !s?.model||s.model.startsWith('<')?'Model unrecorded':s.model;}
 function historyColor(id){
@@ -92,8 +99,11 @@ function drawSessionHistory(){
 function hitSessionHistory(x,y){
  if(!lens.activity)return null;let found=null,best=6;
  for(const s of sessionHistory.segments){const q=historyCurve(s);if(!q||!historyOpacity(s.a.timestamp))continue;for(let t=0;t<=1;t+=.05){const p=historyCurveAt(q,t),d=Math.hypot(x-p.x,y-p.y);if(d<best){best=d;found=s;}}}
- for(const p of sessionHistory.points){const q=historyPoint(p);if(!q||!historyOpacity(p.timestamp))continue;const d=Math.hypot(x-q.x,y-q.y);if(d<best+2){best=d;found=p;}}
- return found;
+ // A point beats a segment within 2px, but among points the nearest wins, so
+ // dense hourly touches of one Story cannot steal an exact hit from each other.
+ let nearest=Infinity,point=null;
+ for(const p of sessionHistory.points){const q=historyPoint(p);if(!q||!historyOpacity(p.timestamp))continue;const d=Math.hypot(x-q.x,y-q.y);if(d<best+2&&d<nearest){nearest=d;point=p;}}
+ return point||found;
 }
 function historyTrailAtPointer(x,y,node=-1){
  // Actual Story paint keeps priority; a large invisible node halo must not

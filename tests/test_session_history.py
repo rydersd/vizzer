@@ -274,6 +274,36 @@ class HistoryTest(unittest.TestCase):
         script="const vm=require('vm'),fs=require('fs');const c={esc:s=>String(s)};vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),c);if(!vm.runInContext(\"renderStoryMarkdown('| a log row |')\",c,{timeout:500}).includes('a log row'))process.exit(1)"
         result=subprocess.run(['node','-e',script,str(renderer)],capture_output=True,text=True,timeout=3)
         self.assertEqual(result.returncode,0,result.stderr)
+    def test_canvas_redraw_does_not_search_sessions_per_point_and_exact_hits_win(self):
+        frontend=module.parent/'render/constellation/session_history.js'
+        script=r'''
+const vm=require('vm'),fs=require('fs'),assert=require('assert');
+const elements=new Map(),element=id=>{if(!elements.has(id))elements.set(id,{innerHTML:'',value:'',textContent:'',classList:{add(){},toggle(){}},setAttribute(){},addEventListener(){}});return elements.get(id)};
+const noop=()=>{};
+const c={document:{getElementById:element,addEventListener(){},documentElement:{classList:{add(){}}}},SERVED:false,esc:s=>s,setTimeout:()=>1,clearTimeout(){},
+ nodeById:new Map(),P:[],lens:{activity:true},C:{trails:[]},sel:-1,dbody:element('body'),dossier:element('dossier'),dismissDossier:()=>false,
+ ctx:{save:noop,restore:noop,setLineDash:noop,beginPath:noop,moveTo:noop,quadraticCurveTo:noop,stroke:noop,arc:noop,fill:noop,fillText:noop}};
+vm.createContext(c);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8').replace(/__VIZZER_HISTORY_HOURS__/g,process.argv[2]),c);
+// Many sessions and points, as 14 days of history produces.
+const sessions=[],references=[],now=Date.now()/1000;
+for(let i=0;i<400;i++){sessions.push({id:'s'+i,provider:'Codex',model:'m'+(i%7),title:'t'+i});c.nodeById.set('story:'+i,i);c.P.push({x:i*30,y:0,on:true})}
+for(let i=0;i<2400;i++)references.push({session:'s'+(i%400),storyId:'story:'+(i%400),event:'e'+i,timestamp:now-3600-i,eventStoryCount:1});
+c.sessions=sessions;c.references=references;
+vm.runInContext('sessionHistory.payload={sessions,bins:[],references}',c);
+let finds=0;const find=sessions.find;sessions.find=function(){finds++;return find.apply(this,arguments)};
+vm.runInContext('historyRenderDock();drawSessionHistory();hitSessionHistory(5,5)',c);
+assert.ok(sessionHistoryCount(),'points were drawn');
+function sessionHistoryCount(){return vm.runInContext('sessionHistory.points.length',c)}
+assert.ok(finds<=2,'session lookups per redraw must not scale with points: '+finds);
+// Hourly touches of one Story sit on top of each other; the exact one is selected.
+c.nodeById=new Map([['story:a',0]]);c.P=[{x:100,y:100,on:true}];
+vm.runInContext("nodeById=new Map([['story:a',0]]);P=[{x:100,y:100,on:true}];sessionHistory.payload={sessions:[{id:'x',provider:'Codex',model:'m',title:'t'}],bins:[],references:[0,1,2,3].map(i=>({session:'x',storyId:'story:a',event:'h'+i,timestamp:Date.now()/1000-3600*(i+1),eventStoryCount:2}))};historyRenderDock()",c);
+const spots=vm.runInContext('sessionHistory.points.map(p=>({event:p.event,...historyPoint(p)}))',c);
+for(const s of spots)assert.equal(vm.runInContext(`hitSessionHistory(${s.x},${s.y}).event`,c),s.event,'exact hit on '+s.event);
+'''
+        result=subprocess.run(['node','-e',script,str(frontend),str(h.WINDOW_HOURS)],capture_output=True,text=True,timeout=30)
+        self.assertEqual(result.returncode,0,result.stderr)
     def test_canvas_trails_filter_hit_and_preserve_answer_draft(self):
         frontend=module.parent/'render/constellation/session_history.js'
         script=r'''
@@ -730,6 +760,32 @@ print(json.dumps({'handled':handled,'status':handler.responses[0][0],
         self.assertTrue(all(count<=h.TRAIL_POINTS_PER_SESSION for count in per_lane.values()))
         self.assertGreater(len(per_lane),1)
 
+    def test_the_overall_cap_keeps_every_session_represented(self):
+        # Busy lanes must not push a quiet session's older touches off the map:
+        # the cap trims the longest lanes first, oldest points first.
+        with self.index.connect() as c:
+            for lane in range(6):
+                c.execute("INSERT INTO sessions VALUES(?,?,?,?,?,?,?)",('codex:busy%d'%lane,'Codex','t','','','m','s'))
+                for i in range(330):
+                    for k in range(3):
+                        event='b%d-%d-%d'%(lane,i,k)
+                        c.execute('INSERT INTO events VALUES(?,?,?,?,?,?,?)',(event,'codex:busy%d'%lane,self.now-(i+1)*3600+lane,'progress','x','',i))
+                        c.execute('INSERT INTO event_story_refs VALUES(?,?)',(event,'story:s%d'%k))
+            c.execute("INSERT INTO sessions VALUES(?,?,?,?,?,?,?)",('claude:quiet','Claude','t','','','m','s'))
+            c.execute('INSERT INTO events VALUES(?,?,?,?,?,?,?)',('q1','claude:quiet',self.now-2*86400,'progress','x','',0))
+            c.execute('INSERT INTO event_story_refs VALUES(?,?)',('q1','story:s0'))
+        refs=self.index.payload('summary=1')['references']
+        self.assertEqual(len(refs),h.TRAIL_POINTS_TOTAL)
+        self.assertIn('q1',{r['event'] for r in refs})
+        busy={}
+        for ref in refs:
+            if ref['session'].startswith('codex:'):busy.setdefault(ref['session'],[]).append(ref)
+        self.assertEqual(len(busy),6)
+        # Each busy lane keeps its newest points: no gap opens inside a lane.
+        for lane,points in busy.items():
+            hours=sorted({int(r['event'].split('-')[1]) for r in points})
+            self.assertEqual(hours,list(range(len(hours))),lane)
+
     def test_changed_window_forgets_offsets_so_older_records_backfill(self):
         day=86400
         self.write([self.meta(),self.message('Eight days ago.',self.now-8*day),self.message('Today.')])
@@ -748,8 +804,14 @@ print(json.dumps({'handled':handled,'status':handler.responses[0][0],
         with reopened.connect() as c:
             self.assertEqual(c.execute("SELECT value FROM history_meta WHERE key='window_days'").fetchone()[0],'14')
         # Idempotent: a further launch and ingest neither duplicates nor re-reads.
+        with reopened.connect() as c:
+            offsets=c.execute('SELECT * FROM files').fetchall()
+        self.assertTrue(offsets,'the backfill pass recorded offsets again')
         again=h.History(self.base/'repo',self.base,self.base/'cache');again.ingest(self.path,'Codex',self.now)
         self.assertEqual(len(self.rows()),2)
+        with again.connect() as c:
+            self.assertEqual([tuple(r) for r in c.execute('SELECT * FROM files').fetchall()],[tuple(r) for r in offsets],
+                             'a later launch must keep the offsets, not forget them again')
 
     def test_rollover_filters_existing_index(self):
         self.write([self.meta(),self.message(ts=self.now-h.WINDOW+60)]);self.index.ingest(self.path,'Codex',self.now)
