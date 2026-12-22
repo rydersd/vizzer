@@ -177,3 +177,64 @@ def test_unconfirmed_and_one_line_now_phases_and_long_titles(tmp_path):
     assert res.items[2].title == "Current phase"
     assert len(res.items[4].title) <= 200 and res.items[4].title.endswith("…")
     assert all(len(i.id) < 300 for i in res.items)
+
+
+def _scan_text(tmp_path, text):
+    d = tmp_path / "thoughts" / "ledgers"
+    d.mkdir(parents=True)
+    (d / "CONTINUITY_CLAUDE-l.md").write_text(text, encoding="utf-8")
+    cfg = Config(data=deep_merge(DEFAULTS, {"sources": {"ledgers": {"enabled": True}}}))
+    return ledgers.scan(cfg, tmp_path)
+
+
+def test_a_newly_read_phase_does_not_renumber_ids_that_already_exist(tmp_path):
+    res = _scan_text(tmp_path, "## State\n- [x] Build\n- [~] Test\n- [→] Release\n- [ ] Announce\n")
+    assert [(i.id, i.status) for i in res.items] == [
+        ("phase:l/01-build", "shipped"),
+        ("phase:l/x01-test", "in-flight"),
+        ("phase:l/02-release", "building"),
+        ("phase:l/03-announce", "backlog"),
+    ]
+
+
+def test_the_id_slug_comes_from_the_whole_title_not_the_cut_one(tmp_path):
+    title = "Port" + "-" * 195 + "endpoint and a long tail " + "z" * 300
+    res = _scan_text(tmp_path, f"## State\n- [ ] {title}\n")
+    [item] = res.items
+    assert item.id == "phase:l/01-port-endpoint-and-a-long-tail-" + "z" * 10
+    assert len(item.title) == 200 and item.title.endswith("…")
+
+
+def test_long_titles_sharing_a_prefix_stay_separate_items(tmp_path):
+    shared = "Phase with a very long shared opening " * 8
+    res = _scan_text(tmp_path, f"## State\n- [ ] {shared} alpha\n- [ ] {shared} beta\n")
+    assert len({i.id for i in res.items}) == 2
+    assert len({i.title for i in res.items}) == 1  # identical once bounded
+
+
+def test_unconfirmed_phase_under_a_heading_keeps_the_plain_entries(tmp_path):
+    res = _scan_text(tmp_path, "## Done\n\n- Plain one.\n- [~] Await review\n- Plain two.\n\n## Next\n\n- Later.\n")
+    assert [(i.title, i.status) for i in res.items] == [
+        ("Await review", "in-flight"), ("Plain one.", "shipped"),
+        ("Plain two.", "shipped"), ("Later.", "backlog")]
+
+
+def test_one_line_now_is_read_when_phase_headings_exist_elsewhere(tmp_path):
+    res = _scan_text(tmp_path, "## State\n- Now: [→] Build it\n- [x] Ordinary checkbox\n\n## Done\n\n- Earlier.\n")
+    assert [(i.title, i.status) for i in res.items] == [
+        ("Earlier.", "shipped"), ("Build it", "building")]
+
+
+def test_unconfirmed_marker_in_a_phase_table(tmp_path):
+    res = _scan_text(tmp_path, "## Done\n\n- Earlier.\n\n## Plan\n\n| Phase | State |\n| --- | --- |\n| Wire it | `[~]` |\n| Test it | `[ ]` |\n")
+    assert [(i.title, i.status) for i in res.items] == [
+        ("Earlier.", "shipped"), ("Wire it", "in-flight"), ("Test it", "backlog")]
+    assert res.items[1].id.startswith("phase:l/x01-")
+
+
+def test_the_ledger_table_names_the_phase_in_progress_over_one_awaiting_confirmation(tmp_path):
+    from vizzer.render.ledger_table import _active_phase
+    res = _scan_text(tmp_path, "## State\n- [~] Built, unconfirmed\n- [→] Current phase\n")
+    assert _active_phase(res.items, Config(data=DEFAULTS)) == "Current phase"
+    only = _scan_text(tmp_path.parent / "o", "## State\n- [~] Built, unconfirmed\n")
+    assert _active_phase(only.items, Config(data=DEFAULTS)) == "Built, unconfirmed"
