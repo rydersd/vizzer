@@ -58,7 +58,7 @@ DEFAULTS = {
     # loopback port without teaching every invocation the number.
     "server": {"port": 0},
     # LocalCluster is intentionally a local, read-only observation source.
-    "cluster_load_url": "http://127.0.0.1:8090/_llm-switcher/machines",
+    "cluster_load_url": "http://127.0.0.1:8089/_llm-switcher/machines",
     "sources": {
         "spec_tree": {"enabled": False, "glob": "", "levels": [],
                       "item_kind": "story", "cluster_level": "", "dag_import": "",
