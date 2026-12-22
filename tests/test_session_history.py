@@ -813,7 +813,7 @@ enabled = true
     ])+'\n')
     index.ingest(transcript, 'Codex', now)
     index.last_scan = now
-    h._instances[(str(repo), ())] = index
+    h._instances[(str(repo), (), ())] = index
 
     cfg = Config.load(repo)
     graph = _read_graph(repo)
@@ -915,4 +915,4 @@ enabled = true
             assert response.status == 404, route
     finally:
         connection.close(); server.shutdown(); server.server_close(); thread.join(timeout=2)
-        h._instances.pop((str(repo), ()), None)
+        h._instances.pop((str(repo), (), ()), None)

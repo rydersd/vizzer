@@ -7,13 +7,18 @@ WSL every function here returns its input or nothing.
 """
 from __future__ import annotations
 
+import ntpath
 import os
 import platform
 import re
 import sys
+import time
 from pathlib import Path
 
 TRANSCRIPT_FOLDERS = (".claude/projects", ".codex/sessions")
+# Drives are mounted rarely, and a scan translates thousands of paths.
+MOUNTS_TTL = 30.0
+_mounts: tuple[float, dict[str, Path]] | None = None
 
 
 def active() -> bool:
@@ -36,23 +41,39 @@ def parse_mounts(text: str) -> dict[str, Path]:
     return drives
 
 
+def _read_mounts() -> str:
+    return Path("/proc/self/mounts").read_text(encoding="utf-8")
+
+
 def drive_mounts() -> dict[str, Path]:
-    try:
-        return parse_mounts(Path("/proc/self/mounts").read_text(encoding="utf-8"))
-    except (OSError, UnicodeError):
-        return {}
+    global _mounts
+    now = time.monotonic()
+    if _mounts is None or now - _mounts[0] > MOUNTS_TTL:
+        try:
+            table = parse_mounts(_read_mounts())
+        except (OSError, UnicodeError):
+            table = {}
+        _mounts = (now, table)
+    return dict(_mounts[1])
 
 
 def local_path(value) -> str:
-    """The path this process uses for a recorded path; others come back unchanged."""
+    """The path this process uses for a recorded path; others come back unchanged.
+
+    Only absolute drive paths (``G:\\...``, ``\\\\?\\G:\\...``) on a mounted drive
+    are translated. ``..`` stops at the drive root, as it does on Windows.
+    Drive-relative (``G:work``), UNC and unmounted paths come back as given.
+    """
     text = str(value)
-    match = re.match(r"(?:\\\\\?\\)?([A-Za-z]):(?:[\\/]+|$)", text)
+    match = re.match(r"(?:\\\\\?\\)?([A-Za-z]):(?=[\\/])", text)
     if not match or not active():
         return text
     mount = drive_mounts().get(match[1].lower())
     if mount is None:
         return text
-    return str(mount.joinpath(*re.split(r"[\\/]+", text[match.end():])))
+    rest = text[match.end():].replace("/", "\\").lstrip("\\")
+    rest = ntpath.normpath("\\" + rest)
+    return str(mount.joinpath(*[part for part in rest.split("\\") if part]))
 
 
 def windows_homes() -> list[Path]:
@@ -113,10 +134,18 @@ def worktree_common_dir(checkout: Path) -> Path | None:
         if prefix != "gitdir" or target == pointer:
             return None
         record = Path(target).resolve(strict=True)
-        registered = local_path((record / "gitdir").read_text(encoding="utf-8").strip())
-        if not os.path.samefile(registered, marker):
+        registered = Path(local_path(
+            (record / "gitdir").read_text(encoding="utf-8").strip()))
+        # The record must name this folder's own `.git`: a link or copy of
+        # another worktree's pointer names that worktree's folder instead.
+        if registered.name != ".git" or not os.path.samefile(registered.parent, folder):
             return None
         common = local_path((record / "commondir").read_text(encoding="utf-8").strip())
-        return (record / common).resolve(strict=True)
+        common_dir = (record / common).resolve(strict=True)
+        # And it must be one of that repository's own records, not one the
+        # checkout keeps beside itself claiming someone else's repository.
+        if not os.path.samefile(record.parent, common_dir / "worktrees"):
+            return None
+        return common_dir
     except (OSError, UnicodeError):
         return None

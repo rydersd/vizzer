@@ -29,7 +29,12 @@ project-specific assumptions.
 - A worktree created by Git for Windows is admitted only when the served
   repository's own worktree record points back at it. Sibling repositories,
   removed worktrees and copied `.git` files stay out.
-- The Codex title database is read without locking it or adding files beside it.
+- A session whose working directory is missing, relative, drive-relative, UNC
+  or on an unmounted drive is never admitted; `..` stops at the drive root.
+- The Codex title database is read without locking it or adding files beside it,
+  and relabels only sessions from its own profile and project.
+- A profile that cannot be listed is counted unreadable; the scan goes on. A
+  profile that is no longer read takes its sessions out of the cache.
 - Under WSL, two projects served from `.` do not share one cache.
 - On Linux and macOS, homes, path comparison and cache location do not change.
 

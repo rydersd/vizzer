@@ -227,6 +227,7 @@ class History:
             or [self.home, *([] if home else wsl.windows_homes())]
         ))
         self._scope_answers = None
+        self._unreadable_homes = 0
         self.project_name = self._project_name()
         self.checkout_roots = tuple(
             Path(wsl.local_path(value)).expanduser().resolve(strict=False)
@@ -268,8 +269,10 @@ class History:
                 'commonDir': str(self.project_common_dir or ''),
                 'checkoutRoots': sorted(str(path) for path in self.checkout_roots),
             }
-            if configured_homes:
-                scope['homes'] = sorted(str(path) for path in configured_homes)
+            if configured_homes or wsl.active():
+                # Under WSL the discovered profiles are part of the boundary:
+                # a profile that is no longer read takes its sessions along.
+                scope['homes'] = sorted(str(path) for path in self.homes)
             if wsl.active():
                 # Files read before Windows paths were understood were recorded
                 # as finished although their sessions had been refused.
@@ -471,7 +474,12 @@ class History:
             return wsl.worktree_common_dir(checkout)
 
     def _same_project_checkout(self, cwd):
-        candidate = Path(wsl.local_path(cwd or '')).expanduser().resolve(strict=False)
+        candidate = Path(wsl.local_path(cwd or '')).expanduser()
+        # A missing, relative or untranslatable directory would otherwise
+        # resolve against the server's own working directory.
+        if not str(cwd or '').strip() or not candidate.is_absolute():
+            return False
+        candidate = candidate.resolve(strict=False)
         candidate_common_dir = self._git_common_dir(candidate)
         if candidate_common_dir is not None:
             return bool(
@@ -484,8 +492,13 @@ class History:
         )
 
     def paths(self):
+        self._unreadable_homes = 0
         for home in self.homes:
-            yield from self._home_paths(home)
+            try:
+                yield from self._home_paths(home)
+            except OSError:
+                # One profile that cannot be listed must not hide the others.
+                self._unreadable_homes += 1
 
     def _home_paths(self, home):
         for folder in (home / '.codex/sessions', home / '.codex/archived_sessions'):
@@ -496,10 +509,16 @@ class History:
         folder = home / '.claude/projects'
         if folder.is_dir():
             for project in folder.iterdir():
-                if project.is_dir() and self.project_name in project.name:
+                if project.is_dir() and self._claude_folder_matches(project.name):
                     for p in project.rglob('*.jsonl'):
                         if self._confined_regular_file(p, project):
                             yield 'Claude', p
+
+    def _claude_folder_matches(self, name):
+        if wsl.active():
+            # Windows keeps the drive path's spelling, whose case varies.
+            return self.project_name.casefold() in name.casefold()
+        return self.project_name in name
 
     @staticmethod
     def _confined_regular_file(path, root):
@@ -557,11 +576,14 @@ class History:
             metadata['_scope_cwd'] = cwd
             # Each answer starts Git, which is slow on a Windows drive under
             # WSL, so one scan asks once per working directory.
-            answers = {} if self._scope_answers is None else self._scope_answers
-            if cwd not in answers:
-                answers[cwd] = self._same_project_checkout(cwd)
-            metadata['_scope_ok'] = answers[cwd]
+            metadata['_scope_ok'] = self._admitted(cwd)
         return bool(metadata.get('_scope_ok'))
+
+    def _admitted(self, cwd):
+        answers = {} if self._scope_answers is None else self._scope_answers
+        if cwd not in answers:
+            answers[cwd] = self._same_project_checkout(cwd)
+        return answers[cwd]
 
     def ingest(self, path, provider, now):
         with self.lock:
@@ -674,6 +696,7 @@ class History:
                     changed.update(self.ingest(path, provider, now))
                 except (OSError, ValueError):
                     counts['unreadable'] += 1
+            counts['unreadable'] += self._unreadable_homes
             self.coverage = counts
             self.error = ''
             self.update_codex_labels()
@@ -687,6 +710,14 @@ class History:
             with self.state_lock:
                 self.last_scan = time.time()
                 self.refreshing = False
+
+    @staticmethod
+    def _from_home(source, home):
+        try:
+            Path(source).relative_to(home)
+            return True
+        except ValueError:
+            return False
 
     def update_codex_labels(self):
         """Use the app's current recorded title, only for already scoped sessions."""
@@ -703,8 +734,12 @@ class History:
         mode='?immutable=1' if wsl.active() else '?mode=ro'
         try:
             with closing(sqlite3.connect(path.as_uri()+mode,uri=True,timeout=2)) as app, self.connect() as c:
-                for row in c.execute("SELECT id FROM sessions WHERE provider='Codex'").fetchall():
+                for row in c.execute("SELECT id,cwd,source FROM sessions WHERE provider='Codex'").fetchall():
+                    if len(self.homes) > 1 and not self._from_home(row['source'], home):
+                        continue  # Another profile's database says nothing about it.
                     source=app.execute('SELECT title,cwd,git_branch,model FROM threads WHERE id=?',(row['id'].split(':',1)[1],)).fetchone()
+                    if source and source[1] != row['cwd'] and not self._admitted(source[1]):
+                        continue  # The app moved it out of this project.
                     if source:
                         c.execute('UPDATE sessions SET title=?,cwd=?,branch=?,model=? WHERE id=?',(session_label(source[0],source[1],row['id']),source[1],source[2] or '',source[3] or '',row['id']))
         except sqlite3.Error:

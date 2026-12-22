@@ -25,11 +25,16 @@ def git(*args):
     subprocess.run(["git", *map(str, args)], check=True, capture_output=True)
 
 
+def scratch(test):
+    """A temporary folder removed after *test* (Python 3.9 has no ignore_cleanup_errors)."""
+    folder = Path(tempfile.mkdtemp()).resolve()
+    test.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+    return folder
+
+
 class WslHistoryTest(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        self.addCleanup(temp.cleanup)
-        self.base = Path(temp.name).resolve()
+        self.base = scratch(self)
         self.drive = self.base / "mnt/g"
         self.windows = self.base / "mnt/c"
         self.linux_home = self.base / "root"
@@ -71,8 +76,9 @@ class WslHistoryTest(unittest.TestCase):
     def codex(self, name, cwd, home=None):
         folder = (home or self.home) / ".codex/sessions/2026/01/01"
         folder.mkdir(parents=True, exist_ok=True)
+        meta = {"id": name} if cwd is None else {"id": name, "cwd": cwd}
         records = [
-            {"type": "session_meta", "payload": {"id": name, "cwd": cwd}},
+            {"type": "session_meta", "payload": meta},
             {"timestamp": h.iso(time.time()), "type": "event_msg",
              "payload": {"type": "agent_message", "message": "Worked on story:made-up."}},
         ]
@@ -183,6 +189,116 @@ class WslHistoryTest(unittest.TestCase):
         self.assertEqual(session["title"], "demo · codex:titled")
         self.assertEqual(sorted(path.name for path in database.parent.iterdir()), before)
 
+    def test_sessions_without_an_absolute_working_directory_stay_out(self):
+        # Served from its own folder, as the launcher does: a relative or
+        # untranslatable working directory must not resolve to the served root.
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.repo)
+        for name, cwd in (("missing", None), ("empty", ""), ("dot", "."),
+                          ("unmounted-parent", "Z:/.."), ("bare-drive", "G:"),
+                          ("unc", "\\\\server\\share"), ("relative", "work")):
+            self.codex(name, cwd)
+        self.assertEqual(self.scan(self.history(Path("."))), set())
+
+    def forged_record(self, name, *, commondir):
+        """A checkout whose own worktree record points back at it and claims *commondir*."""
+        checkout = self.drive / "work" / name
+        record = checkout / "record"
+        record.mkdir(parents=True)
+        (checkout / ".git").write_text(f"gitdir: G:/work/{name}/record\n")
+        (record / "gitdir").write_text(f"G:/work/{name}/.git\n")
+        (record / "commondir").write_text(commondir + "\n")
+        return checkout
+
+    def test_a_worktree_record_outside_the_served_repository_is_refused(self):
+        self.forged_record("absolute", commondir="G:/work/demo/.git")
+        self.forged_record("relative", commondir="../../demo/.git")
+        self.codex("absolute", r"G:\work\absolute")
+        self.codex("relative", r"G:\work\relative")
+        self.assertEqual(self.scan(self.history()), set())
+
+    def test_a_link_to_a_registered_worktree_pointer_is_refused(self):
+        real = self.windows_worktree(self.repo, "real")
+        for name, link in (("symlinked", os.symlink), ("hardlinked", os.link)):
+            folder = self.drive / "work" / name
+            folder.mkdir()
+            link(real / ".git", folder / ".git")
+            self.codex(name, f"G:\\work\\{name}")
+        self.codex("real", r"G:\work\demo\.claude\worktrees\real")
+        self.assertEqual(self.scan(self.history()), {"codex:real"})
+
+    def titles(self, home, *rows):
+        database = home / ".codex/state_5.sqlite"
+        database.parent.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(database)
+        connection.execute("CREATE TABLE threads(id,title,cwd,git_branch,model)")
+        connection.executemany("INSERT INTO threads VALUES(?,?,?,?,?)", rows)
+        connection.commit()
+        connection.close()
+
+    def test_codex_titles_come_only_from_the_session_home_and_project(self):
+        second = self.windows / "Users/second"
+        self.codex("mine", r"G:\work\demo")
+        self.codex("moved", r"G:\work\demo")
+        (second / ".codex/sessions").mkdir(parents=True)
+        self.titles(second, ("mine", "Second's private title", r"G:\work\private", "b", "m"))
+        self.titles(self.home, ("moved", "Elsewhere", r"G:\work\private", "b", "m"))
+        index = self.history()
+        self.scan(index)
+        for sid in ("codex:mine", "codex:moved"):
+            session = index.session(sid)
+            self.assertEqual(session["cwd"], r"G:\work\demo")
+            self.assertNotIn(session["title"], {"Second's private title", "Elsewhere"})
+
+    def test_codex_title_database_is_opened_immutable_only_under_wsl(self):
+        self.codex("titled", r"G:\work\demo")
+        self.titles(self.home, ("titled", "Title", r"G:\work\demo", "main", "m"))
+        opened = []
+        real_connect = sqlite3.connect
+
+        def connect(target, *args, **kwargs):
+            opened.append(str(target))
+            return real_connect(target, *args, **kwargs)
+
+        with patch.object(h.sqlite3, "connect", connect):
+            index = self.history()
+            self.scan(index)
+            with patch.object(wsl, "active", lambda: False):
+                index.update_codex_labels()
+        uris = [target for target in opened if target.endswith(("immutable=1", "mode=ro"))]
+        self.assertEqual([uri.rsplit("?", 1)[1] for uri in uris], ["immutable=1", "mode=ro"])
+        self.assertEqual(index.session("codex:titled")["title"], "Title")
+
+    def test_a_profile_that_cannot_be_listed_does_not_stop_the_scan(self):
+        second = self.windows / "Users/second"
+        self.codex("other", r"G:\work\demo", home=second)
+        (second / ".claude/projects").mkdir(parents=True)
+        self.codex("mine", r"G:\work\demo")
+        locked = second / ".claude/projects"
+        real_iterdir = Path.iterdir
+
+        def iterdir(path):
+            if path == locked:
+                raise PermissionError(13, "Permission denied", str(path))
+            return real_iterdir(path)
+
+        index = self.history()
+        with patch.object(Path, "iterdir", iterdir):
+            self.assertEqual(self.scan(index), {"codex:mine", "codex:other"})
+        self.assertEqual(index.coverage["unreadable"], 1)
+
+    def test_claude_folder_names_match_in_any_case(self):
+        self.claude("upper", r"G:\work\demo", "G--WORK-DEMO")
+        self.assertEqual(self.scan(self.history()), {"claude:upper"})
+
+    def test_a_profile_that_is_no_longer_discovered_leaves_the_cache(self):
+        second = self.windows / "Users/second"
+        self.codex("mine", r"G:\work\demo")
+        self.codex("theirs", r"G:\work\demo", home=second)
+        self.assertEqual(self.scan(self.history()), {"codex:mine", "codex:theirs"})
+        shutil.rmtree(second / ".codex")
+        self.assertEqual(self.scan(self.history()), {"codex:mine"})
+
     def test_configuration_accepts_windows_paths(self):
         folder = self.repo / "vizzer"
         folder.mkdir()
@@ -214,9 +330,34 @@ class DrivePathTest(unittest.TestCase):
         with patch.object(wsl, "active", lambda: False):
             self.assertEqual(wsl.local_path(r"G:\work\demo"), r"G:\work\demo")
             self.assertEqual(wsl.windows_homes(), [])
-            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as raw:
-                index = h.History(raw, cache=Path(raw) / "cache")
-                self.assertEqual(index.homes, (Path.home(),))
+            raw = scratch(self)
+            index = h.History(raw, cache=raw / "cache")
+            self.assertEqual(index.homes, (Path.home(),))
+
+    def test_drive_paths_stay_on_their_drive(self):
+        with patch.object(wsl, "active", lambda: True), \
+                patch.object(wsl, "drive_mounts", lambda: {"g": Path("/mnt/g")}):
+            self.assertEqual(wsl.local_path("G:\\..\\c\\work"), "/mnt/g/c/work")
+            self.assertEqual(wsl.local_path("G:\\work\\.\\x\\..\\demo\\"), "/mnt/g/work/demo")
+            self.assertEqual(wsl.local_path("G:\\"), "/mnt/g")
+            # Drive-relative and unmounted paths are not translated.
+            self.assertEqual(wsl.local_path("G:"), "G:")
+            self.assertEqual(wsl.local_path("G:work"), "G:work")
+            self.assertEqual(wsl.local_path("Z:\\work"), "Z:\\work")
+
+    def test_the_mount_table_is_read_once_for_many_paths(self):
+        reads = []
+
+        def read():
+            reads.append(1)
+            return "G:\\134 /mnt/g drvfs rw 0 0\n"
+
+        with patch.object(wsl, "active", lambda: True), \
+                patch.object(wsl, "_read_mounts", read), \
+                patch.object(wsl, "_mounts", None):
+            for _ in range(100):
+                self.assertEqual(wsl.local_path("g:/work"), "/mnt/g/work")
+        self.assertEqual(len(reads), 1)
 
     def test_posix_paths_are_left_alone(self):
         with patch.object(wsl, "active", lambda: True), \
