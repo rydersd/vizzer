@@ -64,6 +64,7 @@ if(SERVED){
   refreshRunnerStatus();
   setInterval(refreshRunnerStatus,90000);
 }
+startClusterLoad();
 syncChromeMetrics();
 addEventListener('resize',syncChromeMetrics);
 if(typeof ResizeObserver==='function'){

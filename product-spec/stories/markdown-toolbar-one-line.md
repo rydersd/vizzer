@@ -1,6 +1,6 @@
 # Fit the Markdown toolbar on one line
 
-> Status: proposed
+> Status: shipped
 > Deps: [owner-answer-corrections](owner-answer-corrections.md)
 > Release: R2
 > Tags: constellation, detail-panel, markdown, chrome
@@ -63,3 +63,47 @@ reply. The toolbar order follows that, most used first:
 
 - Drafted 2026-12-21 from the owner's message; awaiting confirmation of the
   order and of "fully expanded" meaning "wide enough for every control".
+- 2026-12-21 16:41: approved by Ryder in vizzer (question:markdown-toolbar-story, "Approve as drafted"); a Codex lane builds it test-first, one PR.
+
+<!-- vizzer:evolution-answer:14dea9f90fde24f0527a5b6880ab6e4e0a9b9d569e1477bd9937beec5179b3e5:begin -->
+## Evolution event — owner decision 2026-12-21
+
+- **Question ID:** `question:markdown-toolbar-story`
+- **Answer ledger revision:** `9`
+- **Question fingerprint:** `14dea9f90fde24f0527a5b6880ab6e4e0a9b9d569e1477bd9937beec5179b3e5`
+- **Accepted by:** owner at `2026-12-21T16:41:20Z`
+- **Application state:** accepted; normative story/test integration pending
+
+### Question
+
+Approve the one-line Markdown toolbar Story? Order: bold, italic, link, bulleted list, numbered list, inline code, checklist, quote, code block, strikethrough, table, divider, heading style. What doesn't fit goes into a '…' menu; heading style is the last to come out, so it shows only when the pane is wide enough for everything.
+
+### Options considered
+
+- **Approve as drafted** (`approve`) — A Codex lane builds it test-first now; one PR.
+- **Approve, but headings never on the row (menu only, at any width)** (`headings-panel-only`) — The row never shows the widest control; headings are always one click further away.
+- **Change the order or rules (tell me)** (`revise`) — Nothing is built until you rule.
+
+### Recommendation at decision time
+
+**approve** — Matches your note: most used first, overflow into '…', headings only when the pane is fully expanded. Default if no answer: nothing is built.
+
+### Owner answer
+
+**Approve as drafted (`approve`)** — A Codex lane builds it test-first now; one PR.
+
+### Deviation from recommendation
+
+None at decision capture; owner accepted the recorded recommendation.
+
+### Falsifier retained for later review
+
+If you use headings in answers often, heading style belongs nearer the front.
+
+### Evidence available when asked
+
+- `product-spec/stories/markdown-toolbar-one-line.md`
+- `tools/markdown-editor/index.js`
+
+This event records why the task evolved. It does not silently rewrite earlier requirements; the implementation pass must append how scope, acceptance, dependencies, or follow-up stories changed.
+<!-- vizzer:evolution-answer:14dea9f90fde24f0527a5b6880ab6e4e0a9b9d569e1477bd9937beec5179b3e5:end -->
