@@ -965,6 +965,12 @@ def test_only_idle_caches_without_history_are_removed(tmp_path, monkeypatch):
         return history
     idle, recent, used, own = cache('idle'), cache('recent', 1), cache('used'), cache('own')
     noted, broken, foreign, busy = map(cache, ('noted', 'broken', 'foreign', 'busy'))
+    asleep, extended = cache('asleep'), cache('extended')
+    for history in (idle, recent, used, noted, broken, foreign, busy, extended):
+        history._in_use.close()  # their servers have ended; `asleep` still runs
+    with extended.connect() as c:
+        c.execute('CREATE TABLE notes(text TEXT)')  # not a table vizzer knows
+    c.close()
     with foreign.connect() as c:
         c.execute('DELETE FROM history_meta')  # the same tables, but not vizzer's
     c.close()
@@ -976,7 +982,7 @@ def test_only_idle_caches_without_history_are_removed(tmp_path, monkeypatch):
     for path in broken.cache.glob('*-wal'):
         path.unlink()
     broken.db.write_bytes(b'not a database')
-    for history in (used, noted, broken, foreign):
+    for history in (used, noted, broken, foreign, extended):
         for path in history.cache.rglob('*'):
             os.utime(path, (1, 1))
     # A server starts on one between the first look and the removal.
@@ -990,11 +996,13 @@ def test_only_idle_caches_without_history_are_removed(tmp_path, monkeypatch):
     monkeypatch.setattr(h, '_without_history', starts_meanwhile)
     assert h.remove_idle_caches(own.cache) == 1
     assert not idle.cache.exists()
-    for history in (recent, used, noted, broken, foreign, busy, own):
+    for history in (recent, used, noted, broken, foreign, busy, asleep, extended, own):
         assert history.cache.is_dir()
     with busy.connect() as c:
         assert c.execute('SELECT text FROM events').fetchone()[0] == 'new'
     assert not list(own.cache.parent.glob('.removing-*'))
+    asleep._in_use.close()
+    assert h.remove_idle_caches(own.cache) == 1 and not asleep.cache.exists()
 
     # A cache placed elsewhere never triggers a sweep of its neighbours.
     swept = []

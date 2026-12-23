@@ -18,7 +18,9 @@ left by temporary projects.
   Two projects served as `.` never share history, in one process or in several.
 - When a server first opens session history, it removes other caches in
   `~/.cache/vizzer` that hold no event and no session and that no server has
-  updated for 7 days. A server using a cache updates it every 30 seconds.
+  updated for 7 days. A server using a cache updates it every 30 seconds and locks
+  it while it runs, so one that wakes from sleep keeps its cache.
+- Where the system has no such locks (Windows), nothing is removed.
 - A cache with any history, an unreadable database, a file Vizzer does not know or
   no Vizzer record is never removed. It is checked again just before removal.
 - A cache placed elsewhere never causes its neighbours to be removed.
