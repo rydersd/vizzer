@@ -410,6 +410,21 @@ def test_constellation_injects_data(tmp_path):
     assert "root" not in d                       # no absolute paths unless obsidian_links=true
 
 
+def test_snail_trails_dock_spans_fourteen_days_from_one_constant(tmp_path):
+    from vizzer import session_history
+    cfg = Config(data=deep_merge(DEFAULTS, {"session_history": {"enabled": True}}))
+    html = render_all(_graph(), cfg, tmp_path, only={"constellation"})["constellation.html"]
+    assert (session_history.WINDOW_DAYS, session_history.WINDOW_HOURS) == (14, 336)
+    assert "Snail trails · 14 days" in html
+    assert 'aria-label="Rolling 14-day agent history"' in html
+    assert 'min="1" max="336" value="336" step="1"' in html
+    assert 'for="historylength">14 days</output>' in html
+    assert "const HISTORY_WINDOW_HOURS=336;" in html
+    for stale in ("3 days", "three-day", "max=\"72\"", "Math.min(72,", "72-hour"):
+        assert stale not in html, stale
+    assert "__VIZZER_HISTORY" not in html
+
+
 def test_constellation_preserves_group_hierarchy_for_structure_navigation(tmp_path):
     cfg = Config(data=DEFAULTS)
     graph = Graph(
@@ -596,7 +611,8 @@ def test_constellation_uses_only_bundled_local_editor_assets(tmp_path):
                       only={"constellation"})["constellation.html"]
 
     references=re.findall(r'<(?:script|link)\b[^>]+(?:src|href)="([^"]+)"',html,re.I)
-    assert references==['milkdown.css','milkdown.js']
+    # Private themes load from this computer's local/ folder, absent by default.
+    assert references==['milkdown.css','local/themes.js','milkdown.js']
     assert len(re.findall(r"<script>", html)) == 2
     assert len(re.findall(r"<style>", html)) == 1
     assert not re.search(r"__VIZZER_[A-Z_]+__", html)
@@ -784,7 +800,7 @@ def test_constellation_sanitizes_persisted_assessment_before_html(tmp_path):
     assert node["assess"]["immediateUnlock"] == 0
     assert node["assess"]["frontierReach"] == 1_000_000
     assert node["assess"]["parallel"] == "unknown"
-    assert html.count("</script>") == 3
+    assert html.count("</script>") == 4  # themes, editor, boot, application
 
 
 def test_constellation_keeps_file_mode_source_link_relative_and_http_open_by_id(tmp_path):
@@ -1251,7 +1267,11 @@ def test_constellation_excludes_interactive_chrome_from_canvas_targets(tmp_path)
     assert "const left=compact?0:railWidth;" in html
     assert "right:drawerOpen?(compact?0:Math.max(left,dossier.getBoundingClientRect().left)):W" in html
     assert "p.on = canvasVisible(n)&&insideCanvasInteractionBounds" in html
-    assert "context.rect(bounds.left,bounds.top" in html
+    # Painting stops at the chrome too, except behind Cyber's glass panels, where
+    # nodes are light only: "behind" is set exactly when a node is not a target.
+    assert "const glassPaintBounds=bounds=>C.fuiMode==='cyber'&&W>760?{...bounds,left:0,right:W}:bounds;" in html
+    assert "context.rect(paint.left,bounds.top" in html
+    assert "p.behind = !p.on&&glass!==bounds" in html
     assert "for(const context of [bgctx,nodeCtx])context.restore()" in html
     assert "if(target>=0){if(openNode(target))rememberNodePick(target,e);}" in html
     assert "if(target>=0&&P[target].on)" not in html

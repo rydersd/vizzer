@@ -19,7 +19,15 @@ const mixA = (a,b,t)=> a.map((v,i)=>Math.round(v+(b[i]-v)*t));
 const rgbCss = a => 'rgb('+a.join(',')+')';
 function recolor(){
   const mode=css('fui-mode');
-  C.fuiMode=mode==='cyper'||mode==='rez'?mode:null;
+  C.fuiMode=mode==='cyber'||mode==='rez'?mode:null;
+  // How a private theme may draw the map; every value is unset in the built-in themes.
+  const number=key=>{const value=parseFloat(css(key));return Number.isFinite(value)?value:null;};
+  C.map={region:number('map-region-alpha'),labelFont:css('map-label-font'),labelAlpha:number('map-label-alpha'),
+    lowercase:css('map-label-case')==='lower',nameFont:css('map-node-name-font'),
+    outline:number('map-outline-width'),overprint:css('map-overprint'),fonts:(C.map?.fonts||0)};
+  // Canvas text falls back silently until its font is loaded, so measure again then.
+  for(const font of [C.map.labelFont,C.map.nameFont])
+    if(font&&document.fonts?.load)document.fonts.load(font).then(()=>{C.map.fonts++;}).catch(()=>{});
   contrastColors.clear(); for (const g of ['shipped','active','ready','buggap','specced','faint','parked','foundation']){ C[g]=css(g); RGB[g]=rgbOf(C[g]); }
   C.owner=css('owner-override'); RGB.owner=rgbOf(C.owner);
   C.conflict=css('conflict'); RGB.conflict=rgbOf(C.conflict);

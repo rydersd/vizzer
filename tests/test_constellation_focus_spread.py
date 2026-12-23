@@ -161,7 +161,7 @@ const result=ev(`(()=>{
   const centered=Math.abs(p.x-(b.left+b.right)/2)<.1&&Math.abs(p.y-(b.top+b.bottom)/2)<.1;
   const zoomed=zoom>before&&sel===target;
   P[remote].on=true;P[peer].on=true;
-  C.fuiMode='cyper';
+  C.fuiMode='cyber';
   const distant=depthOfField();
   const depth=distant&&!P[target].distant&&!P[peer].distant&&P[remote].distant;
   nodePathPreview=[remote,target];depthOfField();
@@ -175,10 +175,10 @@ const result=ev(`(()=>{
   const behind=apertureRadius(remote);
   P[remote].d=P[peer].d;P[remote].sceneX+=250;
   const lateral=apertureRadius(remote);
-  cyperDepth=.3;const softer=apertureRadius(remote);
-  cyperDepth=0;const off=!depthOfField()&&P.every(p=>!p.distant);
-  cyperDepth=.65;C.fuiMode='rez';const rez=!depthOfField()&&P.every(p=>!p.distant);
-  C.fuiMode='cyper';depthOfField();
+  cyberDepth=.3;const softer=apertureRadius(remote);
+  cyberDepth=0;const off=!depthOfField()&&P.every(p=>!p.distant);
+  cyberDepth=.65;C.fuiMode='rez';const rez=!depthOfField()&&P.every(p=>!p.distant);
+  C.fuiMode='cyber';depthOfField();
   const spot={x:131,y:79};
   lightGrid.fill(0);localLight(spot,true);
   const isolated=localLight(spot);

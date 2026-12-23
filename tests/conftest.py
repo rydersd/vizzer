@@ -2,6 +2,8 @@ import os
 import shutil
 import socket
 import subprocess
+import json
+import re
 from pathlib import Path
 
 import pytest
@@ -11,6 +13,17 @@ FIXTURES = Path(__file__).parent / "fixtures"
 FIXTURE_DATE = "2026-01-02T03:04:05Z"
 
 
+def feedback_page_props(html: str) -> dict:
+    """Decode the React feedback view props without inspecting its bundle."""
+    match = re.search(
+        r'<script id="vizzer-props" type="application/json">(.*?)</script>',
+        html,
+        re.DOTALL,
+    )
+    assert match, "feedback page did not embed React props"
+    return json.loads(match.group(1))
+
+
 @pytest.fixture(scope="session")
 def _closed_loopback_port():
     # Bound but never listening: connections are refused, and nothing else can take the port.
@@ -18,6 +31,12 @@ def _closed_loopback_port():
     sock.bind(("127.0.0.1", 0))
     yield sock.getsockname()[1]
     sock.close()
+
+
+@pytest.fixture(autouse=True)
+def _no_private_themes(monkeypatch, tmp_path_factory):
+    """Never read or publish the private themes and fonts of whoever runs the tests."""
+    monkeypatch.setenv("VIZZER_HOME", str(tmp_path_factory.mktemp("vizzer-home")))
 
 
 @pytest.fixture(autouse=True)

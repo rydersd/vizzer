@@ -1830,6 +1830,32 @@ def _render_graph(cfg: Config, graph: Graph, root: Path, only_value: str | None,
     if not _write_artifacts(entries, command):
         return 2
     print(f"{command}: wrote {len(rendered)} files")
+    _publish_local_themes(output_dir, command)
+    return 0
+
+
+def _publish_local_themes(output_dir: Path, command: str) -> None:
+    """Private themes are an extra: a problem is reported, never a failure."""
+    from .local_themes import publish
+    for warning in publish(output_dir):
+        print(f"{command}: warning: {warning}")
+
+
+def _fonts(args: argparse.Namespace) -> int:
+    from .local_themes import LocalThemeError, home, install_fonts, installed_fonts
+    if args.fonts_command == "install":
+        try:
+            families = install_fonts(Path(args.folder))
+        except (LocalThemeError, OSError) as exc:
+            print(f"fonts: {exc}")
+            return 2
+        for family, count in families.items():
+            print(f"fonts: installed {family} ({count} styles)")
+        print(f"fonts: kept in {home() / 'fonts'}, outside every project; "
+              "themes that name a family use it after the next refresh")
+        return 0
+    for family, faces in installed_fonts().items():
+        print(f"{family} ({len(faces)} styles)")
     return 0
 
 
@@ -1901,6 +1927,9 @@ def _refresh(root: Path, guard=nullcontext) -> int:
         cfg, graph, root, "refresh", include_question_attention=False,
     )
     print(f"refresh: wrote {rendered_count} files")
+    output_dir = _output_dir(cfg, root, "refresh")
+    if output_dir is not None:
+        _publish_local_themes(output_dir, "refresh")
     _report_question_attention(graph, "refresh")
     return 0
 
@@ -3270,6 +3299,16 @@ def _parser() -> argparse.ArgumentParser:
         )
 
     install_parser.set_defaults(handler=install_handler)
+
+    fonts = subparsers.add_parser(
+        "fonts", help="keep web fonts on this computer for private themes")
+    fonts_commands = fonts.add_subparsers(dest="fonts_command", required=True)
+    fonts_install = fonts_commands.add_parser(
+        "install", help="copy a web font folder (.woff2) into ~/.vizzer/fonts")
+    fonts_install.add_argument("folder")
+    fonts_install.set_defaults(handler=_fonts)
+    fonts_list = fonts_commands.add_parser("list", help="list installed web fonts")
+    fonts_list.set_defaults(handler=_fonts)
 
     update_parser = subparsers.add_parser("update")
     update_parser.add_argument("path")

@@ -1,9 +1,16 @@
 // Theme belongs to the local UI, not to a project or its delivery state.
 const themeStorageKey='vizzer:color-mode';
+const earlierCyberNames=['matrix','cyper'];
 const themeChoice=document.getElementById('themechoice');
+// Themes kept on this computer, never in the project. Absent on most machines.
+const localThemes=(globalThis.VIZZER_LOCAL_THEMES||[]);
+for(const theme of localThemes){
+  const option=document.createElement('option');option.value=theme.id;option.textContent=theme.label;
+  themeChoice?.append(option);
+}
 function applyColorMode(mode,{persist=false}={}){
-  if(mode==='matrix')mode='cyper'; // Migrate existing saved preferences.
-  mode=['light','dark','cyper','rez','orange','slate','system'].includes(mode)?mode:'system';
+  if(earlierCyberNames.includes(mode))mode='cyber'; // Migrate existing saved preferences.
+  mode=['light','dark','cyber','rez','orange','slate','system',...localThemes.map(theme=>theme.id)].includes(mode)?mode:'system';
   if(mode==='system')document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme',mode);
   if(themeChoice)themeChoice.value=mode;
@@ -11,7 +18,7 @@ function applyColorMode(mode,{persist=false}={}){
   if(persist){try{localStorage.setItem(themeStorageKey,mode);}catch(_){}}
 }
 let storedColorMode='system';try{storedColorMode=localStorage.getItem(themeStorageKey)||'system';}catch(_){}
-applyColorMode(storedColorMode,{persist:storedColorMode==='matrix'});
+applyColorMode(storedColorMode,{persist:earlierCyberNames.includes(storedColorMode)});
 themeChoice?.addEventListener('change',()=>applyColorMode(themeChoice.value,{persist:true}));
 
 // ---- title-bar reading preferences and left-sidebar geometry ----
@@ -90,3 +97,17 @@ railResize?.addEventListener('keydown',event=>{
   applyRailWidth(event.key==='Home'?236:railWidth+(event.key==='ArrowLeft'?-step:step),{persist:true});
 });
 addEventListener('resize',()=>{if(innerWidth>RAIL_COMPACT)applyRailWidth(railWidth);showRailCollapsed();});
+
+// ---- Cyber scanlines: on unless this browser turned them off ----
+const scanlineToggle=document.getElementById('cyber-scanlines'),scanlineKey='vizzer:cyber-scanlines';
+if(scanlineToggle){
+  const showScanlines=()=>{
+    if(scanlineToggle.checked)delete document.documentElement.dataset.scanlines;
+    else document.documentElement.dataset.scanlines='off';
+  };
+  try{scanlineToggle.checked=localStorage.getItem(scanlineKey)!=='off';}catch(_){}
+  showScanlines();
+  scanlineToggle.addEventListener('change',()=>{
+    showScanlines();try{localStorage.setItem(scanlineKey,scanlineToggle.checked?'on':'off');}catch(_){}
+  });
+}

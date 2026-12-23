@@ -13,6 +13,7 @@ const viewEntries = {
   radar: fileURLToPath(new URL("./src/views/radar/entry.tsx", import.meta.url)),
   "story-map": fileURLToPath(new URL("./src/views/story-map/entry.tsx", import.meta.url)),
   vision: fileURLToPath(new URL("./src/views/vision/entry.tsx", import.meta.url)),
+  feedback: fileURLToPath(new URL("./src/views/feedback/entry.tsx", import.meta.url)),
 };
 const requestedView = process.env.VIZZER_VIEW;
 

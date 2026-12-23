@@ -27,6 +27,7 @@ from vizzer.render.agent_ops import render as render_agent_ops, render_legacy as
 from vizzer.render.developer_flow import render as render_developer_flow  # noqa: E402
 from vizzer.render.developer_flow import render_legacy as render_developer_flow_legacy  # noqa: E402
 from vizzer.render import render_all  # noqa: E402
+from vizzer.render.feedback import render as render_feedback, render_legacy as render_feedback_legacy  # noqa: E402
 from vizzer.render.vision import render, render_legacy  # noqa: E402
 
 
@@ -61,6 +62,7 @@ def fixture_config() -> Config:
     data["vision"]["path"] = "VISION.md"
     data["project"]["name"] = "fixture"
     data["agent_ops"] = {"enabled": True, "ledger_path": "ops/lanes.jsonl"}
+    data["feedback_source"] = [{"id": "notes", "adapter": "manual"}]
     data["sources"]["spec_tree"]["glob"] = "spec/stories/*.md"
     return Config(data=data)
 
@@ -257,6 +259,36 @@ def main() -> int:
         )
         legacy = render_legacy(graph, cfg, root)["vision.html"]
         migrated = render(graph, cfg, root)["vision.html"]
+        feedback_ledger = {
+            "schema": 1,
+            "entries": [
+                {"id": "notes:untriaged", "source": "notes", "sourceId": "untriaged", "captured": "2026-12-21"},
+                {"id": "notes:awaiting", "source": "notes", "sourceId": "awaiting", "captured": "2026-12-21"},
+                {"id": "notes:parked", "source": "notes", "sourceId": "parked", "captured": "2026-12-21"},
+                {"id": "notes:accepted", "source": "notes", "sourceId": "accepted", "captured": "2026-12-21"},
+                {"id": "notes:declined", "source": "notes", "sourceId": "declined", "captured": "2026-12-21"},
+            ],
+            "drafts": [
+                {"item": item, "capability": "capability:focus", "verdict": "fits", "clause": "pillar:portable", "spec": "defect", "reason": "Fixture evidence", "summary": f"Summary for {item}.", "by": "fixture-watcher", "drafted": "2026-12-21T12:00:00Z"}
+                for item in ("notes:awaiting", "notes:parked", "notes:accepted", "notes:declined")
+            ],
+            "rulings": [
+                {"item": "notes:parked", "ruling": "park", "by": "fixture-lead", "ruled": "2026-12-21T12:00:00Z"},
+                {"item": "notes:accepted", "ruling": "accept", "by": "fixture-lead", "ruled": "2026-12-21T12:00:00Z", "proposal": "fp-1234abcd", "kind": "bug-gap"},
+                {"item": "notes:declined", "ruling": "decline", "by": "fixture-lead", "ruled": "2026-12-21T12:00:00Z"},
+            ],
+        }
+        feedback_path = root / "vizzer" / "feedback-ledger.json"
+        feedback_path.parent.mkdir(exist_ok=True)
+        feedback_path.write_text(json.dumps(feedback_ledger), encoding="utf-8")
+        watcher = root / "vizzer" / ".feedback-cache" / "watcher.json"
+        watcher.parent.mkdir()
+        watcher.write_text(json.dumps({"by": "fixture-watcher", "seen": "2026-12-21T12:00:00Z"}), encoding="utf-8")
+        feedback_legacy = render_feedback_legacy(graph, cfg, root)["feedback.html"]
+        feedback_migrated = render_feedback(graph, cfg, root)["feedback.html"]
+        feedback_path.write_text(json.dumps({"schema": 1, "entries": []}), encoding="utf-8")
+        feedback_empty_legacy = render_feedback_legacy(graph, cfg, root)["feedback.html"]
+        feedback_empty = render_feedback(graph, cfg, root)["feedback.html"]
         legacy_story_map = render_story_map_legacy(story_graph, story_cfg, root)["story-map.html"]
         migrated_story_map = render_story_map(story_graph, story_cfg, root)["story-map.html"]
 
@@ -345,6 +377,10 @@ def main() -> int:
 
     (legacy_dir / "vision.html").write_text(legacy, encoding="utf-8")
     (output_dir / "vision.html").write_text(migrated, encoding="utf-8")
+    (legacy_dir / "feedback.html").write_text(feedback_legacy, encoding="utf-8")
+    (output_dir / "feedback.html").write_text(feedback_migrated, encoding="utf-8")
+    (legacy_dir / "feedback-empty.html").write_text(feedback_empty_legacy, encoding="utf-8")
+    (output_dir / "feedback-empty.html").write_text(feedback_empty, encoding="utf-8")
     (legacy_dir / "radar.html").write_text(radar_legacy, encoding="utf-8")
     (output_dir / "radar.html").write_text(radar_migrated, encoding="utf-8")
     (legacy_dir / "story-map.html").write_text(legacy_story_map, encoding="utf-8")

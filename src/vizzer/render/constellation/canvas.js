@@ -45,6 +45,9 @@ function canvasInteractionBounds(){
 }
 const insideCanvasInteractionBounds=(x,y,bounds=canvasInteractionBounds())=>
   x>=bounds.left&&x<=bounds.right&&y>=bounds.top&&y<=bounds.bottom;
+// Cyber's side panels are glass, so the map also paints behind them. Pointer
+// targets and labels stay on the open map.
+const glassPaintBounds=bounds=>C.fuiMode==='cyber'&&W>760?{...bounds,left:0,right:W}:bounds;
 function trianglePath(x,y,radius){
   ctx.beginPath();ctx.moveTo(x,y-radius);ctx.lineTo(x+radius*.88,y+radius*.68);ctx.lineTo(x-radius*.88,y+radius*.68);ctx.closePath();
 }
@@ -107,7 +110,7 @@ function project(){
   if(W!==innerWidth||H!==innerHeight)size();
   const cy=Math.cos(ry), sy=Math.sin(ry), cx=Math.cos(rx), sx=Math.sin(rx);
   const F = 900*zoom, cxp=W/2+40+panX, cyp=H/2+panY;
-  const bounds=canvasInteractionBounds();
+  const bounds=canvasInteractionBounds(),glass=glassPaintBounds(bounds);
   DATA.nodes.forEach((n,i)=>{
     const q = spreadPos(n), nx = q.x-cc.x, ny = q.y-cc.y, nz = q.z-cc.z;
     const x1 = nx*cy + nz*sy, z1 = -nx*sy + nz*cy;
@@ -118,6 +121,8 @@ function project(){
     // Never advertise a canvas target underneath interactive HTML chrome. A
     // visible-but-unclickable node is worse than a clipped node: it lies.
     p.on = canvasVisible(n)&&insideCanvasInteractionBounds(p.x,p.y,bounds);
+    // Paint only: light seen through a glass panel, never a target.
+    p.behind = !p.on&&glass!==bounds&&canvasVisible(n)&&insideCanvasInteractionBounds(p.x,p.y,glass);
   });
   positionDependencyPeriphery(bounds);
 }
@@ -187,7 +192,9 @@ function syncDependencyPeriphery(){
 // canvas bounds, and optional hierarchy titles are inputs.
 const HULL_ALPHA=.07, HULL_LABEL_ALPHA=.55, HULL_MIN_NODES=4, HULL_MIN_WIDTH=60, HULL_DIM_TIER=.25;
 const HULL_LABEL_FONT='11px ui-monospace,monospace', HULL_LABEL_LINE=16;
-const hullLabelFont=()=>C.fuiMode?'600 11px Menlo,Consolas,monospace':HULL_LABEL_FONT;
+const hullLabelFont=()=>C.map?.labelFont?C.map.labelFont:C.fuiMode?'600 11px Menlo,Consolas,monospace':HULL_LABEL_FONT;
+const fontPixels=font=>parseFloat((font||'').match(/([\d.]+)px/)?.[1])||0;
+const hullTitle=title=>C.map?.lowercase?title.toLowerCase():title;
 // A hull edge longer than this many mean member spacings (sqrt of the bounding
 // area per member) is dug inward toward the members; shorter edges already hug them.
 const HULL_DIG_SPACINGS=3.5;
@@ -304,7 +311,7 @@ const rectsOverlap=(a,b)=>a.x0<b.x1&&b.x0<a.x1&&a.y0<b.y1&&b.y0<a.y1;
 // The focused capability chooses first, then bigger regions, so the map's
 // main areas keep their names.
 function placeHullLabels(hulls,nodeBoxes,bounds){
-  const gap=4,half=HULL_LABEL_LINE/2;
+  const gap=4,half=Math.max(HULL_LABEL_LINE,1.2*fontPixels(C.map?.labelFont))/2;
   const placed=[];
   hulls.sort((a,b)=>(b.c===clusterFocus)-(a.c===clusterFocus)||b.members-a.members||a.c.localeCompare(b.c));
   for(const entry of hulls){
@@ -447,7 +454,7 @@ function computeCapabilityHulls(){
     const spacing=Math.sqrt(Math.max(1,(maxX-minX)*(maxY-minY))/list.length);
     const hull=concaveHull(list,Math.max(HULL_DIG_SPACINGS*spacing,2*pad));
     if(hull.length<3)continue;
-    hulls.push({c,title:capabilityTitle(c),members:list.length,hull,pad,reach:reach.get(c),minX,maxX,minY,maxY});
+    hulls.push({c,title:hullTitle(capabilityTitle(c)),members:list.length,hull,pad,reach:reach.get(c),minX,maxX,minY,maxY});
   }
   bgctx.font=hullLabelFont();
   hullLabelGrid=null;
@@ -458,7 +465,7 @@ function computeCapabilityHulls(){
 function capabilityHulls(){
   let onCount=0,onSum=0;
   for(let i=0;i<P.length;i++)if(P[i].on){onCount++;onSum+=i;}
-  const key=[rx,ry,zoom,panX,panY,cc.x,cc.y,cc.z,W,H,sizeMode,clusterFocus,clusterSpread,onCount,onSum,C.fuiMode].join(',');
+  const key=[rx,ry,zoom,panX,panY,cc.x,cc.y,cc.z,W,H,sizeMode,clusterFocus,clusterSpread,onCount,onSum,C.fuiMode,C.map?.labelFont,C.map?.lowercase,C.map?.fonts].join(',');
   if(key!==hullCache.key)hullCache={key,hulls:computeCapabilityHulls()};
   return hullCache.hulls;
 }
@@ -494,7 +501,7 @@ function drawCapabilityRegions(){
     const tier=depthCluster!=null&&c!==depthCluster ? .16 : hullTier(c);
     // A third toward the ink so the fill reads on the sky in either theme.
     const color=rgbCss(mixA(capabilityColor(c),RGB.ink,C.fuiMode?.65:.3));
-    ctx.globalAlpha=HULL_ALPHA*tier;ctx.fillStyle=color;
+    ctx.globalAlpha=(C.map?.region??HULL_ALPHA)*tier;ctx.fillStyle=color;
     traceExpandedHull(hull,pad);ctx.fill();
     if(frictionMarked.has('capability:'+c)){
       ctx.globalAlpha=.88*tier;ctx.strokeStyle=C.conflict;ctx.lineWidth=2;
@@ -502,7 +509,8 @@ function drawCapabilityRegions(){
     }
     if(C.fuiMode){ctx.globalAlpha=.27*tier;ctx.strokeStyle=color;ctx.lineWidth=1;ctx.stroke();}
     if(!label)continue;
-    ctx.globalAlpha=(C.fuiMode?.9:HULL_LABEL_ALPHA)*tier;
+    ctx.globalAlpha=(C.map?.labelAlpha??(C.fuiMode?.9:HULL_LABEL_ALPHA))*tier;
+    if(C.map?.labelFont)ctx.fillStyle=rgbCss(RGB.ink);
     ctx.fillText(title,label.x,label.y);
     if(!label.leader)continue;
     ctx.globalAlpha=HULL_LABEL_ALPHA*tier*.6;ctx.strokeStyle=color;ctx.lineWidth=1;
@@ -513,17 +521,18 @@ function drawCapabilityRegions(){
 // Cache the optical response of a point light. A feathered edge with a
 // faint lip keeps overlapping distant points legible at different depths.
 const apertureCache=new Map();
-const depthControl=document.getElementById('cyper-depth'),depthKey='vizzer:cyper-depth';
-let cyperDepth=.65;
+const depthControl=document.getElementById('cyber-depth'),depthKey='vizzer:cyber-depth';
+let cyberDepth=.65;
 if(depthControl){
   const readDepth=()=>{
-    cyperDepth=Number(depthControl.value)/100;
-    const label=cyperDepth?depthControl.value+'%':'Off';
-    document.getElementById('cyper-depth-value').value=label;
+    cyberDepth=Number(depthControl.value)/100;
+    const label=cyberDepth?depthControl.value+'%':'Off';
+    document.getElementById('cyber-depth-value').value=label;
     depthControl.setAttribute('aria-valuetext',label);
   };
   try{
-    const saved=localStorage.getItem(depthKey);
+    // The setting was first saved under the theme's earlier spelling.
+    const saved=localStorage.getItem(depthKey)??localStorage.getItem('vizzer:cyper-depth');
     if(saved!=null&&/^(?:100|[0-9]{1,2})$/.test(saved))depthControl.value=saved;
   }catch(_){}
   readDepth();
@@ -543,6 +552,37 @@ function apertureSprite(rgb){
   if(apertureCache.size>=64)apertureCache.clear();
   apertureCache.set(key,disk);return disk;
 }
+// Light where two nodes overlap on screen: a hot core with a wide, thin lens
+// streak. One cached sprite serves every glare, so a frame only pays for blits.
+let glareSprite=null,glareInk='';
+function glareLight(){
+  const key=mixA(RGB.ink,[255,255,255],.6).join(',');
+  if(glareInk===key)return glareSprite;
+  const light=document.createElement('canvas');light.width=256;light.height=64;
+  const g=light.getContext('2d');
+  if(!g.createRadialGradient)return null;
+  const glow=(rx,ry,stops)=>{
+    g.setTransform(rx,0,0,ry,128,32);
+    const fill=g.createRadialGradient(0,0,0,0,0,1);
+    for(const [r,alpha] of stops)fill.addColorStop(r,'rgba('+key+','+alpha+')');
+    g.fillStyle=fill;g.fillRect(-1,-1,2,2);
+  };
+  g.globalCompositeOperation='lighter';
+  glow(32,32,[[0,1],[.14,.6],[.4,.2],[1,0]]);
+  glow(128,3.5,[[0,1],[.3,.42],[1,0]]);
+  glareInk=key;glareSprite=light;return light;
+}
+function drawOverlapGlare(indices){
+  const light=C.fuiMode==='cyber'?glareLight():null;
+  if(!light)return;
+  ctx.globalCompositeOperation='lighter';
+  for(const {x,y,strength,size,alpha} of overlapGlares(indices,P,nodeRadius)){
+    const h=Math.min(110,size*(2+2*strength));
+    ctx.globalAlpha=alpha;
+    ctx.drawImage(light,x-h*1.7,y-h/2,h*3.4,h);
+  }
+  ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;
+}
 function apertureRadius(i){
   // Measure in scene units. A change in camera depth has twice the weight
   // of a lateral move. Panning the view never changes the focus distance.
@@ -551,7 +591,7 @@ function apertureRadius(i){
   const dz=P[i].d-(center?.d??0);
   const distance=Math.sqrt(.25*(dx*dx+dy*dy)+dz*dz);
   const falloff=distance/(distance+115);
-  return 2+cyperDepth*(2.5+16*falloff)*Math.min(2.3,Math.sqrt(zoom));
+  return 2+cyberDepth*(2.5+16*falloff)*Math.min(2.3,Math.sqrt(zoom));
 }
 // Estimate overlapping light on a coarse grid. Splat and sample smoothly so
 // a dense group stays dim as the camera moves across a cell boundary.
@@ -573,7 +613,7 @@ function depthOfField(){
   // use the item at the gesture instead of comparing empty cluster names.
   const anchor=sel>=0?sel:wheelAnchor,story=DATA.nodes[anchor];
   const active=sel>=0||zoom>1.08&&wheelAnchor>=0;
-  depthCluster=C.fuiMode!=='cyper'||!cyperDepth||dependencyFocus?null:clusterFocus??(active?story?.c:null);
+  depthCluster=C.fuiMode!=='cyber'||!cyberDepth||dependencyFocus?null:clusterFocus??(active?story?.c:null);
   if(depthCluster==null){
     for(const p of P)p.distant=false;
     return false;
@@ -689,9 +729,10 @@ function drawLinkLabels(bounds,order){
 function draw(){
   bgctx.clearRect(0,0,W,H);nodeCtx.clearRect(0,0,W,H);ctx=bgctx;
   const bounds=canvasInteractionBounds();
+  const paint=glassPaintBounds(bounds);
   for(const context of [bgctx,nodeCtx]){
-    context.save();context.beginPath();context.rect(bounds.left,bounds.top,
-      Math.max(0,bounds.right-bounds.left),Math.max(0,bounds.bottom-bounds.top));context.clip();
+    context.save();context.beginPath();context.rect(paint.left,bounds.top,
+      Math.max(0,paint.right-paint.left),Math.max(0,bounds.bottom-bounds.top));context.clip();
   }
   depthOfField();
   drawCapabilityRegions(bounds);
@@ -858,7 +899,14 @@ function draw(){
     else {ctx.beginPath();ctx.arc(p.x,p.y,n.g==='specced'?rr*.85:rr,0,7);}
     if(n.g!=='specced'&&drawsHollowCircle(n)){ctx.fillStyle=col;ctx.fill();}
     ctx.globalAlpha=1;ctx.strokeStyle=col;
-    const outlineWidth=clusterActive&&!dim?3:2.5;
+    if(C.map?.overprint&&!dim){ // a flat ink disc: overlaps darken or lighten like overprinting
+      ctx.save();ctx.globalCompositeOperation=C.map.overprint;ctx.globalAlpha=.34*focusAlpha;ctx.fillStyle=col;
+      ctx.beginPath();ctx.arc(p.x,p.y,rr*2.1,0,7);ctx.fill();ctx.restore();
+      if(n.g==='shipped')trianglePath(p.x,p.y,rr);
+      else if(n.g==='buggap')xPath(p.x,p.y,rr*.7);
+      else {ctx.beginPath();ctx.arc(p.x,p.y,n.g==='specced'?rr*.85:rr,0,7);}
+    }
+    const outlineWidth=C.map?.outline??(clusterActive&&!dim?3:2.5);
     // Width, rather than opacity, preserves upstream's essential outline
     // contrast while conveying the release horizon on the shared circle.
     ctx.lineWidth=outlineWidth*(drawsHollowCircle(n)?Math.max(.35,versionOpacity(n)):1);
@@ -963,15 +1011,29 @@ function draw(){
       }
     }
   }
+  // Under the owner marks, so a glare never hides a decision. Quiet nodes
+  // (dimmed, filtered or out of focus) do not flare.
+  const dimmed=i=>(sel>=0&&!selSet.has(i))||outsideCluster(DATA.nodes[i])||
+    ((searchTerms.length>0&&!searchMatches[i]||focusBackground(i))&&!inDependencyFocus(i));
+  const lit=order.filter(i=>!P[i].distant&&!dimmed(i));
+  drawOverlapGlare(lit);
+  // Behind the glass a node is ambient light, so selection does not dim it.
+  const behind=P.flatMap((p,i)=>p.behind&&!outsideCluster(DATA.nodes[i])&&!focusBackground(i)
+    &&!(searchTerms.length&&!searchMatches[i])?[i]:[]);
+  ctx.globalAlpha=.9;
+  for(const i of behind){
+    const p=P[i],r=nodeRadius(i);ctx.fillStyle=rgbCss(nodeColor(DATA.nodes[i]));
+    if(DATA.nodes[i].g==='shipped')trianglePath(p.x,p.y,r);else{ctx.beginPath();ctx.arc(p.x,p.y,r,0,7);}
+    ctx.fill();
+  }
+  syncPanelFlares(lit.concat(behind));
   // Owner decisions use one centered, static X on a dedicated top layer.
   // Pulses and offset badges made the signal look like a neighboring Story;
   // letting ordinary nodes paint over the X made its advertised target lie.
   for(const i of order){
     if(P[i].distant)continue;
     const p=P[i],rr=nodeRadius(i),unresolved=ownerQuestions(i);
-    const searchDim=searchTerms.length>0&&!searchMatches[i]&&!inDependencyFocus(i);
-    const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||(focusBackground(i)&&!inDependencyFocus(i));
-    if(!unresolved.length||dim)continue;
+    if(!unresolved.length||dimmed(i))continue;
     ctx.globalAlpha=.95;
     if(indicatorGlyphFits(rr*.72)){
       ctx.strokeStyle=C.owner;ctx.lineWidth=1.5;xPath(p.x,p.y,Math.max(4,rr*.72));ctx.stroke();
@@ -984,12 +1046,44 @@ function draw(){
     }
   }
   ctx=nodeCtx;ctx.globalAlpha=1;
+  if(C.map?.nameFont)drawNodeNames(lit);
   drawNodePath();
   for(const button of captionButtons)button.placed=false;
   if(zoomReturn&&dossier.classList.contains('open'))drawLinkLabels(zoomReturn.bounds,order);
   for(const button of captionButtons)if(!button.placed&&!button.hidden)button.hidden=true;
   for(const context of [bgctx,nodeCtx])context.restore();
   syncDependencyPeriphery();
+}
+// Name stories where they are, for themes that ask for it. Nearest first, only
+// where a name fits, and at most NODE_NAME_LIMIT so a large map stays quick.
+const NODE_NAME_LIMIT=80;
+const nodeNameWidths=new Map();
+function drawNodeNames(lit){
+  const font=C.map.nameFont,line=1.1*fontPixels(font)||14,cell=64,grid=new Map(),bounds=hullLabelBounds();
+  const cells=(box,visit)=>{
+    for(let x=Math.floor(box.x0/cell);x<=Math.floor(box.x1/cell);x++)
+      for(let y=Math.floor(box.y0/cell);y<=Math.floor(box.y1/cell);y++)if(visit(x+','+y))return true;
+    return false;
+  };
+  const add=box=>cells(box,key=>{const list=grid.get(key);if(list)list.push(box);else grid.set(key,[box]);return false;});
+  const taken=(box,own)=>cells(box,key=>(grid.get(key)||[]).some(other=>other.i!==own&&rectsOverlap(box,other)));
+  for(const i of lit){const p=P[i],r=nodeRadius(i)*1.16+1;add({x0:p.x-r,x1:p.x+r,y0:p.y-r,y1:p.y+r,i});}
+  for(const hull of capabilityHulls())if(hull.label)add({...hull.label.box,i:-1});
+  ctx.save();ctx.font=font;ctx.textAlign='left';ctx.textBaseline='middle';ctx.globalAlpha=.9;
+  const epoch=font+C.map.fonts;
+  if(nodeNameWidths.epoch!==epoch){nodeNameWidths.clear();nodeNameWidths.epoch=epoch;}
+  let drawn=0;
+  for(let at=lit.length-1;at>=0&&drawn<NODE_NAME_LIMIT;at--){
+    const i=lit[at],p=P[i],name=DATA.nodes[i].t,reach=nodeRadius(i)*1.16+5;
+    if(!nodeNameWidths.has(name))nodeNameWidths.set(name,ctx.measureText(name).width);
+    const w=nodeNameWidths.get(name);
+    for(const [x,y] of [[p.x+reach,p.y],[p.x-reach-w,p.y],[p.x-w/2,p.y-reach-line/2],[p.x-w/2,p.y+reach+line/2]]){
+      const box={x0:x-2,x1:x+w+2,y0:y-line/2,y1:y+line/2,i:-1};
+      if(box.x0<bounds.left||box.x1>bounds.right||box.y0<bounds.top||box.y1>bounds.bottom||taken(box,i))continue;
+      add(box);ctx.fillStyle=ownerQuestions(i).length?C.owner:rgbCss(RGB.ink);ctx.fillText(name,x,y);drawn++;break;
+    }
+  }
+  ctx.restore();
 }
 const snapCam = reducedMotion;
 function restZoom(){

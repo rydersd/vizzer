@@ -17,12 +17,13 @@ from pathlib import Path
 
 import pytest
 
-from test_review_launch import _launch, _project
+from test_review_launch import _launch, _project, _wait
 from test_stage_map import STAGES, _story
 from vizzer.cli import _build, main
 from vizzer.config import Config, ConfigError
 from vizzer.release_guide import build_release_guide, record_staged, staged_builds
 from vizzer.review_launch import prune
+from vizzer.review_operations import group_alive
 from vizzer.render import render_all
 
 RELEASES = '''
@@ -121,8 +122,13 @@ def test_staged_record_survives_prune(tmp_path, make_repo):
     assert record["story"] == "story:status-review"
     assert record["planId"] == plan["id"] and record["rowId"] == "desktop-status"
     assert record["launchId"] == opened["launchId"]
+    # On a busy machine the program can outlive the launch; prune rightly keeps
+    # a copy that is still in use, so let it finish first.
+    staged = repo / "vizzer" / "reviews" / "staging" / opened["launchId"]
+    groups = json.loads((staged / "launch.json").read_text())["processGroups"]
+    _wait(lambda: not any(group_alive(group) for group in groups))
     prune(Config.load(repo), repo, release=opened["launchId"])
-    assert not (repo / "vizzer" / "reviews" / "staging" / opened["launchId"]).exists()
+    assert not staged.exists()
     assert staged_builds(Config.load(repo), repo)["story:status-review"]["launchId"] \
         == opened["launchId"]
     # the log may never sit where prune deletes

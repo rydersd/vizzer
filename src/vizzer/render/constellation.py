@@ -13,6 +13,7 @@ from .. import __version__, process_render_id, process_render_id_reason
 from ..activity import question_attention_summary, unlisted_questions
 from ..config import Config
 from ..model import Graph, owner_question_fingerprint
+from ..session_history import WINDOW_DAYS as HISTORY_WINDOW_DAYS, WINDOW_HOURS as HISTORY_WINDOW_HOURS
 from ..story_sidebar import object_detail_provider
 from ..story_aliases import load_story_aliases
 from .common import priority_items, source_link_prefix
@@ -117,6 +118,8 @@ def _template_text(cfg: Config) -> str:
         "__VIZZER_SESSION_HISTORY_HIDDEN__",
         "" if cfg.get("session_history.enabled", False) else "hidden",
     )
+    composed = composed.replace("__VIZZER_HISTORY_DAYS__", str(HISTORY_WINDOW_DAYS))
+    composed = composed.replace("__VIZZER_HISTORY_HOURS__", str(HISTORY_WINDOW_HOURS))
     composed = composed.replace(
         "__VIZZER_DEVELOPER_FLOW_LINK__",
         '    <a href="developer-flow.html">Developer Flow</a>\n'

@@ -84,6 +84,8 @@ if (process.env.VIZZER_SKIP_COMMITTED_SYNC !== "1") {
     "story-map.css",
     "vision.js",
     "vision.css",
+    "feedback.js",
+    "feedback.css",
     "THIRD_PARTY_NOTICES.txt",
   ]) {
     await copyFile(resolve(outputDir, filename), resolve(committedDir, filename));

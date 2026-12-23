@@ -1,14 +1,27 @@
 // Rolling session history is fetched separately; it never enlarges DATA or
 // participates in Story, answer, or lifecycle writes.
-const sessionHistory={payload:null,provider:'',session:'',hours:72,segments:[],points:[],busy:false,drawer:null,offset:null,events:[],hour:null,kind:'progress',generation:0,clickTimer:null,lastClick:null};
+// Window length comes from session_history.WINDOW_HOURS, substituted at render time.
+const HISTORY_WINDOW_HOURS=__VIZZER_HISTORY_HOURS__;
+const sessionHistory={payload:null,provider:'',session:'',hours:HISTORY_WINDOW_HOURS,segments:[],points:[],busy:false,drawer:null,offset:null,events:[],hour:null,kind:'progress',generation:0,clickTimer:null,lastClick:null};
 const historyDock=document.getElementById('historydock');
 const historyLogFilter={kind:'',tool:'',q:''};
 let historyLogSession='',historyLogOffset=0;
 const historyDate=t=>new Date(t*1000).toLocaleString();
+// Spans of two days or more read as days; shorter spans keep hours.
+const historyDays=h=>String(Math.round(h/24*10)/10);
+const historySpanLabel=h=>h>=48?historyDays(h)+' days':h+' h';
+const historyAgoLabel=h=>h>=48?historyDays(h)+' days ago':h+' hours ago';
 const historySetTimeout=typeof globalThis.setTimeout==='function'?globalThis.setTimeout.bind(globalThis):null;
 const historyClearTimeout=typeof globalThis.clearTimeout==='function'?globalThis.clearTimeout.bind(globalThis):()=>{};
 const historyShortId=id=>id.includes(':agent:')?id.split(':agent:')[1].slice(-12):(id.split(':')[1]||id).slice(0,8)+'…'+id.slice(-4);
-function historySession(id){return sessionHistory.payload?.sessions.find(s=>s.id===id)}
+// Redraw and hit-testing look a session up for every point and segment, so the
+// lookup is a Map rebuilt only when the payload (or its session list) changes.
+let historyIndexPayload=null,historyIndexSize=-1,historyIndex=new Map();
+function historySession(id){
+ const p=sessionHistory.payload;if(!p)return undefined;
+ if(historyIndexPayload!==p||historyIndexSize!==p.sessions.length){historyIndexPayload=p;historyIndexSize=p.sessions.length;historyIndex=new Map();for(const s of p.sessions)if(!historyIndex.has(s.id))historyIndex.set(s.id,s);}
+ return historyIndex.get(id);
+}
 function historyVisibleSessions(){return (sessionHistory.payload?.sessions||[]).filter(s=>!sessionHistory.provider||s.provider===sessionHistory.provider)}
 function historyModel(s){return !s?.model||s.model.startsWith('<')?'Model unrecorded':s.model;}
 function historyColor(id){
@@ -42,14 +55,14 @@ function historyRenderDock(){
    if(i&&p.eventStoryCount===1&&points[i-1].eventStoryCount===1&&p.timestamp>points[i-1].timestamp)sessionHistory.segments.push({session:sid,a:points[i-1],b:p,event:p.event,timestamp:p.timestamp});
   });
  }
- document.getElementById('historylengthvalue').textContent=sessionHistory.hours===72?'3 days':sessionHistory.hours+' h';
+ document.getElementById('historylengthvalue').textContent=historySpanLabel(sessionHistory.hours);
  document.getElementById('historyall').disabled=!sessionHistory.session;
  const isolated=historySession(sessionHistory.session),banner=document.getElementById('historyisolation');
  banner.hidden=!isolated;document.getElementById('historyisolatedlabel').textContent=isolated?`Path isolated · ${isolated.provider} · ${historyShortId(isolated.id)}`:'';
  banner.title=isolated?isolated.title+' — click Show all paths to exit isolation':'';
  const models=new Map(shown.map(s=>[historyModel(s),s.id]));
  document.getElementById('historylegend').innerHTML=[...models].sort((a,b)=>a[0].localeCompare(b[0])).map(([model,id])=>`<span><i style="background:${historyColor(id)}"></i>${esc(model)}</span>`).join('');
- document.getElementById('historystatus').textContent=`${shown.length} sessions · ${bySession.size} with Story touches in last ${sessionHistory.hours} h · ${p.refreshing?'updating':p.lastScan?'checked '+new Date(p.lastScan).toLocaleTimeString():'indexing'}${p.error?' · '+p.error:''} · old trails fade out · ${sessionHistory.session?'Path isolated · use top banner to exit':'double-click path to isolate'}`;
+ document.getElementById('historystatus').textContent=`${shown.length} sessions · ${bySession.size} with Story touches in last ${historySpanLabel(sessionHistory.hours)} · ${p.refreshing?'updating':p.lastScan?'checked '+new Date(p.lastScan).toLocaleTimeString():'indexing'}${p.error?' · '+p.error:''} · old trails fade out · ${sessionHistory.session?'Path isolated · use top banner to exit':'double-click path to isolate'}`;
 }
 async function historyRefresh(){
  if(!SERVED||sessionHistory.busy)return;sessionHistory.busy=true;
@@ -85,9 +98,13 @@ function drawSessionHistory(){
 }
 function hitSessionHistory(x,y){
  if(!lens.activity)return null;let found=null,best=6;
- for(const s of sessionHistory.segments){const q=historyCurve(s);if(!q||!historyOpacity(s.a.timestamp))continue;for(let t=0;t<=1;t+=.05){const p=historyCurveAt(q,t),d=Math.hypot(x-p.x,y-p.y);if(d<best){best=d;found=s;}}}
- for(const p of sessionHistory.points){const q=historyPoint(p);if(!q||!historyOpacity(p.timestamp))continue;const d=Math.hypot(x-q.x,y-q.y);if(d<best+2){best=d;found=p;}}
- return found;
+ for(const s of sessionHistory.segments){const q=historyCurve(s);if(!q||!historyOpacity(s.a.timestamp))continue;for(let t=0;t<=1;t+=.05){const p=historyCurveAt(q,t),d=Math.hypot(x-p.x,y-p.y);if(d<=best){best=d;found=s;}}}
+ // A point beats a segment within 2px, but among points the nearest wins, so
+ // dense hourly touches of one Story cannot steal an exact hit from each other.
+ // Equal distances go to the last painted point, the one visibly on top.
+ let nearest=Infinity,point=null;
+ for(const p of sessionHistory.points){const q=historyPoint(p);if(!q||!historyOpacity(p.timestamp))continue;const d=Math.hypot(x-q.x,y-q.y);if(d<best+2&&d<=nearest){nearest=d;point=p;}}
+ return point||found;
 }
 function historyTrailAtPointer(x,y,node=-1){
  // Actual Story paint keeps priority; a large invisible node halo must not
@@ -100,7 +117,7 @@ function historySidebar(title,body){
   if(!guardNavigationAway(()=>{dismissDossier({focusCanvas:false,skipGuard:true});historySidebar(title,body)}))return false;
  }
  if(sel>=0&&!dismissDossier({focusCanvas:false}))return false;
- document.getElementById('dossieridentity').innerHTML=`<h2>${esc(title)}</h2><p class="historymeta">Session history · previous 3 days</p>`;
+ document.getElementById('dossieridentity').innerHTML=`<h2>${esc(title)}</h2><p class="historymeta">Session history · previous ${historySpanLabel(HISTORY_WINDOW_HOURS)}</p>`;
  dbody.innerHTML=body;document.getElementById('dossierfooter').innerHTML='';dossier.classList.add('open');dossier.setAttribute('aria-hidden','false');document.documentElement.classList.add('dossier-open');return true;
 }
 function historySessionMarkup(s){
@@ -113,7 +130,7 @@ async function historyOpenSession(id,hour=null,append=false){
  if(!append){if(!historySidebar(s.title,historySessionMarkup(s)+'<p>Loading recorded progress…</p>'))return;sessionHistory.events=[];sessionHistory.hour=hour;sessionHistory.session=id;sessionHistory.drawer='session';historyRenderDock();}
  const query=new URLSearchParams({session:id,kind:sessionHistory.kind,hour:hour===null?'':String(hour),offset:append?String(sessionHistory.offset):'0'});
  try{const r=await fetch('/api/work-history?'+query);if(!r.ok)throw Error('Could not load session');const p=await r.json();if(gen!==sessionHistory.generation||sel>=0)return;sessionHistory.events=append?sessionHistory.events.concat(p.events):p.events;sessionHistory.offset=p.nextOffset;
- historySidebar(s.title,`<div class="historyfilterbar" role="region" aria-label="Work progress filters"><h3>${hour===null?'Recent progress':`${72-hour} hours ago`}</h3><label>Activity <select id="historykind"><option value="progress">Progress and explanations</option><option value="guidance">User / team guidance</option><option value="action">Tool invocations</option><option value="">All activity</option></select></label></div>`+historySessionMarkup(s)+`<p class="historymeta">${p.total} matching records · agent reports, not independently verified results.</p>`+sessionHistory.events.map(e=>`<button class="historyevent" data-hevent="${e.id}"><small>${historyDate(e.timestamp)} · ${esc(e.kind)}</small><span class="excerpt">${esc(e.text.slice(0,380))}</span></button>`).join('')+(p.nextOffset!==null?'<button id="historyolder">Load older records</button>':''));
+ historySidebar(s.title,`<div class="historyfilterbar" role="region" aria-label="Work progress filters"><h3>${hour===null?'Recent progress':historyAgoLabel(HISTORY_WINDOW_HOURS-hour)}</h3><label>Activity <select id="historykind"><option value="progress">Progress and explanations</option><option value="guidance">User / team guidance</option><option value="action">Tool invocations</option><option value="">All activity</option></select></label></div>`+historySessionMarkup(s)+`<p class="historymeta">${p.total} matching records · agent reports, not independently verified results.</p>`+sessionHistory.events.map(e=>`<button class="historyevent" data-hevent="${e.id}"><small>${historyDate(e.timestamp)} · ${esc(e.kind)}</small><span class="excerpt">${esc(e.text.slice(0,380))}</span></button>`).join('')+(p.nextOffset!==null?'<button id="historyolder">Load older records</button>':''));
  document.getElementById('historykind').value=sessionHistory.kind;
  }catch(e){if(gen===sessionHistory.generation)historySidebar(s.title,historySessionMarkup(s)+'<p>'+esc(e.message)+'</p>');}
 }
@@ -166,7 +183,7 @@ async function historyOpenLog(sid,offset=0){
  const s=historySession(sid);if(!s)return;const gen=++sessionHistory.generation;
  try{const query=new URLSearchParams({session:sid,...historyLogFilter,offset:String(offset)});const r=await fetch('/api/work-history/log?'+query);if(!r.ok)throw Error('Log unavailable');const p=await r.json();if(gen!==sessionHistory.generation)return;
  const controls=`<form id="historylogfilters" class="historyfilterbar" aria-label="Work log filters"><label>Activity <select id="historylogkind"><option value="">All activity</option><option value="progress">Progress</option><option value="guidance">User / team guidance</option><option value="action">Tool invocations</option></select></label><label>Tool <select id="historylogtool"><option value="">All tools</option><option value="@exec">Invoked exec (all variants)</option>${p.tools.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('')}</select></label><label>Search public log <input id="historylogsearch" type="search" maxlength="200" value="${esc(historyLogFilter.q)}"></label><button type="submit">Apply filters</button><button id="historylogclear" type="button">Clear filters</button></form>`;
- sessionHistory.drawer='log';if(!historySidebar(s.title,`<button data-hsession="${esc(sid)}">Back to session</button><h3>Work log</h3>${controls}<p class="historymeta">${p.matchingEvents} matching of ${p.totalEvents} records in the last 3 days · showing ${p.eventCount?offset+1:0}–${offset+p.eventCount}, newest page first (chronological within page). Filters do not alter the archive.<br>${esc(p.path)}<br>Tool names only; command arguments and output are not collected.</p><div class="storymd historylog">${renderStoryMarkdown(p.markdown)}</div>${offset?'<button id="historylognewer">Newer records</button>':''}${p.nextOffset!==null?'<button id="historylogolder">Older records</button>':''}`))return;
+ sessionHistory.drawer='log';if(!historySidebar(s.title,`<button data-hsession="${esc(sid)}">Back to session</button><h3>Work log</h3>${controls}<p class="historymeta">${p.matchingEvents} matching of ${p.totalEvents} records in the last ${historySpanLabel(HISTORY_WINDOW_HOURS)} · showing ${p.eventCount?offset+1:0}–${offset+p.eventCount}, newest page first (chronological within page). Filters do not alter the archive.<br>${esc(p.path)}<br>Tool names only; command arguments and output are not collected.</p><div class="storymd historylog">${renderStoryMarkdown(p.markdown)}</div>${offset?'<button id="historylognewer">Newer records</button>':''}${p.nextOffset!==null?'<button id="historylogolder">Older records</button>':''}`))return;
  historyLogSession=sid;historyLogOffset=offset;
  document.getElementById('historylogkind').value=historyLogFilter.kind;document.getElementById('historylogtool').value=historyLogFilter.tool;
  document.getElementById('historylogfilters').onsubmit=e=>{e.preventDefault();historyLogFilter.kind=document.getElementById('historylogkind').value;historyLogFilter.tool=document.getElementById('historylogtool').value;historyLogFilter.q=document.getElementById('historylogsearch').value;historyOpenLog(sid)};
@@ -188,7 +205,7 @@ if(historyDock){
  dbody.addEventListener('change',e=>{if(e.target.id==='historykind'){sessionHistory.kind=e.target.value;historyOpenSession(sessionHistory.session,sessionHistory.hour)}});
  document.getElementById('historyprovider').onchange=e=>{sessionHistory.provider=e.target.value;sessionHistory.session='';historyRenderDock()};
  document.getElementById('historysession').onchange=e=>{sessionHistory.session=e.target.value;historyRenderDock()};
- document.getElementById('historylength').oninput=e=>{sessionHistory.hours=Math.max(1,Math.min(72,Number(e.target.value)||72));historyRenderDock()};
+ document.getElementById('historylength').oninput=e=>{sessionHistory.hours=Math.max(1,Math.min(HISTORY_WINDOW_HOURS,Number(e.target.value)||HISTORY_WINDOW_HOURS));historyRenderDock()};
  document.getElementById('historyall').onclick=historyExitIsolation;
  document.getElementById('historydetails').onclick=()=>{if(sessionHistory.session)historyOpenLog(sessionHistory.session);else historySidebar('Session work logs','<p>Select a session to isolate its snail trail, or open its log below. A session without an explicit Story reference has a log but no invented map position.</p>'+historyVisibleSessions().map(s=>`<button class="historyevent" data-hsession="${esc(s.id)}">${esc(s.provider+' · '+s.title)}<small>${esc(s.id)}</small></button>`).join(''))};
  document.getElementById('historyrefresh').onclick=historyRefresh;

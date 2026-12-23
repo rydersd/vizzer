@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import feedback_page_props
 from vizzer.cli import main
 from vizzer.config import Config, ConfigError
 from vizzer.feedback import (
@@ -294,7 +295,10 @@ def test_served_feedback_page_has_paste_box(tmp_path, make_repo):
     assert main(["refresh", "--root", str(repo)]) == 0
     graph = Graph.from_dict(json.loads((repo / "vizzer" / "vizzer-graph.json").read_text()))
     html = render_all(graph, Config.load(repo), repo, only={"feedback"})["feedback.html"]
-    assert 'id="feedback-paste"' in html and "<textarea" in html
+    # The React feedback view always shows the paste box (web/tests/feedback.test.tsx
+    # checks it on screen); here the served page must be that view, built from its data.
+    assert 'data-vizzer-view="feedback"' in html and 'id="vizzer-root"' in html
+    feedback_page_props(html)
     assert "/api/feedback" in html and "X-Vizzer-CSRF" in html
 
     server, thread, host = _serve(repo)
@@ -432,3 +436,22 @@ def test_manual_id_collision_is_retried(tmp_path, make_repo, monkeypatch):
     assert first["id"] != second["id"]
     cache = repo / "vizzer" / ".feedback-cache" / "notes"
     assert json.loads((cache / "aaaaaaaaaaaaaaaa.json").read_text())["text"] == "first"
+
+
+def test_feedback_text_cannot_break_out_of_the_page_data(tmp_path, make_repo, monkeypatch):
+    # Draft summaries and item ids come from feedback; embedded as page data they
+    # must never close the data script or open an HTML comment.
+    from vizzer.render import feedback as feedback_render
+    hostile = '</script><script>alert(1)</script><!-- </SCRIPT >'
+    repo = _repo(tmp_path, make_repo)
+    props = {
+        "watcherStatus": hostile, "problem": "", "untriaged": [],
+        "rulings": {"Awaiting ruling": [{"item": hostile}], "Parked": [], "Accepted": [], "Declined": []},
+        "drafts": [{"item": hostile, "fields": [{"label": "Summary", "value": hostile}]}],
+        "messages": {},
+    }
+    monkeypatch.setattr(feedback_render, "_page_props", lambda cfg, root: props)
+    html = feedback_render.render(None, Config.load(repo), repo)["feedback.html"]
+    data_block = html.split('<script id="vizzer-props" type="application/json">', 1)[1].split("</script>", 1)[0]
+    assert "</script" not in data_block.lower() and "<!--" not in data_block
+    assert feedback_page_props(html) == props

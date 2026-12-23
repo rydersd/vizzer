@@ -17,10 +17,13 @@ def _escape(value: object) -> str:
 
 def _active_phase(children: list[Item], cfg: Config) -> str:
     done = cfg.done_statuses()
-    for item in children:
-        if item.status not in done and item.status not in NOT_STARTED:
+    active = [item for item in children
+              if item.status not in done and item.status not in NOT_STARTED]
+    # A phase being worked now outranks one built and awaiting confirmation.
+    for item in active:
+        if item.status == "building":
             return item.title
-    return "—"
+    return active[0].title if active else "—"
 
 
 def _last_modified(children: list[Item]) -> str:

@@ -101,3 +101,54 @@ Focused tests (replace the 2026-12-20 Slate test):
 - `tests/test_constellation_appearance.py::test_slate_uses_yellow_as_an_accent_not_a_fill`
 - `tests/test_constellation_appearance.py::test_slate_owner_questions_are_warm_orange_not_pink`
 - `tests/test_constellation_appearance.py::test_inactive_question_count_stays_legible`
+
+## Owner refinement — 2026-12-22: Cyber, moving scanlines and overlap glare
+
+Ryder: "vizzer cyper should be called cyber, and the scanlines need to be
+animated not static, also there should be a glare shader that happens as things
+overlap."
+
+This supersedes the Cyper name everywhere it appears in the specs, and the
+2026-12-19 "static CSS framing" for this theme's scanlines only.
+
+- The green-on-black theme is **Cyber**. A saved Matrix or Cyper choice opens
+  as Cyber, and the saved depth-of-field setting carries over.
+- The scanlines crawl down the screen continuously, in jumps small enough to
+  read as movement, under a slow rolling band. (Ryder, on the first build: "the
+  scanlines don't move, they just alternate brightness".) They hold still with
+  reduced motion, paint nothing in hidden tabs and disappear with forced
+  colours.
+- Ryder, after seeing them move: "tone the scanline down a little bit, make it
+  more subtle. and allow users to turn off in view settings but it's good". The
+  lines and band are softer, and a Scanlines switch in the Background panel,
+  beside Depth of field, turns both off. The browser remembers the choice.
+- On the Cyber map, a glare appears where two nodes overlap: a bright core with
+  a horizontal lens streak. It grows with the overlap and fades as the nodes
+  part. Crowded nodes share the light so state colours survive. Dimmed,
+  filtered and out-of-focus nodes do not flare, and owner-question marks always
+  draw above the glare. Other themes have none.
+
+Ryder confirmed the reading and extended it: "nodes on the map. maybe the
+panels are semi-opaque but some of the nodes behind show through. those cause
+te text to flare."
+
+- In Cyber the sidebar, active-work panel and story dossier are glass: nodes
+  behind them show through faintly. Text in front of a node burns toward white
+  as the node passes. Text keeps 4.5:1 contrast on the glass, and a flare never
+  covers a letter. Nodes behind a panel cannot be hovered or clicked there.
+  Opening a story does not switch these flares off, although it blurs the map. The title bar, menus and tooltip stay solid, as do narrow screens.
+
+Focused tests:
+- `tests/test_constellation_appearance.py::test_earlier_cyber_names_keep_the_saved_theme_and_depth`
+- `tests/test_constellation_appearance.py::test_cyber_scanlines_crawl_seamlessly_and_hold_still_for_reduced_motion`
+- `tests/test_constellation_appearance.py::test_cyber_glare_appears_only_where_nodes_overlap_and_stays_bounded`
+- `tests/test_constellation_appearance.py::test_cyber_glass_panels_keep_text_contrast_over_the_brightest_node`
+- `tests/test_constellation_appearance.py::test_cyber_text_flares_only_over_nodes_behind_a_panel`
+- `tests/test_constellation_appearance.py::test_cyber_scanlines_switch_off_and_stay_off`
+- `test_cyper_glitch_schedule_respects_theme_visibility_and_reduced_motion` is
+  now `test_cyber_glitch_schedule_respects_theme_visibility_and_reduced_motion`
+
+Test plan (RC, not automated): in Safari, leave Cyber open and idle and check
+GPU use; orbit a large project and judge the glare's strength; read text under
+the moving scanlines at each sidebar type size; in Safari, confirm text whitens
+over a node (headless WebKit does not draw the filter).

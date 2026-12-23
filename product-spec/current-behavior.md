@@ -2,7 +2,7 @@
 
 ## Rolling agent-session history
 
-Projects can opt into a rolling three-day Claude and Codex history directly on
+Projects can opt into a rolling 14-day Claude and Codex history directly on
 the constellation. Explicit Story touches form fading, model-colored trails;
 provider, session, and length filters constrain the view, and double-clicking a
 trail isolates it until the visible banner is dismissed. The existing dossier
@@ -31,10 +31,12 @@ live in the [main guide](../README.md).
 | --- | --- | --- | --- |
 | Portable installation | Downstream installs receive a self-contained Python engine and assets; this checkout uses its source engine directly. | [Installer](../src/vizzer/install.py) | [Tests](../tests/test_install.py) |
 | Source selection | Explicit adapters ingest spec trees, ledgers, docs, TODOs and conflicts. Roles distinguish delivery from references. | [Configuration](../src/vizzer/config.py) | [Tests](../tests/test_config.py) |
+| Continuity ledgers | Checkbox phases become items: titles are bounded to 200 characters, `[~]` is in-flight, and one-line `Now:`/`Next:` forms are read. | [Adapter](../src/vizzer/adapters/ledgers.py) | [Tests](../tests/test_ledgers.py), [Story](stories/ledger-phase-titles-and-unconfirmed.md) |
 | Normalized graph | Stable items, groups and typed relations compose into one graph, with source precedence for competing fields. | [Model](../src/vizzer/model.py), [reconciliation](../src/vizzer/reconcile.py) | [Tests](../tests/test_model.py) |
 | Living specifications | Story headers carry lifecycle/dependencies; revision and bug relations retain lineage. | [Adapter](../src/vizzer/adapters/spec_tree.py) | [Tests](../tests/test_spec_tree.py) |
 | Work navigation | Constellation, roadmap, structure and searchable details share graph data and filters. Dossiers expose source. | [Views](../src/vizzer/render/constellation/views.js) | [Tests](../tests/test_render_constellation.py) |
-| Constellation themes | One title-bar selector offers System, Light, Dark, Matrix and Orange, remembered locally. Every theme defines the full palette and meets the same contrast floor. | [Tokens](../src/vizzer/render/constellation/tokens.css), [preferences](../src/vizzer/render/constellation/preferences.js) | [Tests](../tests/test_constellation_appearance.py), [Story](stories/constellation-named-themes.md) |
+| Constellation themes | One title-bar selector offers System, Light, Dark, Cyber, Rez, Orange and Slate, remembered locally. Every theme defines the full palette and meets the same contrast floor. | [Tokens](../src/vizzer/render/constellation/tokens.css), [preferences](../src/vizzer/render/constellation/preferences.js) | [Tests](../tests/test_constellation_appearance.py), [Story](stories/constellation-named-themes.md) |
+| Private themes and fonts | `vizzer fonts install` keeps web fonts in `~/.vizzer`; themes there join the Theme menu after a refresh. Their files are copied to a `local/` folder that Git ignores, and no page contains them. | [Module](../src/vizzer/local_themes.py) | [Tests](../tests/test_local_themes.py), [Story](stories/local-themes-and-fonts.md) |
 | Dashboard | Assessment portfolio lanes or configured recommendations populate the dashboard under active filters. An unranked, unrecommended backlog alone does not. | [View](../src/vizzer/render/constellation/views.js) | [Tests](../tests/test_render_dashboard.py) |
 | Priority | Opt-in target-scoped recommendations use dependencies and eligibility; scores do not change lifecycle. | [Priority](../src/vizzer/priority.py) | [Configuration tests](../tests/test_config.py) |
 | Assessment | Size, uncertainty, impact and coordination evidence remain distinct; named checks do not prove execution. | [Assessment](../src/vizzer/assessment.py) | [Tests](../tests/test_assessment.py) |

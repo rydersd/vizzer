@@ -177,7 +177,7 @@ snapshots for review, archives, and model context—not a second user interface.
 | `constellation.html#constellation` | Interactive 3D dependency map using the same search, filters, dossier, and owner-decision queue as every other route. <!-- codex-sequence-2026-08-08 --> |
 
 When `[session_history] enabled = true`, the served constellation overlays the
-last 72 hours of explicit Story references from local Claude and Codex public
+last 14 days of explicit Story references from local Claude and Codex public
 messages. Older trail segments fade; provider, session, and time-range controls
 remain on the constellation; double-click isolates one session; and the existing
 Story sidebar shows a filterable work log, including a dedicated “invoked exec”
@@ -185,7 +185,7 @@ filter. Model colors distinguish recorded model identities. The index never
 imports hidden reasoning, tool arguments, or tool output, and never invents a
 Story hop for a message that names multiple Stories. Generated Markdown/JSONL
 archives live in Vizzer's machine-local cache outside the checkout and preserve
-public records even when the current 72-hour view rolls forward. Live Git
+public records even when the current 14-day view rolls forward. Live Git
 worktrees are admitted only when their resolved Git common directory matches the
 served checkout. Removed worktrees require an explicit
 `session_history.checkout_roots` entry; directory-name prefixes are never trusted.
@@ -209,6 +209,36 @@ Developer Flow projection; a missing, stale, corrupt, graph/config/renderer-mism
 back to the validated in-memory implementation and never changes the authoritative normalized
 graph. The cache uses only Python's standard library and is not required for static-file viewing or
 package install.
+
+### Private themes and fonts
+
+Some typefaces may be used but not republished. Keep them, and any theme of your
+own, on your computer instead of in the project:
+
+```sh
+python3 vizzer/engine fonts install ~/Desktop/My-Webfonts   # a folder of .woff2 files
+python3 vizzer/engine fonts list
+```
+
+A theme is `~/.vizzer/themes/<id>/theme.css`, with an optional
+`theme.json` holding `{"label": "My theme"}`. Write its rules under
+`:root[data-theme="<id>"]`, define every colour token from
+`src/vizzer/render/constellation/tokens.css` as a six-digit hex value, and name an
+installed font family in quotes. After the next `refresh` it is in the
+constellation's Theme menu.
+
+Vizzer copies the themes and the fonts they name to `vizzer/views/local/`. That
+folder ignores itself in Git and no generated page contains its content, so
+projects that commit their views stay clean. Do not publish that folder.
+
+| Optional token | Effect on the map |
+|---|---|
+| `--map-region-alpha` | Strength of the tint behind an area, 0 to 1 |
+| `--map-label-font`, `--map-label-alpha` | Area names, as a CSS font shorthand in `px`, and their strength |
+| `--map-label-case: lower` | Area names in lowercase |
+| `--map-node-name-font` | Writes story names beside nodes where they fit, up to 80 |
+| `--map-outline-width` | Node outline in pixels |
+| `--map-overprint` | A canvas blend mode, such as `multiply`, for a flat disc under each node |
 
 ## The graph contract
 
@@ -309,7 +339,7 @@ The one file you edit. Keys and defaults:
 | `workstreams.definitions_path` | `"vizzer/workstreams.json"` | Repo-local, reviewed workstream definitions, path scopes, discussions, and audit revisions. |
 | `workstreams.runtime_path` | `".vizzer/runtime/sessions.json"` | Machine-local live session leases; generated views never expose absolute worktree paths. |
 | `workstreams.lease_minutes` | `30` | Time without heartbeat before a session becomes stale and stops claiming work. |
-| `session_history.enabled` | `false` | Opt in to a machine-local rolling 72-hour Claude/Codex public-activity index, snail trails, and filtered work logs. |
+| `session_history.enabled` | `false` | Opt in to a machine-local rolling 14-day Claude/Codex public-activity index, snail trails, and filtered work logs. |
 | `session_history.checkout_roots` | `[]` | Explicit absolute checkout paths whose historical transcripts may be retained after the checkout is removed. Live linked worktrees are discovered by Git identity instead. |
 | `reviews.enabled` | `false` | Enable DoD-derived review plans, agent evidence runs, and served owner validation. |
 | `runners.enabled` | `false` | Show the repository's GitHub Actions self-hosted runners in the served constellation header, with hover status (lane from labels, busy job + PR + elapsed, offline alarm). Read-only via the ambient `gh` login; one runners call per 60 s; never enters rendered files. |
