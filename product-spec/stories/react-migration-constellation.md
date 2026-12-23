@@ -35,3 +35,4 @@ switcher that hosts the tier 1 and 2 views.
 - Drafted 2026-12-21 from the owner's tiers ruling; awaiting confirmation.
 - 2026-12-21 15:45: approved by Ryder in vizzer (question:migration-tier-stories, "Approve the three tiers as drafted").
 - 2026-12-21 16:41: scope amended by Ryder in vizzer (question:in-app-views-tier, "With the constellation app, last (tier 3)"): this tier also takes the in-app dashboard, roadmap, features, completion and ledgers views, moved from [tier 1](react-migration-simple-views.md).
+- 2026-12-22 15:15: scope amended by Ryder in vizzer (question:tier2-in-app-views, "Yes, move them to tier 3 with the constellation app"): this tier also takes the in-app velocity, journeys, structure, workstreams and reviews views, moved from [tier 2](react-migration-interactive-views.md).

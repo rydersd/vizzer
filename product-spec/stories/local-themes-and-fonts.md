@@ -1,0 +1,58 @@
+# Private themes and web fonts on one machine
+
+> Status: shipped
+> Deps: [constellation-named-themes](constellation-named-themes.md)
+> Release: R1
+> Tags: constellation, appearance, privacy
+
+## Origin
+
+Ryder, 2026-12-23: "keep [the typeface] git ignored (create a web font install
+option, but we'll keep our fonts local. and keep these themese local to this
+machine as well." Approved the approach the same day: "yes build the themes
+into vizzer that way."
+
+## Intent
+
+Some typefaces may be used but not republished, and some themes are personal.
+Vizzer loads both from a folder on the computer, never from the project.
+
+## Acceptance
+
+- `vizzer fonts install FOLDER` copies a web font folder's WOFF2 files to
+  `~/.vizzer/fonts/<family>/`. Weights and styles come from the folder's CSS,
+  or from the file names when it has none. `vizzer fonts list` shows them.
+- A theme is `~/.vizzer/themes/<id>/theme.css`, with an optional label in
+  `theme.json`. After a refresh or render it is in the constellation's Theme
+  menu, after the built-in themes, and the choice persists like any other.
+- The themes, and only the fonts they name, are copied to `local/` beside the
+  views. That folder ignores itself in Git, so a project that commits its views
+  does not commit them. No generated page contains theme or font content: every
+  page is identical with and without private themes.
+- A computer without private themes, or a page moved without `local/`, opens
+  normally. A saved private theme that is absent falls back to System.
+- `local/` is only rewritten when Vizzer created it, and only files Vizzer wrote
+  are ever removed. Nothing is written through a symbolic link.
+- Two different font files with one name are refused, not merged.
+- A theme can style the map as well as the page: region strength, area label
+  font, case and strength, story names beside nodes, outline width and
+  overprinted discs. Without a private theme the map is drawn as before.
+
+## Not included
+
+- The themes and fonts themselves. They are private and are not described here.
+- Private themes on the other generated pages, which have no Theme menu.
+- Fetching fonts from other computers. LocalCluster owns that; its shared
+  folder can be given to `vizzer fonts install`.
+
+## Named tests
+
+- `tests/test_local_themes.py::test_private_themes_stay_out_of_git_and_out_of_every_page`
+- `tests/test_local_themes.py::test_font_install_reads_css_or_file_names_and_refuses_unsafe_input`
+- `tests/test_local_themes.py::test_theme_menu_offers_private_themes_and_survives_their_absence`
+
+## Test plan (RC, not automated)
+
+In Safari and Chrome, open a project with a private theme from disk and from
+`vizzer serve`: check the fonts load, labels sit clear of nodes, and orbiting a
+large project stays smooth with story names on.

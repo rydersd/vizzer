@@ -596,7 +596,8 @@ def test_constellation_uses_only_bundled_local_editor_assets(tmp_path):
                       only={"constellation"})["constellation.html"]
 
     references=re.findall(r'<(?:script|link)\b[^>]+(?:src|href)="([^"]+)"',html,re.I)
-    assert references==['milkdown.css','milkdown.js']
+    # Private themes load from this computer's local/ folder, absent by default.
+    assert references==['milkdown.css','local/themes.js','milkdown.js']
     assert len(re.findall(r"<script>", html)) == 2
     assert len(re.findall(r"<style>", html)) == 1
     assert not re.search(r"__VIZZER_[A-Z_]+__", html)
@@ -784,7 +785,7 @@ def test_constellation_sanitizes_persisted_assessment_before_html(tmp_path):
     assert node["assess"]["immediateUnlock"] == 0
     assert node["assess"]["frontierReach"] == 1_000_000
     assert node["assess"]["parallel"] == "unknown"
-    assert html.count("</script>") == 3
+    assert html.count("</script>") == 4  # themes, editor, boot, application
 
 
 def test_constellation_keeps_file_mode_source_link_relative_and_http_open_by_id(tmp_path):
@@ -1251,7 +1252,11 @@ def test_constellation_excludes_interactive_chrome_from_canvas_targets(tmp_path)
     assert "const left=compact?0:railWidth;" in html
     assert "right:drawerOpen?(compact?0:Math.max(left,dossier.getBoundingClientRect().left)):W" in html
     assert "p.on = canvasVisible(n)&&insideCanvasInteractionBounds" in html
-    assert "context.rect(bounds.left,bounds.top" in html
+    # Painting stops at the chrome too, except behind Cyber's glass panels, where
+    # nodes are light only: "behind" is set exactly when a node is not a target.
+    assert "const glassPaintBounds=bounds=>C.fuiMode==='cyber'&&W>760?{...bounds,left:0,right:W}:bounds;" in html
+    assert "context.rect(paint.left,bounds.top" in html
+    assert "p.behind = !p.on&&glass!==bounds" in html
     assert "for(const context of [bgctx,nodeCtx])context.restore()" in html
     assert "if(target>=0){if(openNode(target))rememberNodePick(target,e);}" in html
     assert "if(target>=0&&P[target].on)" not in html

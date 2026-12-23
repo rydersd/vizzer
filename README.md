@@ -210,6 +210,36 @@ back to the validated in-memory implementation and never changes the authoritati
 graph. The cache uses only Python's standard library and is not required for static-file viewing or
 package install.
 
+### Private themes and fonts
+
+Some typefaces may be used but not republished. Keep them, and any theme of your
+own, on your computer instead of in the project:
+
+```sh
+python3 vizzer/engine fonts install ~/Desktop/My-Webfonts   # a folder of .woff2 files
+python3 vizzer/engine fonts list
+```
+
+A theme is `~/.vizzer/themes/<id>/theme.css`, with an optional
+`theme.json` holding `{"label": "My theme"}`. Write its rules under
+`:root[data-theme="<id>"]`, define every colour token from
+`src/vizzer/render/constellation/tokens.css` as a six-digit hex value, and name an
+installed font family in quotes. After the next `refresh` it is in the
+constellation's Theme menu.
+
+Vizzer copies the themes and the fonts they name to `vizzer/views/local/`. That
+folder ignores itself in Git and no generated page contains its content, so
+projects that commit their views stay clean. Do not publish that folder.
+
+| Optional token | Effect on the map |
+|---|---|
+| `--map-region-alpha` | Strength of the tint behind an area, 0 to 1 |
+| `--map-label-font`, `--map-label-alpha` | Area names, as a CSS font shorthand in `px`, and their strength |
+| `--map-label-case: lower` | Area names in lowercase |
+| `--map-node-name-font` | Writes story names beside nodes where they fit, up to 80 |
+| `--map-outline-width` | Node outline in pixels |
+| `--map-overprint` | A canvas blend mode, such as `multiply`, for a flat disc under each node |
+
 ## The graph contract
 
 `vizzer/vizzer-graph.json` is **derived** — regenerate it with `refresh` (or

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import feedback_page_props
 from vizzer.cli import main
 from vizzer.config import Config
 from vizzer.feedback import add_draft, add_manual, proposals, read_ledger
@@ -126,9 +127,8 @@ def test_conflicts_never_closes_without_ruling(tmp_path, make_repo, capsys):
 
     # nothing but a ruling closes it: refresh and later captures leave it awaiting
     assert main(["refresh", "--root", str(repo)]) == 0
-    html = (repo / "vizzer" / "views" / "feedback.html").read_text()
-    awaiting = html.split("Awaiting ruling", 1)[1].split("</ul>", 1)[0]
-    assert item in awaiting
+    props = feedback_page_props((repo / "vizzer" / "views" / "feedback.html").read_text())
+    assert item in [ruling["item"] for ruling in props["rulings"]["Awaiting ruling"]]
 
     # a conflicts verdict cannot be accepted into a proposal
     capsys.readouterr()
@@ -140,12 +140,12 @@ def test_conflicts_never_closes_without_ruling(tmp_path, make_repo, capsys):
     # parking keeps it visible as parked, not closed; declining closes it
     assert main(["feedback", "rule", "--root", str(repo), "--by", "lead", "--park", item]) == 0
     assert main(["refresh", "--root", str(repo)]) == 0
-    html = (repo / "vizzer" / "views" / "feedback.html").read_text()
-    assert item in html.split("Parked", 1)[1].split("</ul>", 1)[0]
+    props = feedback_page_props((repo / "vizzer" / "views" / "feedback.html").read_text())
+    assert item in [ruling["item"] for ruling in props["rulings"]["Parked"]]
     assert main(["feedback", "rule", "--root", str(repo), "--by", "lead", "--decline", item]) == 0
     assert main(["refresh", "--root", str(repo)]) == 0
-    html = (repo / "vizzer" / "views" / "feedback.html").read_text()
-    assert item not in html.split("Awaiting ruling", 1)[1].split("</ul>", 1)[0]
+    props = feedback_page_props((repo / "vizzer" / "views" / "feedback.html").read_text())
+    assert item not in [ruling["item"] for ruling in props["rulings"]["Awaiting ruling"]]
 
 
 def test_accept_writes_proposal_not_spec_edit(tmp_path, make_repo):

@@ -10,7 +10,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 
-const THEMES = ["dark", "light", "cyper", "orange", "rez", "slate"] as const;
+const THEMES = ["dark", "light", "cyber", "orange", "rez", "slate"] as const;
 const VIEWS = {
   vision: "vision",
   "story-map": "story-map",
@@ -19,6 +19,8 @@ const VIEWS = {
   "agent-ops": "agent-ops",
   "agent-ops-empty": "agent-ops",
   "agent-ops-unavailable": "agent-ops",
+  feedback: "feedback",
+  "feedback-empty": "feedback",
 } as const;
 // Anti-aliasing differs slightly between DOM trees; layout or colour drift does not.
 const MAX_DIFF_RATIO = 0.005;

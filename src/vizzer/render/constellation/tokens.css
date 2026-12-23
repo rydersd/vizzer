@@ -115,7 +115,7 @@
    Ordinary states use the theme's own ramp; bug gaps, conflicts and owner
    overrides keep a hue outside it. tests/test_constellation_appearance.py pins
    completeness, contrast and colour distance. */
-:root[data-theme="cyper"]{
+:root[data-theme="cyber"]{
   color-scheme:dark;
   --bg:#000000;
   --bg2:#020a05;
