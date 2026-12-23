@@ -1,4 +1,4 @@
-# Icons that need the owner pulse
+# Icons that need the owner twinkle
 
 > Status: idea
 > Deps: []
@@ -13,6 +13,12 @@ demo copied the three dots that change size: "there is no glare like there is in
 animation.where i's faded out and goes full bright with a glow behind it." That is
 the progress dot beside each step, which fades fully out and back every second.
 
+A second demo faded the marks with a wide glow: "it's too much , and really don't want
+the indicator to change size, maybe just the background glow and only 15% the size it
+curenly is, but perhaps it could twinkle", as "a circle with high amplitude noise
+pushing out from the points". On the third: "for the spike pulse pull them tighter at
+the base, and have them be background only. but you got what i was thinking."
+
 ## Intent
 
 The owner should see at a glance which stories are waiting for them. Today every
@@ -23,34 +29,38 @@ the same time as the ring on active work, so the two read alike.
 ## Acceptance
 
 - On the map, the question mark (× or badge) of every story with an open owner
-  question fades to 20% and returns to full brightness over 1.4 seconds, with a soft
-  glow behind it that is strongest at full brightness and gone when faded.
-- At its brightest the mark is fully opaque, however far away its story is.
-- The glow sits behind the map's icons, so it never hides a neighbouring story.
-- All marks brighten together. Nothing else on the map pulses this way.
-- The mark on the question count at the top of the page fades and glows the same way
+  question has a thin, steady glow that reaches a third of its radius past its edge.
+- At random moments, separately for each mark, a white glint flares behind it: a
+  circle with 11 to 16 sharp points of uneven length, mostly short with a few long. The
+  points are narrow where they leave the circle. It flares fast, flickers and dies away
+  within 0.8 seconds, then rests 0.9 to 4.7 seconds.
+- The mark never changes size, colour or opacity. The glow and glint sit behind every
+  icon on the map.
+- On a light background, where white cannot show, the points are edged in the question
+  colour.
+- The mark on the question count at the top of the page glows and glints the same way
   while any question is open.
 - The ring stays, and still means that the question blocks work or sits on a
   recommended story. Active-work rings do not change.
-- An icon stops pulsing when its question is answered or its story is open in the
-  panel, and rests at full brightness without the glow.
-- Faded, filtered and distant stories do not pulse.
-- The pulse never changes the clickable area, the layout or the story's own shape.
-- With reduced motion the marks stay still at full brightness. The colour and × still
+- An icon stops twinkling when its question is answered or its story is open in the
+  panel, and loses its glow.
+- Faded, filtered and distant stories do not twinkle.
+- The twinkle never changes the clickable area, the layout or the story's own shape.
+- With reduced motion the glow stays and nothing glints. The colour and × still
   mark them, so motion is never the only sign.
 - An idle map repaints no more often than today (every 125 ms), and a hidden tab
-  does no pulse work.
+  does no twinkle work. Between glints nothing is drawn.
 
 ## Not included
 
-- Pulsing for reviews awaiting a verdict, bugs, conflicts or failed checks.
+- Twinkling for reviews awaiting a verdict, bugs, conflicts or failed checks.
 - Sound, notifications or a changed page title.
 
 ## Design note
 
-The map repaints 8 times a second when idle, too slowly for a smooth fade. Draw the
-marks as page elements over and under the map, so the browser animates them and the
-map repaints no more often. A demo on illdraw's map worked this way.
+The map repaints 8 times a second when idle, too slowly for a glint. Draw the
+glow and glint on small canvases under the map, so the map repaints no more often. The
+[demo code](../../docs/dev/attention-twinkle-reference.js) works this way.
 
 [PR #115](https://github.com/rydersd/vizzer/pull/115) changes the same drawing code
 and adds a halo to question stories while questions are in focus. Build this after it
@@ -58,11 +68,11 @@ merges, and check the halo and pulse together.
 
 ## Named tests
 
-- (planned) `tests/test_attention_pulse.py::test_every_open_question_pulses_and_nothing_else_does`
-- (planned) `tests/test_attention_pulse.py::test_mark_fades_and_reaches_full_brightness_with_the_glow_behind_the_icons`
-- (planned) `tests/test_attention_pulse.py::test_pulse_stops_when_answered_or_open_in_the_panel`
+- (planned) `tests/test_attention_pulse.py::test_every_open_question_twinkles_and_nothing_else_does`
+- (planned) `tests/test_attention_pulse.py::test_glow_and_glint_stay_behind_the_icons_and_the_mark_never_changes`
+- (planned) `tests/test_attention_pulse.py::test_twinkle_stops_when_answered_or_open_in_the_panel`
 - (planned) `tests/test_attention_pulse.py::test_reduced_motion_keeps_a_still_mark`
-- (planned) `tests/test_attention_pulse.py::test_click_area_does_not_change_during_the_pulse`
+- (planned) `tests/test_attention_pulse.py::test_click_area_does_not_change_during_a_glint`
 - (planned) `tests/test_attention_pulse.py::test_idle_repaint_rate_is_unchanged`
 
 ## Test plan (RC, not automated)
