@@ -33,7 +33,7 @@ that knows every project and opens its views.
 - No general watcher exists. A server rebuilds its views after an answer; other
   edits wait for a refresh. The radar watcher is opt-in and set up only for Vizzer.
   SpuriousEcosystem is being served from a work graph last written on 2026-08-14.
-- ps-die and illdraw are both configured for port 8481, so they cannot run together.
+- The ps-die folder is a link to illdraw, so they are one project with one server.
 
 This Story therefore covers the hub. Sharing one engine is a proposed later Story.
 
@@ -110,7 +110,7 @@ This Story therefore covers the hub. Sharing one engine is a proposed later Stor
 
 ## Test plan (RC, not automated)
 
-Register Vizzer, IllTool, Illmater, illdraw and ps-die. Open each, answer one
+Register Vizzer, IllTool, Illmater and illdraw. Open each, answer one
 question in two of them, then restart the hub with a project server still running.
 
 ## Design notes
