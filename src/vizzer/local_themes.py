@@ -10,11 +10,11 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import tempfile
 from pathlib import Path
 
 LOCAL_DIR = "local"
+MANIFEST = "files.json"  # what vizzer wrote there, so nothing else is ever removed
 MARKER = "# Written by vizzer: private themes and fonts, never committed.\n*\n"
 MAX_FONT_BYTES = 25 * 1024 * 1024
 BUILT_IN = frozenset({"system", "light", "dark", "cyber", "cyper", "matrix",
@@ -113,7 +113,16 @@ def install_fonts(folder: Path) -> dict[str, int]:
             raise LocalThemeError(f"unusable font family name: {face['family']!r}")
         if not _FONT_FILE.fullmatch(path.name) or not _is_woff2(path):
             raise LocalThemeError(f"not a usable WOFF2 file: {path.name}")
-        families.setdefault(face["family"], []).append(face)
+        members = families.setdefault(face["family"], [])
+        if any(other["path"].name.lower() == path.name.lower() and other["path"] != path
+               for other in members):
+            raise LocalThemeError(f"two different files are named {path.name}; rename one")
+        if face not in members:
+            members.append(face)
+    # A home inside a repository, such as a dotfiles one, must not leak fonts.
+    ignore = home() / ".gitignore"
+    if not ignore.exists():
+        _write(ignore, b"# Private themes and fonts.\n*\n")
     # Everything was checked above, so a bad file cannot leave half a family.
     for family, members in families.items():
         store = home() / "fonts" / family
@@ -183,6 +192,26 @@ def _script(themes: list[dict], fonts: dict[str, list[dict]]) -> bytes:
             f"sheet.textContent={json.dumps(css)};document.head.append(sheet);}}\n").encode()
 
 
+def _listed(target: Path) -> set[str]:
+    """Files an earlier run wrote. Names that leave the folder are ignored."""
+    try:
+        names = json.loads((target / MANIFEST).read_text(encoding="utf-8"))
+        return {name for name in names if name == "themes.js" or (
+            name.startswith("fonts/") and ".." not in Path(name).parts)}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return set()
+
+
+def _remove(target: Path, names: set[str]) -> None:
+    for name in names:
+        path = target / name
+        path.unlink(missing_ok=True)
+        for folder in path.parents:
+            if folder == target or not folder.is_dir() or any(folder.iterdir()):
+                break
+            folder.rmdir()
+
+
 def publish(output_dir: Path) -> list[str]:
     """Copy private themes beside the views. Returns warnings; never raises OSError."""
     target = Path(output_dir) / LOCAL_DIR
@@ -194,25 +223,32 @@ def publish(output_dir: Path) -> list[str]:
             if themes:
                 warnings.append(f"{target} was not created by vizzer; private themes not copied")
             return warnings
+        if target.is_dir() and any(path.is_symlink() for path in target.rglob("*")):
+            # Writing or deleting through a link would reach outside the views.
+            warnings.append(f"{target} contains a symbolic link; private themes not updated")
+            return warnings
+        earlier = _listed(target)
         if not themes:
             if target.is_dir():
-                shutil.rmtree(target)
+                _remove(target, earlier)
+                if {path.name for path in target.iterdir()} <= {".gitignore", MANIFEST}:
+                    for path in (target / MANIFEST, marker):
+                        path.unlink(missing_ok=True)
+                    target.rmdir()
             return warnings
         styles = "\n".join(theme["css"] for theme in themes)
         fonts = {family: faces for family, faces in installed_fonts().items()
                  if re.search(rf"['\"]{re.escape(family)}['\"]", styles)}
+        wanted = {"themes.js"} | {f"fonts/{family}/{face['file']}"
+                                  for family, faces in fonts.items() for face in faces}
         # The ignore rule goes first: nothing private is ever there without it.
         _write(marker, MARKER.encode())
-        wanted = {marker, target / "themes.js"}
-        for family, faces in fonts.items():
-            for face in faces:
-                copy = target / "fonts" / family / face["file"]
-                _write(copy, (home() / "fonts" / family / face["file"]).read_bytes())
-                wanted.add(copy)
+        _write(target / MANIFEST, json.dumps(sorted(wanted | earlier), indent=2).encode())
+        for name in sorted(wanted - {"themes.js"}):
+            _write(target / name, (home() / name).read_bytes())
         _write(target / "themes.js", _script(themes, fonts))
-        for path in target.rglob("*"):
-            if (path.is_file() or path.is_symlink()) and path not in wanted:
-                path.unlink()
+        _remove(target, earlier - wanted)
+        _write(target / MANIFEST, json.dumps(sorted(wanted), indent=2).encode())
         return warnings
     except (OSError, UnicodeError) as exc:
         return [f"private themes not copied: {exc}"]

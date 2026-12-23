@@ -66,10 +66,29 @@ def test_private_themes_stay_out_of_git_and_out_of_every_page(tmp_path, make_rep
     assert 'vizzer/views/constellation.html' in tracked  # this project commits its views
     assert 'views/local' not in tracked
 
-    # Removing the theme cleans up; a folder Vizzer did not make is left alone.
-    shutil.rmtree(Path(os.environ['VIZZER_HOME']) / 'themes/studio')
+    # Never write through a link that leads out of the views.
+    outside = tmp_path / 'outside'
+    shutil.move(str(views / 'local/fonts'), str(outside))
+    (outside / 'Secret Sans/Secret-Regular.woff2').write_text('keep')
+    (views / 'local/fonts').symlink_to(outside)
+    assert 'symbolic link' in ' '.join(publish(views))
+    assert (outside / 'Secret Sans/Secret-Regular.woff2').read_text() == 'keep'
+    (views / 'local/fonts').unlink()
+
+    # Removing the theme cleans up only what Vizzer wrote there.
+    themes = Path(os.environ['VIZZER_HOME']) / 'themes/studio'
+    assert publish(views) == []
+    (views / 'local/fonts/mine.txt').write_text('keep')
+    shutil.rmtree(themes)
+    publish(views)
+    assert sorted(path.name for path in (views / 'local').rglob('*') if path.is_file()) == [
+        '.gitignore', 'files.json', 'mine.txt']
+    (views / 'local/fonts/mine.txt').unlink()
+    (views / 'local/fonts').rmdir()
     publish(views)
     assert not (views / 'local').exists()
+
+    # A folder Vizzer did not make is left alone.
     (views / 'local').mkdir()
     (views / 'local/mine.txt').write_text('keep')
     private_theme()
@@ -89,6 +108,7 @@ def test_font_install_reads_css_or_file_names_and_refuses_unsafe_input(tmp_path,
             for face in installed_fonts()['Black Letter']} == {
         'Regular.woff2': ('400', 'normal'), 'ExtraBlack.woff2': ('950', 'normal'),
         'SemiBoldItalic.woff2': ('600', 'italic')}
+    assert (Path(os.environ['VIZZER_HOME']) / '.gitignore').read_text().endswith('*\n')
     assert main(['fonts', 'list']) == 0
     assert 'Secret Sans (2 styles)' in capsys.readouterr().out
 
@@ -101,7 +121,10 @@ def test_font_install_reads_css_or_file_names_and_refuses_unsafe_input(tmp_path,
     named = font_folder(tmp_path / 'd')
     (named / 'secret.css').write_text(
         "@font-face{font-family:'../../x';src:url('fonts/Secret-Regular.woff2')}")
-    for folder in (outside, disguised, named, tmp_path / 'missing'):
+    clash = font_folder(tmp_path / 'e', css=False)
+    (clash / 'latin').mkdir()
+    (clash / 'latin/Secret-Regular.woff2').write_bytes(WOFF2 + b'another file')
+    for folder in (outside, disguised, named, clash, tmp_path / 'missing'):
         with pytest.raises(LocalThemeError):
             install_fonts(folder)
     assert sorted(installed_fonts()) == ['Black Letter', 'Secret Sans']

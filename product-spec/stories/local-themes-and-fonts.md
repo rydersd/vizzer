@@ -1,6 +1,6 @@
 # Private themes and web fonts on one machine
 
-> Status: building
+> Status: shipped
 > Deps: [constellation-named-themes](constellation-named-themes.md)
 > Release: R1
 > Tags: constellation, appearance, privacy
@@ -31,7 +31,9 @@ Vizzer loads both from a folder on the computer, never from the project.
   page is identical with and without private themes.
 - A computer without private themes, or a page moved without `local/`, opens
   normally. A saved private theme that is absent falls back to System.
-- `local/` is only rewritten or cleaned when Vizzer created it.
+- `local/` is only rewritten when Vizzer created it, and only files Vizzer wrote
+  are ever removed. Nothing is written through a symbolic link.
+- Two different font files with one name are refused, not merged.
 - A theme can style the map as well as the page: region strength, area label
   font, case and strength, story names beside nodes, outline width and
   overprinted discs. Without a private theme the map is drawn as before.
