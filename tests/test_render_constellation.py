@@ -611,7 +611,8 @@ def test_constellation_uses_only_bundled_local_editor_assets(tmp_path):
                       only={"constellation"})["constellation.html"]
 
     references=re.findall(r'<(?:script|link)\b[^>]+(?:src|href)="([^"]+)"',html,re.I)
-    assert references==['milkdown.css','milkdown.js']
+    # Private themes load from this computer's local/ folder, absent by default.
+    assert references==['milkdown.css','local/themes.js','milkdown.js']
     assert len(re.findall(r"<script>", html)) == 2
     assert len(re.findall(r"<style>", html)) == 1
     assert not re.search(r"__VIZZER_[A-Z_]+__", html)
@@ -799,7 +800,7 @@ def test_constellation_sanitizes_persisted_assessment_before_html(tmp_path):
     assert node["assess"]["immediateUnlock"] == 0
     assert node["assess"]["frontierReach"] == 1_000_000
     assert node["assess"]["parallel"] == "unknown"
-    assert html.count("</script>") == 3
+    assert html.count("</script>") == 4  # themes, editor, boot, application
 
 
 def test_constellation_keeps_file_mode_source_link_relative_and_http_open_by_id(tmp_path):

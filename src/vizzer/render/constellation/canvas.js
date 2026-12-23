@@ -192,7 +192,9 @@ function syncDependencyPeriphery(){
 // canvas bounds, and optional hierarchy titles are inputs.
 const HULL_ALPHA=.07, HULL_LABEL_ALPHA=.55, HULL_MIN_NODES=4, HULL_MIN_WIDTH=60, HULL_DIM_TIER=.25;
 const HULL_LABEL_FONT='11px ui-monospace,monospace', HULL_LABEL_LINE=16;
-const hullLabelFont=()=>C.fuiMode?'600 11px Menlo,Consolas,monospace':HULL_LABEL_FONT;
+const hullLabelFont=()=>C.map?.labelFont?C.map.labelFont:C.fuiMode?'600 11px Menlo,Consolas,monospace':HULL_LABEL_FONT;
+const fontPixels=font=>parseFloat((font||'').match(/([\d.]+)px/)?.[1])||0;
+const hullTitle=title=>C.map?.lowercase?title.toLowerCase():title;
 // A hull edge longer than this many mean member spacings (sqrt of the bounding
 // area per member) is dug inward toward the members; shorter edges already hug them.
 const HULL_DIG_SPACINGS=3.5;
@@ -309,7 +311,7 @@ const rectsOverlap=(a,b)=>a.x0<b.x1&&b.x0<a.x1&&a.y0<b.y1&&b.y0<a.y1;
 // The focused capability chooses first, then bigger regions, so the map's
 // main areas keep their names.
 function placeHullLabels(hulls,nodeBoxes,bounds){
-  const gap=4,half=HULL_LABEL_LINE/2;
+  const gap=4,half=Math.max(HULL_LABEL_LINE,1.2*fontPixels(C.map?.labelFont))/2;
   const placed=[];
   hulls.sort((a,b)=>(b.c===clusterFocus)-(a.c===clusterFocus)||b.members-a.members||a.c.localeCompare(b.c));
   for(const entry of hulls){
@@ -452,7 +454,7 @@ function computeCapabilityHulls(){
     const spacing=Math.sqrt(Math.max(1,(maxX-minX)*(maxY-minY))/list.length);
     const hull=concaveHull(list,Math.max(HULL_DIG_SPACINGS*spacing,2*pad));
     if(hull.length<3)continue;
-    hulls.push({c,title:capabilityTitle(c),members:list.length,hull,pad,reach:reach.get(c),minX,maxX,minY,maxY});
+    hulls.push({c,title:hullTitle(capabilityTitle(c)),members:list.length,hull,pad,reach:reach.get(c),minX,maxX,minY,maxY});
   }
   bgctx.font=hullLabelFont();
   hullLabelGrid=null;
@@ -463,7 +465,7 @@ function computeCapabilityHulls(){
 function capabilityHulls(){
   let onCount=0,onSum=0;
   for(let i=0;i<P.length;i++)if(P[i].on){onCount++;onSum+=i;}
-  const key=[rx,ry,zoom,panX,panY,cc.x,cc.y,cc.z,W,H,sizeMode,clusterFocus,clusterSpread,onCount,onSum,C.fuiMode].join(',');
+  const key=[rx,ry,zoom,panX,panY,cc.x,cc.y,cc.z,W,H,sizeMode,clusterFocus,clusterSpread,onCount,onSum,C.fuiMode,C.map?.labelFont,C.map?.lowercase,C.map?.fonts].join(',');
   if(key!==hullCache.key)hullCache={key,hulls:computeCapabilityHulls()};
   return hullCache.hulls;
 }
@@ -499,7 +501,7 @@ function drawCapabilityRegions(){
     const tier=depthCluster!=null&&c!==depthCluster ? .16 : hullTier(c);
     // A third toward the ink so the fill reads on the sky in either theme.
     const color=rgbCss(mixA(capabilityColor(c),RGB.ink,C.fuiMode?.65:.3));
-    ctx.globalAlpha=HULL_ALPHA*tier;ctx.fillStyle=color;
+    ctx.globalAlpha=(C.map?.region??HULL_ALPHA)*tier;ctx.fillStyle=color;
     traceExpandedHull(hull,pad);ctx.fill();
     if(frictionMarked.has('capability:'+c)){
       ctx.globalAlpha=.88*tier;ctx.strokeStyle=C.conflict;ctx.lineWidth=2;
@@ -507,7 +509,8 @@ function drawCapabilityRegions(){
     }
     if(C.fuiMode){ctx.globalAlpha=.27*tier;ctx.strokeStyle=color;ctx.lineWidth=1;ctx.stroke();}
     if(!label)continue;
-    ctx.globalAlpha=(C.fuiMode?.9:HULL_LABEL_ALPHA)*tier;
+    ctx.globalAlpha=(C.map?.labelAlpha??(C.fuiMode?.9:HULL_LABEL_ALPHA))*tier;
+    if(C.map?.labelFont)ctx.fillStyle=rgbCss(RGB.ink);
     ctx.fillText(title,label.x,label.y);
     if(!label.leader)continue;
     ctx.globalAlpha=HULL_LABEL_ALPHA*tier*.6;ctx.strokeStyle=color;ctx.lineWidth=1;
@@ -896,7 +899,14 @@ function draw(){
     else {ctx.beginPath();ctx.arc(p.x,p.y,n.g==='specced'?rr*.85:rr,0,7);}
     if(n.g!=='specced'&&drawsHollowCircle(n)){ctx.fillStyle=col;ctx.fill();}
     ctx.globalAlpha=1;ctx.strokeStyle=col;
-    const outlineWidth=clusterActive&&!dim?3:2.5;
+    if(C.map?.overprint&&!dim){ // a flat ink disc: overlaps darken or lighten like overprinting
+      ctx.save();ctx.globalCompositeOperation=C.map.overprint;ctx.globalAlpha=.34*focusAlpha;ctx.fillStyle=col;
+      ctx.beginPath();ctx.arc(p.x,p.y,rr*2.1,0,7);ctx.fill();ctx.restore();
+      if(n.g==='shipped')trianglePath(p.x,p.y,rr);
+      else if(n.g==='buggap')xPath(p.x,p.y,rr*.7);
+      else {ctx.beginPath();ctx.arc(p.x,p.y,n.g==='specced'?rr*.85:rr,0,7);}
+    }
+    const outlineWidth=C.map?.outline??(clusterActive&&!dim?3:2.5);
     // Width, rather than opacity, preserves upstream's essential outline
     // contrast while conveying the release horizon on the shared circle.
     ctx.lineWidth=outlineWidth*(drawsHollowCircle(n)?Math.max(.35,versionOpacity(n)):1);
@@ -1036,12 +1046,44 @@ function draw(){
     }
   }
   ctx=nodeCtx;ctx.globalAlpha=1;
+  if(C.map?.nameFont)drawNodeNames(lit);
   drawNodePath();
   for(const button of captionButtons)button.placed=false;
   if(zoomReturn&&dossier.classList.contains('open'))drawLinkLabels(zoomReturn.bounds,order);
   for(const button of captionButtons)if(!button.placed&&!button.hidden)button.hidden=true;
   for(const context of [bgctx,nodeCtx])context.restore();
   syncDependencyPeriphery();
+}
+// Name stories where they are, for themes that ask for it. Nearest first, only
+// where a name fits, and at most NODE_NAME_LIMIT so a large map stays quick.
+const NODE_NAME_LIMIT=80;
+const nodeNameWidths=new Map();
+function drawNodeNames(lit){
+  const font=C.map.nameFont,line=1.1*fontPixels(font)||14,cell=64,grid=new Map(),bounds=hullLabelBounds();
+  const cells=(box,visit)=>{
+    for(let x=Math.floor(box.x0/cell);x<=Math.floor(box.x1/cell);x++)
+      for(let y=Math.floor(box.y0/cell);y<=Math.floor(box.y1/cell);y++)if(visit(x+','+y))return true;
+    return false;
+  };
+  const add=box=>cells(box,key=>{const list=grid.get(key);if(list)list.push(box);else grid.set(key,[box]);return false;});
+  const taken=(box,own)=>cells(box,key=>(grid.get(key)||[]).some(other=>other.i!==own&&rectsOverlap(box,other)));
+  for(const i of lit){const p=P[i],r=nodeRadius(i)*1.16+1;add({x0:p.x-r,x1:p.x+r,y0:p.y-r,y1:p.y+r,i});}
+  for(const hull of capabilityHulls())if(hull.label)add({...hull.label.box,i:-1});
+  ctx.save();ctx.font=font;ctx.textAlign='left';ctx.textBaseline='middle';ctx.globalAlpha=.9;
+  const epoch=font+C.map.fonts;
+  if(nodeNameWidths.epoch!==epoch){nodeNameWidths.clear();nodeNameWidths.epoch=epoch;}
+  let drawn=0;
+  for(let at=lit.length-1;at>=0&&drawn<NODE_NAME_LIMIT;at--){
+    const i=lit[at],p=P[i],name=DATA.nodes[i].t,reach=nodeRadius(i)*1.16+5;
+    if(!nodeNameWidths.has(name))nodeNameWidths.set(name,ctx.measureText(name).width);
+    const w=nodeNameWidths.get(name);
+    for(const [x,y] of [[p.x+reach,p.y],[p.x-reach-w,p.y],[p.x-w/2,p.y-reach-line/2],[p.x-w/2,p.y+reach+line/2]]){
+      const box={x0:x-2,x1:x+w+2,y0:y-line/2,y1:y+line/2,i:-1};
+      if(box.x0<bounds.left||box.x1>bounds.right||box.y0<bounds.top||box.y1>bounds.bottom||taken(box,i))continue;
+      add(box);ctx.fillStyle=ownerQuestions(i).length?C.owner:rgbCss(RGB.ink);ctx.fillText(name,x,y);drawn++;break;
+    }
+  }
+  ctx.restore();
 }
 const snapCam = reducedMotion;
 function restZoom(){

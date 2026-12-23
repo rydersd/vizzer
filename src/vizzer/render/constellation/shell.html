@@ -13,13 +13,16 @@ __VIZZER_SESSION_HISTORY_CSS__
 __VIZZER_STORY_READER_CSS__
 __VIZZER_FUI_CSS__
 </style>
+<!-- Private themes from this computer (local_themes.py). The file is absent
+     without them, and it loads before boot.js starts treating errors as fatal. -->
+<script src="local/themes.js"></script>
 <svg class="symbol-defs" aria-hidden="true">
   <symbol id="sym-xmark" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9m0-9-9 9"/></symbol>
   <symbol id="sym-star-fill" viewBox="0 0 16 16"><path d="M8 1.5l1.92 3.9 4.3.62-3.11 3.03.73 4.28L8 11.31l-3.84 2.02.73-4.28-3.11-3.03 4.3-.62z"/></symbol>
   <symbol id="sym-arrow-up-right" viewBox="0 0 16 16"><path d="M4 12 12 4m-6 0h6v6"/></symbol>
 </svg>
 <img id="cluster-background" alt="" hidden>
-<div id="fui-field" aria-hidden="true"></div>
+<div id="fui-field" data-title="__TITLE__" aria-hidden="true"></div>
 <canvas id="bgcv" aria-hidden="true"></canvas>
 <canvas id="cv" role="application" tabindex="0" aria-label="Interactive Vizzer story constellation"></canvas>
 <div id="clusterload" role="status" aria-live="polite" hidden></div>

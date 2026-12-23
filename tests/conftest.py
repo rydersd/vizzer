@@ -34,6 +34,12 @@ def _closed_loopback_port():
 
 
 @pytest.fixture(autouse=True)
+def _no_private_themes(monkeypatch, tmp_path_factory):
+    """Never read or publish the private themes and fonts of whoever runs the tests."""
+    monkeypatch.setenv("VIZZER_HOME", str(tmp_path_factory.mktemp("vizzer-home")))
+
+
+@pytest.fixture(autouse=True)
 def _isolate_cluster_load(monkeypatch, _closed_loopback_port):
     """Keep served pages off the machine's live LocalCluster feed.
 
