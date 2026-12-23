@@ -1,3 +1,4 @@
+import gc
 import hashlib
 import http.client
 import json
@@ -660,7 +661,7 @@ class Handler:
 handler=Handler()
 with patch('vizzer.session_history.Path.home',return_value=h.Path(sys.argv[2])):
     handled=h.handle(handler,h.Path(sys.argv[1]),urlsplit('/api/work-history?summary=1'))
-key=(sys.argv[1],())
+key=(str(h.Path(sys.argv[1]).resolve()),())
 print(json.dumps({'handled':handled,'status':handler.responses[0][0],
                   'hours':handler.responses[0][1]['hours'],
                   'instance':isinstance(h._instances.get(key),h.History)}))
@@ -937,6 +938,48 @@ print(json.dumps({'handled':handled,'status':handler.responses[0][0],
         self.assertEqual(self.index.log('codex:sample')['totalEvents'],304)
 
 if __name__=='__main__':unittest.main()
+
+
+def test_projects_served_as_dot_keep_separate_history(tmp_path, monkeypatch):
+    monkeypatch.setattr(h.Path, 'home', lambda: tmp_path / 'home')
+    monkeypatch.setattr(h, '_instances', {})
+    seen = []
+    for name in ('one', 'two'):
+        (tmp_path / name).mkdir()
+        monkeypatch.chdir(tmp_path / name)
+        seen.append(h.instance('.'))
+        assert h.instance(tmp_path / name) is seen[-1]
+        assert h.history_cache_dir('.') == seen[-1].cache
+    assert seen[0] is not seen[1] and seen[0].cache != seen[1].cache
+    assert seen[0].root == (tmp_path / 'one').resolve()  # not wherever we are now
+
+
+def test_only_idle_caches_without_history_are_removed(tmp_path):
+    home = tmp_path / 'home'
+    def cache(name, age_days=8):
+        history = h.History(tmp_path / name, home)
+        history.export_index(time.time())
+        old = time.time() - age_days * 86400
+        for path in history.cache.rglob('*'):
+            os.utime(path, (old, old))
+        return history
+    idle, recent, used, own = cache('idle'), cache('recent', 1), cache('used'), cache('own')
+    noted, broken = cache('noted'), cache('broken')
+    with used.connect() as c:
+        c.execute("INSERT INTO events VALUES('e','s',1,'progress','kept','',1)")
+    c.close()
+    (noted.cache / 'mine.txt').write_text('keep')
+    gc.collect()  # close every connection, or SQLite restores the file from its log
+    for path in broken.cache.glob('*-wal'):
+        path.unlink()
+    broken.db.write_bytes(b'not a database')
+    for history in (used, noted, broken):
+        for path in history.cache.rglob('*'):
+            os.utime(path, (1, 1))
+    assert h.remove_idle_caches(own.cache) == 1
+    assert not idle.cache.exists()
+    for history in (recent, used, noted, broken, own):
+        assert history.cache.is_dir()
 
 
 def test_real_loopback_server_and_assembled_browser_session_history(
