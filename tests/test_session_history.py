@@ -954,7 +954,7 @@ def test_projects_served_as_dot_keep_separate_history(tmp_path, monkeypatch):
     assert seen[0].root == (tmp_path / 'one').resolve()  # not wherever we are now
 
 
-def test_only_idle_caches_without_history_are_removed(tmp_path):
+def test_only_idle_caches_without_history_are_removed(tmp_path, monkeypatch):
     home = tmp_path / 'home'
     def cache(name, age_days=8):
         history = h.History(tmp_path / name, home)
@@ -964,7 +964,10 @@ def test_only_idle_caches_without_history_are_removed(tmp_path):
             os.utime(path, (old, old))
         return history
     idle, recent, used, own = cache('idle'), cache('recent', 1), cache('used'), cache('own')
-    noted, broken = cache('noted'), cache('broken')
+    noted, broken, foreign, busy = map(cache, ('noted', 'broken', 'foreign', 'busy'))
+    with foreign.connect() as c:
+        c.execute('DELETE FROM history_meta')  # the same tables, but not vizzer's
+    c.close()
     with used.connect() as c:
         c.execute("INSERT INTO events VALUES('e','s',1,'progress','kept','',1)")
     c.close()
@@ -973,13 +976,38 @@ def test_only_idle_caches_without_history_are_removed(tmp_path):
     for path in broken.cache.glob('*-wal'):
         path.unlink()
     broken.db.write_bytes(b'not a database')
-    for history in (used, noted, broken):
+    for history in (used, noted, broken, foreign):
         for path in history.cache.rglob('*'):
             os.utime(path, (1, 1))
+    # A server starts on one between the first look and the removal.
+    look = h._without_history
+    def starts_meanwhile(path):
+        if path.name == '.removing-' + busy.cache.name:
+            with h.sqlite3.connect(path / h.HISTORY_DATABASE) as c:
+                c.execute("INSERT INTO events VALUES('e','s',1,'progress','new','',1)")
+            c.close()
+        return look(path)
+    monkeypatch.setattr(h, '_without_history', starts_meanwhile)
     assert h.remove_idle_caches(own.cache) == 1
     assert not idle.cache.exists()
-    for history in (recent, used, noted, broken, own):
+    for history in (recent, used, noted, broken, foreign, busy, own):
         assert history.cache.is_dir()
+    with busy.connect() as c:
+        assert c.execute('SELECT text FROM events').fetchone()[0] == 'new'
+    assert not list(own.cache.parent.glob('.removing-*'))
+
+    # A cache placed elsewhere never triggers a sweep of its neighbours.
+    swept = []
+    monkeypatch.setattr(h, 'remove_idle_caches', swept.append)
+    monkeypatch.setattr(h.History, 'request_refresh', lambda self: None)
+    monkeypatch.setattr(h.time, 'sleep', lambda seconds: (_ for _ in ()).throw(SystemExit))
+    elsewhere = h.History(tmp_path / 'x', home, tmp_path / 'shared' / ('history-' + 'a' * 16))
+    for history in (elsewhere, own):
+        threads = set(threading.enumerate())
+        history.start()
+        for thread in set(threading.enumerate()) - threads:
+            thread.join(5)
+    assert swept == [own.cache]
 
 
 def test_real_loopback_server_and_assembled_browser_session_history(

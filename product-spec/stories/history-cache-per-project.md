@@ -16,11 +16,12 @@ left by temporary projects.
 
 - The cache belongs to the project's resolved folder, however the path was typed.
   Two projects served as `.` never share history, in one process or in several.
-- When a server starts, it removes other caches that hold no event and no session
-  and that no server has updated for 7 days. A running server updates its cache
-  every 30 seconds.
-- A cache with any history, an unreadable database or a file Vizzer does not know
-  is never removed.
+- When a server first opens session history, it removes other caches in
+  `~/.cache/vizzer` that hold no event and no session and that no server has
+  updated for 7 days. A server using a cache updates it every 30 seconds.
+- A cache with any history, an unreadable database, a file Vizzer does not know or
+  no Vizzer record is never removed. It is checked again just before removal.
+- A cache placed elsewhere never causes its neighbours to be removed.
 
 ## Not included
 

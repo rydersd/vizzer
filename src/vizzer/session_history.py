@@ -250,8 +250,11 @@ def _without_history(cache):
         return False
     c = sqlite3.connect((cache / HISTORY_DATABASE).as_uri() + '?mode=ro', uri=True, timeout=1)
     try:
-        return not any(c.execute('SELECT 1 FROM ' + table + ' LIMIT 1').fetchone()
-                       for table in ('events', 'sessions'))
+        # The scope entry is written by every version of vizzer and nothing else.
+        ours = c.execute("SELECT 1 FROM history_meta WHERE key='admission_scope'").fetchone()
+        return bool(ours) and not any(
+            c.execute('SELECT 1 FROM ' + table + ' LIMIT 1').fetchone()
+            for table in ('events', 'sessions'))
     finally:
         c.close()
 
@@ -270,8 +273,21 @@ def remove_idle_caches(own):
             if cache == own or cache.is_symlink() or (
                     cache / 'work-history/INDEX.md').stat().st_mtime > oldest:
                 continue
-            if _without_history(cache):
-                shutil.rmtree(cache)
+            if not _without_history(cache):
+                continue
+            # Take it out of reach, then look again: a server may have started
+            # on it since. If so, or if anything is unclear, it goes back.
+            aside = cache.with_name('.removing-' + cache.name)
+            cache.rename(aside)
+            empty = False
+            try:
+                empty = _without_history(aside) and (
+                    aside / 'work-history/INDEX.md').stat().st_mtime <= oldest
+            finally:
+                if not empty:
+                    aside.rename(cache)
+            if empty:
+                shutil.rmtree(aside)
                 removed += 1
         except (OSError, sqlite3.Error):
             continue  # Not certainly ours or not certainly empty: leave it.
@@ -471,7 +487,9 @@ class History:
                 return
             self.started = True
         def loop():
-            remove_idle_caches(self.cache)
+            # Only in vizzer's own folder, never beside a cache placed elsewhere.
+            if self.cache == history_cache_dir(self.root, self.home):
+                remove_idle_caches(self.cache)
             while True:
                 self.request_refresh()
                 time.sleep(30)
