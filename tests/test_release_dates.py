@@ -84,7 +84,7 @@ def test_bare_release_id_still_parses():
         _cfg({"id": "R2", "target": "2027-01-31"}, {"id": "R2", "target": "2027-02-01"})
 
 
-def test_forecast_shown_beside_target_never_replacing():
+def test_forecast_shown_beside_target_never_replacing(tmp_path):
     cfg = _cfg({"id": "R2", "target": "2027-01-31"})
     graph = _graph(remaining=4, history=_history(per_week=2, weeks=8))
     forecast = release_forecasts(graph, cfg, Path("."), today=TODAY)["R2"]
@@ -94,7 +94,8 @@ def test_forecast_shown_beside_target_never_replacing():
     assert forecast["forecast"] == (TODAY + timedelta(days=14)).isoformat()
     assert forecast["slips"] is False
 
-    roadmap = render_all(graph, cfg, Path("."), only={"roadmap"})["roadmap.md"]
+    # An empty root: this repository's own merge ledger would move the forecast.
+    roadmap = render_all(graph, cfg, tmp_path, only={"roadmap"})["roadmap.md"]
     line = next(l for l in roadmap.splitlines() if l.startswith("Target"))
     assert "Target 2027-01-31 (proposed)" in line
     assert f"Forecast {(TODAY + timedelta(days=14)).isoformat()}" in line
