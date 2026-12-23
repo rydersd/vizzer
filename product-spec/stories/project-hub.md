@@ -10,7 +10,8 @@
 Ryder, 2026-12-23: "rather than having vizzer integrate into apps per project,
 can the apps just register into a vizzer service and send their data in. vizzer
 can launch the views for each project?" Then: "i'm assuming it won't be a big deal
-to switch to a hub model."
+to switch to a hub model." Asked whether that means registering a folder or
+posting data: "register a folder seems right, and the data is ingested by a watcher?"
 
 ## Intent
 
@@ -29,6 +30,9 @@ that knows every project and opens its views.
   remove views the owner uses.
 - EQ_AI_Experience is close: apart from its launcher, two files differ from every
   known Vizzer version.
+- No general watcher exists. A server rebuilds its views after an answer; other
+  edits wait for a refresh. The radar watcher is opt-in and set up only for Vizzer.
+  SpuriousEcosystem is being served from a work graph last written on 2026-08-14.
 - ps-die and illdraw are both configured for port 8481, so they cannot run together.
 
 This Story therefore covers the hub. Sharing one engine is a proposed later Story.
@@ -49,8 +53,21 @@ This Story therefore covers the hub. Sharing one engine is a proposed later Stor
   It confirms that a server belongs to the expected folder before opening it.
 - Each project keeps its own address, so drafts, settings and write permission in
   one project are never available to another.
-- Data stays in the project. The hub reads the files a project already produces,
-  and answers are still written to that project's repository.
+- A watcher keeps each registered project current. It checks the source files named
+  in the project's own settings (added, changed, renamed and deleted) and the
+  current Git commit, then runs that project's own refresh. It is on by default and
+  can be turned off per project.
+- A saved change starts a refresh within 15 seconds, once the files have been quiet
+  for 3 seconds. Changes made during a refresh cause one more, never a queue.
+- Files a refresh writes never trigger another refresh. Only one project refreshes
+  at a time, and an unchanged project is never rebuilt.
+- A failed refresh keeps the last good views, shows the reason and time in the list,
+  and retries with increasing delays.
+- The watcher never commits, pulls, pushes or runs anything but the project's
+  refresh. Refresh rewrites generated files, so ones a project tracks in Git can
+  show as modified, as they do today.
+- Data stays in the project. The hub copies none of it, and answers are still
+  written to that project's repository.
 - One broken, missing or slow project is shown as such and never affects the rest.
 - The hub stops only servers it started. Existing startup services keep working and
   are neither changed nor removed.
@@ -62,6 +79,7 @@ This Story therefore covers the hub. Sharing one engine is a proposed later Stor
 
 - Removing engine copies or existing startup services.
 - Starting the hub at login. That adds a service to the Mac and needs its own yes.
+- Projects posting data to the hub. Apps with no folder on this Mac are not covered.
 - Combined search, a combined map, or projects on other machines.
 
 ## Proposed later Stories
@@ -82,6 +100,10 @@ This Story therefore covers the hub. Sharing one engine is a proposed later Stor
 - (planned) `tests/test_hub.py::test_two_projects_with_the_same_port_both_open`
 - (planned) `tests/test_hub.py::test_a_server_for_another_folder_is_never_opened`
 - (planned) `tests/test_hub.py::test_an_answer_is_written_only_to_its_own_project`
+- (planned) `tests/test_hub.py::test_added_changed_renamed_and_deleted_sources_each_refresh_once`
+- (planned) `tests/test_hub.py::test_a_refresh_never_triggers_itself`
+- (planned) `tests/test_hub.py::test_a_change_during_a_refresh_causes_one_more`
+- (planned) `tests/test_hub.py::test_a_failed_refresh_keeps_the_last_good_views_and_retries`
 - (planned) `tests/test_hub.py::test_a_hung_project_does_not_delay_the_list`
 - (planned) `tests/test_hub.py::test_the_hub_stops_only_servers_it_started`
 - (planned) `tests/test_hub.py::test_hub_refuses_other_hosts_and_web_registration`
@@ -91,10 +113,11 @@ This Story therefore covers the hub. Sharing one engine is a proposed later Stor
 Register Vizzer, IllTool, Illmater, illdraw and ps-die. Open each, answer one
 question in two of them, then restart the hub with a project server still running.
 
-## Open question
+## Design notes
 
-Does "send their data in" mean registering a folder, as written here, or posting
-data to the hub? Every current project is a folder on this Mac, so registering
-needs no new code in them. Posting would serve apps with no local folder, but needs
-a data format, sign-in and a copy of the data that can go stale.
-Default: register a folder.
+- The watcher polls file times and sizes. Vizzer's runtime uses only the Python
+  standard library, which has no macOS file-event support.
+- A full rebuild takes 5 to 20 seconds on a large project, so the views follow a
+  saved change by that long plus the wait above.
+- Before building, measure one polling pass over IllTool, the largest project here
+  at about 1,000 items, and set the polling interval from it.
