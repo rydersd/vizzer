@@ -1,16 +1,23 @@
 """Repository-owned planning conversations; no model client or delivery mutations."""
 from __future__ import annotations
-import fcntl
 import hashlib
 import json
 import os
 import re
 import tempfile
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows fallback
+    fcntl = None
+
 BASE = Path('product-spec/planning/areas')
 KEY = re.compile(r'[a-z0-9][a-z0-9-]{0,79}\Z')
+# Always held, so threads exclude each other even where fcntl is missing.
+_PROCESS_LOCK = threading.RLock()
 
 
 def safe(root: Path, relative: Path) -> Path:
@@ -79,8 +86,9 @@ def append_message(root: Path, area: str, message_id: str, text: str,
         raise ValueError('unknown author')
     directory.mkdir(parents=True, exist_ok=True)
     lock = safe(root, BASE / area / '.messages.lock')
-    with lock.open('a') as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+    with _PROCESS_LOCK, lock.open('a') as handle:
+        if fcntl is not None:
+            fcntl.flock(handle, fcntl.LOCK_EX)
         state = read_area(root, area)
         messages = state['messages']
         digest = hashlib.sha256(text.encode()).hexdigest()

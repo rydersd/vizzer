@@ -4,7 +4,6 @@ from __future__ import annotations
 from contextlib import contextmanager
 import base64
 from datetime import date, datetime, timezone
-import fcntl
 import hashlib
 import json
 import os
@@ -14,15 +13,23 @@ import secrets
 import shlex
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.parse
 import urllib.request
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows fallback
+    fcntl = None
 
 from .vision import load_vision
 
 
 SCHEMA = 1
 DRIVER = "vizzer-feedback"
+# Always held, so threads exclude each other even where fcntl is missing.
+_PROCESS_LOCK = threading.RLock()
 _ASC_ENDPOINTS = {
     "testflight": (("betaFeedbackScreenshotSubmissions", "betaFeedbackCrashSubmissions"),
                      "app-store-testflight"),
@@ -105,16 +112,20 @@ def _check_cache_untracked(cfg, root: Path) -> Path:
 
 @contextmanager
 def _ledger_lock(cfg, root: Path):
-    """Serialise ledger read-modify-write across threads and processes."""
+    """Serialise ledger read-modify-write across threads and, on Unix, processes."""
     directory = _check_cache_untracked(cfg, root)
     directory.mkdir(parents=True, exist_ok=True)
-    _ensure_cache_ignored(directory)
-    with (directory / ".ledger.lock").open("a") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
+    with _PROCESS_LOCK:
+        # Inside the lock: Windows refuses concurrent replacements of one file.
+        _ensure_cache_ignored(directory)
+        with (directory / ".ledger.lock").open("a") as handle:
+            if fcntl is not None:
+                fcntl.flock(handle, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                if fcntl is not None:
+                    fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def _unique_keys(pairs: list[tuple[str, object]]) -> dict:
