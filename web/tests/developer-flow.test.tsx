@@ -16,6 +16,7 @@ import {
   createProjectionCache,
   projectVisible,
 } from "../src/views/developer-flow/graph_projection.mjs";
+import { createLayoutCache } from "../src/views/developer-flow/layout_cache.mjs";
 import {
   developerQueryUrl,
   shareGuardStatus,
@@ -198,6 +199,43 @@ test("filter_query_runs_projection_once_when_the_deferred_value_settles", () => 
   expect(urgentRender).toBe(initial);
   expect(settledRender).not.toBe(initial);
   expect(projectionCount).toBe(2);
+});
+
+test("same projected filter set reuses positions while a changed set relays out", () => {
+  const graphFor = (ids: string[]) => ({
+    id: "developer-root",
+    children: ids.map((id) => ({ id, width: 320, height: 138 })),
+    edges: [],
+    layoutOptions: { "elk.algorithm": "layered", "elk.direction": "RIGHT" },
+  });
+  const cache = createLayoutCache(2);
+  let layoutCount = 0;
+  const layoutFor = (graph: ReturnType<typeof graphFor>) => {
+    const cached = cache.get(graph);
+    if (cached) return cached;
+    const layout = { positions: graph.children.map((node, index) => ({
+      id: node.id, x: ++layoutCount * 100 + index, y: index,
+    })) };
+    return cache.set(graph, layout);
+  };
+
+  // Different filter text can produce the same visible topology. Reusing this
+  // result preserves positions because the ELK request is identical.
+  const query = layoutFor(graphFor(["service:query"]));
+  const service = layoutFor(graphFor(["service:query"]));
+  const exportResult = layoutFor(graphFor(["service:export"]));
+
+  expect(service).toBe(query);
+  expect(service.positions).toEqual(query.positions);
+  expect(exportResult).not.toBe(query);
+
+  // A recent hit survives the bounded cache; the least-recent layout does not.
+  expect(layoutFor(graphFor(["service:query"]))).toBe(query);
+  const blocked = layoutFor(graphFor(["task:blocked"]));
+  expect(blocked).not.toBe(query);
+  expect(cache.get(graphFor(["service:export"]))).toBeNull();
+  expect(cache.get(graphFor(["service:query"]))).toBe(query);
+  expect(layoutCount).toBe(3);
 });
 
 test("saved_views_live_requests_and_share_guards_preserve_legacy_contract", () => {

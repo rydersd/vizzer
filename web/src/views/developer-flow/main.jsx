@@ -1,5 +1,6 @@
 import React,{memo,useCallback,useDeferredValue,useEffect,useMemo,useReducer,useRef,useState} from 'react';
-import ELK from 'elkjs/lib/elk.bundled.js';
+import ELK from 'elkjs/lib/elk-api.js';
+import elkWorkerSource from 'elkjs/lib/elk-worker.min.js?raw';
 import {
   Background,BaseEdge,Controls,EdgeLabelRenderer,Handle,MiniMap,Panel,Position,
   ReactFlow,ReactFlowProvider,ViewportPortal,getSmoothStepPath,useReactFlow,
@@ -12,6 +13,7 @@ import {
 import {placeOverlay} from './overlay_geometry.mjs';
 import {annotationHistory,annotationHistoryReducer} from './annotation_history.mjs';
 import {buildElkGraph,createProjectionCache,groupMaps} from './graph_projection.mjs';
+import {createLayoutCache} from './layout_cache.mjs';
 import {
   groupSymbolName,objectSymbolName,sfSymbolPresentation,
 } from './vizzer_sf_symbols.mjs';
@@ -24,7 +26,14 @@ import {
 } from './request_contract.mjs';
 
 const INITIAL_VIEW=decodeViewState(globalThis.location?.search||'');
-const elk=new ELK();
+function createElk(){
+  // The renderer inlines this Vite entrypoint, so a path to elk-worker.min.js
+  // would be broken. Vite's raw import keeps the worker in this script and a
+  // Blob URL gives ELK a real Worker without adding a second asset request.
+  if(typeof URL==='undefined'||typeof URL.createObjectURL!=='function')return new ELK({algorithms:['layered']});
+  const workerUrl=URL.createObjectURL(new Blob([elkWorkerSource],{type:'text/javascript'}));
+  return new ELK({workerUrl,algorithms:['layered']});
+}
 function flattenLayout(layout,projected,collapsed,expanded,selectedId,onToggleGroup,onToggleExpanded,onSelect,onPreview,direction){
   const objectById=new Map(projected.objects.map(object=>[object.id,object]));
   const groupById=new Map(projected.groups.map(group=>[group.id,group]));
@@ -265,11 +274,16 @@ export function DeveloperFlow({initialData=globalThis.__VIZZER_DEVELOPER_GRAPH__
   const [draftStroke,setDraftStroke]=useState(null);
   const draftStrokeRef=useRef(null);
   const annotationCaptureRef=useRef(null);
+  const elkRef=useRef(null);
+  const layoutCacheRef=useRef(createLayoutCache());
   const deferredQuery=useDeferredValue(filters.query);
   const projectVisibleCached=useMemo(()=>createProjectionCache(),[]);
   const projected=projectVisibleCached(
     data,filters,deferredQuery,focusGroupId,focusObjectId,collapsed,selectedId,
   );
+  const elkGraph=useMemo(()=>buildElkGraph(projected,collapsed,expanded,direction),[
+    projected,collapsed,expanded,direction,
+  ]);
   const requestFit=()=>{setLayout(value=>({...value,busy:true,error:''}));setFitRequested(true);};
   const fetchSlice=useCallback(async(scope,nextFilters)=>{
     const sequence=++querySequence.current;
@@ -344,14 +358,21 @@ export function DeveloperFlow({initialData=globalThis.__VIZZER_DEVELOPER_GRAPH__
     setNodePreview({object,...placeOverlay(anchor,{width:280,height:160},boundary,obstacles)});
   },[objectById]);
   useEffect(()=>{
-    let live=true;setLayout(current=>({...current,busy:true,error:'',stats:projected.stats}));
-    elk.layout(buildElkGraph(projected,collapsed,expanded,direction)).then(result=>{
+    let live=true;
+    const commit=result=>{
       if(!live)return;
       const flat=flattenLayout(result,projected,collapsed,expanded,selectedId,toggleGroup,toggleExpanded,selectObject,previewObject,direction);
       setLayout({...flat,busy:false,error:'',stats:projected.stats});
+    };
+    const cached=layoutCacheRef.current.get(elkGraph);
+    if(cached){commit(cached);return()=>{live=false;};}
+    setLayout(current=>({...current,busy:true,error:'',stats:projected.stats}));
+    const elk=elkRef.current||(elkRef.current=createElk());
+    elk.layout(elkGraph).then(result=>{
+      layoutCacheRef.current.set(elkGraph,result);commit(result);
     }).catch(error=>live&&setLayout(current=>({...current,busy:false,error:String(error)})));
     return()=>{live=false;};
-  },[projected,collapsed,expanded,selectedId,direction,toggleGroup,toggleExpanded,selectObject,previewObject]);
+  },[elkGraph,projected,collapsed,expanded,selectedId,direction,toggleGroup,toggleExpanded,selectObject,previewObject]);
   useEffect(()=>{
     if(!fitRequested||layout.busy||layout.error||!layout.nodes.length)return;
     let depth=0,cursor=focusGroupId;while(cursor){depth++;cursor=groupById.get(cursor)?.parentId||null;}
