@@ -838,6 +838,7 @@ print(json.dumps({'handled':handled,'status':handler.responses[0][0],
 
     def test_changed_window_forgets_offsets_so_older_records_backfill(self):
         day=86400
+        self.path=self.base/'.codex/sessions/source.jsonl';self.path.parent.mkdir(parents=True)
         self.write([self.meta(),self.message('Eight days ago.',self.now-8*day),self.message('Today.')])
         self.index.ingest(self.path,'Codex',self.now)
         # Simulate an index written by the three-day build: offsets advanced past
@@ -849,7 +850,8 @@ print(json.dumps({'handled':handled,'status':handler.responses[0][0],
         self.index.ingest(self.path,'Codex',self.now)
         self.assertEqual(len(self.rows()),1,'unchanged file is skipped by offset')
         reopened=h.History(self.base/'repo',self.base,self.base/'cache')
-        reopened.ingest(self.path,'Codex',self.now)
+        reopened._scan()
+        self.assertEqual(reopened.error,'')
         self.assertEqual(len(self.rows()),2)
         with reopened.connect() as c:
             self.assertEqual(c.execute("SELECT value FROM history_meta WHERE key='window_days'").fetchone()[0],'14')
@@ -866,6 +868,35 @@ print(json.dumps({'handled':handled,'status':handler.responses[0][0],
         with again.connect() as c:
             self.assertEqual([tuple(r) for r in c.execute('SELECT * FROM files').fetchall()],[tuple(r) for r in offsets],
                              'a later launch must keep the offsets, not forget them again')
+
+    def test_interrupted_backfill_is_repeated_until_archives_are_written(self):
+        day=86400
+        self.path=self.base/'.codex/sessions/source.jsonl';self.path.parent.mkdir(parents=True)
+        self.write([self.meta(),self.message('Eight days ago.',self.now-8*day),self.message('Today.')])
+        self.index.ingest(self.path,'Codex',self.now)
+        with self.index.connect() as c:
+            c.execute("DELETE FROM events WHERE text LIKE 'Eight%'")
+            c.execute("UPDATE history_meta SET value='3' WHERE key='window_days'")
+            old_offsets=[tuple(row) for row in c.execute('SELECT * FROM files')]
+        # A server on the older engine is still running: it moves the offsets
+        # back to the end of the file after the new engine has started.
+        crashed=h.History(self.base/'repo',self.base,self.base/'cache')
+        with crashed.connect() as c:
+            c.executemany('INSERT OR REPLACE INTO files VALUES(?,?,?,?)',old_offsets)
+        # The events are indexed, then the process dies before the export.
+        with patch.object(crashed,'export',side_effect=OSError('killed')):
+            crashed._scan()
+        self.assertEqual(len(self.rows()),2,'older offsets must not hide the older record')
+        archives=lambda:''.join(path.read_text() for path in (self.base/'cache').rglob('*.md'))
+        self.assertNotIn('Eight days ago.',archives())
+        # The next launch reads again and writes the archive ...
+        restarted=h.History(self.base/'repo',self.base,self.base/'cache')
+        restarted._scan()
+        self.assertEqual(restarted.error,'')
+        self.assertIn('Eight days ago.',archives())
+        self.assertEqual(len(self.rows()),2)
+        # ... and a completed backfill is not repeated.
+        self.assertFalse(h.History(self.base/'repo',self.base,self.base/'cache').backfilling)
 
     def test_rollover_filters_existing_index(self):
         self.write([self.meta(),self.message(ts=self.now-h.WINDOW+60)]);self.index.ingest(self.path,'Codex',self.now)

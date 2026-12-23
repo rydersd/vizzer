@@ -262,6 +262,9 @@ class History:
         self.error = ''
         self.coverage = {}
         self.started = False
+        self.backfilling = False
+        self._reread = set()  # transcripts this process has read for the backfill
+        self._unexported = set()  # indexed sessions whose archive is not written yet
         privacy_migrated = False
         scope_changed = False
         archive_needs_rewrite = False
@@ -312,16 +315,15 @@ class History:
             # keyed by a content hash and inserted with INSERT OR IGNORE. When
             # the window length changes, forget the offsets so transcripts are
             # re-read and older records inside the new window are backfilled.
-            # Safe to repeat: already-indexed events are ignored.
+            # Safe to repeat: already-indexed events are ignored. The marker is
+            # written only when a scan has finished, archives included, so an
+            # interrupted backfill starts again at the next launch.
             window_meta = c.execute(
                 "SELECT value FROM history_meta WHERE key='window_days'"
             ).fetchone()
             if not window_meta or window_meta['value'] != str(WINDOW_DAYS):
                 c.execute('DELETE FROM files')
-                c.execute(
-                    "INSERT OR REPLACE INTO history_meta VALUES('window_days',?)",
-                    (str(WINDOW_DAYS),),
-                )
+                self.backfilling = True
             # Existing v3 indexes predate materialized Story references. Run
             # the text scan once as a schema migration, not at every launch;
             # subsequent ingestion maintains this table incrementally.
@@ -570,6 +572,9 @@ class History:
             meta = json.loads(row['metadata']) if row else {}
             meta.pop('_scope_cwd', None)
             meta.pop('_scope_ok', None)
+            # A server on an older engine may have moved the offsets on again.
+            if self.backfilling and str(path) not in self._reread:
+                row = None
             offset = row['offset'] if row and row['inode'] == stat.st_ino and row['offset'] <= stat.st_size else 0
             if offset == stat.st_size:
                 return changed
@@ -642,6 +647,8 @@ class History:
             }
             c.execute('INSERT OR REPLACE INTO files VALUES(?,?,?,?)',
                       (str(path),offset,stat.st_ino,json.dumps(persisted_meta)))
+        if self.backfilling:
+            self._reread.add(str(path))
         return changed
 
     def _scan(self):
@@ -656,21 +663,29 @@ class History:
         now = time.time()
         counts = {'Codex': 0, 'Claude': 0, 'unreadable': 0}
         try:
-            changed = set()
             for provider, path in self.paths():
                 try:
                     if path.stat().st_mtime < now - WINDOW:
                         continue
                     counts[provider] += 1
-                    changed.update(self.ingest(path, provider, now))
+                    self._unexported.update(self.ingest(path, provider, now))
                 except (OSError, ValueError):
                     counts['unreadable'] += 1
             self.coverage = counts
             self.error = ''
             self.update_codex_labels()
-            for sid in changed:
+            for sid in sorted(self._unexported):
                 self.export(sid)
+                self._unexported.discard(sid)
             self.export_index(now)
+            if self.backfilling:
+                with self.connect() as c:
+                    c.execute(
+                        "INSERT OR REPLACE INTO history_meta VALUES('window_days',?)",
+                        (str(WINDOW_DAYS),),
+                    )
+                self.backfilling = False
+                self._reread.clear()
         except Exception as exc:
             self.error = type(exc).__name__ + ': ' + clean(str(exc), 200)
         finally:
