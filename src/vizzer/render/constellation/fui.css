@@ -1,77 +1,96 @@
-/* Screen graphics for Cyper and Rez. All decoration is painted by CSS; the
+/* Screen graphics for Cyber and Rez. All decoration is painted by CSS; the
    map's existing animation cadence and pointer geometry remain independent. */
-:root:is([data-theme="cyper"],[data-theme="rez"]){
+:root:is([data-theme="cyber"],[data-theme="rez"]){
   --fui-glow:color-mix(in srgb,var(--active) 36%,transparent);
   --fui-trace:color-mix(in srgb,var(--active) 12%,transparent);
   --fui-grid:color-mix(in srgb,var(--active) 5%,transparent);
   --fui-corner:color-mix(in srgb,var(--active) 65%,transparent);
   --font-mono:Menlo,Consolas,"Liberation Mono",monospace;
 }
-:root[data-theme="cyper"]{--fui-mode:cyper;--sans:var(--font-mono)}
+:root[data-theme="cyber"]{--fui-mode:cyber;--sans:var(--font-mono)}
 :root[data-theme="rez"]{--fui-mode:rez;--fui-grid:color-mix(in srgb,var(--active) 8%,transparent)}
-:root[data-theme="cyper"] body{
+:root[data-theme="cyber"] body{
   font-family:var(--font-mono);font-weight:500;
   text-shadow:none;
 }
-:root[data-theme="cyper"] :is(button,input,select,textarea,summary,#title,#meterlab,.capcount,.caplabel small,.viewhead h1,.railhead){
+:root[data-theme="cyber"] :is(button,input,select,textarea,summary,#title,#meterlab,.capcount,.caplabel small,.viewhead h1,.railhead){
   font-family:var(--font-mono);
 }
 :root[data-theme="rez"] :is(#title b,.viewhead h1,.railhead){
   text-shadow:0 0 5px var(--fui-glow);
 }
-:root[data-theme="cyper"] #title b{font-weight:700}
+:root[data-theme="cyber"] #title b{font-weight:700}
 :root[data-theme="rez"] #title b{font-weight:700;letter-spacing:.19em}
 
-/* A fine phosphor raster, without a filter or animated full-screen pass. */
-:root[data-theme="cyper"] body::after{
-  content:"";position:fixed;inset:0;z-index:100;pointer-events:none;
+/* A phosphor raster that crawls down the tube under a slow rolling band. Only
+   the compositor moves them, so the page does not repaint. The crawl takes half
+   a pixel at 30 steps a second: larger, slower jumps read as flicker, because
+   each row then just cycles bright and dark. A hidden tab paints no frames. */
+:root[data-theme="cyber"] body::after{
+  content:"";position:fixed;inset:-4px 0 0;z-index:100;pointer-events:none;
   /* A lit phosphor row followed by a dark gap. Integer stops keep type crisp. */
-  background:repeating-linear-gradient(to bottom,#59ff9410 0 1px,transparent 1px 3px,#0003 3px 4px);
+  background:repeating-linear-gradient(to bottom,#59ff940b 0 1px,transparent 1px 3px,#0002 3px 4px);
+  animation:cyber-scan .2667s steps(8) infinite;
 }
-:root:is([data-theme="cyper"],[data-theme="rez"]) #top{
+@keyframes cyber-scan{to{transform:translateY(4px)}}
+:root[data-theme="cyber"] body::before{
+  content:"";position:fixed;left:0;right:0;top:0;height:26vh;z-index:100;pointer-events:none;
+  /* Brightest at the leading (lower) edge, with a fading phosphor trail. */
+  background:linear-gradient(to bottom,transparent,#59ff940d 88%,#59ff9418 98%,transparent);
+  animation:cyber-roll 6s linear infinite;
+}
+@keyframes cyber-roll{from{transform:translateY(-100%)}to{transform:translateY(100vh)}}
+/* Switched off in the Background panel, beside Depth of field. */
+:root[data-theme="cyber"][data-scanlines="off"] body::before,
+:root[data-theme="cyber"][data-scanlines="off"] body::after{display:none}
+@media(prefers-reduced-motion:reduce){
+  :root[data-theme="cyber"] body::after{animation:none}
+  :root[data-theme="cyber"] body::before{display:none}
+}
+:root:is([data-theme="cyber"],[data-theme="rez"]) #top{
   background:linear-gradient(180deg,var(--bg) 58%,var(--bg2));
   border-bottom:1px solid var(--line);
   box-shadow:inset 0 -1px var(--fui-trace);
 }
-:root:is([data-theme="cyper"],[data-theme="rez"]) #title{
+:root:is([data-theme="cyber"],[data-theme="rez"]) #title{
   border-left:3px solid var(--active);padding-left:9px;
 }
-:root:is([data-theme="cyper"],[data-theme="rez"]) #top :is(button,select,summary,.seg,.chip),
-:root:is([data-theme="cyper"],[data-theme="rez"]) :is(#searchinput,#searchclear,.railcapability,.cap,.railstory,.viewcard,.viewcolumn,.metric,.velocitystat,.structuregroup,#historydock,#background-panel,#tip,.pill){
+:root:is([data-theme="cyber"],[data-theme="rez"]) #top :is(button,select,summary,.seg,.chip),
+:root:is([data-theme="cyber"],[data-theme="rez"]) :is(#searchinput,#searchclear,.railcapability,.cap,.railstory,.viewcard,.viewcolumn,.metric,.velocitystat,.structuregroup,#historydock,#background-panel,#tip,.pill){
   border-radius:2px;
 }
-:root:is([data-theme="cyper"],[data-theme="rez"]) #meterbar,
-:root:is([data-theme="cyper"],[data-theme="rez"]) .capbar{border-radius:0}
-:root:is([data-theme="cyper"],[data-theme="rez"]) #meterfill{
+:root:is([data-theme="cyber"],[data-theme="rez"]) #meterbar,
+:root:is([data-theme="cyber"],[data-theme="rez"]) .capbar{border-radius:0}
+:root:is([data-theme="cyber"],[data-theme="rez"]) #meterfill{
   background:repeating-linear-gradient(90deg,var(--progress-fill) 0 6px,var(--progress-track) 6px 8px);
   box-shadow:0 0 5px var(--fui-glow);
 }
-:root:is([data-theme="cyper"],[data-theme="rez"]) #rail{
+:root:is([data-theme="cyber"],[data-theme="rez"]) #rail{
   background:linear-gradient(90deg,var(--bg),var(--bg2));
   border-right:1px solid var(--line);
 }
-:root:is([data-theme="cyper"],[data-theme="rez"]) .railhead{
+:root:is([data-theme="cyber"],[data-theme="rez"]) .railhead{
   display:flex;align-items:center;gap:8px;color:var(--ink);font-weight:700;
 }
-:root:is([data-theme="cyper"],[data-theme="rez"]) .railhead::after{
+:root:is([data-theme="cyber"],[data-theme="rez"]) .railhead::after{
   content:"";flex:1;height:6px;
   background:repeating-linear-gradient(90deg,var(--fui-corner) 0 1px,transparent 1px 5px);
   border-bottom:1px solid var(--fui-corner);
 }
-:root:is([data-theme="cyper"],[data-theme="rez"]) .railcapability{
+:root:is([data-theme="cyber"],[data-theme="rez"]) .railcapability{
   border-bottom:1px solid var(--fui-trace);
 }
-:root:is([data-theme="cyper"],[data-theme="rez"]) .railcapability[open]{
+:root:is([data-theme="cyber"],[data-theme="rez"]) .railcapability[open]{
   border-color:var(--line);border-left:2px solid var(--active);
 }
-:root:is([data-theme="cyper"],[data-theme="rez"]) .capbar{
+:root:is([data-theme="cyber"],[data-theme="rez"]) .capbar{
   background:var(--progress-track);
 }
-:root:is([data-theme="cyper"],[data-theme="rez"]) :is(#dossierhead,.viewhead){
+:root:is([data-theme="cyber"],[data-theme="rez"]) :is(#dossierhead,.viewhead){
   border-bottom:1px solid var(--line);box-shadow:inset 0 -2px var(--fui-trace);
 }
-:root:is([data-theme="cyper"],[data-theme="rez"]) .viewhead{padding-bottom:12px}
-:root:is([data-theme="cyper"],[data-theme="rez"]) :is(.viewcard,.metric,.velocitystat,.viewcolumn){
+:root:is([data-theme="cyber"],[data-theme="rez"]) .viewhead{padding-bottom:12px}
+:root:is([data-theme="cyber"],[data-theme="rez"]) :is(.viewcard,.metric,.velocitystat,.viewcolumn){
   border-left:2px solid var(--line);
   background:linear-gradient(135deg,var(--fui-grid),transparent 44%),var(--panel);
 }
@@ -85,7 +104,7 @@
 /* Reticle and circuit grid under the constellation. Eight corner strokes
    occupy one static layer, independent of canvas rendering and hit testing. */
 #fui-field{display:none}
-:root:is([data-theme="cyper"],[data-theme="rez"])[data-view="constellation"] #fui-field{
+:root:is([data-theme="cyber"],[data-theme="rez"])[data-view="constellation"] #fui-field{
   display:block;position:fixed;inset:calc(var(--rail-top) + 8px) 12px 24px calc(var(--rail-width) + 12px);
   pointer-events:none;
   background:
@@ -115,17 +134,36 @@
     linear-gradient(var(--fui-corner),var(--fui-corner)) right bottom/2px 22px;
   background-repeat:no-repeat;
 }
-:root:is([data-theme="cyper"],[data-theme="rez"]).dossier-open[data-view="constellation"] #fui-field{right:calc(var(--dossier-width) + 12px)}
-@media(max-width:760px){:root:is([data-theme="cyper"],[data-theme="rez"])[data-view="constellation"] #fui-field{left:12px}}
+:root:is([data-theme="cyber"],[data-theme="rez"]).dossier-open[data-view="constellation"] #fui-field{right:calc(var(--dossier-width) + 12px)}
+@media(max-width:760px){:root:is([data-theme="cyber"],[data-theme="rez"])[data-view="constellation"] #fui-field{left:12px}}
+/* Glass panels over the Cyber map. The opacity keeps 4.5:1 text contrast even
+   with a full white glare behind the glass. */
+@media(min-width:761px){
+  :root[data-theme="cyber"]{--fui-glass:color-mix(in srgb,var(--panel) 87%,transparent)}
+  :root[data-theme="cyber"] :is(#rail,#workqueue,#dossier){background:var(--fui-glass);backdrop-filter:none;-webkit-backdrop-filter:none}
+}
+/* Overexpose whatever is in front of a node: lit text burns toward white while
+   the dark glass barely lifts. Nothing is blurred or covered, so a flare can
+   never cost a letter. */
+.fui-flare{display:none}
+:root[data-theme="cyber"] .fui-flare:not([hidden]){
+  /* Level with the dossier and later in the page: above it, below the tooltip. */
+  display:block;position:fixed;left:0;top:0;z-index:6;pointer-events:none;
+  background:radial-gradient(closest-side,var(--fui-trace),transparent);
+  -webkit-backdrop-filter:saturate(.4) brightness(2);backdrop-filter:saturate(.4) brightness(2);
+  -webkit-mask-image:radial-gradient(closest-side,#000 35%,transparent);
+  mask-image:radial-gradient(closest-side,#000 35%,transparent);
+}
+@media(forced-colors:active){:root[data-theme="cyber"] .fui-flare{display:none!important}}
 /* Dependency readout: actual hard edges, readiness and outstanding impact. */
 .fui-node-flow{display:none}
-:root:is([data-theme="cyper"],[data-theme="rez"]) .fui-node-flow{
+:root:is([data-theme="cyber"],[data-theme="rez"]) .fui-node-flow{
   display:block;min-width:0;margin:0 0 10px;padding:8px;
   border:1px solid var(--line);border-left:2px solid var(--active);
   background:linear-gradient(120deg,var(--fui-grid),transparent 55%),var(--bg2);
   font:11px/1.35 var(--font-mono);color:var(--ink);
 }
-:root:is([data-theme="cyper"],[data-theme="rez"]) #tip:has(.fui-node-flow){
+:root:is([data-theme="cyber"],[data-theme="rez"]) #tip:has(.fui-node-flow){
   max-width:min(340px,calc(100vw - 20px));backdrop-filter:none;
   box-shadow:0 0 0 1px var(--fui-trace);
 }
@@ -146,21 +184,21 @@
 
 /* Only the visual clone skitters. The original label remains in the DOM,
    and the clone exists for a few short steps at a time. */
-:root[data-theme="cyper"] #title b{display:inline-block}
-:root[data-theme="cyper"] .cyper-glitching{position:relative;-webkit-text-fill-color:transparent;text-shadow:none}
-.cyper-glyphs{display:none}
-:root[data-theme="cyper"] .cyper-glitching>.cyper-glyphs{
+:root[data-theme="cyber"] #title b{display:inline-block}
+:root[data-theme="cyber"] .cyber-glitching{position:relative;-webkit-text-fill-color:transparent;text-shadow:none}
+.cyber-glyphs{display:none}
+:root[data-theme="cyber"] .cyber-glitching>.cyber-glyphs{
   display:block;position:absolute;inset:0;pointer-events:none;
   font:inherit;letter-spacing:inherit;text-transform:inherit;white-space:inherit;
   -webkit-text-fill-color:currentColor;text-shadow:1px 0 var(--fui-glow),-1px 0 var(--fui-trace);
 }
-.cyper-glyphs::after{content:attr(data-glyphs)}
+.cyber-glyphs::after{content:attr(data-glyphs)}
 @media(prefers-reduced-motion:reduce),(forced-colors:active){
-  :root[data-theme="cyper"] .cyper-glitching{-webkit-text-fill-color:currentColor}
-  :root[data-theme="cyper"] .cyper-glitching>.cyper-glyphs{display:none}
+  :root[data-theme="cyber"] .cyber-glitching{-webkit-text-fill-color:currentColor}
+  :root[data-theme="cyber"] .cyber-glitching>.cyber-glyphs{display:none}
 }
 @media(forced-colors:active){
-  :root[data-theme="cyper"] body::after,#fui-field{display:none!important}
+  :root[data-theme="cyber"] body::before,:root[data-theme="cyber"] body::after,#fui-field{display:none!important}
 }
 
 /* A vertical hard-edge diagram, with one branch per actual story. */
@@ -219,10 +257,11 @@
 .node-path button[data-display].path-root{background-color:var(--bg);color:var(--active)}
 .node-path button[data-display]:hover{background-color:color-mix(in srgb,var(--active) 12%,transparent)}
 
-#cyper-optics{display:none}
-:root[data-theme="cyper"] #cyper-optics{display:grid;gap:8px;padding:10px 0 12px;border-block:1px solid var(--line)}
-#cyper-optics label{display:flex;justify-content:space-between;align-items:center;font-weight:600}
-#cyper-depth{width:100%;accent-color:var(--active);cursor:pointer}
-#cyper-depth-value{color:var(--active);font-variant-numeric:tabular-nums}
-:root[data-theme="cyper"] #background-panel{max-height:calc(100dvh - 66px);overflow:auto}
-@media(min-width:1100px){:root[data-theme="cyper"] #background-open::after{content:" · DOF";color:var(--active)}}
+#cyber-optics{display:none}
+:root[data-theme="cyber"] #cyber-optics{display:grid;gap:8px;padding:10px 0 12px;border-block:1px solid var(--line)}
+#cyber-optics label{display:flex;justify-content:space-between;align-items:center;font-weight:600}
+#cyber-scanlines{width:16px;height:16px;margin:0;accent-color:var(--active);cursor:pointer}
+#cyber-depth{width:100%;accent-color:var(--active);cursor:pointer}
+#cyber-depth-value{color:var(--active);font-variant-numeric:tabular-nums}
+:root[data-theme="cyber"] #background-panel{max-height:calc(100dvh - 66px);overflow:auto}
+@media(min-width:1100px){:root[data-theme="cyber"] #background-open::after{content:" · DOF";color:var(--active)}}

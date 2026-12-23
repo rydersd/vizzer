@@ -667,7 +667,8 @@ print(json.dumps({'handled':handled,'status':handler.responses[0][0],
 '''
         result = subprocess.run(
             [os.sys.executable, '-c', script, str(root), str(self.base)],
-            capture_output=True, text=True, timeout=3,
+            # A deadlock never returns; a loaded machine only starts Python slowly.
+            capture_output=True, text=True, timeout=30,
             env={**os.environ, 'PYTHONPATH': str(module.parents[1])},
         )
         self.assertEqual(result.returncode, 0, result.stderr)
