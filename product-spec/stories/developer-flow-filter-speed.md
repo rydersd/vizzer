@@ -30,9 +30,11 @@ filter result. A keystroke must finish within 60 ms.
 ## Named tests
 
 - `web/tests/developer-flow-perf.spec.ts::developer_flow_filter_within_60ms`
-- (planned) `web/tests/developer-flow.test.tsx::a_stale_layout_never_replaces_a_newer_one`
-- (planned) `web/tests/developer-flow.test.tsx::clearing_the_filter_restores_the_original_layout`
-- (planned) `web/tests/developer-flow.test.tsx::filtered_groups_never_overlap`
+- `web/tests/developer-flow.test.tsx::a_stale_layout_never_replaces_a_newer_one`
+- `web/tests/developer-flow.test.tsx::clearing_the_filter_restores_the_original_layout`
+- `web/tests/developer-flow.test.tsx::filtered_groups_never_overlap`
+- `web/tests/developer-flow.test.tsx::the page stays within a tenth of the one it replaced`
+- `web/tests/developer-flow-perf.spec.ts::developer_flow_lays_out_when_the_browser_refuses_its_worker`
 
 ## Not included
 

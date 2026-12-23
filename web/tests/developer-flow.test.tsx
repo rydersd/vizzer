@@ -1,6 +1,9 @@
 /** Developer Flow migration behaviour acceptance. */
+import { statSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import ELK from "elkjs/lib/elk.bundled.js";
+// @ts-expect-error: ELK publishes no types for its in-page worker.
+import { Worker as PageWorker } from "elkjs/lib/elk-worker.min.js";
 import { expect, test } from "vitest";
 
 import {
@@ -18,8 +21,10 @@ import {
   projectVisible,
 } from "../src/views/developer-flow/graph_projection.mjs";
 import { createLayoutCache, createLayoutEpoch } from "../src/views/developer-flow/layout_cache.mjs";
+import { createLayoutEngine } from "../src/views/developer-flow/layout_engine.mjs";
 import {
   developerQueryUrl,
+  latestOnly,
   shareGuardStatus,
   viewMutationRequest,
 } from "../src/views/developer-flow/request_contract.mjs";
@@ -246,6 +251,35 @@ test("clearing_the_filter_restores_the_original_layout", () => {
   expect(layoutRuns).toBe(2);
 });
 
+test("a superseded request never reports its failure over a newer result", async () => {
+  const sequence = { current: 0 };
+  let failOlder!: (error: Error) => void;
+  const older = latestOnly(sequence, () => new Promise((_, reject) => { failOlder = reject; }));
+  const newer = latestOnly(sequence, async () => "newer");
+  expect(await newer).toBe("newer");
+  failOlder(new Error("too late"));
+  expect(await older).toBeNull();
+  await expect(latestOnly(sequence, async () => { throw new Error("current"); })).rejects.toThrow("current");
+});
+
+test.each([
+  ["throws", () => { throw new Error("SecurityError"); }],
+  ["fails later", () => {
+    const worker = Object.assign(new EventTarget(), { postMessage: () => {}, terminate: () => {} });
+    setTimeout(() => worker.dispatchEvent(new Event("error")), 5);
+    return worker;
+  }],
+])("layout still runs on the page when the worker %s", async (_, background) => {
+  let started = 0;
+  const onPage = () => { started += 1; return new PageWorker(); };
+  const engine = createLayoutEngine({ background, onPage });
+  const graph = { id: "root", children: [{ id: "a", width: 10, height: 10 }], edges: [] };
+  const [first, second] = await Promise.all([engine.layout(graph), engine.layout(graph)]);
+  expect(first.children[0].x).toBeTypeOf("number");
+  expect(second.children[0].id).toBe("a");
+  expect(started).toBe(1);
+});
+
 test("the layout cache keeps recent results and drops the oldest", () => {
   const cache = createLayoutCache(2);
   const graph = (id: string) => ({ id: "developer-root", children: [{ id, width: 1, height: 1 }], edges: [] });
@@ -330,4 +364,11 @@ test("saved_views_live_requests_and_share_guards_preserve_legacy_contract", () =
   expect(svg).toContain("Check query");
   expect(developerFlowSvg({ nodes: [], annotations: documents[0].annotations, includeAnnotations: false })).not.toContain("Check query");
   expect(performance.now() - started).toBeLessThan(60);
+});
+
+test("the page stays within a tenth of the one it replaced", () => {
+  const replaced = 1_884_032 + 39_721; // app.js and app.css on main, 2026-12-23
+  const size = ["js", "css"].reduce((total, kind) => total + statSync(
+    new URL(`../../src/vizzer/render/web/developer-flow.${kind}`, import.meta.url)).size, 0);
+  expect(size).toBeLessThanOrEqual(replaced * 1.1);
 });

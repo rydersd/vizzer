@@ -1,6 +1,4 @@
 import React,{memo,useCallback,useDeferredValue,useEffect,useMemo,useReducer,useRef,useState} from 'react';
-import ELK from 'elkjs/lib/elk-api.js';
-import elkWorkerSource from 'elkjs/lib/elk-worker.min.js?raw';
 import {
   Background,BaseEdge,Controls,EdgeLabelRenderer,Handle,MiniMap,Panel,Position,
   ReactFlow,ReactFlowProvider,ViewportPortal,getSmoothStepPath,useReactFlow,
@@ -14,6 +12,7 @@ import {placeOverlay} from './overlay_geometry.mjs';
 import {annotationHistory,annotationHistoryReducer} from './annotation_history.mjs';
 import {buildElkGraph,createProjectionCache,groupMaps} from './graph_projection.mjs';
 import {createLayoutCache,createLayoutEpoch} from './layout_cache.mjs';
+import {createLayoutEngine} from './layout_engine.mjs';
 import {
   groupSymbolName,objectSymbolName,sfSymbolPresentation,
 } from './vizzer_sf_symbols.mjs';
@@ -22,18 +21,10 @@ import {
   annotationPath,newViewId,normalizeViewDocument,normalizeViewDocuments,
 } from './view_document.mjs';
 import {
-  developerQueryUrl,shareGuardStatus,viewMutationRequest,
+  developerQueryUrl,latestOnly,shareGuardStatus,viewMutationRequest,
 } from './request_contract.mjs';
 
 const INITIAL_VIEW=decodeViewState(globalThis.location?.search||'');
-function createElk(){
-  // The renderer inlines this Vite entrypoint, so a path to elk-worker.min.js
-  // would be broken. Vite's raw import keeps the worker in this script and a
-  // Blob URL gives ELK a real Worker without adding a second asset request.
-  if(typeof URL==='undefined'||typeof URL.createObjectURL!=='function')return new ELK({algorithms:['layered']});
-  const workerUrl=URL.createObjectURL(new Blob([elkWorkerSource],{type:'text/javascript'}));
-  return new ELK({workerUrl,algorithms:['layered']});
-}
 function flattenLayout(layout,projected,collapsed,expanded,selectedId,onToggleGroup,onToggleExpanded,onSelect,onPreview,direction){
   const objectById=new Map(projected.objects.map(object=>[object.id,object]));
   const groupById=new Map(projected.groups.map(group=>[group.id,group]));
@@ -289,8 +280,7 @@ export function DeveloperFlow({initialData=globalThis.__VIZZER_DEVELOPER_GRAPH__
     projected,deferredCollapsed,expanded,direction,
   ]);
   const requestFit=()=>{setLayout(value=>({...value,busy:true,error:''}));setFitRequested(true);};
-  const fetchSlice=useCallback(async(scope,nextFilters)=>{
-    const sequence=++querySequence.current;
+  const fetchSlice=useCallback((scope,nextFilters)=>latestOnly(querySequence,async isLatest=>{
     setLayout(value=>({...value,busy:true,error:''}));
     const url=developerQueryUrl(
       INITIAL_DATA.delivery.endpoint,scope,nextFilters,
@@ -299,7 +289,7 @@ export function DeveloperFlow({initialData=globalThis.__VIZZER_DEVELOPER_GRAPH__
     const response=await fetch(url);
     const payload=await response.json();
     if(!response.ok)throw new Error(payload.error||'Developer graph query failed');
-    if(sequence!==querySequence.current)return null;
+    if(!isLatest())return null;
     const next={
       ...INITIAL_DATA,objects:payload.objects,relations:payload.relations,
       groups:payload.groups,summaries:payload.summaries,page:payload.page,
@@ -307,7 +297,7 @@ export function DeveloperFlow({initialData=globalThis.__VIZZER_DEVELOPER_GRAPH__
       delivery:{...INITIAL_DATA.delivery,snapshot:payload.snapshot},
     };
     setData(next);return next;
-  },[]);
+  }),[]);
   useEffect(()=>{
     if(!served||!['group','object'].includes(INITIAL_VIEW.scope)||!INITIAL_VIEW.id)return;
     fetchSlice({kind:INITIAL_VIEW.scope,id:INITIAL_VIEW.id},INITIAL_VIEW.filters).then(next=>{
@@ -371,7 +361,7 @@ export function DeveloperFlow({initialData=globalThis.__VIZZER_DEVELOPER_GRAPH__
     const cached=layoutCacheRef.current.get(elkGraph);
     if(cached){commit(cached);return()=>layoutEpochRef.current.invalidate(request);}
     setLayout(current=>({...current,busy:true,error:'',stats:projected.stats}));
-    const elk=elkRef.current||(elkRef.current=createElk());
+    const elk=elkRef.current||(elkRef.current=createLayoutEngine());
     elk.layout(elkGraph).then(result=>{
       layoutCacheRef.current.set(elkGraph,result);commit(result);
     }).catch(error=>layoutEpochRef.current.isCurrent(request)

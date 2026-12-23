@@ -28,3 +28,10 @@ export function shareGuardStatus({notes,annotations,viewService,activeViewId,vie
   if(activeViewId&&viewIsDirty)return 'Save the latest view changes before sharing';
   return '';
 }
+
+/** Run a request; once a newer one has begun, its result and its failure are both null. */
+export async function latestOnly(sequence,request){
+  const mine=++sequence.current,isLatest=()=>mine===sequence.current;
+  try{const result=await request(isLatest);return isLatest()?result:null;}
+  catch(error){if(isLatest())throw error;return null;}
+}
