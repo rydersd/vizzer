@@ -17,7 +17,49 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, unquote
 
-WINDOW = 72 * 3600
+# The single definition of how far back session history reaches. The Python
+# index, the served payload, and the constellation dock (shell.html and
+# session_history.js receive these values at render time) all derive from it.
+WINDOW_DAYS = 14
+WINDOW_HOURS = WINDOW_DAYS * 24
+WINDOW = WINDOW_HOURS * 3600
+# Newest Story-touch points kept per session lane. One point per Story per hour
+# is retained, and 96 points covered a 72-hour window, so the cap scales with it.
+TRAIL_POINTS_PER_SESSION = 96 * WINDOW_HOURS // 72
+# The canvas redraws and hit-tests every point on each frame, so a long window
+# across many sessions is capped overall. The oldest points of the longest lanes
+# go first (see _lane_quotas), so every session stays on the map; they are also
+# the most faded, and the full log stays available in the work-log sidebar.
+TRAIL_POINTS_TOTAL = 2400
+
+
+def _lane_quotas(sizes, total, newest):
+    """How many of each lane's newest points fit in `total`, trimming the longest lanes first.
+
+    Every lane keeps min(size, q) points for the largest q that fits; leftover
+    slots go one each to the lanes that were cut, most recently active first
+    (`newest` is each lane's latest timestamp). A quiet session is never crowded
+    off the map by busy ones, and when there are more lanes than slots the
+    oldest lanes are the ones left out.
+    """
+    if sum(sizes) <= total:
+        return list(sizes)
+    low, high = 0, max(sizes)
+    while low < high:
+        mid = (low + high + 1) // 2
+        if sum(min(size, mid) for size in sizes) <= total:
+            low = mid
+        else:
+            high = mid - 1
+    quotas = [min(size, low) for size in sizes]
+    spare = total - sum(quotas)
+    for index in sorted(range(len(sizes)), key=lambda i: newest[i], reverse=True):
+        if spare and sizes[index] > quotas[index]:
+            quotas[index] += 1
+            spare -= 1
+    return quotas
+
+
 PUBLIC_EVENT_SCHEMA = '2'
 PUBLIC_ARCHIVE_SCHEMA = '3'
 _instances = {}
@@ -220,6 +262,9 @@ class History:
         self.error = ''
         self.coverage = {}
         self.started = False
+        self.backfilling = False
+        self._reread = set()  # transcripts this process has read for the backfill
+        self._unexported = set()  # indexed sessions whose archive is not written yet
         privacy_migrated = False
         scope_changed = False
         archive_needs_rewrite = False
@@ -266,6 +311,19 @@ class History:
                     )
                     scope_changed = True
                 self._coordinator['scope'] = scope_fingerprint
+            # Offsets only let ingestion skip bytes already read; events are
+            # keyed by a content hash and inserted with INSERT OR IGNORE. When
+            # the window length changes, forget the offsets so transcripts are
+            # re-read and older records inside the new window are backfilled.
+            # Safe to repeat: already-indexed events are ignored. The marker is
+            # written only when a scan has finished, archives included, so an
+            # interrupted backfill starts again at the next launch.
+            window_meta = c.execute(
+                "SELECT value FROM history_meta WHERE key='window_days'"
+            ).fetchone()
+            if not window_meta or window_meta['value'] != str(WINDOW_DAYS):
+                c.execute('DELETE FROM files')
+                self.backfilling = True
             # Existing v3 indexes predate materialized Story references. Run
             # the text scan once as a schema migration, not at every launch;
             # subsequent ingestion maintains this table incrementally.
@@ -514,6 +572,9 @@ class History:
             meta = json.loads(row['metadata']) if row else {}
             meta.pop('_scope_cwd', None)
             meta.pop('_scope_ok', None)
+            # A server on an older engine may have moved the offsets on again.
+            if self.backfilling and str(path) not in self._reread:
+                row = None
             offset = row['offset'] if row and row['inode'] == stat.st_ino and row['offset'] <= stat.st_size else 0
             if offset == stat.st_size:
                 return changed
@@ -586,6 +647,8 @@ class History:
             }
             c.execute('INSERT OR REPLACE INTO files VALUES(?,?,?,?)',
                       (str(path),offset,stat.st_ino,json.dumps(persisted_meta)))
+        if self.backfilling:
+            self._reread.add(str(path))
         return changed
 
     def _scan(self):
@@ -600,21 +663,33 @@ class History:
         now = time.time()
         counts = {'Codex': 0, 'Claude': 0, 'unreadable': 0}
         try:
-            changed = set()
+            unread = []
             for provider, path in self.paths():
                 try:
                     if path.stat().st_mtime < now - WINDOW:
                         continue
                     counts[provider] += 1
-                    changed.update(self.ingest(path, provider, now))
+                    self._unexported.update(self.ingest(path, provider, now))
                 except (OSError, ValueError):
                     counts['unreadable'] += 1
+                    unread.append((str(path),))
             self.coverage = counts
             self.error = ''
             self.update_codex_labels()
-            for sid in changed:
+            for sid in sorted(self._unexported):
                 self.export(sid)
+                self._unexported.discard(sid)
             self.export_index(now)
+            if self.backfilling:
+                with self.connect() as c:
+                    # Start these from the beginning once they can be read.
+                    c.executemany('DELETE FROM files WHERE path=?', unread)
+                    c.execute(
+                        "INSERT OR REPLACE INTO history_meta VALUES('window_days',?)",
+                        (str(WINDOW_DAYS),),
+                    )
+                self.backfilling = False
+                self._reread.clear()
         except Exception as exc:
             self.error = type(exc).__name__ + ': ' + clean(str(exc), 200)
         finally:
@@ -663,7 +738,7 @@ class History:
         folder = self._generated_folder()
         with self.connect() as c:
             rows = c.execute('SELECT s.id,s.provider,s.title,MAX(e.timestamp) last,COUNT(*) total FROM sessions s JOIN events e ON e.session=s.id WHERE e.timestamp>=? GROUP BY s.id ORDER BY last DESC',(now-WINDOW,)).fetchall()
-        lines=['# Session event-log index', '', 'Updated '+iso(now)+'. Rolling 72-hour index; per-session archives retain previously imported records.', '']
+        lines=['# Session event-log index', '', 'Updated '+iso(now)+'. Rolling '+str(WINDOW_DAYS)+'-day index; per-session archives retain previously imported records.', '']
         for s in rows:
             slug=hashlib.sha256(s['id'].encode()).hexdigest()[:20]
             label=re.sub(r'[\[\]\n]', ' ',s['title'])
@@ -719,7 +794,7 @@ class History:
             else:
                 args = [now-WINDOW]
                 where = 'timestamp>=?'
-                if 0 <= hour < 72:
+                if 0 <= hour < WINDOW_HOURS:
                     where += ' AND timestamp>=? AND timestamp<?'
                     args += [now-WINDOW+hour*3600,now-WINDOW+(hour+1)*3600]
                 for column, value in [('session',sid),('kind',kind)]:
@@ -746,12 +821,18 @@ class History:
             trails={}
             for ref in sorted(buckets.values(),key=lambda r:(r['timestamp'],r['event'])):
                 trails.setdefault(ref['session'],[]).append(ref)
-            references=[ref for lane in trails.values() for ref in lane[-96:]]
+            lanes = [lane[-TRAIL_POINTS_PER_SESSION:] for lane in trails.values()]
+            quotas = _lane_quotas([len(lane) for lane in lanes], TRAIL_POINTS_TOTAL,
+                                  [lane[-1]['timestamp'] for lane in lanes])
+            references=sorted(
+                (ref for lane, quota in zip(lanes, quotas) for ref in lane[len(lane) - quota:]),
+                key=lambda r: (r['timestamp'], r['event'], r['storyId']),
+            )
         # Server-only provenance paths never become arbitrary filesystem routes.
         for s in sessions:
             s['sourceName'] = Path(s.pop('source')).name
             s['observedSpanSeconds'] = s['last'] - s['first']
-        return {'schema':1,'windowStart':iso(now-WINDOW),'windowEnd':iso(now),'hours':72,'sessions':sessions,'events':events,'bins':bins,'references':references,'total':total,'offset':offset,'nextOffset':offset+len(events) if offset+len(events)<total else None,'refreshing':self.refreshing,'lastScan':iso(self.last_scan) if self.last_scan else None,'coverage':self.coverage,'error':self.error}
+        return {'schema':1,'windowStart':iso(now-WINDOW),'windowEnd':iso(now),'hours':WINDOW_HOURS,'days':WINDOW_DAYS,'sessions':sessions,'events':events,'bins':bins,'references':references,'total':total,'offset':offset,'nextOffset':offset+len(events) if offset+len(events)<total else None,'refreshing':self.refreshing,'lastScan':iso(self.last_scan) if self.last_scan else None,'coverage':self.coverage,'error':self.error}
 
     def event(self, event_id):
         with self.connect() as c:

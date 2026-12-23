@@ -19,7 +19,7 @@ history; downstream changes enter here only after comparison.
 
 | Wiki consolidation: nine guides, concepts and historical records | Documentation migration | [Story](stories/wiki-documentation-migration.md) |
 | Bounded adversarial test-review packets, durable review requests and constellation test-state presentation | This change | [Guide](../wiki/guides/adversarial-test-design.md) |
-| Rolling three-day Claude/Codex constellation trails and filterable public work logs | This change | [Completed Story](stories/session-history-upstream-integration.md) |
+| Rolling 14-day Claude/Codex constellation trails and filterable public work logs | This change | [Completed Story](stories/session-history-upstream-integration.md) |
 | Previous \| N of M \| Next across open owner questions (from illtool-standalone, owner directive 2026-09-26) | This change | [Story](stories/owner-question-prev-next-navigation.md) |
 | Owner answers can be corrected, and answers to retired questions stay in the journal (from illtool-standalone) | [PR #45](https://github.com/rydersd/vizzer/pull/45) | [Story](stories/owner-answer-corrections.md) |
 | One Theme selector with Matrix and Orange themes (from illtool-standalone) | [PR #45](https://github.com/rydersd/vizzer/pull/45) | [Story](stories/constellation-named-themes.md) |
@@ -27,6 +27,7 @@ history; downstream changes enter here only after comparison.
 | Owner answers from two branches merge by revision (from illtool-standalone) | [PR #47](https://github.com/rydersd/vizzer/pull/47) | [Story](stories/answer-ledger-merge.md) |
 | Opt-in autosync for a served checkout (from illtool-standalone) | [PR #47](https://github.com/rydersd/vizzer/pull/47) | [Story](stories/served-checkout-autosync.md) |
 | Right-click menu on the map, with the whole dependency chain (from illtool-standalone) | [PR #46](https://github.com/rydersd/vizzer/pull/46) | [Story](stories/map-node-menu.md) |
+| Continuity-ledger phases: long titles bounded, `[~]` read as in-flight, one-line `Now:` parsed | This change | [Story](stories/ledger-phase-titles-and-unconfirmed.md) |
 | Testing plans on owner questions, as a checklist recorded with the answer (from illtool-standalone) | [PR #48](https://github.com/rydersd/vizzer/pull/48) | [Story](stories/intake-question-navigation.md) |
 | Open a review step in the project's app, and check it first, through declared programs (from illtool-standalone) | [PR #49](https://github.com/rydersd/vizzer/pull/49) | [Story](stories/intake-review-launch.md) |
 

@@ -2,7 +2,7 @@
 
 ## Rolling agent-session history
 
-Projects can opt into a rolling three-day Claude and Codex history directly on
+Projects can opt into a rolling 14-day Claude and Codex history directly on
 the constellation. Explicit Story touches form fading, model-colored trails;
 provider, session, and length filters constrain the view, and double-clicking a
 trail isolates it until the visible banner is dismissed. The existing dossier
@@ -31,6 +31,7 @@ live in the [main guide](../README.md).
 | --- | --- | --- | --- |
 | Portable installation | Downstream installs receive a self-contained Python engine and assets; this checkout uses its source engine directly. | [Installer](../src/vizzer/install.py) | [Tests](../tests/test_install.py) |
 | Source selection | Explicit adapters ingest spec trees, ledgers, docs, TODOs and conflicts. Roles distinguish delivery from references. | [Configuration](../src/vizzer/config.py) | [Tests](../tests/test_config.py) |
+| Continuity ledgers | Checkbox phases become items: titles are bounded to 200 characters, `[~]` is in-flight, and one-line `Now:`/`Next:` forms are read. | [Adapter](../src/vizzer/adapters/ledgers.py) | [Tests](../tests/test_ledgers.py), [Story](stories/ledger-phase-titles-and-unconfirmed.md) |
 | Normalized graph | Stable items, groups and typed relations compose into one graph, with source precedence for competing fields. | [Model](../src/vizzer/model.py), [reconciliation](../src/vizzer/reconcile.py) | [Tests](../tests/test_model.py) |
 | Living specifications | Story headers carry lifecycle/dependencies; revision and bug relations retain lineage. | [Adapter](../src/vizzer/adapters/spec_tree.py) | [Tests](../tests/test_spec_tree.py) |
 | Work navigation | Constellation, roadmap, structure and searchable details share graph data and filters. Dossiers expose source. | [Views](../src/vizzer/render/constellation/views.js) | [Tests](../tests/test_render_constellation.py) |

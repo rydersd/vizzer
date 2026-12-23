@@ -177,7 +177,7 @@ snapshots for review, archives, and model context—not a second user interface.
 | `constellation.html#constellation` | Interactive 3D dependency map using the same search, filters, dossier, and owner-decision queue as every other route. <!-- codex-sequence-2026-08-08 --> |
 
 When `[session_history] enabled = true`, the served constellation overlays the
-last 72 hours of explicit Story references from local Claude and Codex public
+last 14 days of explicit Story references from local Claude and Codex public
 messages. Older trail segments fade; provider, session, and time-range controls
 remain on the constellation; double-click isolates one session; and the existing
 Story sidebar shows a filterable work log, including a dedicated “invoked exec”
@@ -185,7 +185,7 @@ filter. Model colors distinguish recorded model identities. The index never
 imports hidden reasoning, tool arguments, or tool output, and never invents a
 Story hop for a message that names multiple Stories. Generated Markdown/JSONL
 archives live in Vizzer's machine-local cache outside the checkout and preserve
-public records even when the current 72-hour view rolls forward. Live Git
+public records even when the current 14-day view rolls forward. Live Git
 worktrees are admitted only when their resolved Git common directory matches the
 served checkout. Removed worktrees require an explicit
 `session_history.checkout_roots` entry; directory-name prefixes are never trusted.
@@ -339,7 +339,7 @@ The one file you edit. Keys and defaults:
 | `workstreams.definitions_path` | `"vizzer/workstreams.json"` | Repo-local, reviewed workstream definitions, path scopes, discussions, and audit revisions. |
 | `workstreams.runtime_path` | `".vizzer/runtime/sessions.json"` | Machine-local live session leases; generated views never expose absolute worktree paths. |
 | `workstreams.lease_minutes` | `30` | Time without heartbeat before a session becomes stale and stops claiming work. |
-| `session_history.enabled` | `false` | Opt in to a machine-local rolling 72-hour Claude/Codex public-activity index, snail trails, and filtered work logs. |
+| `session_history.enabled` | `false` | Opt in to a machine-local rolling 14-day Claude/Codex public-activity index, snail trails, and filtered work logs. |
 | `session_history.checkout_roots` | `[]` | Explicit absolute checkout paths whose historical transcripts may be retained after the checkout is removed. Live linked worktrees are discovered by Git identity instead. |
 | `reviews.enabled` | `false` | Enable DoD-derived review plans, agent evidence runs, and served owner validation. |
 | `runners.enabled` | `false` | Show the repository's GitHub Actions self-hosted runners in the served constellation header, with hover status (lane from labels, busy job + PR + elapsed, offline alarm). Read-only via the ambient `gh` login; one runners call per 60 s; never enters rendered files. |

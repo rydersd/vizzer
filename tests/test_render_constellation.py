@@ -410,6 +410,21 @@ def test_constellation_injects_data(tmp_path):
     assert "root" not in d                       # no absolute paths unless obsidian_links=true
 
 
+def test_snail_trails_dock_spans_fourteen_days_from_one_constant(tmp_path):
+    from vizzer import session_history
+    cfg = Config(data=deep_merge(DEFAULTS, {"session_history": {"enabled": True}}))
+    html = render_all(_graph(), cfg, tmp_path, only={"constellation"})["constellation.html"]
+    assert (session_history.WINDOW_DAYS, session_history.WINDOW_HOURS) == (14, 336)
+    assert "Snail trails · 14 days" in html
+    assert 'aria-label="Rolling 14-day agent history"' in html
+    assert 'min="1" max="336" value="336" step="1"' in html
+    assert 'for="historylength">14 days</output>' in html
+    assert "const HISTORY_WINDOW_HOURS=336;" in html
+    for stale in ("3 days", "three-day", "max=\"72\"", "Math.min(72,", "72-hour"):
+        assert stale not in html, stale
+    assert "__VIZZER_HISTORY" not in html
+
+
 def test_constellation_preserves_group_hierarchy_for_structure_navigation(tmp_path):
     cfg = Config(data=DEFAULTS)
     graph = Graph(
