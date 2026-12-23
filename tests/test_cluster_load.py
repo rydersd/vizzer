@@ -347,10 +347,15 @@ def test_default_feed_is_localclusters_local_only_port():
     # listener (8089); its model port (8090) answers 421 for that route.
     # Read the default in a child process: the autouse isolation fixture
     # patches it in this one.
-    import subprocess
+    import os
     import sys
+    from pathlib import Path
+    import vizzer
+    # The child does not inherit pytest's pythonpath setting.
+    src = str(Path(vizzer.__file__).resolve().parents[1])
     shipped = subprocess.run(
         [sys.executable, "-c",
          "from vizzer import config; print(config.DEFAULTS['cluster_load_url'])"],
-        capture_output=True, text=True, check=True).stdout.strip()
+        capture_output=True, text=True, check=True,
+        env={**os.environ, "PYTHONPATH": src}).stdout.strip()
     assert shipped == "http://127.0.0.1:8089/_llm-switcher/machines"
