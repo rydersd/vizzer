@@ -663,6 +663,7 @@ class History:
         now = time.time()
         counts = {'Codex': 0, 'Claude': 0, 'unreadable': 0}
         try:
+            unread = []
             for provider, path in self.paths():
                 try:
                     if path.stat().st_mtime < now - WINDOW:
@@ -671,6 +672,7 @@ class History:
                     self._unexported.update(self.ingest(path, provider, now))
                 except (OSError, ValueError):
                     counts['unreadable'] += 1
+                    unread.append((str(path),))
             self.coverage = counts
             self.error = ''
             self.update_codex_labels()
@@ -680,6 +682,8 @@ class History:
             self.export_index(now)
             if self.backfilling:
                 with self.connect() as c:
+                    # Start these from the beginning once they can be read.
+                    c.executemany('DELETE FROM files WHERE path=?', unread)
                     c.execute(
                         "INSERT OR REPLACE INTO history_meta VALUES('window_days',?)",
                         (str(WINDOW_DAYS),),

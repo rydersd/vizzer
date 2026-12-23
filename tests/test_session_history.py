@@ -898,6 +898,20 @@ print(json.dumps({'handled':handled,'status':handler.responses[0][0],
         # ... and a completed backfill is not repeated.
         self.assertFalse(h.History(self.base/'repo',self.base,self.base/'cache').backfilling)
 
+    def test_backfill_returns_to_a_transcript_it_could_not_read(self):
+        self.path=self.base/'.codex/sessions/source.jsonl';self.path.parent.mkdir(parents=True)
+        self.write([self.meta(),self.message('Eight days ago.',self.now-8*86400)])
+        with self.index.connect() as c:
+            # The older engine had moved past the record without importing it.
+            c.execute('INSERT INTO files VALUES(?,?,?,?)',
+                      (str(self.path),self.path.stat().st_size,self.path.stat().st_ino,'{}'))
+        with patch.object(self.index,'ingest',side_effect=PermissionError):
+            self.index._scan()
+        self.assertEqual(self.index.coverage['unreadable'],1)
+        self.assertFalse(self.index.backfilling)
+        self.index._scan()
+        self.assertEqual(len(self.rows()),1)
+
     def test_rollover_filters_existing_index(self):
         self.write([self.meta(),self.message(ts=self.now-h.WINDOW+60)]);self.index.ingest(self.path,'Codex',self.now)
         with self.index.connect() as c:c.execute('UPDATE events SET timestamp=?',(self.now-h.WINDOW-1,))
