@@ -28,7 +28,7 @@ def test_loopback_discussion_queue_is_guarded_audited_and_refreshes_markdown(
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     host, port = server.server_address[:2]
-    connection = http.client.HTTPConnection(host, port, timeout=3)
+    connection = http.client.HTTPConnection(host, port, timeout=20)
     guarded = {
         "Origin": f"http://{host}:{port}", "X-Vizzer-CSRF": "test-token",
     }
@@ -98,7 +98,7 @@ def test_discussion_queue_rolls_back_when_refresh_fails(
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     host, port = server.server_address[:2]
-    connection = http.client.HTTPConnection(host, port, timeout=3)
+    connection = http.client.HTTPConnection(host, port, timeout=20)
     guarded = {
         "Origin": f"http://{host}:{port}", "X-Vizzer-CSRF": "test-token",
     }

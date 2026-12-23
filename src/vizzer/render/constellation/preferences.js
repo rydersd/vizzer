@@ -2,9 +2,15 @@
 const themeStorageKey='vizzer:color-mode';
 const earlierCyberNames=['matrix','cyper'];
 const themeChoice=document.getElementById('themechoice');
+// Themes kept on this computer, never in the project. Absent on most machines.
+const localThemes=(globalThis.VIZZER_LOCAL_THEMES||[]);
+for(const theme of localThemes){
+  const option=document.createElement('option');option.value=theme.id;option.textContent=theme.label;
+  themeChoice?.append(option);
+}
 function applyColorMode(mode,{persist=false}={}){
   if(earlierCyberNames.includes(mode))mode='cyber'; // Migrate existing saved preferences.
-  mode=['light','dark','cyber','rez','orange','slate','system'].includes(mode)?mode:'system';
+  mode=['light','dark','cyber','rez','orange','slate','system',...localThemes.map(theme=>theme.id)].includes(mode)?mode:'system';
   if(mode==='system')document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme',mode);
   if(themeChoice)themeChoice.value=mode;
