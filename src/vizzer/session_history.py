@@ -9,10 +9,16 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import tempfile
 import threading
 import time
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, unquote
@@ -230,16 +236,104 @@ def public_events(record, provider):
 
 def history_cache_dir(root, home=None):
     """The machine-local history cache folder for a project root (never created here)."""
-    key = hashlib.sha256(str(Path(root)).encode()).hexdigest()[:16]
+    # Resolved, because `vizzer serve` is usually given "." in every project.
+    root = Path(root).resolve(strict=False)
+    key = hashlib.sha256(str(root).encode()).hexdigest()[:16]
     return Path(home or Path.home()) / '.cache' / 'vizzer' / ('history-' + key)
 
 
 HISTORY_DATABASE = 'history-v3.sqlite3'
+IDLE_CACHE_DAYS = 7
+IN_USE = 'in-use'  # locked by every server for as long as it uses the cache
+_TABLES = {'files', 'sessions', 'events', 'event_story_refs', 'history_meta'}
+
+
+def _hold_cache(cache):
+    """Create the cache folder and mark it in use until the handle is closed."""
+    while True:
+        cache.mkdir(parents=True, exist_ok=True)
+        try:
+            handle = open(cache / IN_USE, 'a')
+        except FileNotFoundError:
+            continue  # Removed between the two steps.
+        if fcntl is None:
+            return handle
+        try:
+            fcntl.flock(handle, fcntl.LOCK_SH)
+        except OSError:
+            return handle  # No locks here, on a network folder perhaps: removal fails too.
+        try:
+            if os.path.samestat(os.fstat(handle.fileno()), os.stat(cache / IN_USE)):
+                return handle
+        except FileNotFoundError:
+            pass
+        handle.close()  # It was removed while we waited: start a new one.
+
+
+def _without_history(cache):
+    """True only for a cache in the exact shape vizzer writes, holding nothing."""
+    names = {path.relative_to(cache).as_posix() for path in cache.rglob('*')}
+    if HISTORY_DATABASE not in names or not names <= {
+            HISTORY_DATABASE, HISTORY_DATABASE + '-shm', HISTORY_DATABASE + '-wal',
+            'work-history', 'work-history/INDEX.md', IN_USE}:
+        return False
+    c = sqlite3.connect((cache / HISTORY_DATABASE).as_uri() + '?mode=ro', uri=True, timeout=1)
+    try:
+        tables = {row[0] for row in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not tables <= _TABLES:
+            return False
+        # The scope entry is written by every version of vizzer and nothing else.
+        ours = c.execute("SELECT 1 FROM history_meta WHERE key='admission_scope'").fetchone()
+        return bool(ours) and not any(
+            c.execute('SELECT 1 FROM ' + table + ' LIMIT 1').fetchone()
+            for table in ('events', 'sessions'))
+    finally:
+        c.close()
+
+
+def remove_idle_caches(own):
+    """Remove caches beside `own` that hold no history and that no server uses.
+
+    Temporary projects each leave one. A running server rewrites INDEX.md every
+    30 seconds, so an old one means nobody is using that cache; its lock covers one
+    that slept in between. Without file locks nothing is removed. Returns the count.
+    """
+    if fcntl is None:
+        return 0
+    own, removed = Path(own), 0
+    oldest = time.time() - IDLE_CACHE_DAYS * 86400
+    for cache in own.parent.glob('history-' + '[0-9a-f]' * 16):
+        try:
+            # The database's own time is no guide: SQLite touches it on closing.
+            if cache == own or cache.is_symlink() or (
+                    cache / 'work-history/INDEX.md').stat().st_mtime > oldest:
+                continue
+            if not _without_history(cache):
+                continue
+            with open(cache / IN_USE, 'a') as handle:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)  # raises if in use
+                # Take it out of reach, then look again: an older vizzer, which
+                # holds no lock, may have started on it. If so it goes back.
+                aside = cache.with_name('.removing-' + cache.name)
+                cache.rename(aside)
+                empty = False
+                try:
+                    empty = _without_history(aside) and (
+                        aside / 'work-history/INDEX.md').stat().st_mtime <= oldest
+                finally:
+                    if not empty:
+                        aside.rename(cache)
+                if empty:
+                    shutil.rmtree(aside)
+                    removed += 1
+        except (OSError, sqlite3.Error):
+            continue  # Not certainly ours or not certainly empty: leave it.
+    return removed
 
 
 class History:
     def __init__(self, root, home=None, cache=None, checkout_roots=None):
-        self.root = Path(root)
+        self.root = Path(root).resolve(strict=False)
         self.home = Path(home or Path.home())
         self.project_name = self._project_name()
         self.checkout_roots = tuple(
@@ -248,7 +342,7 @@ class History:
         )
         self.project_common_dir = self._git_common_dir(self.root)
         self.cache = Path(cache or history_cache_dir(self.root, self.home))
-        self.cache.mkdir(parents=True, exist_ok=True)
+        self._in_use = _hold_cache(self.cache)
         self.db = self.cache / HISTORY_DATABASE
         cache_identity = str(self.cache.resolve(strict=True))
         with _cache_coordinators_lock:
@@ -430,6 +524,9 @@ class History:
                 return
             self.started = True
         def loop():
+            # Only in vizzer's own folder, never beside a cache placed elsewhere.
+            if self.cache == history_cache_dir(self.root, self.home):
+                remove_idle_caches(self.cache)
             while True:
                 self.request_refresh()
                 time.sleep(30)
@@ -862,6 +959,7 @@ class History:
 
 
 def instance(root, checkout_roots=None):
+    root = Path(root).resolve(strict=False)
     with _instances_lock:
         key = (str(root), tuple(sorted(str(value) for value in (checkout_roots or []))))
         if key not in _instances:
