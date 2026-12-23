@@ -7,6 +7,7 @@ the generated pages are identical whether or not private themes exist.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -120,9 +121,10 @@ def install_fonts(folder: Path) -> dict[str, int]:
         if face not in members:
             members.append(face)
     # A home inside a repository, such as a dotfiles one, must not leak fonts.
-    ignore = home() / ".gitignore"
-    if not ignore.exists():
-        _write(ignore, b"# Private themes and fonts.\n*\n")
+    rule = b"# Private themes and fonts.\n*\n"
+    _write(home() / "fonts" / ".gitignore", rule)
+    if not (home() / ".gitignore").exists():
+        _write(home() / ".gitignore", rule)
     # Everything was checked above, so a bad file cannot leave half a family.
     for family, members in families.items():
         store = home() / "fonts" / family
@@ -192,22 +194,29 @@ def _script(themes: list[dict], fonts: dict[str, list[dict]]) -> bytes:
             f"sheet.textContent={json.dumps(css)};document.head.append(sheet);}}\n").encode()
 
 
-def _listed(target: Path) -> set[str]:
-    """Files an earlier run wrote. Names that leave the folder are ignored."""
+def _digest(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
+
+
+def _listed(target: Path) -> dict[str, str]:
+    """Files an earlier run wrote, with the content they had then."""
     try:
         names = json.loads((target / MANIFEST).read_text(encoding="utf-8"))
-        return {name for name in names if name == "themes.js" or (
+        return {name: digest for name, digest in names.items() if name == "themes.js" or (
             name.startswith("fonts/") and ".." not in Path(name).parts)}
     except (OSError, ValueError, TypeError, AttributeError):
-        return set()
+        return {}
 
 
-def _remove(target: Path, names: set[str]) -> None:
-    for name in names:
+def _remove(target: Path, listed: dict[str, str]) -> None:
+    """Remove what vizzer wrote. A file changed since then is someone else's."""
+    for name, digest in listed.items():
         path = target / name
-        path.unlink(missing_ok=True)
+        if not path.is_file() or _digest(path.read_bytes()) != digest:
+            continue
+        path.unlink()
         for folder in path.parents:
-            if folder == target or not folder.is_dir() or any(folder.iterdir()):
+            if folder == target or any(folder.iterdir()):
                 break
             folder.rmdir()
 
@@ -239,16 +248,18 @@ def publish(output_dir: Path) -> list[str]:
         styles = "\n".join(theme["css"] for theme in themes)
         fonts = {family: faces for family, faces in installed_fonts().items()
                  if re.search(rf"['\"]{re.escape(family)}['\"]", styles)}
-        wanted = {"themes.js"} | {f"fonts/{family}/{face['file']}"
-                                  for family, faces in fonts.items() for face in faces}
+        files = {f"fonts/{family}/{face['file']}":
+                 (home() / "fonts" / family / face["file"]).read_bytes()
+                 for family, faces in fonts.items() for face in faces}
+        files["themes.js"] = _script(themes, fonts)
+        wanted = {name: _digest(content) for name, content in files.items()}
         # The ignore rule goes first: nothing private is ever there without it.
         _write(marker, MARKER.encode())
-        _write(target / MANIFEST, json.dumps(sorted(wanted | earlier), indent=2).encode())
-        for name in sorted(wanted - {"themes.js"}):
-            _write(target / name, (home() / name).read_bytes())
-        _write(target / "themes.js", _script(themes, fonts))
-        _remove(target, earlier - wanted)
-        _write(target / MANIFEST, json.dumps(sorted(wanted), indent=2).encode())
+        _write(target / MANIFEST, json.dumps({**earlier, **wanted}, indent=2).encode())
+        for name, content in files.items():
+            _write(target / name, content)
+        _remove(target, {name: digest for name, digest in earlier.items() if name not in wanted})
+        _write(target / MANIFEST, json.dumps(wanted, indent=2).encode())
         return warnings
     except (OSError, UnicodeError) as exc:
         return [f"private themes not copied: {exc}"]

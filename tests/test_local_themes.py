@@ -79,12 +79,12 @@ def test_private_themes_stay_out_of_git_and_out_of_every_page(tmp_path, make_rep
     themes = Path(os.environ['VIZZER_HOME']) / 'themes/studio'
     assert publish(views) == []
     (views / 'local/fonts/mine.txt').write_text('keep')
+    (views / 'local/fonts/Secret Sans/Secret-Regular.woff2').write_text('replaced by hand')
     shutil.rmtree(themes)
     publish(views)
     assert sorted(path.name for path in (views / 'local').rglob('*') if path.is_file()) == [
-        '.gitignore', 'files.json', 'mine.txt']
-    (views / 'local/fonts/mine.txt').unlink()
-    (views / 'local/fonts').rmdir()
+        '.gitignore', 'Secret-Regular.woff2', 'files.json', 'mine.txt']
+    shutil.rmtree(views / 'local/fonts')
     publish(views)
     assert not (views / 'local').exists()
 
@@ -97,6 +97,9 @@ def test_private_themes_stay_out_of_git_and_out_of_every_page(tmp_path, make_rep
 
 
 def test_font_install_reads_css_or_file_names_and_refuses_unsafe_input(tmp_path, capsys):
+    home = Path(os.environ['VIZZER_HOME'])
+    home.mkdir(parents=True, exist_ok=True)
+    (home / '.gitignore').write_text('.DS_Store\n')  # someone's own rules stay
     assert install_fonts(font_folder(tmp_path / 'a')) == {'Secret Sans': 2}
     assert [(face['weight'], face['style']) for face in installed_fonts()['Secret Sans']] == [
         ('400', 'normal'), ('700', 'italic')]
@@ -108,7 +111,8 @@ def test_font_install_reads_css_or_file_names_and_refuses_unsafe_input(tmp_path,
             for face in installed_fonts()['Black Letter']} == {
         'Regular.woff2': ('400', 'normal'), 'ExtraBlack.woff2': ('950', 'normal'),
         'SemiBoldItalic.woff2': ('600', 'italic')}
-    assert (Path(os.environ['VIZZER_HOME']) / '.gitignore').read_text().endswith('*\n')
+    assert (home / '.gitignore').read_text() == '.DS_Store\n'
+    assert (home / 'fonts/.gitignore').read_text().endswith('\n*\n')
     assert main(['fonts', 'list']) == 0
     assert 'Secret Sans (2 styles)' in capsys.readouterr().out
 
