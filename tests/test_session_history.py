@@ -13,6 +13,8 @@ import unittest
 import subprocess
 from unittest.mock import patch
 
+import pytest
+
 from vizzer import session_history as h
 
 module=Path(h.__file__)
@@ -954,6 +956,7 @@ def test_projects_served_as_dot_keep_separate_history(tmp_path, monkeypatch):
     assert seen[0].root == (tmp_path / 'one').resolve()  # not wherever we are now
 
 
+@pytest.mark.skipif(h.fcntl is None, reason='without file locks nothing is removed')
 def test_only_idle_caches_without_history_are_removed(tmp_path, monkeypatch):
     home = tmp_path / 'home'
     def cache(name, age_days=8):
@@ -1003,6 +1006,14 @@ def test_only_idle_caches_without_history_are_removed(tmp_path, monkeypatch):
     assert not list(own.cache.parent.glob('.removing-*'))
     asleep._in_use.close()
     assert h.remove_idle_caches(own.cache) == 1 and not asleep.cache.exists()
+
+    # Where locks do not work, a server still starts and nothing is removed.
+    spare = cache('spare')
+    spare._in_use.close()
+    with monkeypatch.context() as broken_locks:
+        broken_locks.setattr(h.fcntl, 'flock', lambda *args: (_ for _ in ()).throw(OSError(45, 'no locks')))
+        assert h.History(tmp_path / 'network', home).cache.is_dir()
+        assert h.remove_idle_caches(own.cache) == 0 and spare.cache.is_dir()
 
     # A cache placed elsewhere never triggers a sweep of its neighbours.
     swept = []

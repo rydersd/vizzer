@@ -258,7 +258,10 @@ def _hold_cache(cache):
             continue  # Removed between the two steps.
         if fcntl is None:
             return handle
-        fcntl.flock(handle, fcntl.LOCK_SH)
+        try:
+            fcntl.flock(handle, fcntl.LOCK_SH)
+        except OSError:
+            return handle  # No locks here, on a network folder perhaps: removal fails too.
         try:
             if os.path.samestat(os.fstat(handle.fileno()), os.stat(cache / IN_USE)):
                 return handle
