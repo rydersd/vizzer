@@ -24,6 +24,8 @@ from vizzer.render.release_guide import render_legacy as render_release_guide_le
 from vizzer.render.story_map import render as render_story_map  # noqa: E402
 from vizzer.render.story_map import render_legacy as render_story_map_legacy  # noqa: E402
 from vizzer.render.agent_ops import render as render_agent_ops, render_legacy as render_agent_ops_legacy  # noqa: E402
+from vizzer.render.developer_flow import render as render_developer_flow  # noqa: E402
+from vizzer.render.developer_flow import render_legacy as render_developer_flow_legacy  # noqa: E402
 from vizzer.render import render_all  # noqa: E402
 from vizzer.render.feedback import render as render_feedback, render_legacy as render_feedback_legacy  # noqa: E402
 from vizzer.render.vision import render, render_legacy  # noqa: E402
@@ -192,6 +194,49 @@ def story_map_fixture() -> tuple[Graph, Config]:
     return graph, Config(data=data)
 
 
+def developer_flow_fixture() -> tuple[Graph, Config]:
+    """Exercise nested, empty, active, blocked, ready, and shipped graph states."""
+    data = copy.deepcopy(DEFAULTS)
+    data["project"]["name"] = "Developer Flow fixture"
+    data["render"]["title"] = "Fixture architecture"
+    data["developer_flow"] = {
+        "enabled": True,
+        "materialization_cap": 300,
+        "direction": "RIGHT",
+    }
+    graph = Graph(
+        groups=[
+            Group(id="capability:search", kind="capability", title="Search"),
+            Group(id="module:search-index", kind="module", title="Search index",
+                  parent="capability:search"),
+            Group(id="capability:export", kind="capability", title="Export"),
+            Group(id="capability:empty", kind="capability", title="Empty capability"),
+        ],
+        items=[
+            Item(id="service:query", title="Query service", status="building",
+                 one_liner="Answers bounded searches.", group="module:search-index",
+                 deps=["database:index"],
+                 source={"adapter": "spec_tree", "path": "stories/query.md"}),
+            Item(id="database:index", title="Search index", status="shipped",
+                 one_liner="Stores searchable records.", group="module:search-index"),
+            Item(id="service:export", title="Export service", status="ready",
+                 one_liner="Exports reviewed results.", group="capability:export",
+                 deps=["service:query"]),
+            Item(id="story:format", title="Format selection", status="specced",
+                 one_liner="Chooses an export format.", group="capability:export"),
+            Item(id="task:blocked", title="Repair failed probe", status="blocked",
+                 one_liner="Restores the query probe.", group="capability:search"),
+        ],
+        active_work=[ActiveWork(
+            story_id="service:query", agent="fixture-runner", task="Verify query",
+            state="failed", completed=0, total=1,
+            updated_at="2026-12-21T12:10:00Z", stale_at="2026-12-21T14:10:00Z",
+            checkpoint="Probe failed with a fixture response.",
+        )],
+    )
+    return graph, Config(data=data)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("output_dir", type=Path)
@@ -312,6 +357,22 @@ def main() -> int:
         agent_ops_unavailable_legacy = render_agent_ops_legacy(graph, cfg, root)["agent-ops.html"]
         agent_ops_unavailable = render_agent_ops(graph, cfg, root)["agent-ops.html"]
 
+        developer_graph, developer_cfg = developer_flow_fixture()
+        developer_story = root / "stories" / "query.md"
+        developer_story.write_text(
+            "# Query service\n\n"
+            "## Review steps\n\n- Start the fixture host.\n- Request a query.\n\n"
+            "## Acceptance\n\n- Results preserve source order.\n\n"
+            "## Definition of done\n\n- The public contract check passes.\n",
+            encoding="utf-8",
+        )
+        developer_flow_legacy = render_developer_flow_legacy(
+            developer_graph, developer_cfg, root,
+        )["developer-flow.html"]
+        developer_flow = render_developer_flow(
+            developer_graph, developer_cfg, root,
+        )["developer-flow.html"]
+
     radar_legacy, radar_migrated = render_radar_fixture()
 
     (legacy_dir / "vision.html").write_text(legacy, encoding="utf-8")
@@ -332,6 +393,8 @@ def main() -> int:
     (output_dir / "agent-ops-empty.html").write_text(agent_ops_empty, encoding="utf-8")
     (legacy_dir / "agent-ops-unavailable.html").write_text(agent_ops_unavailable_legacy, encoding="utf-8")
     (output_dir / "agent-ops-unavailable.html").write_text(agent_ops_unavailable, encoding="utf-8")
+    (legacy_dir / "developer-flow.html").write_text(developer_flow_legacy, encoding="utf-8")
+    (output_dir / "developer-flow.html").write_text(developer_flow, encoding="utf-8")
     (output_dir / "constellation.html").write_text(constellation, encoding="utf-8")
     return 0
 

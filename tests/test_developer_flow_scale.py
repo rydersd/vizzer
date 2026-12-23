@@ -44,14 +44,14 @@ def test_10k_projection_is_linear_enough_and_materialization_is_bounded():
             "direction": "RIGHT",
         },
     })
-    started = time.monotonic()
+    started = time.process_time()  # work done, not time spent waiting for a busy machine
     data = from_work_graph(large_graph(), cfg)
-    elapsed = time.monotonic() - started
+    elapsed = time.process_time() - started
 
     assert data["limits"]["sourceObjectCount"] == 10_000
     assert data["limits"]["sourceRelationCount"] > 19_000
     assert data["limits"]["materializationCap"] == 600
-    assert elapsed < 10.0, f"10k projection took {elapsed:.2f}s"
+    assert elapsed < 10.0, f"10k projection took {elapsed:.2f}s of CPU"
     source = (ROOT / "tools" / "developer-flow" / "src" / "main.jsx").read_text()
     assert "const objectById=new Map" in source
     assert "onlyRenderVisibleElements" in source

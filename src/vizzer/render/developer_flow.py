@@ -5,6 +5,8 @@ import html
 import json
 from importlib.resources import files
 from pathlib import Path
+import re
+from typing import Optional
 
 from ..config import Config
 from ..developer_graph import from_work_graph, index_from_work_graph
@@ -35,10 +37,12 @@ def _json_for_script(value: object) -> str:
     )
 
 
-def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
-    """Return nothing when disabled without touching optional asset resources."""
+def _page_data(
+    graph: Graph, cfg: Config, root: Path,
+) -> Optional[dict[str, object]]:
+    """Build the shared legacy/React payload without reading optional assets."""
     if not bool(cfg.get("developer_flow.enabled", False)):
-        return {}
+        return None
     restart_stable_origin = bool(cfg.get("server.port", 0))
     configured_cap = cfg.get("developer_flow.materialization_cap", 1_200)
     cap = (
@@ -91,6 +95,14 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
                 "restartStableOrigin": restart_stable_origin,
             },
         }
+    return data
+
+
+def render_legacy(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
+    """Render the React 18 page retained as the screenshot-parity oracle."""
+    data = _page_data(graph, cfg, root)
+    if data is None:
+        return {}
     shell = _asset("shell.html")
     page = (
         shell.replace("__TITLE__", html.escape(str(data["title"])))
@@ -107,4 +119,45 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     ]
     if unresolved:
         raise RuntimeError(f"developer flow shell has unresolved slots: {unresolved}")
+    return {"developer-flow.html": page}
+
+
+def _style_safe(value: str) -> str:
+    return re.sub(r"</style", r"<\/style", value, flags=re.IGNORECASE)
+
+
+def _script_safe(value: str) -> str:
+    value = re.sub(r"</script", r"<\/script", value, flags=re.IGNORECASE)
+    return value.replace("<!--", "\\u003c!--")
+
+
+def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
+    """Render the React-platform page with an inline payload and bundles."""
+    data = _page_data(graph, cfg, root)
+    if data is None:
+        return {}
+
+    frontend = files(__package__) / "web"
+    stylesheet = _style_safe(
+        (frontend / "developer-flow.css").read_text(encoding="utf-8")
+    )
+    shared_tokens = _style_safe(_shared_tokens())
+    script = _script_safe(
+        (frontend / "developer-flow.js").read_text(encoding="utf-8")
+    )
+    serialized = _json_for_script(data)
+    page = "".join([
+        "<!doctype html>",
+        '<html lang="en" data-vizzer-view="developer-flow"><head>',
+        '<meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width,initial-scale=1">',
+        '<meta name="color-scheme" content="light dark">',
+        f"<title>{html.escape(str(data['title']))} · Developer flow</title>",
+        f"<style>{shared_tokens}\n{stylesheet}</style>",
+        "</head><body>",
+        '<div id="vizzer-root"><p class="boot">Preparing developer graph…</p></div>',
+        f'<script id="vizzer-props" type="application/json">{serialized}</script>',
+        f"<script>{script}</script>",
+        "</body></html>\n",
+    ])
     return {"developer-flow.html": page}
