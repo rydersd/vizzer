@@ -190,6 +190,26 @@ worktrees are admitted only when their resolved Git common directory matches the
 served checkout. Removed worktrees require an explicit
 `session_history.checkout_roots` entry; directory-name prefixes are never trusted.
 
+On Windows the engine runs under WSL, while Claude and Codex usually run on
+Windows and keep their transcripts in the Windows home. Under WSL, Vizzer
+therefore also reads every Windows profile on drive C that holds `.claude` or
+`.codex` transcripts and that it has permission to read. It matches recorded
+drive paths such as `G:\work\project` to the mounted checkout. To read only the
+homes you name, list them:
+
+```toml
+[session_history]
+enabled = true
+homes = ["C:/Users/alex"]
+```
+
+Native Linux and macOS reject a drive path here as not absolute, so do not commit
+one to a `vizzer.toml` that people on those systems share.
+
+A worktree created by Git for Windows counts only when the served repository's
+own worktree record points back at it. Linux and macOS read this user's home, as
+before.
+
 Developer Flow view state is encoded in bounded query parameters, so an ordinary browser bookmark
 and **Share link** restore the semantic scope, filters, selected object, relationship filter, and
 layout direction. While served, named views—including view notes, anchored note cards, and
@@ -310,7 +330,8 @@ The one file you edit. Keys and defaults:
 | `workstreams.runtime_path` | `".vizzer/runtime/sessions.json"` | Machine-local live session leases; generated views never expose absolute worktree paths. |
 | `workstreams.lease_minutes` | `30` | Time without heartbeat before a session becomes stale and stops claiming work. |
 | `session_history.enabled` | `false` | Opt in to a machine-local rolling 14-day Claude/Codex public-activity index, snail trails, and filtered work logs. |
-| `session_history.checkout_roots` | `[]` | Explicit absolute checkout paths whose historical transcripts may be retained after the checkout is removed. Live linked worktrees are discovered by Git identity instead. |
+| `session_history.checkout_roots` | `[]` | Explicit absolute checkout paths whose historical transcripts may be retained after the checkout is removed. Live linked worktrees are discovered by Git identity instead. Under WSL, Windows drive paths are accepted. |
+| `session_history.homes` | `[]` | Absolute paths of the homes whose `.claude` and `.codex` transcripts are read, replacing discovery. Empty means this user's home and, under WSL, every readable Windows profile on drive C that holds transcripts. |
 | `reviews.enabled` | `false` | Enable DoD-derived review plans, agent evidence runs, and served owner validation. |
 | `runners.enabled` | `false` | Show the repository's GitHub Actions self-hosted runners in the served constellation header, with hover status (lane from labels, busy job + PR + elapsed, offline alarm). Read-only via the ambient `gh` login; one runners call per 60 s; never enters rendered files. |
 | `reviews.plans_dir` | `"vizzer/reviews/plans"` | Directly contains bounded schema-1 authored plan JSON files. |
@@ -853,7 +874,8 @@ after completion, issue discovery, status changes, or dependency changes.
 Vizzer never executes project code. It reads files and git history, and writes
 only inside `vizzer/` plus the managed doc block and one `.gitignore` line. The
 optional session-history service additionally reads local Claude/Codex transcript
-files, but retains only public messages and tool names in a machine-local SQLite
+files (under WSL, also those in the Windows profiles it can read; `session_history.homes`
+limits this), but retains only public messages and tool names in a machine-local SQLite
 index and cache-owned work-history archive; reasoning, command arguments, and tool output
 are excluded.
 

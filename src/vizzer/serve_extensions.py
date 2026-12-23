@@ -297,7 +297,8 @@ class SessionHistoryHttpExtension:
             ctx.send_json(404, {"error": "session history is disabled"})
             return True
         history = session_history(
-            ctx.root, ctx.cfg.get('session_history.checkout_roots', [])
+            ctx.root, ctx.cfg.get('session_history.checkout_roots', []),
+            ctx.cfg.get('session_history.homes', []),
         )
         history.start()
         if parsed.path == "/api/work-history/event":

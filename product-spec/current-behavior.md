@@ -14,6 +14,16 @@ an explicit configured path. The SQLite index and generated public archives live
 in Vizzer's cache outside the repository, and no hidden reasoning, command
 arguments, command output, or ambient app context is imported.
 
+Under WSL, discovery also covers the Windows profiles on drive C that hold
+transcripts, or only the homes listed in `session_history.homes`. Recorded drive
+paths are translated through the WSL mount table before they are compared, and a
+worktree made by Git for Windows is admitted only when the served repository's
+own record points back at it. The Codex title database is read as an immutable
+file there, so a title can be slightly old. Elsewhere, discovery reads this
+user's home and compares paths unchanged. [Paths](../src/vizzer/wsl.py),
+[tests](../tests/test_session_history_wsl.py),
+[Story](stories/session-history-under-wsl.md).
+
 ## Purpose and users
 
 Vizzer gives project owners and collaborating coding agents one navigable view
