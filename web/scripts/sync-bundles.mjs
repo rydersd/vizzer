@@ -74,6 +74,8 @@ if (process.env.VIZZER_SKIP_COMMITTED_SYNC !== "1") {
     "agent-ops.css",
     "copy.js",
     "copy.css",
+    "developer-flow.js",
+    "developer-flow.css",
     "release-guide.js",
     "release-guide.css",
     "radar.js",

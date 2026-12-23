@@ -1,6 +1,6 @@
 # One Vizzer hub that opens every project
 
-> Status: idea
+> Status: building
 > Deps: [stable-local-startup](stable-local-startup.md), [history-cache-per-project](history-cache-per-project.md)
 > Release: R1
 > Tags: hub, distribution, served, self-hosting
@@ -11,7 +11,8 @@ Ryder, 2026-12-23: "rather than having vizzer integrate into apps per project,
 can the apps just register into a vizzer service and send their data in. vizzer
 can launch the views for each project?" Then: "i'm assuming it won't be a big deal
 to switch to a hub model." Asked whether that means registering a folder or
-posting data: "register a folder seems right, and the data is ingested by a watcher?"
+posting data: "register a folder seems right, and the data is ingested by a watcher?" Then, on this Story: "lets do the larger work of making vizzer the
+hub, use an agent team".
 
 ## Intent
 
@@ -94,19 +95,19 @@ This Story therefore covers the hub. Sharing one engine is a proposed later Stor
 
 ## Named tests
 
-- (planned) `tests/test_hub.py::test_register_and_remove_leave_the_project_unchanged`
-- (planned) `tests/test_hub.py::test_a_worktree_is_refused_unless_named`
-- (planned) `tests/test_hub.py::test_a_running_server_is_reused_and_a_stopped_one_is_started`
-- (planned) `tests/test_hub.py::test_two_projects_with_the_same_port_both_open`
-- (planned) `tests/test_hub.py::test_a_server_for_another_folder_is_never_opened`
-- (planned) `tests/test_hub.py::test_an_answer_is_written_only_to_its_own_project`
-- (planned) `tests/test_hub.py::test_added_changed_renamed_and_deleted_sources_each_refresh_once`
-- (planned) `tests/test_hub.py::test_a_refresh_never_triggers_itself`
-- (planned) `tests/test_hub.py::test_a_change_during_a_refresh_causes_one_more`
-- (planned) `tests/test_hub.py::test_a_failed_refresh_keeps_the_last_good_views_and_retries`
-- (planned) `tests/test_hub.py::test_a_hung_project_does_not_delay_the_list`
-- (planned) `tests/test_hub.py::test_the_hub_stops_only_servers_it_started`
-- (planned) `tests/test_hub.py::test_hub_refuses_other_hosts_and_web_registration`
+- `tests/test_hub.py::test_register_and_remove_leave_the_project_unchanged`
+- `tests/test_hub.py::test_a_worktree_is_refused_unless_named`
+- `tests/test_hub.py::test_a_running_server_is_reused_and_a_stopped_one_is_started`
+- `tests/test_hub.py::test_two_projects_with_the_same_port_both_open`
+- `tests/test_hub.py::test_a_server_for_another_folder_is_never_opened`
+- `tests/test_hub.py::test_an_answer_is_written_only_to_its_own_project`
+- `tests/test_hub.py::test_added_changed_renamed_and_deleted_sources_each_refresh_once`
+- `tests/test_hub.py::test_a_refresh_never_triggers_itself`
+- `tests/test_hub.py::test_a_change_during_a_refresh_causes_one_more`
+- `tests/test_hub.py::test_a_failed_refresh_keeps_the_last_good_views_and_retries`
+- `tests/test_hub.py::test_a_hung_project_does_not_delay_the_list`
+- `tests/test_hub.py::test_the_hub_stops_only_servers_it_started`
+- `tests/test_hub.py::test_hub_refuses_other_hosts_and_web_registration`
 
 ## Test plan (RC, not automated)
 

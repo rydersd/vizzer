@@ -2949,9 +2949,54 @@ def _help_stale(root: Path) -> int:
     return 0
 
 
+def _hub(args: argparse.Namespace) -> int:
+    from . import hub_registry
+
+    try:
+        if args.hub_action == "add":
+            project = hub_registry.add(
+                args.folder, name=args.name, allow_worktree=args.worktree)
+            print(project.name)
+        elif args.hub_action == "remove":
+            print(hub_registry.remove(args.name).name)
+        elif args.hub_action == "list":
+            for project in hub_registry.load():
+                print(f"{project.name}\t{project.root}\t{'on' if project.watch else 'off'}")
+        elif args.hub_action == "watch":
+            print(hub_registry.set_watch(args.name, args.state == "on").name)
+        else:
+            from .hub import serve
+            return serve(args.port, args.open_browser)
+    except hub_registry.HubError as exc:
+        print(exc)
+        return 2
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="vizzer")
     subparsers = parser.add_subparsers(dest="command")
+
+    hub_parser = subparsers.add_parser("hub", help="register and serve local Vizzer projects")
+    hub_commands = hub_parser.add_subparsers(dest="hub_action", required=True)
+    hub_add = hub_commands.add_parser("add")
+    hub_add.add_argument("folder")
+    hub_add.add_argument("--name")
+    hub_add.add_argument("--worktree", action="store_true")
+    hub_add.set_defaults(handler=_hub)
+    hub_remove = hub_commands.add_parser("remove")
+    hub_remove.add_argument("name")
+    hub_remove.set_defaults(handler=_hub)
+    hub_list = hub_commands.add_parser("list")
+    hub_list.set_defaults(handler=_hub)
+    hub_watch = hub_commands.add_parser("watch")
+    hub_watch.add_argument("name")
+    hub_watch.add_argument("state", choices=("on", "off"))
+    hub_watch.set_defaults(handler=_hub)
+    hub_serve = hub_commands.add_parser("serve")
+    hub_serve.add_argument("--port", type=int, default=8470)
+    hub_serve.add_argument("--open", dest="open_browser", action="store_true")
+    hub_serve.set_defaults(handler=_hub)
 
     radar = subparsers.add_parser("radar", help="compare registered local Vizzer engines without modifying them")
     radar_commands = radar.add_subparsers(dest="radar_action", required=True)
