@@ -53,6 +53,13 @@ function showOwnerQuestion(target){
   [...dbody.querySelectorAll('form[data-question-id]')].find(form=>form.dataset.questionId===target.id)
     ?.scrollIntoView?.({block:'start'});
 }
+// The page around the map follows the same state (views.css): .question-focus
+// while questions are forward, .question-answering while one is in the panel.
+function syncQuestionFocus(){
+  const classes=document.documentElement.classList;
+  classes.toggle('question-focus',questionFocusActive());
+  classes.toggle('question-answering',questionPanelActive());
+}
 // The panel stops showing a Story (closed, or taken over by planning or a
 // hierarchy node): forget the counted question and clear the announcement.
 function leaveOwnerQuestions(){
@@ -63,6 +70,7 @@ function leaveOwnerQuestions(){
 // is, so openNode (every step renders through it, once the panel is exposed)
 // and card focus write the position there; closing the panel clears it.
 function announceOwnerQuestion(){
+  syncQuestionFocus();
   const status=document.getElementById('questionnavstatus'), state=questionNavigatorState();
   if(status)status.textContent=state?`Owner question ${state.position+1} of ${state.total}`:'';
 }

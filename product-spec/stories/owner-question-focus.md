@@ -1,0 +1,44 @@
+# Bring open owner questions forward and fade everything else
+
+> Status: building
+> Deps: []
+> Release: R1
+> Tags: constellation, owner-decisions, readability
+
+## Intent
+
+Owner directive, 2026-12-23 (from a downstream project): while answering questions, the
+question should be prominent and readable. Everything else is knocked back but
+not removed, so relationships and current work can still be followed.
+
+## Acceptance criteria
+
+- Question focus is on while the question filter is on, or while the story shown
+  in the panel has an open owner question. It is off otherwise, and the map then
+  draws as it did before.
+- The question filter still narrows counts and search results to stories with questions.
+  The map keeps the other stories, faded. Lifecycle, release, role and area
+  filters still remove stories from the map.
+- Question stories paint last, over the faded map, with a halo and the owner
+  ring, and take the pointer there. Faded stories do not glare over them or flare
+  on the panels.
+- The map stays faded when no question story is on screen. Searching for something
+  else does not fade the question being answered.
+- Links to a question story are drawn while questions are forward.
+- In the story panel, open question cards come before the rest of the story, for
+  reading and for Tab. Option, tradeoff and recommendation text is at least 14px, and
+  stays readable while the card cannot be answered.
+- Pointing at or tabbing into a faded part of the page restores it. With reduced
+  motion the change is immediate.
+
+## Decisions taken (reversible)
+
+- Cluster depth blur is off during question focus, so the two effects do not
+  stack.
+- Agent trails between faded stories stay visible during question focus only;
+  at other times a trail still follows the capability focus and filters.
+
+## Evidence
+
+Tests: `tests/test_question_focus.py` (the page styles and painted pixels need Chrome
+and are skipped without it), `tests/test_trail_visibility.py`.

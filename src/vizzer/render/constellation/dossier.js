@@ -323,6 +323,8 @@ function openNode(i,{inPlace=false}={}){
     const edit=document.createElement('button');edit.type='button';edit.className='story';edit.dataset.editStory=n.id;edit.textContent='Edit story';edit.onclick=()=>openStoryEditor(n);
     dbody.prepend(edit);
   }
+  // Open questions come first in the panel, for reading and for Tab.
+  if(unresolvedOwnerQuestions.length)dbody.prepend(...dbody.querySelectorAll(':scope > .questionblocker,:scope > form.questioncard'));
 
   dbody.querySelectorAll('[data-create-test]').forEach(button=>
     button.addEventListener('click',()=>queueTestDesignRequest(Number(button.dataset.createTest),button)));
