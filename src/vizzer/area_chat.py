@@ -5,19 +5,13 @@ import json
 import os
 import re
 import tempfile
-import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-try:
-    import fcntl
-except ImportError:  # pragma: no cover - Windows fallback
-    fcntl = None
+from .file_lock import exclusive_file_lock
 
 BASE = Path('product-spec/planning/areas')
 KEY = re.compile(r'[a-z0-9][a-z0-9-]{0,79}\Z')
-# Always held, so threads exclude each other even where fcntl is missing.
-_PROCESS_LOCK = threading.RLock()
 
 
 def safe(root: Path, relative: Path) -> Path:
@@ -37,7 +31,7 @@ def safe(root: Path, relative: Path) -> Path:
 
 def catalog(root: Path) -> list[dict]:
     path = safe(root, BASE / 'index.json')
-    rows = json.loads(path.read_text()) if path.exists() else []
+    rows = json.loads(path.read_text(encoding='utf-8')) if path.exists() else []
     try:
         # Keep the planning-chat module independent from configuration at import
         # time: Config imports are used by other planning surfaces.
@@ -67,7 +61,7 @@ def read_area(root: Path, area: str) -> dict:
     meta = next(row for row in catalog(root) if row['id'] == area)
     def read(name):
         path = safe(root, BASE / area / name)
-        return path.read_text() if path.exists() else ''
+        return path.read_text(encoding='utf-8') if path.exists() else ''
     messages = json.loads(read('messages.json') or '[]')
     answered = {(m.get('replyTo'), m.get('replyToHash')) for m in messages if m['author'] != 'Owner'}
     return {**meta, 'purpose': read('purpose.md'), 'plans': read('plans.md'),
@@ -86,9 +80,7 @@ def append_message(root: Path, area: str, message_id: str, text: str,
         raise ValueError('unknown author')
     directory.mkdir(parents=True, exist_ok=True)
     lock = safe(root, BASE / area / '.messages.lock')
-    with _PROCESS_LOCK, lock.open('a') as handle:
-        if fcntl is not None:
-            fcntl.flock(handle, fcntl.LOCK_EX)
+    with exclusive_file_lock(lock):
         state = read_area(root, area)
         messages = state['messages']
         digest = hashlib.sha256(text.encode()).hexdigest()
@@ -120,7 +112,7 @@ def append_message(root: Path, area: str, message_id: str, text: str,
         target = safe(root, BASE / area / 'messages.json')
         fd, temporary = tempfile.mkstemp(dir=directory, prefix='.messages-')
         try:
-            with os.fdopen(fd, 'w') as output:
+            with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as output:
                 json.dump(messages, output, ensure_ascii=False, indent=2)
                 output.write('\n'); output.flush(); os.fsync(output.fileno())
             os.replace(temporary, target)

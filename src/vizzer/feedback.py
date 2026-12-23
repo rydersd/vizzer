@@ -13,23 +13,16 @@ import secrets
 import shlex
 import subprocess
 import tempfile
-import threading
 import time
 import urllib.parse
 import urllib.request
 
-try:
-    import fcntl
-except ImportError:  # pragma: no cover - Windows fallback
-    fcntl = None
-
+from .file_lock import exclusive_file_lock
 from .vision import load_vision
 
 
 SCHEMA = 1
 DRIVER = "vizzer-feedback"
-# Always held, so threads exclude each other even where fcntl is missing.
-_PROCESS_LOCK = threading.RLock()
 _ASC_ENDPOINTS = {
     "testflight": (("betaFeedbackScreenshotSubmissions", "betaFeedbackCrashSubmissions"),
                      "app-store-testflight"),
@@ -112,20 +105,12 @@ def _check_cache_untracked(cfg, root: Path) -> Path:
 
 @contextmanager
 def _ledger_lock(cfg, root: Path):
-    """Serialise ledger read-modify-write across threads and, on Unix, processes."""
+    """Serialise ledger read-modify-write across threads and processes."""
     directory = _check_cache_untracked(cfg, root)
     directory.mkdir(parents=True, exist_ok=True)
-    with _PROCESS_LOCK:
-        # Inside the lock: Windows refuses concurrent replacements of one file.
-        _ensure_cache_ignored(directory)
-        with (directory / ".ledger.lock").open("a") as handle:
-            if fcntl is not None:
-                fcntl.flock(handle, fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                if fcntl is not None:
-                    fcntl.flock(handle, fcntl.LOCK_UN)
+    _ensure_cache_ignored(directory)  # before the lock file appears in it
+    with exclusive_file_lock(directory / ".ledger.lock"):
+        yield
 
 
 def _unique_keys(pairs: list[tuple[str, object]]) -> dict:
@@ -345,11 +330,21 @@ def _write_ledger(cfg, root: Path, ledger: dict) -> None:
 
 
 def _ensure_cache_ignored(directory: Path) -> None:
+    """Ignore the whole cache. Callers may not hold the ledger lock."""
     ignored = directory / ".gitignore"
-    current = ignored.read_text(encoding="utf-8") if ignored.exists() else ""
-    if "*" not in current.splitlines():
-        separator = "" if not current or current.endswith("\n") else "\n"
-        _atomic_write(ignored, f"{current}{separator}*\n".encode("utf-8"))
+    for attempt in range(200):
+        try:
+            current = ignored.read_text(encoding="utf-8") if ignored.exists() else ""
+            if "*" not in current.splitlines():
+                separator = "" if not current or current.endswith("\n") else "\n"
+                _atomic_write(ignored, f"{current}{separator}*\n".encode("utf-8"))
+            return
+        except PermissionError:
+            # Windows refuses to replace or open a file another writer is
+            # replacing. That writer adds the same rule, so look again.
+            if os.name != "nt" or attempt == 199:
+                raise
+            time.sleep(0.01)
 
 
 def _write_cache(cfg, root: Path, source: str, source_id: str, payload: dict) -> None:

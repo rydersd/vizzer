@@ -31,6 +31,8 @@ DEFAULT_ROLLING_DAYS = 7
 
 def _zone(cfg: Config) -> tzinfo:
     name = cfg.get("velocity.timezone", "UTC")
+    if name == "UTC":  # stock Windows Python has no zone database
+        return timezone.utc
     try:
         from zoneinfo import ZoneInfo
         return ZoneInfo(str(name))
