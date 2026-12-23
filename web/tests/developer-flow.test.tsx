@@ -1,5 +1,6 @@
 /** Developer Flow migration behaviour acceptance. */
 import { renderToStaticMarkup } from "react-dom/server";
+import ELK from "elkjs/lib/elk.bundled.js";
 import { expect, test } from "vitest";
 
 import {
@@ -16,7 +17,7 @@ import {
   createProjectionCache,
   projectVisible,
 } from "../src/views/developer-flow/graph_projection.mjs";
-import { createLayoutCache } from "../src/views/developer-flow/layout_cache.mjs";
+import { createLayoutCache, createLayoutEpoch } from "../src/views/developer-flow/layout_cache.mjs";
 import {
   developerQueryUrl,
   shareGuardStatus,
@@ -201,7 +202,22 @@ test("filter_query_runs_projection_once_when_the_deferred_value_settles", () => 
   expect(projectionCount).toBe(2);
 });
 
-test("same projected filter set reuses positions while a changed set relays out", () => {
+test("a_stale_layout_never_replaces_a_newer_one", () => {
+  const epoch = createLayoutEpoch();
+  const older = epoch.next();
+  const newer = epoch.next();
+  const committed: string[] = [];
+  const commit = (request: number, result: string) => {
+    if (epoch.isCurrent(request)) committed.push(result);
+  };
+
+  commit(newer, "query");
+  commit(older, "all objects");
+
+  expect(committed).toEqual(["query"]);
+});
+
+test("clearing_the_filter_restores_the_original_layout", () => {
   const graphFor = (ids: string[]) => ({
     id: "developer-root",
     children: ids.map((id) => ({ id, width: 320, height: 138 })),
@@ -209,33 +225,66 @@ test("same projected filter set reuses positions while a changed set relays out"
     layoutOptions: { "elk.algorithm": "layered", "elk.direction": "RIGHT" },
   });
   const cache = createLayoutCache(2);
-  let layoutCount = 0;
+  let layoutRuns = 0;
   const layoutFor = (graph: ReturnType<typeof graphFor>) => {
     const cached = cache.get(graph);
     if (cached) return cached;
+    layoutRuns += 1;
     const layout = { positions: graph.children.map((node, index) => ({
-      id: node.id, x: ++layoutCount * 100 + index, y: index,
+      id: node.id, x: layoutRuns * 100 + index, y: index,
     })) };
     return cache.set(graph, layout);
   };
 
-  // Different filter text can produce the same visible topology. Reusing this
-  // result preserves positions because the ELK request is identical.
-  const query = layoutFor(graphFor(["service:query"]));
-  const service = layoutFor(graphFor(["service:query"]));
-  const exportResult = layoutFor(graphFor(["service:export"]));
+  const original = layoutFor(graphFor(["service:query", "service:export"]));
+  const filtered = layoutFor(graphFor(["service:query"]));
+  const restored = layoutFor(graphFor(["service:query", "service:export"]));
 
-  expect(service).toBe(query);
-  expect(service.positions).toEqual(query.positions);
-  expect(exportResult).not.toBe(query);
+  expect(filtered).not.toBe(original);
+  expect(restored).toBe(original);
+  expect(restored.positions).toEqual(original.positions);
+  expect(layoutRuns).toBe(2);
+});
 
-  // A recent hit survives the bounded cache; the least-recent layout does not.
-  expect(layoutFor(graphFor(["service:query"]))).toBe(query);
-  const blocked = layoutFor(graphFor(["task:blocked"]));
-  expect(blocked).not.toBe(query);
-  expect(cache.get(graphFor(["service:export"]))).toBeNull();
-  expect(cache.get(graphFor(["service:query"]))).toBe(query);
-  expect(layoutCount).toBe(3);
+test("the layout cache keeps recent results and drops the oldest", () => {
+  const cache = createLayoutCache(2);
+  const graph = (id: string) => ({ id: "developer-root", children: [{ id, width: 1, height: 1 }], edges: [] });
+  cache.set(graph("one"), { name: "one" });
+  cache.set(graph("two"), { name: "two" });
+  cache.get(graph("one"));
+  cache.set(graph("three"), { name: "three" });
+  expect(cache.get(graph("two"))).toBeNull();
+  expect(cache.get(graph("one"))).toEqual({ name: "one" });
+});
+
+test("filtered_groups_never_overlap", async () => {
+  const data = {
+    groups: [
+      { id: "group:search", title: "Search", kind: "capability", parentId: null, provenance },
+      { id: "group:export", title: "Export", kind: "capability", parentId: null, provenance },
+    ],
+    objects: [
+      { id: "service:query", kind: "service", title: "Query service", summary: "Searches", status: "ready", statusRole: "ready", groupId: "group:search", provenance, detail },
+      { id: "service:export", kind: "service", title: "Export service", summary: "Exports", status: "shipped", statusRole: "shipped", groupId: "group:export", provenance, detail },
+    ],
+    relations: [{ id: "export-needs-query", source: "service:export", target: "service:query", kind: "depends-on" }],
+    summaries: [],
+    limits: { materializationCap: 100, boundaryMaterializationCap: 100, sourceObjectCount: 2 },
+  };
+  const filtered = projectVisible(data, {
+    query: "service", kind: "", status: "", group: "", relationKinds: [], focusGroupId: null, focusObjectId: null,
+  }, new Set(), null);
+  const layout = await new ELK().layout(buildElkGraph(filtered, new Set(), new Set(), "RIGHT"));
+  const groups = (layout.children || []).filter((entry) => entry.vizzerType === "group");
+
+  for (let index = 0; index < groups.length; index += 1) {
+    for (let other = index + 1; other < groups.length; other += 1) {
+      const left = groups[index], right = groups[other];
+      const overlaps = left.x < right.x + right.width && right.x < left.x + left.width
+        && left.y < right.y + right.height && right.y < left.y + left.height;
+      expect(overlaps).toBe(false);
+    }
+  }
 });
 
 test("saved_views_live_requests_and_share_guards_preserve_legacy_contract", () => {

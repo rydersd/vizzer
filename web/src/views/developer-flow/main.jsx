@@ -13,7 +13,7 @@ import {
 import {placeOverlay} from './overlay_geometry.mjs';
 import {annotationHistory,annotationHistoryReducer} from './annotation_history.mjs';
 import {buildElkGraph,createProjectionCache,groupMaps} from './graph_projection.mjs';
-import {createLayoutCache} from './layout_cache.mjs';
+import {createLayoutCache,createLayoutEpoch} from './layout_cache.mjs';
 import {
   groupSymbolName,objectSymbolName,sfSymbolPresentation,
 } from './vizzer_sf_symbols.mjs';
@@ -276,13 +276,17 @@ export function DeveloperFlow({initialData=globalThis.__VIZZER_DEVELOPER_GRAPH__
   const annotationCaptureRef=useRef(null);
   const elkRef=useRef(null);
   const layoutCacheRef=useRef(createLayoutCache());
-  const deferredQuery=useDeferredValue(filters.query);
+  const layoutInputs=useMemo(()=>({query:filters.query,collapsed}),[filters.query,collapsed]);
+  const deferredLayoutInputs=useDeferredValue(layoutInputs);
+  const deferredQuery=deferredLayoutInputs.query;
+  const deferredCollapsed=deferredLayoutInputs.collapsed;
+  const layoutEpochRef=useRef(createLayoutEpoch());
   const projectVisibleCached=useMemo(()=>createProjectionCache(),[]);
   const projected=projectVisibleCached(
-    data,filters,deferredQuery,focusGroupId,focusObjectId,collapsed,selectedId,
+    data,filters,deferredQuery,focusGroupId,focusObjectId,deferredCollapsed,selectedId,
   );
-  const elkGraph=useMemo(()=>buildElkGraph(projected,collapsed,expanded,direction),[
-    projected,collapsed,expanded,direction,
+  const elkGraph=useMemo(()=>buildElkGraph(projected,deferredCollapsed,expanded,direction),[
+    projected,deferredCollapsed,expanded,direction,
   ]);
   const requestFit=()=>{setLayout(value=>({...value,busy:true,error:''}));setFitRequested(true);};
   const fetchSlice=useCallback(async(scope,nextFilters)=>{
@@ -358,21 +362,22 @@ export function DeveloperFlow({initialData=globalThis.__VIZZER_DEVELOPER_GRAPH__
     setNodePreview({object,...placeOverlay(anchor,{width:280,height:160},boundary,obstacles)});
   },[objectById]);
   useEffect(()=>{
-    let live=true;
+    const request=layoutEpochRef.current.next();
     const commit=result=>{
-      if(!live)return;
-      const flat=flattenLayout(result,projected,collapsed,expanded,selectedId,toggleGroup,toggleExpanded,selectObject,previewObject,direction);
+      if(!layoutEpochRef.current.isCurrent(request))return;
+      const flat=flattenLayout(result,projected,deferredCollapsed,expanded,selectedId,toggleGroup,toggleExpanded,selectObject,previewObject,direction);
       setLayout({...flat,busy:false,error:'',stats:projected.stats});
     };
     const cached=layoutCacheRef.current.get(elkGraph);
-    if(cached){commit(cached);return()=>{live=false;};}
+    if(cached){commit(cached);return()=>layoutEpochRef.current.invalidate(request);}
     setLayout(current=>({...current,busy:true,error:'',stats:projected.stats}));
     const elk=elkRef.current||(elkRef.current=createElk());
     elk.layout(elkGraph).then(result=>{
       layoutCacheRef.current.set(elkGraph,result);commit(result);
-    }).catch(error=>live&&setLayout(current=>({...current,busy:false,error:String(error)})));
-    return()=>{live=false;};
-  },[elkGraph,projected,collapsed,expanded,selectedId,direction,toggleGroup,toggleExpanded,selectObject,previewObject]);
+    }).catch(error=>layoutEpochRef.current.isCurrent(request)
+      &&setLayout(current=>({...current,busy:false,error:String(error)})));
+    return()=>layoutEpochRef.current.invalidate(request);
+  },[elkGraph,projected,deferredCollapsed,expanded,selectedId,direction,toggleGroup,toggleExpanded,selectObject,previewObject]);
   useEffect(()=>{
     if(!fitRequested||layout.busy||layout.error||!layout.nodes.length)return;
     let depth=0,cursor=focusGroupId;while(cursor){depth++;cursor=groupById.get(cursor)?.parentId||null;}

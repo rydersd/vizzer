@@ -24,3 +24,12 @@ export function createLayoutCache(limit=6){
   };
   return {get,set};
 }
+
+export function createLayoutEpoch(){
+  let latest=0;
+  return {
+    next:()=>++latest,
+    isCurrent:request=>request===latest,
+    invalidate:request=>{if(request===latest)latest++;},
+  };
+}
