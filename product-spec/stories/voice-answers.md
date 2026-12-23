@@ -43,7 +43,8 @@ records an answer.
   an answer. It limits recording size and time, and runs one transcription at a time.
 - The program and model are named in this computer's settings, not in a project's
   tracked files, so opening a repository cannot choose a program to run. Vizzer
-  never downloads a model.
+  never downloads a model, and refuses one that does not match its configured
+  checksum.
 - With no program or model configured, no microphone is shown and the route
   returns 404. Denied microphone access, silence, a failed program and a timeout
   each give a specific message, and typing keeps working.
@@ -52,8 +53,16 @@ records an answer.
 
 - The page records 16 kHz mono WAV, so no audio converter is needed. Two minutes
   is about 3.8 MB; two minutes is the proposed limit.
-- `whisper-cli` (whisper.cpp 1.9.1) is installed on Ryder's Mac. The Homebrew
-  package holds only its test model, and no other model was found in his home folder.
+- Ryder, 2026-12-23: use a version of Whisper that is "NOT brand new, and has been
+  validated". Pinned: whisper.cpp 1.9.1 (released 2026-06-19) and the `small.en`
+  model (published 2023-03-22, Hugging Face revision `80da2d8b`, SHA-256
+  `c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d`).
+- Both are on Ryder's Mac. The model's checksums match Hugging Face and the
+  whisper.cpp repository. One run on an 11-second sample took 3.7 s and gave the
+  right words.
+- whisper.cpp has open reports of memory errors when loading a crafted model file,
+  so the server checks the model against its configured SHA-256 before using it.
+  The `whisper-server` program is not used.
 - The full-size editor is a Markdown surface over a textarea. Insertion must go
   through that surface, or it and the saved draft can disagree.
 
@@ -73,6 +82,7 @@ records an answer.
 - (planned) `tests/test_voice_answers.py::test_audio_is_removed_after_success_failure_cancel_and_timeout`
 - (planned) `tests/test_voice_answers.py::test_route_refuses_cross_origin_missing_csrf_and_oversized_audio`
 - (planned) `tests/test_voice_answers.py::test_a_project_file_cannot_choose_the_program`
+- (planned) `tests/test_voice_answers.py::test_a_model_with_the_wrong_checksum_is_refused`
 - (planned) `tests/test_voice_answers.py::test_unconfigured_has_no_button_and_no_route`
 - (planned) `tests/test_voice_answers.py::test_each_failure_names_its_cause_and_keeps_the_text`
 
