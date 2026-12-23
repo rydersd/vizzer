@@ -144,6 +144,7 @@ def test_double_click_keeps_first_pick_and_blurs_only_other_groups(tmp_path):
 const result=ev(`(()=>{
   const at=id=>nodeById.get('story:'+id);
   const target=at('shape-a'),peer=at('shape-b'),remote=at('asset-a');
+  DATA.nodes.forEach(n=>{n.oq=[];}); // an open question turns depth blur off
   const before=zoom;
   const event={button:0,pointerId:12,clientX:500,clientY:370};
   // Simulate a camera move underneath the second press.

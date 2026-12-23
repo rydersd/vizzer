@@ -1,0 +1,159 @@
+"""Owner questions come forward and the rest of the map is faded, not removed.
+
+Story: product-spec/stories/owner-question-focus.md
+"""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+from vizzer.config import Config, DEFAULTS
+from vizzer.model import (Graph, Group, Item, OwnerQuestion, OwnerQuestionOption,
+                          OwnerQuestionRecommendation)
+from vizzer.render import render_all
+from test_render_constellation import _CONSTELLATION_COUNT_DOM_SHIM
+
+SCRIPT = _CONSTELLATION_COUNT_DOM_SHIM.split('const out={initial:', 1)[0] + r'''
+const asks=ev(`DATA.nodes.findIndex(n=>n.t==='Asks')`),other=ev(`DATA.nodes.findIndex(n=>n.t==='Other')`);
+ev(`DATA.nodes[${asks}].oq=[0]`);
+ev(`globalThis.frame=()=>{let flares=[],knocks=0;
+  const keepFlares=syncPanelFlares,keepKnock=knockBack;
+  syncPanelFlares=list=>{flares=[...list]};knockBack=()=>{knocks++};
+  project();P.forEach((p,i)=>{p.x=300+90*i;p.y=300;p.on=canvasVisible(DATA.nodes[i]);p.distant=false;});
+  draw();syncPanelFlares=keepFlares;knockBack=keepKnock;
+  return{flares:flares.sort(),knocks,canvas:DATA.nodes.map(canvasVisible),listed:DATA.nodes.map(visible)};}`);
+const out={asks,other};
+ev(`sel=-1;questionOnly=false`);out.plain=ev(`frame()`);
+ev(`questionOnly=true`);out.filtered=ev(`frame()`);
+ev(`filt.ready=false`);out.lifecycle=ev(`frame()`);ev(`filt.ready=true`);
+ev(`DATA.nodes[${asks}].g='parked';filt.parked=false`);out.offscreen=ev(`frame()`);ev(`DATA.nodes[${asks}].g='ready';filt.parked=true`);
+ev(`questionOnly=false;sel=${asks}`);out.answering=ev(`frame()`);out.active=ev(`questionFocusActive()`);
+ev(`searchTerms=['zzz'];searchMatches=DATA.nodes.map(()=>false)`);out.searching=ev(`frame()`);
+ev(`searchTerms=[];searchMatches=DATA.nodes.map(()=>true)`);
+ev(`sel=${other}`);out.otherSelected=ev(`questionFocusActive()`);
+ev(`globalThis.pick=()=>{project();P.forEach(p=>{p.on=false;});
+  for(const [i,d] of [[${asks},20],[${other},-20]])Object.assign(P[i],{x:400,y:300,d,s:8,on:true,distant:false});
+  updatePointerState(400+nodePaintRadius(${asks})*.95,300);return hover;}`);
+ev(`sel=-1;questionOnly=false`);out.pickPlain=ev(`pick()`);
+ev(`questionOnly=true`);out.pickFiltered=ev(`pick()`);
+process.stdout.write(JSON.stringify(out));
+'''
+
+
+def _page(root):
+    graph = Graph(groups=[Group(id='capability:a', kind='capability', title='A')], items=[
+        Item(id='story:asks', title='Asks', status='ready', group='capability:a'),
+        Item(id='story:other', title='Other', status='ready', group='capability:a')])
+    graph.owner_questions = [OwnerQuestion(
+        id='question:q', story_id='story:asks', owner='Owner', prompt='Which?',
+        options=[OwnerQuestionOption(id='a', label='A', tradeoff='T'),
+                 OwnerQuestionOption(id='b', label='B', tradeoff='T')],
+        recommendation=OwnerQuestionRecommendation(option_id='a', rationale='R'),
+        falsifier='F', evidence=['e'])]
+    return render_all(graph, Config(data=DEFAULTS), root,
+                      only={'constellation'})['constellation.html']
+
+
+@pytest.fixture(scope='module')
+def frames(tmp_path_factory):
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('node is required')
+    html = _page(tmp_path_factory.mktemp('focus'))
+    result = subprocess.run([node, '-e', SCRIPT], input=html, capture_output=True,
+                            text=True, encoding='utf-8', timeout=30)
+    assert result.returncode == 0, result.stderr[-2000:]
+    return json.loads(result.stdout)
+
+
+def test_question_filter_keeps_other_stories_on_the_map_but_out_of_counts(frames):
+    shown = frames['filtered']
+    assert shown['canvas'] == [True, True]
+    assert shown['listed'][frames['asks']] is True
+    assert shown['listed'][frames['other']] is False
+
+
+def test_other_filters_still_remove_stories_while_questions_are_forward(frames):
+    assert frames['lifecycle']['canvas'] == [False, False]
+
+
+def test_both_canvases_are_knocked_back_only_while_questions_are_forward(frames):
+    assert frames['plain']['knocks'] == 0
+    assert frames['filtered']['knocks'] == frames['answering']['knocks'] == 2
+
+
+def test_the_map_stays_faded_when_no_question_story_is_on_screen(frames):
+    assert frames['offscreen']['canvas'][frames['asks']] is False
+    assert frames['offscreen']['knocks'] == 2
+
+
+def test_searching_does_not_fade_the_question_being_answered(frames):
+    assert frames['searching']['flares'] == [frames['asks']]
+
+
+def test_faded_stories_do_not_glare_over_the_question(frames):
+    assert frames['plain']['flares'] == [0, 1]
+    assert frames['filtered']['flares'] == frames['answering']['flares'] == [frames['asks']]
+
+
+def test_question_story_takes_the_pointer_from_a_nearer_faded_story(frames):
+    assert frames['pickPlain'] == frames['other']
+    assert frames['pickFiltered'] == frames['asks']
+
+
+def test_focus_follows_a_shown_story_only_when_it_asks_something(frames):
+    assert frames['active'] is True
+    assert frames['otherSelected'] is False
+
+
+BROWSER = r"""<style>*{transition:none!important;animation:none!important}</style><pre id="focus-result"></pre><script>
+(async()=>{const out={},asks=DATA.nodes.findIndex(n=>(n.oq||[]).length),other=DATA.nodes.findIndex(n=>n.t==='Other');
+const opacity=s=>Number(getComputedStyle(document.querySelector(s)).opacity);
+const classes=()=>['question-focus','question-answering'].filter(c=>document.documentElement.classList.contains(c));
+// Strongest painted alpha over one story, on the canvas that holds its glyph.
+const ink=i=>{project();draw();const p=P[i],k=nodeCtx.canvas.width/W,r=Math.ceil(nodeRadius(i)*1.5*k);
+  const px=nodeCtx.getImageData(Math.round(p.x*k)-r,Math.round(p.y*k)-r,2*r,2*r).data;
+  let most=0;for(let at=3;at<px.length;at+=4)most=Math.max(most,px[at]);return most;};
+out.before={other:ink(other),asks:ink(asks),classes:classes()};
+setQuestionFilter(true);out.filter={other:ink(other),asks:ink(asks),classes:classes()};
+const menu=document.querySelector('#top>:not(#meter) button, #top>:not(#meter) select'),part=menu.closest('#top>*');
+part.id=part.id||'focus-part';out.faded=opacity('#'+part.id);menu.focus();out.restored=opacity('#'+part.id);menu.blur();
+setQuestionFilter(false);openNode(asks);
+await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+out.panel={classes:classes(),rail:opacity('#rail'),
+  first:[...dbody.children].slice(0,2).map(e=>e.classList[0]),option:opacity('.questionoption'),
+  sizes:['.questionoption span','.questionoption b','.recommendation'].map(s=>parseFloat(getComputedStyle(document.querySelector(s)).fontSize))};
+const search=document.querySelector('#search input');search.focus();out.search=opacity('#search');search.blur();
+dismissDossier();out.closed=classes();
+document.getElementById('focus-result').textContent=JSON.stringify(out);})();</script>"""
+
+
+def test_page_fades_restores_and_reads_in_a_real_browser(tmp_path):
+    chrome = next((c for c in (
+        os.environ.get('CHROME'), shutil.which('google-chrome'), shutil.which('chromium'),
+        '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    ) if c and Path(c).is_file()), None)
+    if chrome is None:
+        pytest.skip('Chrome is required to check the page styles')
+    page = tmp_path / 'focus.html'
+    page.write_text(_page(tmp_path) + BROWSER, encoding='utf-8')
+    done = subprocess.run([chrome, '--headless', '--disable-gpu', '--no-sandbox',
+                           '--window-size=1400,900', f'--user-data-dir={tmp_path / "profile"}',
+                           '--virtual-time-budget=5000', '--dump-dom', page.as_uri()], capture_output=True, text=True,
+                          encoding='utf-8', errors='replace', timeout=60)
+    text = done.stdout.split('<pre id="focus-result">', 1)[1].split('</pre>', 1)[0]
+    assert text, done.stderr[-2000:]
+    out = json.loads(text)
+    assert out['before']['classes'] == out['closed'] == []
+    assert out['filter']['classes'] == ['question-focus']
+    assert out['panel']['classes'] == ['question-focus', 'question-answering']
+    # The other story is faded, not gone; the question story is as strong as before.
+    assert 0 < out['filter']['other'] < .6 * out['before']['other']
+    assert out['filter']['asks'] >= out['before']['asks']
+    assert out['faded'] < 1 and out['restored'] == 1
+    assert out['panel']['rail'] < 1 and out['search'] == 1
+    assert out['panel']['first'] == ['questionblocker', 'questioncard']
+    assert out['panel']['option'] == 1 and min(out['panel']['sizes']) >= 14

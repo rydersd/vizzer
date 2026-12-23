@@ -32,7 +32,7 @@ function updateVisibleCounts(){
   questionFilter.textContent=currentQuestionButtonLabel;
   completionCount.textContent=completion.toFixed(0)+'%';
   questionFilter.disabled=questions===0&&!questionOnly;
-  const action=questionOnly?'Remove owner-question filter':'Show only stories with explicit owner questions';
+  const action=questionOnly?'Bring the rest of the map forward again':'Bring owner questions forward and fade everything else';
   questionFilter.title=questions===0&&!questionOnly?'No explicit owner questions in the current filters':action;
   questionFilter.setAttribute('aria-label',questions===0&&!questionOnly?questionFilter.title:`${action}. ${currentQuestionCountLabel}.`);
   for(const [cap,meter] of capabilityMeters){
@@ -81,7 +81,7 @@ function setQuestionFilter(active){
   questionOnly=Boolean(active&&questionStoryN);
   questionFilter.classList.toggle('on',questionOnly);
   questionFilter.setAttribute('aria-pressed',String(questionOnly));
-  applyViewState(questionFilter);
+  applyViewState(questionFilter);syncQuestionFocus();
 }
 questionFilter.addEventListener('click',()=>setQuestionFilter(!questionOnly));
 function updateSearch(){

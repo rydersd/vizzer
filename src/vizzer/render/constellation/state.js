@@ -462,9 +462,12 @@ const passesAreaFilters=n=>{
   if(areaFocus)return values.includes(areaFocus);
   return values.some(value=>area.values.includes(value));
 };
-const passesSharedFilters = n => filt[n.g] && rfilt[relKey(n)]
+const passesMapFilters = n => filt[n.g] && rfilt[relKey(n)]
   && (roleFocus==='all'||(n.role||'delivery')===roleFocus)
-  && passesAreaFilters(n)
+  && passesAreaFilters(n);
+// The question filter narrows lists and counts. The map keeps every story and
+// knocks the others back instead (see questionFocusActive).
+const passesSharedFilters = n => passesMapFilters(n)
   && (!questionOnly || nodeHasOwnerQuestions(n));
 const passesHierarchyFocus=n=>groupFocus?nodeBelongsToGroup(n,groupFocus):(!capFocus||n.c===capFocus);
 function visible(n){ return passesSharedFilters(n) && passesHierarchyFocus(n); }
@@ -634,6 +637,12 @@ const activeNode = i => lens.activity && (DATA.nodes[i].aw||[]).some(wi=>freshWo
 // when another lens is switched off.
 const ownerQuestions = i =>
   (DATA.nodes[i].oq||[]).map(qi=>(DATA.questions||[])[qi]).filter(Boolean);
+// Owner directive 2026-12-23: while answering questions, everything else is
+// knocked back but relationships and current work stay readable, fainter.
+// On while the question filter is on or a story with an open question is shown.
+const QUESTION_KNOCKBACK=.4;
+const questionPanelActive = () => sel>=0&&ownerQuestions(sel).length>0;
+const questionFocusActive = () => questionOnly||questionPanelActive();
 const questionStopsWork = i => (DATA.nodes[i].aw||[]).some(wi=>DATA.work[wi]?.state==='blocked');
 // A pulse is an interrupt, not decoration: reserve it for an unresolved owner
 // decision that is stopping current work or sits on the recommended next item.
@@ -696,5 +705,5 @@ function contrastNodeColor(rgb,target=4.5){
   }
   contrastColors.set(key,result);return result;
 }
-const canvasVisible=n=>passesSharedFilters(n)||inDependencyFocus(nodeById.get(n.id));
+const canvasVisible=n=>passesMapFilters(n)||inDependencyFocus(nodeById.get(n.id));
 const outsideCluster=n=>Boolean(capFocus||groupFocus)&&!passesHierarchyFocus(n)&&!inDependencyFocus(nodeById.get(n.id));

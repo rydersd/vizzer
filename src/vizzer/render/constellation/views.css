@@ -120,3 +120,21 @@
 .areapurpose,.areachat{font-size:var(--sidebar-type-size);line-height:1.5;margin-bottom:20px}.areapurpose h3,.areachat h3{font-size:14px;margin:12px 0 8px}.areachat>p{color:var(--mut);font-size:12px}.areamessages article{margin:12px 0;padding:12px;background:var(--bg2);border:1px solid var(--line);border-radius:8px}.areamessages time{display:block;font-size:11px;color:var(--mut);margin-bottom:8px}.areamessagebody{white-space:pre-wrap;overflow-wrap:anywhere}.areachat label{display:block;margin:12px 0 6px}.areachat textarea{box-sizing:border-box;width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit;resize:vertical}.areachat button{padding:8px 12px;margin-top:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg2);color:var(--ink);cursor:pointer}.areastatus{font-size:12px;color:var(--mut)}#planningareas{margin-top:16px}
 
 .structurebody>.structuregroup{margin-left:24px}.foundationchip{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;margin-left:6px;padding:0 8px;border:1px solid currentColor;border-radius:4px;color:var(--foundation);background:var(--panel);font:700 11px/1 ui-monospace,monospace;vertical-align:middle;letter-spacing:0}.caplabel>span{overflow-wrap:anywhere}
+/* Answering owner questions: the question is prominent and the rest is knocked
+   back, not removed. Pointing at or tabbing into a faded part restores it. */
+/* Floating boxes fade their contents only, so the map does not show through. */
+html.question-focus :is(#workqueue>*,#historydock>*,#hint,#fui-field,#cluster-background,.path-caption,#top>:not(#meter)),
+html.question-answering :is(#rail,#search,#viewpanel,#dbody>:not(.questioncard):not(.questionblocker):not(.questioneditor)){opacity:.45;transition:opacity .15s}
+html.question-focus :is(#workqueue,#historydock):is(:hover,:focus-within)>*,
+html.question-focus :is(.path-caption,#top>*):is(:hover,:focus-within),
+html.question-answering :is(#rail,#search,#viewpanel,#dbody>*):is(:hover,:focus-within){opacity:1!important}
+html.question-answering .questioncard{border:2px solid var(--owner-override);border-radius:9px;background:var(--bg2);padding:14px;margin:0 0 14px}
+html.question-answering .questioncard{font-size:14px;line-height:1.45}
+html.question-answering .questioncard h3{font-size:18px;line-height:1.35;margin:8px 0}
+/* Options, tradeoffs and the recommendation are what the owner reads to decide: never under 14px. */
+html.question-answering .questioncard :is(.questionoption,.questionoption b,.questionoption span,.recommendation,.acceptedanswer,small,label,.questionnote,.questionstatus){font-size:14px;line-height:1.45}
+html.question-answering .questioncard .questionoption em{font-size:11px}
+/* Not answerable yet, or a read-only file: still there to be read. */
+html.question-answering .questioncard fieldset:disabled .questionoption{opacity:1}
+html.question-answering .questionblocker span{font-size:14px}
+@media (prefers-reduced-motion:reduce){html.question-focus *{transition:none!important}}

@@ -79,7 +79,7 @@ function canvasSlice(){
 }
 function runFilteredVisibility(node,periphery){
   const source=read('src/vizzer/render/constellation/state.js');
-  const start=source.indexOf('const passesSharedFilters = n =>');
+  const start=source.indexOf('const passesMapFilters = n =>');
   const sharedEnd=source.indexOf('const passesHierarchyFocus=',start);
   const canvasStart=source.indexOf('const canvasVisible=',sharedEnd);
   const canvasEnd=source.indexOf('\n',canvasStart);

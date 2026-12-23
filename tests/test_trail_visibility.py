@@ -21,7 +21,7 @@ def test_trails_clip_offscreen_points_without_bridging_filters(offscreen, filter
 const DATA={nodes:[0,1,2],agentTrails:[{agent:'A',points:[{n:0},{n:1},{n:2}]}]};
 const offscreen=OFFSCREEN,filtered=FILTERED;
 const P=[{x:-100,y:200},{x:400,y:200},{x:1000,y:200}].map((p,i)=>({...p,on:!offscreen[i]&&!filtered.includes(i)}));
-const visible=n=>!filtered.includes(n),lens={activity:true};
+const trailShown=n=>!filtered.includes(n),lens={activity:true};
 const searchTerms=[],searchMatches=[true,true,true];
 const agentTrailColor=()=>'#ffffff',rgbOf=()=>[255,255,255];
 const gradients=[],arrows=[];let strokes=0;
