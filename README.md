@@ -850,6 +850,32 @@ The reason for a `1`, with the commit to merge by hand, stays in
 that commits files Vizzer also writes locally will stop whenever upstream changes
 them. Autosync does not restart `serve`; restart it after an engine update.
 
+### One page for every project
+
+The hub lists the projects on this computer and opens each one's own views.
+Register a folder once, then run the hub:
+
+```bash
+python3 vizzer/engine hub add ~/code/my-project   # --name, --worktree
+python3 vizzer/engine hub list
+python3 vizzer/engine hub serve --open            # http://127.0.0.1:8470/
+```
+
+Each row shows whether the project is running, its open questions, the age of its
+graph and its engine version. Opening a stopped project starts its server with its
+own engine; opening one that already runs uses that server. When the hub stops, it
+stops only the servers it started.
+
+While the hub runs, it watches each project's source files and refreshes the views
+once changes have settled for three seconds. A refresh writes the project's
+generated files. Turn it off for one project with `hub watch <name> off`.
+
+The hub listens on this computer only. Projects can be registered from the
+command line, never from a web page, because opening a project runs the engine in
+its folder: register only folders you trust. The list lives in `~/.vizzer/hub.json`
+(`VIZZER_HOME` moves it). `hub remove <name>` takes a project off the list and
+leaves its files alone. The hub needs macOS or Linux.
+
 ## Archiving (opt-in, off by default)
 
 `python3 vizzer/engine archive --yes` moves fully-ingested source files (by

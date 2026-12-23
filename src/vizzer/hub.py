@@ -1,0 +1,297 @@
+"""Local HTTP hub for registered Vizzer projects."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import signal
+import stat
+import threading
+import time
+import webbrowser
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+from . import hub_registry
+from .hub_page import _nonce, render_page
+
+
+def _timestamp(path: Path) -> str | None:
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat().replace("+00:00", "Z")
+    except OSError:
+        return None
+
+
+def _read_file(path: Path, limit: int) -> bytes:
+    """Read a regular file of bounded size; a pipe or device must never block."""
+    descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    with os.fdopen(descriptor, "rb") as stream:
+        facts = os.fstat(descriptor)
+        if not stat.S_ISREG(facts.st_mode) or facts.st_size > limit:
+            raise OSError("not a readable file")
+        return stream.read(limit)
+
+
+def _engine_version(root: Path) -> str | None:
+    engine = root / "vizzer" / "engine"
+    package = engine / "vizzer" / "__init__.py"
+    try:
+        engine_files = {path.name for path in engine.iterdir()}
+    except OSError:
+        engine_files = set()
+    if not package.is_file() and engine_files == {"__main__.py"}:
+        package = root / "src" / "vizzer" / "__init__.py"
+    try:
+        text = _read_file(package, 1 << 20).decode("utf-8", "replace")
+    except OSError:
+        return None
+    # Some engines record only their series and count commits for the rest.
+    for name in ("__version__", "VERSION_SERIES"):
+        match = re.search(rf"^{name}\s*=\s*['\"]([^'\"]+)['\"]", text, re.MULTILINE)
+        if match:
+            return match.group(1)
+    return None
+
+
+def _graph_facts(root: Path) -> tuple[int | None, str | None]:
+    graph_path = root / "vizzer" / "vizzer-graph.json"
+    try:
+        graph = json.loads(_read_file(graph_path, 1 << 26))
+        questions = graph.get("owner_questions", [])  # left out when there are none
+        refreshed = _timestamp(graph_path)
+        return (len(questions), refreshed) if isinstance(questions, list) else (None, refreshed)
+    except (OSError, ValueError, TypeError, AttributeError, RecursionError):
+        return None, None
+
+
+class Hub:
+    def __init__(self, supervisor, watcher, projects=hub_registry.load):
+        self.supervisor = supervisor
+        self.watcher = watcher
+        self._projects = projects
+        self._lock = threading.Lock()
+        self._facts = {}
+        self._known = {}
+        self._graphs = {}  # root -> (file identity, facts); large graphs are read once
+        self._reading = set()  # ids whose facts are being read now
+
+    def _graph(self, root: Path) -> tuple[int | None, str | None]:
+        try:
+            found = (root / "vizzer" / "vizzer-graph.json").stat()
+        except OSError:
+            return None, None
+        identity = (found.st_mtime_ns, found.st_size, found.st_ino)
+        cached = self._graphs.get(root)
+        if cached is None or cached[0] != identity:
+            cached = self._graphs[root] = (identity, _graph_facts(root))
+        return cached[1]
+
+    def scan_facts(self) -> None:
+        """Refresh file-derived facts. HTTP rendering only uses this cache.
+
+        Each project is read in its own thread and shown as soon as it is read,
+        so a slow disk or a huge graph delays only its own row.
+        """
+        try:
+            projects = self._projects()
+        except Exception:
+            return
+        known = {project.id: project for project in projects}
+        with self._lock:
+            self._known = known
+            self._facts = {i: fact for i, fact in self._facts.items() if i in known}
+            idle = [project for project in projects if project.id not in self._reading]
+            self._reading.update(project.id for project in idle)
+        readers = [threading.Thread(target=self._read_facts, args=(project,), daemon=True)
+                   for project in idle]
+        for reader in readers:
+            reader.start()
+        deadline = time.monotonic() + 5.0
+        for reader in readers:
+            reader.join(max(0.0, deadline - time.monotonic()))
+
+    def _read_facts(self, project) -> None:
+        fact = {"engineVersion": None, "openQuestions": None, "lastRefreshed": None}
+        try:
+            fact["missing"] = not project.root.is_dir()
+            if not fact["missing"]:
+                fact["openQuestions"], fact["lastRefreshed"] = self._graph(project.root)
+                fact["engineVersion"] = _engine_version(project.root)
+        finally:
+            with self._lock:
+                self._reading.discard(project.id)
+                if project.id in self._known:
+                    self._facts[project.id] = fact
+
+    def project(self, project_id: str):
+        """The registry decides what may be opened, not what the page last showed."""
+        return next((p for p in self._projects() if p.id == project_id), None)
+
+    def payload(self) -> dict:
+        with self._lock:
+            known, facts = dict(self._known), dict(self._facts)
+        rows = []
+        for project_id, project in known.items():
+            fact = facts.get(project_id, {})
+            server = self.supervisor.status(project)
+            watch = self.watcher.status(project_id)
+            state = "missing" if fact.get("missing") else server.state
+            detail = "folder not found" if state == "missing" else server.detail
+            rows.append({
+                "id": project.id, "name": project.name, "root": str(project.root),
+                "engineVersion": fact.get("engineVersion"), "state": state,
+                "url": server.url if state == "running" else None, "detail": detail,
+                "openQuestions": fact.get("openQuestions"),
+                "lastRefreshed": watch.last_refreshed or fact.get("lastRefreshed"),
+                "watch": project.watch, "refreshing": watch.refreshing,
+                "refreshError": watch.error, "refreshErrorAt": watch.error_at,
+                "retryAt": watch.retry_at,
+            })
+        return {"schema": 1, "projects": sorted(rows, key=lambda row: (row["name"].lower(), row["id"]))}
+
+
+def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> ThreadingHTTPServer:
+    token = csrf_token or secrets.token_urlsafe(32)
+    page = render_page(token).encode("utf-8")
+    policy = ("default-src 'none'; base-uri 'none'; frame-ancestors 'none'; connect-src 'self'; "
+              "script-src 'nonce-" + _nonce(token) + "'; style-src 'nonce-" + _nonce(token) + "'")
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            return
+
+        def _loopback_host(self) -> bool:
+            host = self.headers.get("Host", "")
+            hostname = host.rsplit(":", 1)[0].strip("[]").lower().rstrip(".")
+            return hostname in {"127.0.0.1", "localhost", "::1"}
+
+        def _same_origin(self) -> bool:
+            return (self._loopback_host()
+                    and self.headers.get("Origin", "") == "http://" + self.headers.get("Host", "")
+                    and self.headers.get("X-Vizzer-CSRF", "") == token)
+
+        def _send_json(self, status: int, value: dict) -> None:
+            body = json.dumps(value, separators=(",", ":")).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _refuse_host(self) -> bool:
+            if self._loopback_host():
+                return False
+            self._send_json(421, {"error": "loopback Host required"})
+            return True
+
+        def do_GET(self):
+            if self._refuse_host():
+                return
+            parsed = urlsplit(self.path)
+            if parsed.query:
+                self._send_json(404, {"error": "not found"})
+            elif parsed.path == "/":
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Security-Policy", policy)
+                self.send_header("X-Frame-Options", "DENY")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(page)))
+                self.end_headers()
+                self.wfile.write(page)
+            elif parsed.path == "/api/projects":
+                payload = hub.payload()
+                payload["csrfToken"] = token
+                self._send_json(200, payload)
+            else:
+                self._send_json(404, {"error": "not found"})
+
+        def do_POST(self):
+            if self._refuse_host():
+                return
+            parsed = urlsplit(self.path)
+            prefix = "/api/projects/"
+            suffix = "/open"
+            if (parsed.query or not parsed.path.startswith(prefix)
+                    or not parsed.path.endswith(suffix)):
+                self._send_json(404, {"error": "not found"})
+                return
+            project_id = unquote(parsed.path[len(prefix):-len(suffix)])
+            if not project_id or "/" in project_id:
+                self._send_json(404, {"error": "not found"})
+                return
+            if not self._same_origin():
+                self._send_json(403, {"error": "same-origin CSRF check failed"})
+                return
+            project = hub.project(project_id)
+            if project is None:
+                self._send_json(404, {"error": "not found"})
+                return
+            status = hub.supervisor.open(project)
+            self._send_json(202, {"state": status.state, "url": status.url,
+                                  "detail": status.detail})
+
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+
+
+def serve(port: int, open_browser: bool) -> int:
+    """Serve the hub until interrupted, stopping only hub-owned project servers."""
+    from .hub_refresh import Refresher
+    from .hub_servers import Supervisor
+    from .hub_watch import Watcher
+
+    refresher = Refresher()
+    supervisor = Supervisor(hub_registry.load, refresher=refresher)
+    watcher = Watcher(hub_registry.load, refresh=refresher.run)
+    made = Hub(supervisor, watcher)
+    try:
+        server = make_server(port, made)
+    except OSError as exc:
+        print("hub serve: could not bind port {}: {}".format(port, exc))
+        return 2
+    stop = threading.Event()
+    threads = [
+        threading.Thread(target=supervisor.run, args=(stop,), daemon=True),
+        threading.Thread(target=watcher.run, args=(stop,), daemon=True),
+    ]
+
+    def facts() -> None:
+        while not stop.is_set():
+            made.scan_facts()
+            stop.wait(3.0)
+
+    threads.append(threading.Thread(target=facts, daemon=True))
+    for thread in threads:
+        thread.start()
+    address = "http://127.0.0.1:{}/".format(server.server_address[1])
+    print(address, flush=True)
+    if open_browser:
+        webbrowser.open(address)
+    previous = {}
+
+    def halt(signum, frame):
+        stop.set()
+        # shutdown() waits for serve_forever(), which this handler interrupted.
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        previous[signum] = signal.signal(signum, halt)
+    try:
+        server.serve_forever()
+    finally:
+        stop.set()
+        server.server_close()
+        supervisor.close()  # closes the shared refresher too, so the threads can end
+        deadline = time.monotonic() + 15
+        for thread in threads:
+            thread.join(max(0.0, deadline - time.monotonic()))
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+    return 0
