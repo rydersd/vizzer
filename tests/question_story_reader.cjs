@@ -3,23 +3,22 @@ const fs=require('fs'),path=require('path'),vm=require('vm');
 const dir=path.join(__dirname,'..','src','vizzer','render','constellation');
 const read=n=>fs.readFileSync(path.join(dir,n),'utf8');
 const sandbox={SERVED:true,console};
-sandbox.window=sandbox;sandbox.document={};
+sandbox.window=sandbox;sandbox.document={};sandbox.VizzerReact={renderStoryReader:model=>{sandbox.lastModel=model;},clearStoryReader(){}};
 vm.createContext(sandbox);
 const stateJsEsc="const esc = s => String(s).replace(/[&<>\"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));";
 vm.runInContext(stateJsEsc+read('markdown.js')+read('story_reader.js')+
-  ';this.api={storyReaderBodyMarkup,questionStoryLinkMarkup,splitStoryFrontMatter};',sandbox);
-const {storyReaderBodyMarkup,questionStoryLinkMarkup}=sandbox.api;
+  ';this.api={storyReaderContent,splitStoryFrontMatter,storyTitle};',sandbox);
+const {storyReaderContent,splitStoryFrontMatter,storyTitle}=sandbox.api;
 const fail=m=>{console.error('FAIL '+m);process.exit(1);};
 const md='---\nstatus: proposed\nsummary: Water moves.\n---\n# Live wet page\n\nSee [Goal](wet-media-gpu-goal.md) and [web](https://example.com).\n\n## Acceptance criteria\n- one\n- two\n';
-const html=storyReaderBodyMarkup(md,'fallback');
-if(!html.includes('Live wet page'))fail('title');
-if(!html.includes('<dt>status</dt><dd>proposed</dd>'))fail('front matter');
-if(!html.includes('Acceptance criteria')||!html.includes('<li>one</li>'))fail('headings/lists');
-if(!html.includes('data-md-story="story:wet-media-gpu-goal"'))fail('relative story link');
-if(!html.includes('href="https://example.com"'))fail('external link');
-const link=questionStoryLinkMarkup({storyId:'story:live-wet-page-fluid-and-chemistry'});
-if(!link.includes('data-open-question-story="story:live-wet-page-fluid-and-chemistry"'))fail('question link');
-if(!questionStoryLinkMarkup({}).includes('names no story'))fail('missing story id stated');
+const content=storyReaderContent(md,'fallback');
+if(content.title!=='Live wet page')fail('title model');
+if(content.fields.length!==2||content.fields[0].key!=='status'||content.fields[0].valueHtml!=='proposed')fail('front matter model');
+if(!content.bodyHtml.includes('Acceptance criteria')||!content.bodyHtml.includes('<li>one</li>'))fail('headings/lists');
+if(!content.bodyHtml.includes('data-md-story="story:wet-media-gpu-goal"'))fail('relative story link');
+if(!content.bodyHtml.includes('href="https://example.com"'))fail('external link');
+const split=splitStoryFrontMatter(md);
+if(storyTitle(split.body,'fallback')!=='Live wet page')fail('story title');
 console.log('reader ok');
 // PR #37 review: opening a story refetches; failures are not kept; a slower earlier response never overwrites a newer one.
 (async()=>{
@@ -40,15 +39,15 @@ console.log('reader ok');
   const again=api.fetchQuestionStory('story:b');
   if(calls.length!==4)fail('a failed story is fetched again after the retry wait');
   answer('/api/question-story/story%3Ab','# B');await again;
-  const node=()=>({innerHTML:'',textContent:'',scrollTop:0,hidden:true,querySelectorAll:()=>[],normalize(){}});
-  const state={body:node(),side:node(),path:node(),previous:node(),trail:[],comments:[],overlay:node()};
+  const state={session:1,trail:[],status:'loading',slug:'',questionId:'',storyId:'',story:null,comments:[],
+    commentsError:'',csrf:'',path:'',error:'',content:{title:'',fields:[],bodyHtml:''}};
   api.setReader(state);
   sandbox.fetch=(url)=>new Promise(resolve=>{calls.push(url);pending.push({url,resolve});});
   const slow=api.showStoryInReader('story:b');
   const fast=api.showStoryInReader('story:a');
   answer('/api/question-story/story%3Aa','# A3');await fast;
   answer('/api/question-story/story%3Ab','# B late');await slow;
-  if(state.storyId!=='story:a'||!state.body.innerHTML.includes('A3'))fail('a stale response replaced the newer story: '+state.storyId);
+  if(state.storyId!=='story:a'||!state.content.bodyHtml.includes('A3'))fail('a stale response replaced the newer story: '+state.storyId);
   // Review round 2: a row whose story failed stays clickable, so a story created later opens on click.
   const button={disabled:false};
   const status={textContent:'',title:''};

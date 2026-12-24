@@ -5,40 +5,45 @@ function sizeQuestionInput(text){
   const line=parseFloat(getComputedStyle(text).lineHeight)||24;
   text.style.height=(text.scrollHeight+line*2)+'px';
 }
+function beginReactEditor(){
+  const container=document.createElement('div');
+  const covered=[...dossier.children].filter(child=>child.id!=='dossierresize').map(child=>[child,child.inert]);
+  covered.forEach(([child])=>child.inert=true);dossier.append(container);
+  return{container,covered};
+}
+function drawReactEditor(editor){
+  if(questionEditor===editor)window.VizzerReact.renderEditor(editor.container,editor.model,editor.actions);
+}
+function removeReactEditor(editor){
+  if(questionEditor!==editor)return;
+  window.VizzerReact.clearEditor(editor.container);editor.container.remove();
+  editor.covered.forEach(([child,inert])=>child.inert=inert);questionEditor=null;
+}
 function openQuestionEditor(id,returnTarget){
   if(questionEditor)return;
   const q=(DATA.questions||[]).find(value=>value.id===id);
   if(!q||!questionContext)return;
   const draft=testingPlanDraft(q);
   draft.kind='freeform';draft.optionId='';delete draft.planChanged;questionDrafts.set(id,draft);
-  const panel=document.createElement('section');questionEditor=panel;
-  panel.className='questioneditor';panel.setAttribute('aria-label','Edit owner direction');
-  panel.innerHTML=`<header><button type="button" data-editor-back>← Back</button><h2>${esc(q.prompt)}</h2></header><div class="questioneditorbody"><label for="question-editor-text">Your suggestion · Markdown supported</label><textarea id="question-editor-text" maxlength="2000" spellcheck="true"></textarea><details><summary>Markdown preview</summary><div class="storymarkdown" data-editor-preview></div></details></div><footer><p class="editorhint" data-editor-status>Draft saved in this browser. Submit saves the complete question and answer to the project.</p><span data-editor-count></span><button type="button" data-editor-submit>Submit answer</button></footer>`;
-  const covered=[...dossier.children].filter(child=>child.id!=='dossierresize').map(child=>[child,child.inert]);
-  covered.forEach(([child])=>child.inert=true);
-  const uncover=()=>covered.forEach(([child,inert])=>child.inert=inert);
-  dossier.append(panel);
-  const text=panel.querySelector('textarea'),preview=panel.querySelector('[data-editor-preview]'),submit=panel.querySelector('[data-editor-submit]'),back=panel.querySelector('[data-editor-back]'),status=panel.querySelector('[data-editor-status]');
-  let submitting=false;
-  text.value=draft.text;
-  const sync=()=>{draft.text=text.value;persistQuestionDrafts();sizeQuestionInput(text);if(preview)preview.innerHTML=renderStoryMarkdown(text.value);panel.querySelector('[data-editor-count]').textContent=`${text.value.length}/2000`;submit.disabled=submitting||!text.value.trim();};
-  const finish=()=>{if(submitting)return;sync();resize.disconnect();uncover();panel._markdownDispose?.();panel.remove();questionEditor=null;refreshDossier();document.getElementById(returnTarget)?.focus();};
-  text.addEventListener('input',sync);back.onclick=finish;
-  panel.addEventListener('keydown',event=>{event.stopPropagation();if(event.key==='Escape'){event.preventDefault();finish();}});
-  submit.onclick=async()=>{
-    if(submitting||!text.value.trim())return;
-    sync();submitting=true;submit.disabled=true;back.disabled=true;text.readOnly=true;status.textContent='Saving answer…';
+  const editor={...beginReactEditor(),submitting:false,model:{key:`question:${id}`,kind:'question',
+    ariaLabel:'Edit owner direction',title:q.prompt,label:'Your suggestion · Markdown supported',textareaId:'question-editor-text',
+    initialValue:draft.text,ready:true,busy:false,saved:false,
+    status:'Draft saved in this browser. Submit saves the complete question and answer to the project.',alert:false,focusToken:0}};
+  const sync=value=>{draft.text=value;persistQuestionDrafts();};
+  const finish=value=>{if(editor.submitting)return;sync(value);removeReactEditor(editor);refreshDossier();document.getElementById(returnTarget)?.focus();};
+  editor.actions={
+    input:sync,resize:sizeQuestionInput,back:finish,
+    submit:async value=>{
+    if(editor.submitting||!value.trim())return;
+    sync(value);editor.submitting=true;Object.assign(editor.model,{busy:true,status:'Saving answer…',alert:false});drawReactEditor(editor);
     try{
       const accepted=await recordQuestionAnswers([{dataset:{questionId:id}}],
-        [{questionId:id,expectedFingerprint:q.fingerprint,answer:draftAnswer(q,{...draft,text:text.value})}],
+        [{questionId:id,expectedFingerprint:q.fingerprint,answer:draftAnswer(q,{...draft,text:value})}],
         {failure:'Answer could not be saved'});
-      resize.disconnect();uncover();panel._markdownDispose?.();panel.remove();questionEditor=null;reconcileAcceptedDecisions(accepted.decisions,accepted.revision,{showFromTop:true,notes:accepted.notes});
-    }catch(error){status.textContent=error.message||String(error);status.setAttribute('role','alert');submitting=false;back.disabled=false;text.readOnly=false;sync();text.focus();}
-  };
-  sync();text.focus();text.setSelectionRange(text.value.length,text.value.length);
-  const resize=new ResizeObserver(()=>{if(text.isConnected)sizeQuestionInput(text);else resize.disconnect();});resize.observe(panel);
-  void mountMarkdownSurface(panel,text);
-
+      removeReactEditor(editor);reconcileAcceptedDecisions(accepted.decisions,accepted.revision,{showFromTop:true,notes:accepted.notes});
+    }catch(error){editor.submitting=false;Object.assign(editor.model,{busy:false,status:error.message||String(error),alert:true,focusToken:editor.model.focusToken+1});drawReactEditor(editor);}
+  }};
+  questionEditor=editor;drawReactEditor(editor);
 }
 
 let questionContext=null, questionError='', questionSubmissionError='';
@@ -500,72 +505,38 @@ function reconcileAcceptedDecisions(decisions,revision,{showFromTop=false,notes=
 // Owner revisions are review candidates, with exact source identity and durable diffs.
 async function openStoryEditor(n){
   if(questionEditor)return;
-  const panel=document.createElement('section');questionEditor=panel;
-  panel.className='questioneditor';panel.setAttribute('aria-label','Edit story for review');
-  const covered=[...dossier.children].filter(child=>child.id!=='dossierresize').map(child=>[child,child.inert]);
-  covered.forEach(([child])=>child.inert=true);dossier.append(panel);
-  panel.innerHTML=`<header><button type="button" data-edit-back>← Back</button><h2>${esc(n.t)}</h2></header><div class="questioneditorbody"><label for="story-editor-text">Story · Markdown</label><textarea id="story-editor-text" disabled></textarea><details><summary>Markdown preview</summary><div class="storymd" data-edit-preview></div></details></div><footer><p class="editorhint" role="status" data-edit-status>Loading story…</p><button type="button" data-edit-save disabled>Save for review</button></footer>`;
-  const text=panel.querySelector('textarea'),status=panel.querySelector('[data-edit-status]'),save=panel.querySelector('[data-edit-save]'),back=panel.querySelector('[data-edit-back]');
   const key=`vizzer-story-draft:${DATA.root||location.origin}:${n.id}`;
-  let state=null,busy=false,finished=false;
-  const persist=()=>{if(state)try{localStorage.setItem(key,JSON.stringify({text:text.value,sourceHash:state.sourceHash,revision:state.revision}));}catch(_){}};
-  const sync=()=>{persist();sizeQuestionInput(text);if(panel.querySelector('[data-edit-preview]'))panel.querySelector('[data-edit-preview]').innerHTML=renderStoryMarkdown(text.value);save.disabled=busy||!state||!text.value.trim();};
-  const resize=new ResizeObserver(()=>{if(text.isConnected)sizeQuestionInput(text);});resize.observe(panel);
-  const finish=()=>{if(busy)return;finished=true;persist();resize.disconnect();covered.forEach(([child,inert])=>child.inert=inert);panel._markdownDispose?.();panel.remove();questionEditor=null;refreshDossier();dbody.querySelector('[data-edit-story]')?.focus();};
-  back.onclick=finish;panel.addEventListener('keydown',event=>{event.stopPropagation();if(event.key==='Escape'){event.preventDefault();finish();}});text.addEventListener('input',sync);
-  try{
-    const response=await fetch('/api/story-edits/'+encodeURIComponent(n.id),{cache:'no-store'});
-    const body=await response.json();if(!response.ok)throw new Error(body.error||'Could not load story');if(finished)return;
-    state=body;text.value=state.latest?.edited??state.source;
-    let draft=null;try{draft=JSON.parse(localStorage.getItem(key)||'null');}catch(_){}
-    if(draft&&typeof draft.text==='string'){text.value=draft.text;state.sourceHash=draft.sourceHash;state.revision=draft.revision;}
-    text.disabled=false;status.textContent=state.latest?`Revision ${body.revision} pending review. Editing opens the latest submitted text.`:'Your changes will be saved with the original story and an exact diff for review.';
-    sync();text.focus();void mountMarkdownSurface(panel,text);
-  }catch(error){if(!finished){status.textContent=error.message||String(error);status.setAttribute('role','alert');}}
-  save.onclick=async()=>{
-    if(!state||busy)return;persist();busy=true;save.disabled=true;back.disabled=true;text.readOnly=true;status.textContent='Saving revision…';
+  const editor={...beginReactEditor(),state:null,busy:false,finished:false,text:'',version:0,
+    model:{key:`story:${n.id}:0`,kind:'story',ariaLabel:'Edit story for review',title:n.t,label:'Story · Markdown',
+      textareaId:'story-editor-text',initialValue:'',ready:false,busy:false,saved:false,status:'Loading story…',alert:false,focusToken:0}};
+  const persist=()=>{if(editor.state)try{localStorage.setItem(key,JSON.stringify({text:editor.text,
+    sourceHash:editor.state.sourceHash,revision:editor.state.revision}));}catch(_){}};
+  const sync=value=>{editor.text=value;editor.model.saved=false;persist();};
+  const finish=value=>{if(editor.busy)return;editor.finished=true;sync(value);removeReactEditor(editor);refreshDossier();dbody.querySelector('[data-edit-story]')?.focus();};
+  editor.actions={input:sync,resize:sizeQuestionInput,back:finish,submit:async value=>{
+    if(!editor.state||editor.busy||!value.trim())return;
+    sync(value);editor.busy=true;Object.assign(editor.model,{busy:true,status:'Saving revision…',alert:false});drawReactEditor(editor);
     try{
       const authority=await fetch('/api/story-edits/'+encodeURIComponent(n.id),{cache:'no-store'});
       const current=await authority.json();if(!authority.ok)throw new Error(current.error||'Story authority unavailable');
-      const response=await fetch('/api/story-edits',{method:'POST',headers:{'Content-Type':'application/json','X-Vizzer-CSRF':current.csrfToken},body:JSON.stringify({storyId:n.id,expectedSourceHash:state.sourceHash,expectedRevision:state.revision,text:text.value})});
+      const response=await fetch('/api/story-edits',{method:'POST',headers:{'Content-Type':'application/json','X-Vizzer-CSRF':current.csrfToken},body:JSON.stringify({storyId:n.id,expectedSourceHash:editor.state.sourceHash,expectedRevision:editor.state.revision,text:value})});
       const result=await response.json();if(!response.ok)throw new Error(result.error||'Could not save revision');
-      state.revision=result.revision;try{localStorage.removeItem(key);}catch(_){}
-      status.textContent=`Revision ${result.revision} saved · pending review. You can continue editing or go Back.`;
-      // Future edits continue from this submitted revision; keep the source hash for CAS.
-      busy=false;back.disabled=false;text.readOnly=false;save.disabled=true;
-    }catch(error){busy=false;back.disabled=false;text.readOnly=false;save.disabled=false;status.textContent=error.message||String(error);status.setAttribute('role','alert');text.focus();}
-  };
-}
-
-// One editing surface: formatted Markdown by default, explicit source mode.
-async function mountMarkdownSurface(panel,text){
-  const body=panel.querySelector('.questioneditorbody');
-  body.querySelector('details')?.remove();
-  const controls=document.createElement('div');controls.className='markdownmode';
-  controls.innerHTML='<button type="button" data-markdown-mode>Markdown source</button><span role="status" data-markdown-note></span>';
-  const host=document.createElement('div');host.className='markdownsurface';
-  text.before(controls,host);
-  const mode=controls.querySelector('button'),note=controls.querySelector('span');
-  let editor=null,source=false,disposed=false,initializing=false;
-  const onChange=value=>{text.value=value;text.dispatchEvent(new Event('input',{bubbles:true}));};
-  const destroy=()=>{const old=editor;editor=null;if(old)void old.destroy();host.replaceChildren();};
-  const showSource=()=>{source=true;mode.textContent='Formatted editor';host.hidden=true;text.hidden=false;sizeQuestionInput(text);text.focus();};
-  const showRich=async()=>{
-    if(initializing||disposed)return;initializing=true;mode.disabled=true;note.textContent='Loading editor…';
-    try{
-      if(!window.VizzerMarkdownEditor)throw new Error('Formatted editor unavailable; your Markdown remains editable in source mode.');
-      if(/^\s*<(?:details|summary|table|div)\b/im.test(text.value))throw new Error('Raw HTML blocks use source mode to preserve them exactly.');
-      destroy();host.hidden=false;text.hidden=true;
-      const before=text.value;editor=await window.VizzerMarkdownEditor.mount(host,before,onChange);
-      if(disposed){destroy();return;}
-      const metadata=value=>(value.match(/^> (?:Status|Release|Deps|Tags):.*$/gm)||[]).join('\n');
-      if(metadata(before)!==metadata(editor.normalized))throw new Error('Story metadata requires source mode to preserve its exact headers.');
-      source=false;mode.textContent='Markdown source';note.textContent='';editor.setReadonly(text.readOnly||text.disabled);editor.focus();
-    }catch(error){destroy();showSource();note.textContent=error.message||String(error);}
-    finally{initializing=false;mode.disabled=false;}
-  };
-  mode.onclick=()=>{if(source){void showRich();}else{if(editor)onChange(editor.getMarkdown());destroy();showSource();}};
-  const readonly=new MutationObserver(()=>editor?.setReadonly(text.readOnly||text.disabled));readonly.observe(text,{attributes:true,attributeFilter:['readonly','disabled']});
-  panel._markdownDispose=()=>{disposed=true;readonly.disconnect();destroy();};
-  await showRich();
+      if(questionEditor!==editor)return;
+      editor.state.revision=result.revision;try{localStorage.removeItem(key);}catch(_){}
+      editor.busy=false;Object.assign(editor.model,{busy:false,saved:true,alert:false,
+        status:`Revision ${result.revision} saved · pending review. You can continue editing or go Back.`});drawReactEditor(editor);
+    }catch(error){if(questionEditor===editor){editor.busy=false;Object.assign(editor.model,{busy:false,saved:false,
+      status:error.message||String(error),alert:true,focusToken:editor.model.focusToken+1});drawReactEditor(editor);}}
+  }};
+  questionEditor=editor;drawReactEditor(editor);
+  try{
+    const response=await fetch('/api/story-edits/'+encodeURIComponent(n.id),{cache:'no-store'});
+    const body=await response.json();if(!response.ok)throw new Error(body.error||'Could not load story');if(questionEditor!==editor)return;
+    editor.state=body;editor.text=body.latest?.edited??body.source;
+    let draft=null;try{draft=JSON.parse(localStorage.getItem(key)||'null');}catch(_){}
+    if(draft&&typeof draft.text==='string'){editor.text=draft.text;editor.state.sourceHash=draft.sourceHash;editor.state.revision=draft.revision;}
+    Object.assign(editor.model,{key:`story:${n.id}:${++editor.version}`,initialValue:editor.text,ready:true,alert:false,
+      status:editor.state.latest?`Revision ${body.revision} pending review. Editing opens the latest submitted text.`:'Your changes will be saved with the original story and an exact diff for review.'});
+    persist();drawReactEditor(editor);
+  }catch(error){if(questionEditor===editor){Object.assign(editor.model,{status:error.message||String(error),alert:true});drawReactEditor(editor);}}
 }

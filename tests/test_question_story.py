@@ -246,11 +246,12 @@ class InlineReaderFrontend(unittest.TestCase):
     """The question card links to the story; the reader renders it with a back link."""
 
     def test_question_card_markup_names_the_story_link(self):
-        self.assertIn("typeof questionStoryLinkMarkup==='function'?questionStoryLinkMarkup(q):''",
-                      _frontend_text('questions.js'))
+        panel_bundle = _frontend_text('web/constellation.js')
+        self.assertIn('data-open-question-story', panel_bundle)
         reader = _frontend_text('story_reader.js')
-        for needle in ('data-open-question-story', '/api/question-story/', 'Back to question'):
+        for needle in ('data-open-question-story', '/api/question-story/', 'renderStoryReader'):
             self.assertIn(needle, reader)
+        self.assertIn('Back to question', panel_bundle)
         self.assertIn('__VIZZER_STORY_READER_JS__', _frontend_text('shell.html'))
 
     def test_reader_renders_front_matter_headings_and_back(self):

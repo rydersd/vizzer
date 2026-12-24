@@ -2,8 +2,8 @@ export type PlainRecord = Record<string, any>;
 
 export interface MarkdownModel {
   html: string;
-  className: string;
-  as?: "div" | "section";
+  className?: string;
+  as?: "div" | "section" | "dd";
 }
 
 export interface PanelIdentityModel {

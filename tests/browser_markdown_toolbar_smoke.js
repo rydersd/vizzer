@@ -71,8 +71,9 @@ try{
     };
     const reset=async()=>{
       const panel=document.querySelector('.questioneditor'),text=panel.querySelector('textarea');
-      panel._markdownDispose();panel.querySelector('.markdownmode')?.remove();panel.querySelector('.markdownsurface')?.remove();
-      text.value='same';await mountMarkdownSurface(panel,text);
+      const mode=panel.querySelector('[data-markdown-mode]');
+      if(text.hidden)mode.click();
+      await waitFrame();text.value='same';text.dispatchEvent(new Event('input',{bubbles:true}));mode.click();
       await new Promise(resolve=>setTimeout(resolve,0));await waitFrame();
       if(!document.querySelector('.vizzer-markdown-toolbar'))throw new Error('toolbar did not remount');
     };
