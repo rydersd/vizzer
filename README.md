@@ -861,8 +861,14 @@ python3 vizzer/engine hub list
 python3 vizzer/engine hub serve --open            # http://127.0.0.1:8470/
 ```
 
-Each row shows whether the project is running, its open questions, the age of its
-graph and its engine version. Opening a stopped project starts its server with its
+The page is a dashboard. A summary line counts open questions, work in progress and
+items shipped in the last 7 days. Each row shows whether the project is running,
+progress (toward its release target first, if it names one), open questions, what is
+in progress, blocked or a bug, what shipped this week and how old the data is. The
+figures follow the project's own views; one that cannot be worked out reads as
+unknown. Data older than 7 days is dimmed and left out of the totals.
+
+Opening a stopped project starts its server with its
 own engine; opening one that already runs uses that server. When the hub stops, it
 stops only the servers it started.
 

@@ -5,6 +5,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import signal
 import stat
 import threading
@@ -15,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from . import __version__, hub_registry
+from . import __version__, hub_facts, hub_registry
 from .hub_page import _nonce, render_page
 
 
@@ -57,15 +58,33 @@ def _engine_version(root: Path) -> str | None:
     return None
 
 
-def _graph_facts(root: Path) -> tuple[int | None, str | None]:
-    graph_path = root / "vizzer" / "vizzer-graph.json"
+def _parsed(path: Path, limit: int, parse):
+    """A file's parsed content, or None when it is absent, unreadable or malformed."""
     try:
-        graph = json.loads(_read_file(graph_path, 1 << 26))
-        questions = graph.get("owner_questions", [])  # left out when there are none
-        refreshed = _timestamp(graph_path)
-        return (len(questions), refreshed) if isinstance(questions, list) else (None, refreshed)
-    except (OSError, ValueError, TypeError, AttributeError, RecursionError):
-        return None, None
+        return parse(_read_file(path, limit))
+    except (OSError, ValueError, TypeError, AttributeError, KeyError, RecursionError):
+        return None
+
+
+def _identity(path: Path | None) -> tuple | None:
+    if path is None:
+        return None
+    try:
+        found = path.stat()
+    except OSError:
+        return None
+    return found.st_mtime_ns, found.st_size, found.st_ino
+
+
+def _inside(root: Path, configured: object) -> Path | None:
+    """A file the project's settings name, only if it stays in the project."""
+    if not isinstance(configured, str) or not configured:
+        return None
+    try:
+        path = (root / configured).resolve()
+        return path if path.is_relative_to(root.resolve()) else None
+    except (OSError, ValueError):
+        return None
 
 
 class Hub:
@@ -76,19 +95,43 @@ class Hub:
         self._lock = threading.Lock()
         self._facts = {}
         self._known = {}
-        self._graphs = {}  # root -> (file identity, facts); large graphs are read once
+        self._files = {}  # (root, kind) -> (identity, value); large files are read once
         self._reading = set()  # ids whose facts are being read now
 
-    def _graph(self, root: Path) -> tuple[int | None, str | None]:
-        try:
-            found = (root / "vizzer" / "vizzer-graph.json").stat()
-        except OSError:
-            return None, None
-        identity = (found.st_mtime_ns, found.st_size, found.st_ino)
-        cached = self._graphs.get(root)
+    def _cached(self, key, identity, read):
+        cached = self._files.get(key)
         if cached is None or cached[0] != identity:
-            cached = self._graphs[root] = (identity, _graph_facts(root))
+            cached = self._files[key] = (identity, read())
         return cached[1]
+
+    def _figures(self, root: Path) -> dict:
+        config_path = root / "vizzer" / "vizzer.toml"
+        config = self._cached((root, "config"), _identity(config_path),
+                              lambda: _parsed(config_path, 1 << 20, hub_facts.settings))
+        graph_path = root / "vizzer" / "vizzer-graph.json"
+        identity = _identity(graph_path)
+
+        def read_graph():
+            graph = _parsed(graph_path, 1 << 26, json.loads)
+            if not isinstance(graph, dict):
+                return None
+            return hub_facts.graph_figures(graph, config)
+
+        figures = self._cached((root, "graph"), (identity, _identity(config_path)), read_graph)
+
+        history = _inside(root, hub_facts.section(config, "progress").get("history_path"))
+        ledger = self._cached((root, "ledger"), _identity(history), lambda: history and _parsed(
+            history, 1 << 25, lambda data: hub_facts.shipped_dates(json.loads(data))))
+
+        output = hub_facts.section(config, "render").get("output_dir", "vizzer/views")
+        page = _inside(root, output + "/constellation.html") if isinstance(output, str) else None
+        route = self._cached((root, "page"), _identity(page), lambda: page and _parsed(
+            page, 1 << 27, hub_facts.story_route))
+
+        return {**dict.fromkeys(hub_facts.FIGURES), **(figures or {}),
+                "hasGraph": identity is not None, "readable": figures is not None,
+                "lastRefreshed": _timestamp(graph_path) if identity else None,
+                "ledger": ledger, "route": route}
 
     def scan_facts(self) -> None:
         """Refresh file-derived facts. HTTP rendering only uses this cache.
@@ -115,11 +158,11 @@ class Hub:
             reader.join(max(0.0, deadline - time.monotonic()))
 
     def _read_facts(self, project) -> None:
-        fact = {"engineVersion": None, "openQuestions": None, "lastRefreshed": None}
+        fact = {"engineVersion": None}
         try:
             fact["missing"] = not project.root.is_dir()
             if not fact["missing"]:
-                fact["openQuestions"], fact["lastRefreshed"] = self._graph(project.root)
+                fact.update(self._figures(project.root))
                 shared = getattr(project, "engine", "own") == "shared"
                 fact["engineVersion"] = (f"shared {__version__}" if shared
                                          else _engine_version(project.root))
@@ -136,6 +179,7 @@ class Hub:
     def payload(self) -> dict:
         with self._lock:
             known, facts = dict(self._known), dict(self._facts)
+        now = datetime.now(timezone.utc)
         rows = []
         for project_id, project in known.items():
             fact = facts.get(project_id, {})
@@ -143,17 +187,31 @@ class Hub:
             watch = self.watcher.status(project_id)
             state = "missing" if fact.get("missing") else server.state
             detail = "folder not found" if state == "missing" else server.detail
+            refreshed = watch.last_refreshed or fact.get("lastRefreshed")
+            data, age = hub_facts.freshness(
+                fact.get("hasGraph", False), fact.get("readable", False), refreshed, now)
+            url = server.url if state == "running" else None
             rows.append({
                 "id": project.id, "name": project.name, "root": str(project.root),
                 "engineVersion": fact.get("engineVersion"), "state": state,
-                "url": server.url if state == "running" else None, "detail": detail,
-                "openQuestions": fact.get("openQuestions"),
-                "lastRefreshed": watch.last_refreshed or fact.get("lastRefreshed"),
+                "url": url, "detail": detail,
+                **{key: fact.get(key) for key in hub_facts.FIGURES},
+                "data": data, "ageDays": age,
+                # Old data must never read as this week's.
+                "shippedRecently": (hub_facts.shipped_recently(fact.get("ledger"), now)
+                                    if data == "fresh" else None),
+                "questionUrl": (hub_facts.question_url(
+                    url, fact.get("route"), fact.get("questionStory"))
+                    if fact.get("openQuestions") else None),
+                "watchCommand": (None if project.watch else
+                                 "vizzer hub watch {} on".format(shlex.quote(project.name))),
+                "lastRefreshed": refreshed,
                 "watch": project.watch, "refreshing": watch.refreshing,
                 "refreshError": watch.error, "refreshErrorAt": watch.error_at,
                 "retryAt": watch.retry_at,
             })
-        return {"schema": 1, "projects": sorted(rows, key=lambda row: (row["name"].lower(), row["id"]))}
+        rows.sort(key=lambda row: (row["name"].lower(), row["id"]))
+        return {"schema": 1, "projects": rows, "summary": hub_facts.summary(rows)}
 
 
 def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> ThreadingHTTPServer:
