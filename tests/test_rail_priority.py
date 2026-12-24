@@ -360,11 +360,6 @@ RAIL_DRIVER = r"""
   await runBulkAnalyze();
   out.stale.canReanalyze=Boolean(bulkAnalysis)&&bulkError==='';
 
-  // a result arriving updates the bar in place: the skeleton is not rebuilt
-  const stableActions=bulkPlanActions;
-  bulkAnalysis=null; renderBulkPopover(); next.analyze=async()=>analysisOf(1); await runBulkAnalyze();
-  out.skeletonKept=bulkPlanActions===stableActions&&Boolean(bulkPlanModel());
-
   // right-click on a row outside the selection leaves the selection alone
   select([a,b]); next.analyze=async()=>analysisOf(1);
   startBulkPush([c]); clearTimeout(bulkAnalyzeTimer);
@@ -518,10 +513,6 @@ class TestStoryListPage(unittest.TestCase):
         # a closed accordion, are both not "visible".
         self.assertEqual(len(self.out["visible"]), 1)
         self.assertEqual(self.out["prune"], {"hasA": True, "hasB": False, "targets": 1})
-
-    def test_a_result_updates_the_bar_without_rebuilding_it(self):
-        # rebuilding the bar's markup is what dropped focus and caret.
-        self.assertTrue(self.out["skeletonKept"])
 
     def test_stale_revision_refetches_the_plan_and_asks_to_reanalyze(self):
         stale = self.out["stale"]

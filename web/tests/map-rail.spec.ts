@@ -293,6 +293,21 @@ for (const [name, path] of Object.entries(PAGES)) {
       expect(await scrolled()).toBe(37);
     });
 
+    test("a result updates the plan bar without moving the writer", async ({ page }) => {
+      await openRail(page, path);
+      await exposeStory(page, "story:field-01");
+      await row(page, "story:field-01").locator(".railcheck").check();
+      const reason = page.locator("#bulkreason");
+      await reason.fill("Half a thought");
+      await reason.evaluate((node: HTMLTextAreaElement) => { node.focus(); node.setSelectionRange(4, 4); (window as any).railDraft = node; });
+      await analyzed(page);
+      await expect(page.locator("[data-bulk-apply]")).toBeEnabled();
+      expect(await page.evaluate(() => {
+        const at = document.activeElement as HTMLTextAreaElement;
+        return [at === (window as any).railDraft, at.selectionStart, at.value];
+      })).toEqual([true, 4, "Half a thought"]);
+    });
+
     test("choosing all work focuses it and choosing it again clears it", async ({ page }) => {
       await openRail(page, path);
       await exposeStory(page, "story:field-01");
