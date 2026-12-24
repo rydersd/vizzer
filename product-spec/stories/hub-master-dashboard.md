@@ -32,6 +32,7 @@ to [project-hub](project-hub.md); everything that story accepts still holds.
 - A graph older than 7 days dims the row's figures and says how many days old it
   is. No graph, or one that cannot be read, is said in words with no figures. When
   automatic refresh is off the row says so and gives the command that turns it on.
+  Commands the page shows run as pasted, without `vizzer` on PATH.
   The dashboard refreshes nothing itself.
 - A figure that cannot be worked out reads as unknown, never as 0. A malformed
   file affects only the figures that come from it, and only its own project.

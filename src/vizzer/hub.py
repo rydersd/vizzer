@@ -8,6 +8,7 @@ import secrets
 import shlex
 import signal
 import stat
+import sys
 import threading
 import time
 import webbrowser
@@ -85,6 +86,25 @@ def _inside(root: Path, configured: object) -> Path | None:
         return path if path.is_relative_to(root.resolve()) else None
     except (OSError, ValueError):
         return None
+
+
+def command(*words: str) -> str:
+    """A command that runs this same Vizzer when pasted; it may not be on PATH."""
+    started = Path(getattr(sys.modules.get("__main__"), "__file__", None) or "")
+    package = Path(__file__).resolve().parent
+    environment = []
+    if os.environ.get("VIZZER_HOME"):  # the command must act on the same project list
+        environment.append("VIZZER_HOME=" + str(local_themes.home().resolve()))
+    if (started.name == "__main__.py" and not (started.parent / "__init__.py").exists()
+            and started.parent.exists()):
+        run = [sys.executable, str(started.parent)]  # an engine folder or a .pyz
+    else:
+        run = [sys.executable, "-m", "vizzer"]
+        if package.parent.name not in ("site-packages", "dist-packages"):
+            environment.append("PYTHONPATH=" + str(package.parent))
+    if environment:
+        run = ["env", *environment, *run]
+    return " ".join(shlex.quote(word) for word in [*run, *words])
 
 
 class Hub:
@@ -216,15 +236,17 @@ class Hub:
                 "questionUrl": (hub_facts.question_url(
                     url, fact.get("route"), fact.get("questionStory"))
                     if fact.get("openQuestions") else None),
-                "watchCommand": (None if project.watch else
-                                 "vizzer hub watch {} on".format(shlex.quote(project.name))),
+                "watchCommand": (None if project.watch else command(
+                    "hub", "watch", *(["--"] if project.name.startswith("-") else []),
+                    project.name, "on")),
                 "lastRefreshed": refreshed,
                 "watch": project.watch, "refreshing": watch.refreshing,
                 "refreshError": watch.error, "refreshErrorAt": watch.error_at,
                 "retryAt": watch.retry_at,
             })
         rows.sort(key=lambda row: (row["name"].lower(), row["id"]))
-        return {"schema": 1, "projects": rows, "summary": hub_facts.summary(rows)}
+        return {"schema": 1, "projects": rows, "summary": hub_facts.summary(rows),
+                "addCommand": command("hub", "add") + " <folder>"}
 
 
 def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> ThreadingHTTPServer:

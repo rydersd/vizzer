@@ -55,6 +55,7 @@ def render_page(csrf_token: str) -> str:
   const list = document.getElementById("projects");
   let rows = [];
   let totals = null;
+  let addCommand = "";
   let opening = new Set();
   let drawn = "";
   const relative = value => {{
@@ -129,7 +130,7 @@ def render_page(csrf_token: str) -> str:
     const focused = document.activeElement && document.activeElement.dataset.focus;
     document.getElementById("summary").textContent = headline(totals);
     list.replaceChildren();
-    if (!rows.length) {{ list.append(element("li", "No projects yet. Run vizzer hub add <folder>", "empty")); return; }}
+    if (!rows.length) {{ list.append(element("li", "No projects yet. Run " + addCommand, "empty")); return; }}
     rows.forEach(project => {{
       const current = project.data === "fresh";
       const row = element("li", "", "project" + (current ? "" : " old"));
@@ -159,7 +160,7 @@ def render_page(csrf_token: str) -> str:
   }}
   async function refresh() {{
     if (document.hidden) return;
-    try {{ const response = await fetch("/api/projects", {{cache:"no-store"}}); if (response.ok) {{ const payload = await response.json(); rows = payload.projects || []; totals = payload.summary || null; for (const project of rows) {{ if (opening.has(project.id) && project.state === "running" && project.url) {{ location.assign(project.url); return; }} if (project.state === "failed" || project.state === "missing") opening.delete(project.id); }} draw(); }} }} catch (_) {{}}
+    try {{ const response = await fetch("/api/projects", {{cache:"no-store"}}); if (response.ok) {{ const payload = await response.json(); rows = payload.projects || []; totals = payload.summary || null; addCommand = payload.addCommand || ""; for (const project of rows) {{ if (opening.has(project.id) && project.state === "running" && project.url) {{ location.assign(project.url); return; }} if (project.state === "failed" || project.state === "missing") opening.delete(project.id); }} draw(); }} }} catch (_) {{}}
   }}
   document.addEventListener("visibilitychange", refresh);
   refresh(); setInterval(refresh, 3000);
