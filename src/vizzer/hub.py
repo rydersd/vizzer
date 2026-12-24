@@ -236,9 +236,6 @@ class Hub:
                 "questionUrl": (hub_facts.question_url(
                     url, fact.get("route"), fact.get("questionStory"))
                     if fact.get("openQuestions") else None),
-                "watchCommand": (None if project.watch else command(
-                    "hub", "watch", *(["--"] if project.name.startswith("-") else []),
-                    project.name, "on")),
                 "lastRefreshed": refreshed,
                 "watch": project.watch, "refreshing": watch.refreshing,
                 "refreshError": watch.error, "refreshErrorAt": watch.error_at,
@@ -246,7 +243,10 @@ class Hub:
             })
         rows.sort(key=lambda row: (row["name"].lower(), row["id"]))
         return {"schema": 1, "projects": rows, "summary": hub_facts.summary(rows),
-                "addCommand": command("hub", "add") + " <folder>"}
+                "addCommand": command("hub", "add") + " <folder>",
+                # Quoted, so a name with spaces works once it replaces the placeholder.
+                "watchCommand": (None if all(row["watch"] for row in rows)
+                                 else command("hub", "watch") + " '<project name>' on")}
 
 
 def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> ThreadingHTTPServer:

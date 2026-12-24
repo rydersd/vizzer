@@ -27,11 +27,14 @@ to [project-hub](project-hub.md); everything that story accepts still holds.
   and the age of the data. Engine version and folder are secondary.
 - A project that names a release target shows progress toward it as the main bar
   and the overall figure second.
+- A progress bar's track stays close to the page background and its filled part
+  is clearly the stronger one, in every theme.
 - While a project runs, its question count links to the first open question's
   story, if that project's built pages have an address for a story.
 - A graph older than 7 days dims the row's figures and says how many days old it
   is. No graph, or one that cannot be read, is said in words with no figures. When
-  automatic refresh is off the row says so and gives the command that turns it on.
+  automatic refresh is off the row says so beside the age, and the command that
+  turns it on is shown once below the list, with the project name to fill in.
   Commands the page shows run as pasted, without `vizzer` on PATH.
   The dashboard refreshes nothing itself.
 - A figure that cannot be worked out reads as unknown, never as 0. A malformed
