@@ -65,13 +65,23 @@ reply. The toolbar order follows that, most used first:
   order and of "fully expanded" meaning "wide enough for every control".
 - 2026-12-21 16:41: approved by Ryder in vizzer (question:markdown-toolbar-story, "Approve as drafted"); a Codex lane builds it test-first, one PR.
 
-<!-- vizzer:evolution-answer:14dea9f90fde24f0527a5b6880ab6e4e0a9b9d569e1477bd9937beec5179b3e5:begin -->
-## Evolution event — owner decision 2026-12-21
+<!-- vizzer:evolution-not-recorded:14dea9f90fde24f0527a5b6880ab6e4e0a9b9d569e1477bd9937beec5179b3e5:begin -->
+## Not recorded — interrupted owner answer
 
 - **Question ID:** `question:markdown-toolbar-story`
-- **Answer ledger revision:** `9`
+- **Attempted at:** `2026-12-21T16:41:20Z`
+- **Attempted answer:** **Approve as drafted (`approve`)** — A Codex lane builds it test-first now; one PR.
+
+This answer was written to the story but never reached the answer ledger (the serve stopped between the two writes), so it is not a decision. The recorded answer is the evolution event that follows.
+<!-- vizzer:evolution-not-recorded:14dea9f90fde24f0527a5b6880ab6e4e0a9b9d569e1477bd9937beec5179b3e5:end -->
+
+<!-- vizzer:evolution-answer:14dea9f90fde24f0527a5b6880ab6e4e0a9b9d569e1477bd9937beec5179b3e5:begin -->
+## Evolution event — owner decision 2026-12-24
+
+- **Question ID:** `question:markdown-toolbar-story`
+- **Answer ledger revision:** `10`
 - **Question fingerprint:** `14dea9f90fde24f0527a5b6880ab6e4e0a9b9d569e1477bd9937beec5179b3e5`
-- **Accepted by:** owner at `2026-12-21T16:41:20Z`
+- **Accepted by:** owner at `2026-12-24T06:07:02Z`
 - **Application state:** accepted; normative story/test integration pending
 
 ### Question

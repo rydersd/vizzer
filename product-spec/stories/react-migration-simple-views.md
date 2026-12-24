@@ -38,13 +38,23 @@ an owner-approved amendment rather than edited.
 - 2026-12-21 15:45: approved by Ryder in vizzer (question:migration-tier-stories, "Approve the three tiers as drafted").
 - 2026-12-21 16:41: scope amended by Ryder in vizzer (question:in-app-views-tier, "With the constellation app, last (tier 3)"): tier 1 is the four real pages (release guide, radar, story map, agent operations). The in-app dashboard, roadmap, features, completion and ledgers views move to [tier 3](react-migration-constellation.md).
 
-<!-- vizzer:evolution-answer:9018659fff656ae6261a9ea7c080bd3680761898d78f25080e71ba2ed6f2d868:begin -->
-## Evolution event — owner decision 2026-12-21
+<!-- vizzer:evolution-not-recorded:9018659fff656ae6261a9ea7c080bd3680761898d78f25080e71ba2ed6f2d868:begin -->
+## Not recorded — interrupted owner answer
 
 - **Question ID:** `question:in-app-views-tier`
-- **Answer ledger revision:** `10`
+- **Attempted at:** `2026-12-21T16:41:25Z`
+- **Attempted answer:** **With the constellation app, last (tier 3) (`with-constellation`)** — Tier 1 shrinks to the four real pages (release guide, radar, story map, agent operations) and can finish this week; those five screens wait for the constellation migration.
+
+This answer was written to the story but never reached the answer ledger (the serve stopped between the two writes), so it is not a decision. The recorded answer is the evolution event that follows.
+<!-- vizzer:evolution-not-recorded:9018659fff656ae6261a9ea7c080bd3680761898d78f25080e71ba2ed6f2d868:end -->
+
+<!-- vizzer:evolution-answer:9018659fff656ae6261a9ea7c080bd3680761898d78f25080e71ba2ed6f2d868:begin -->
+## Evolution event — owner decision 2026-12-24
+
+- **Question ID:** `question:in-app-views-tier`
+- **Answer ledger revision:** `9`
 - **Question fingerprint:** `9018659fff656ae6261a9ea7c080bd3680761898d78f25080e71ba2ed6f2d868`
-- **Accepted by:** owner at `2026-12-21T16:41:25Z`
+- **Accepted by:** owner at `2026-12-24T06:07:02Z`
 - **Application state:** accepted; normative story/test integration pending
 
 ### Question
