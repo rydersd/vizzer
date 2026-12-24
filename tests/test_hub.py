@@ -6,6 +6,7 @@ ports, ownership and shutdown are exercised for real.
 import http.client
 import json
 import os
+import shlex
 import shutil
 import signal
 import socket
@@ -868,7 +869,7 @@ def test_hub_figures_match_the_project_dashboard(tmp_path, served):
     assert summary["inProgress"] == {"value": 2, "projects": 1}
 
 
-def test_old_or_missing_data_is_marked_and_never_zero(tmp_path, served):
+def test_old_or_missing_data_is_marked_and_never_zero(tmp_path, served, monkeypatch):
     made, _ = served
     figures_project(tmp_path, "Fresh", work("building", "shipped"))
     old = figures_project(tmp_path, "Old", work("building"), age=49)
@@ -878,7 +879,8 @@ def test_old_or_missing_data_is_marked_and_never_zero(tmp_path, served):
     rows, summary = rows_of(made)
     assert (rows["Fresh"]["data"], rows["Fresh"]["watchCommand"]) == ("fresh", None)
     assert (rows["Old"]["data"], rows["Old"]["ageDays"]) == ("old", 49)
-    assert rows["Old"]["watchCommand"] == "vizzer hub watch Old on"
+    command = rows["Old"]["watchCommand"]
+    assert command.endswith(" hub watch Old on")
     assert rows["Old"]["shippedRecently"] is None
     assert rows["None"]["data"] == "none"
     for key in ("shipped", "total", "inProgress", "blocked", "bugs",
@@ -888,6 +890,22 @@ def test_old_or_missing_data_is_marked_and_never_zero(tmp_path, served):
     assert summary["inProgress"] == {"value": 1, "projects": 1}
     assert summary["shippedRecently"] == {"value": None, "projects": 0}
     assert (summary["oldOrNoData"], summary["projects"]) == (2, 3)
+    # Pasted into a shell from anywhere, with no vizzer on PATH, both commands run.
+    bare = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
+    add = made.payload()["addCommand"]
+    assert add.endswith(" hub add <folder>")
+    for pasted in (command, add.replace(" hub add <folder>", " hub list")):
+        done = subprocess.run(pasted, shell=True, cwd=tmp_path, env=bare,
+                              capture_output=True, text=True, timeout=30)
+        assert done.returncode == 0, done.stderr
+    assert {p.name: p.watch for p in hub_registry.load()}["Old"] is True
+    # Run from an engine folder, as the owner's hub is, the command names that folder.
+    engine = tmp_path / "with space" / "engine"
+    engine.mkdir(parents=True)
+    (engine / "__main__.py").write_text("")
+    monkeypatch.setattr(sys.modules["__main__"], "__file__", str(engine / "__main__.py"),
+                        raising=False)
+    assert shlex.split(hub.command("hub", "list"))[-3:] == [str(engine), "hub", "list"]
 
 
 def test_a_malformed_project_leaves_the_others_correct(tmp_path, served):
@@ -959,7 +977,7 @@ setTimeout(() => {
     text = drawn["text"]
     assert evil in text and "img" not in drawn["tags"]
     for expected in ("2 of 3 shipped", "66%", "Data from 49 days ago",
-                     "vizzer hub watch Old on", "no work graph",
+                     "hub watch Old on", "no work graph",
                      "2 of 3 projects have old or no data"):
         assert expected in text, expected
     assert [2, 3, "All items: 2 of 3 shipped, 66%"] in drawn["bars"]
