@@ -178,8 +178,7 @@ test("the_panel_is_drawn_by_react", async ({ page }) => {
   // The page no longer builds the panel as text, and nothing turns text into elements for React.
   const scripts = await page.locator("script:not([src]):not([data-vizzer-react])").allTextContents();
   const source = scripts.join("\n");
-  // Session history still writes its own page into the panel.
-  expect.soft(source.split("dbody.innerHTML").length - 1, "writes to the panel body").toBe(1);
+  expect.soft(source.split("dbody.innerHTML").length - 1, "writes to the panel body").toBe(0);
   for (const gone of ["dossierIdentity.innerHTML", "dossierFooter.innerHTML", "function questionCard(", "function decisionCard(",
     "function planSection(", "function storySidebarSectionsMarkup(", "function testReviewMarkup(", "function nodeInsightMarkup(",
     "function storyDiscussionActions(", "function bindQuestionControls(", "function bindPlanControls("]) {

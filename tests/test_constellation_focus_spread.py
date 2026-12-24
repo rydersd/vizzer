@@ -65,14 +65,14 @@ def _relayout_probe(tmp_path) -> dict:
         "sandbox.Element=Element;sandbox.window=sandbox;",
     ).replace(
         "process.stdout.write(JSON.stringify(out));",
-        "const all=r=>r.children.flatMap(c=>[c,...all(c)]);"
         "const other=ev('sizeMode')==='time'?'delivery':'time';"
-        "const chip=all(ids.get('chips')).find(e=>e.textContent==='size: '+other);"
+        "const chips=sandbox.window.VizzerReact.regions.chips;"
+        "const chip=chips.model.sizes.find(size=>size.label==='size: '+other&&!size.on);"
         "if(!chip)throw new Error('size chip missing: '+other);"
         "const before=ev(`(()=>{document.body=document.body||{appendChild(){}};"
         "enterClusterFocus('canvas');for(let f=0;f<400&&stepClusterSpread();f++);"
         "return {...spreadCenter};})()`);"
-        "chip.click();"
+        "chips.actions.size(chip.key);"
         "const result=ev(`(()=>{const c=clusterCentroid('canvas');let r=0;"
         "for(const n of DATA.nodes)if(n.c==='canvas'&&visible(n))"
         "r=Math.max(r,Math.hypot(n.x-c.x,n.y-c.y,n.z-c.z));"

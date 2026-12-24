@@ -179,7 +179,7 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
   transform:translateX(105%);transition:none}
 #dossier.open{transform:none}
 html.dossier-open #viewpanel{right:var(--dossier-width)}
-#workqueue{position:fixed;z-index:5;top:calc(var(--rail-top) + 8px);right:12px;width:min(300px,calc(100vw - var(--rail-width) - 28px));max-height:calc(100dvh - var(--rail-top) - 20px);overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);box-shadow:0 10px 28px color-mix(in srgb,var(--bg) 45%,transparent);font:11px/1.3 var(--font-mono)}
+#workqueue{position:fixed;z-index:4;top:calc(var(--rail-top) + 8px);right:12px;width:min(300px,calc(100vw - var(--rail-width) - 28px));max-height:calc(100dvh - var(--rail-top) - 20px);overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);box-shadow:0 10px 28px color-mix(in srgb,var(--bg) 45%,transparent);font:11px/1.3 var(--font-mono)}
 #workqueue[hidden]{display:none}
 #workqueue header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);color:var(--mut);letter-spacing:.08em;text-transform:uppercase}
 #workqueue header small{padding:0 8px;border:1px solid var(--line);border-radius:10px;color:var(--ink)}

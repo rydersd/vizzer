@@ -6,7 +6,7 @@
 // /api/plan/bulk-analyze -> bulk-apply flow with the same revision check.
 // It loads BEFORE filters.js, so at load time it only declares functions and
 // constants; filters.js calls the hooks below while it builds the rail.
-var railPrio = {sort: null, anchor: null, info: new Map(), hasRanks: null, ready: false};
+var railPrio = {sort: null, anchor: null, info: new Map(), hasRanks: null, ready: false, selectionKey: null};
 const RAIL_EPIC_RANK_RULE = 'Epic and capability rank = the best (lowest) rank among its '
   + 'not-yet-shipped stories; the count is how many of them are ranked. A group whose '
   + 'stories are all shipped has no rank.';
@@ -69,15 +69,15 @@ function railCompareGroupInfo(a, b) {
 }
 // Computed once per rail render (railPriorityBeforeRender clears the Map), so
 // sort comparators and chips never re-scan the stories.
-function railCachedInfo(key, matches) {
-  if (!railPrio.info.has(key)) railPrio.info.set(key, railGroupRankInfo(deliveryNodes.filter(matches)));
+function railCachedInfo(key, nodes) {
+  if (!railPrio.info.has(key)) railPrio.info.set(key, railGroupRankInfo(nodes()));
   return railPrio.info.get(key);
 }
 function railGroupInfoFor(group) {
-  return railCachedInfo('group:' + group.id, node => nodeBelongsToGroup(node, group.id));
+  return railCachedInfo('group:' + group.id, () => railGroupNodes(group.id));
 }
 function railCapabilityInfo(capability) {
-  return railCachedInfo('capability:' + capability, node => node.c === capability);
+  return railCachedInfo('capability:' + capability, () => deliveryNodes.filter(node => node.c === capability));
 }
 function railPriorityBeforeRender() { railPrio.info.clear(); railPrio.hasRanks = null; }
 // Sibling groups: priority order, the rail's own order on ties.
@@ -112,19 +112,12 @@ function railVisibleRowIds() {
   return railVisibleIds([...rail.querySelectorAll('.railrow')]
     .map(row => ({id: row.dataset.storyId, shown: row.offsetParent !== null})), railStoryPasses);
 }
-// Filters or search changed (or the rail was rebuilt): mark rows that no longer
-// pass, and drop them from the selection so a hidden story is never promoted.
+// Filters or search changed: drop hidden stories from the selection, then draw
+// the plain model again. React owns the disabled and filtered presentation.
 function railAfterViewState() {
-  // Filters report their state while the page is still loading; planning.js
-  // calls this once when the rail and the selection both exist.
   if (!railPrio.ready) return;
-  rail.querySelectorAll('.railrow').forEach(row => {
-    const passes = railStoryPasses(nodeById.get(row.dataset.storyId));
-    row.classList.toggle('filtered', !passes);
-    const box = row.querySelector('.railcheck');
-    if (box) box.disabled = !passes;
-  });
-  pruneBulkSelection(railStoryPasses);
+  const dropped = pruneBulkSelection(railStoryPasses);
+  if (!dropped) renderRail();
 }
 // Re-render the rail without losing the person's place: scroll position and
 // the focused row survive (accordions are restored by the saved disclosure).
@@ -139,142 +132,66 @@ function railRerender(focusId = null) {
   (wasBox ? row?.querySelector('.railcheck') : row?.querySelector('.railstory'))?.focus?.({preventScroll: true});
 }
 
-// Called by filters.js instead of appending the story button directly.
-function railMountStory(container, button, node) {
-  if (!railPrioHasRanks() && !railCanPlan()) { container.appendChild(button); return; }
-  const row = document.createElement('div');
-  row.className = 'railrow'; row.dataset.storyId = node.id;
-  const info = railRankInfo(node);
-  if (railCanPlan() && !node.foundation) {
-    const box = document.createElement('input');
-    box.type = 'checkbox'; box.className = 'railcheck';
-    box.setAttribute('aria-label', `Select story: ${node.t}`);
-    box.addEventListener('click', event => railCheckClick(event, node.id));
-    row.appendChild(box);
-  }
-  if (railPrioHasRanks()) {
-    const badge = document.createElement('span');
-    badge.className = 'railrank ' + info.kind; badge.textContent = info.label;
-    badge.title = railWhyRank(node);
-    badge.setAttribute('aria-label', info.kind === 'ranked' ? `priority rank ${info.rank}` : info.label);
-    row.appendChild(badge);
-  }
-  row.appendChild(button);
-  container.appendChild(row);
-}
-function railCheckClick(event, id) {
+function railCheckStory(id, checked, shift) {
   const index = nodeById.get(id);
   if (index === undefined) return;
-  if (event.shiftKey && railPrio.anchor && railPrio.anchor !== id) {
+  let redrawn=false;
+  if (shift && railPrio.anchor && railPrio.anchor !== id) {
     addBulkSelection(railRangeIds(railVisibleRowIds(), railPrio.anchor, id).map(value => nodeById.get(value)));
-  } else if (event.currentTarget.checked !== bulkSelection.has(index)) {
+    redrawn=true;
+  } else if (checked !== bulkSelection.has(index)) {
     toggleBulkSelection(index);
+    redrawn=true;
   }
   railPrio.anchor = id; railPrio.acted = id;
+  if(!redrawn)renderRail();
 }
 function railSyncChecks() {
-  if (!railPrio.ready) return;
-  rail.querySelectorAll('.railcheck').forEach(box => {
-    const id = box.closest('.railrow')?.dataset.storyId;
-    box.checked = bulkSelection.has(nodeById.get(id));
-  });
-}
-
-// Rank chip on every capability / epic summary or leaf, after the rail is built.
-function railDecorateGroups() {
-  const chip = (target, info) => {
-    const label = target?.querySelector('.caplabel');
-    if (!label) return;
-    const span = document.createElement('span');
-    span.className = 'railgrouprank ' + info.kind; span.textContent = info.label;
-    span.title = RAIL_EPIC_RANK_RULE;
-    label.appendChild(span);
-  };
-  railCapabilityDetails.forEach((details, capability) =>
-    chip(details.querySelector('summary'), railCapabilityInfo(capability)));
-  railGroupRows.forEach((button, id) => {
-    const group = (DATA.groups || []).find(value => value.id === id);
-    if (group) chip(button, railGroupInfoFor(group));
-  });
-}
-function railControls() {
-  const bar = document.createElement('div');
-  bar.className = 'railprio';
-  const mode = railSortMode();
-  bar.innerHTML = (railPrioHasRanks() ? `<label>Sort <select class="railsort" aria-label="Sort the story list" title="${esc(RAIL_EPIC_RANK_RULE)}">`
-    + `<option value="priority"${mode === 'priority' ? ' selected' : ''}>Priority</option>`
-    + `<option value="default"${mode === 'default' ? ' selected' : ''}>Default order</option></select></label>` : '')
-    + (railCanPlan() ? '<button type="button" class="railselectall">Select all visible</button>' : '');
-  bar.querySelector('.railsort')?.addEventListener('change', event => {
-    railPrio.sort = event.currentTarget.value; railRerender();
-    rail.querySelector('.railsort')?.focus?.();
-  });
-  bar.querySelector('.railselectall')?.addEventListener('click', () =>
-    addBulkSelection(railVisibleRowIds().map(id => nodeById.get(id))));
-  return bar;
-}
-// Called by renderRail() once the capability tree exists.
-function railPriorityAfterRender() {
-  if (railPrioHasRanks()) railDecorateGroups();
-  if (railPrioHasRanks() || railCanPlan()) rail.insertBefore(railControls(), rail.firstChild);
-  railSyncChecks();
-  railAfterViewState();
+  if(!railPrio.ready)return;
+  const key=[...bulkSelection].join(',');
+  if(key===railPrio.selectionKey)return;
+  railPrio.selectionKey=key;renderRail();
 }
 
 // ---- right click / context-menu key on a story row ----
-function railRowFromEvent(event) {
-  const row = event.target?.closest?.('.railrow');
-  const index = row ? nodeById.get(row.dataset.storyId) : undefined;
-  if (index === undefined || DATA.nodes[index]?.foundation || !railCanPlan() || !railPrio.ready) return null;
-  return {row, index};
-}
 // The stories a menu action covers: the whole selection when the row is in it.
 function railMenuTargets(index) {
   return bulkSelection.has(index) && bulkSelection.size > 1 ? [...bulkSelection] : [index];
 }
 let railMenu = null;
+const railMenuActions={push:()=>{
+  if(!railMenu)return;
+  const {index,targets}=railMenu,node=DATA.nodes[index];
+  railPrio.acted=node.id;closeRailMenu();startBulkPush(targets);
+}};
+function railMenuModel(){
+  if(!railMenu)return null;
+  const node=DATA.nodes[railMenu.index];
+  return{label:`Planning actions: ${node.t}`,
+    text:railMenu.targets.length>1?`Push ${railMenu.targets.length} selected to top`:'Push to top',
+    left:railMenu.left+'px',top:railMenu.top+'px'};
+}
+function drawRailMenu(){window.VizzerReact?.renderRegion('rail-menu',railMenuModel(),railMenuActions);}
 function closeRailMenu(restoreFocus = false) {
   if (!railMenu) return false;
-  const {host, opener} = railMenu;
-  railMenu = null; host.remove();
-  if (restoreFocus) opener?.focus?.({preventScroll: true});
+  const {openerId} = railMenu;
+  railMenu = null; drawRailMenu();
+  if (restoreFocus) [...rail.querySelectorAll('.railstory')].find(button=>button.dataset.storyId===openerId)?.focus?.({preventScroll:true});
   return true;
 }
-function openRailMenu({row, index}, x, y) {
+function openRailMenu(id, x, y) {
   closeRailMenu();
-  const targets = railMenuTargets(index), node = DATA.nodes[index];
-  const host = document.createElement('div');
-  host.id = 'railmenu'; host.className = 'railmenu';
-  host.setAttribute('role', 'menu'); host.setAttribute('aria-label', `Planning actions: ${node.t}`);
-  const push = document.createElement('button');
-  push.type = 'button'; push.setAttribute('role', 'menuitem');
-  push.textContent = targets.length > 1 ? `Push ${targets.length} selected to top` : 'Push to top';
-  push.addEventListener('click', () => {
-    railPrio.acted = node.id; closeRailMenu(); startBulkPush(targets);
-  });
-  host.appendChild(push); document.body.appendChild(host);
-  railMenu = {host, opener: row.querySelector('.railstory')};
+  const index=nodeById.get(id);
+  if(index===undefined||DATA.nodes[index]?.foundation||!railCanPlan()||!railPrio.ready)return false;
+  railMenu={index,targets:railMenuTargets(index),openerId:id,left:x,top:y};drawRailMenu();
+  const host=document.getElementById('railmenu');
   const inset = 8;
-  host.style.left = Math.max(inset, Math.min(x, innerWidth - host.offsetWidth - inset)) + 'px';
-  host.style.top = Math.max(inset, Math.min(y, innerHeight - host.offsetHeight - inset)) + 'px';
-  push.focus();
+  if(host){const width=Number(host.offsetWidth)||0,height=Number(host.offsetHeight)||0;
+    railMenu.left=Math.max(inset,Math.min(x,innerWidth-width-inset));railMenu.top=Math.max(inset,Math.min(y,innerHeight-height-inset));drawRailMenu();document.querySelector('#railmenu [role="menuitem"]')?.focus?.();}
+  return true;
 }
-document.getElementById('rail').addEventListener('contextmenu', event => {
-  const hit = railRowFromEvent(event);
-  if (!hit) return;
-  event.preventDefault();
-  openRailMenu(hit, event.clientX, event.clientY);
-});
-document.getElementById('rail').addEventListener('keydown', event => {
-  if (!(event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) return;
-  const hit = railRowFromEvent(event);
-  if (!hit) return;
-  event.preventDefault();
-  const box = hit.row.getBoundingClientRect();
-  openRailMenu(hit, box.left + 24, box.bottom);
-});
 addEventListener('pointerdown', event => {
-  if (railMenu && !railMenu.host.contains(event.target)) closeRailMenu();
+  if (railMenu && !document.getElementById('railmenu')?.contains(event.target)) closeRailMenu();
 }, true);
 // Capture phase: Escape closes only the menu, not the selection or a panel too.
 addEventListener('keydown', event => {

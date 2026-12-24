@@ -4,7 +4,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import re
 from pathlib import Path
 
 from .local_themes import BUILT_IN
@@ -21,7 +20,6 @@ def _theming() -> tuple[str, str, str]:
     def read(name: str) -> str:
         return (_FRONTEND / name).read_text(encoding="utf-8")
 
-    options = re.search(r'<select id="themechoice"[^>]*>(.*?)</select>', read("shell.html"), re.S)
     preference = read("preferences.js").split("// ---- title-bar", 1)[0]
     # A private theme that leaves a dashboard colour out would inherit the default
     # palette's, unreadable on its own background. Its own ink stands in; any
@@ -30,7 +28,7 @@ def _theming() -> tuple[str, str, str]:
     fallback = (f":root[data-theme]:where(:not({others})){{--bg2:var(--bg);--mut:var(--ink);"
                 "--line:var(--ink);--active:var(--ink);--ready:var(--ink);--buggap:var(--ink);"
                 "--accent:var(--ink)}")
-    return read("tokens.css") + fallback, options.group(1), preference
+    return read("tokens.css") + fallback, "", preference
 
 
 def render_page(csrf_token: str) -> str:
@@ -50,6 +48,21 @@ def render_page(csrf_token: str) -> str:
 <script nonce="{nonce}">
 (() => {{
   const recolor = () => {{}};  // the shared preference code repaints a map; this page has none
+  const themeChoice = document.getElementById("themechoice");
+  let themeAction = () => {{}};
+  window.VizzerReact = {{renderRegion(name, model, actions) {{
+    if (name !== "themes") return;
+    themeAction = actions.theme;
+    themeChoice.replaceChildren(...model.options.map(item => {{
+      const parent = document.createElement(item.options ? "optgroup" : "option");
+      if (item.options) {{ parent.label = item.label; parent.append(...item.options.map(option => {{
+        const child = document.createElement("option"); child.value = option.value; child.textContent = option.label; return child;
+      }})); }} else {{ parent.value = item.value; parent.textContent = item.label; }}
+      return parent;
+    }}));
+    themeChoice.value = model.theme;
+  }}}};
+  themeChoice.addEventListener("change", () => themeAction(themeChoice.value));
 {preference}
   const csrf = {token};
   const list = document.getElementById("projects");

@@ -199,3 +199,44 @@ Not named by a Story:
 | Story reader markup in `question_story_reader.cjs`, `story_comments_reader.cjs` | `reader_and_editor_keep_their_content`, `comments_mark_their_words_and_the_right_copy`, `the_title_and_front_matter_take_comments_too` |
 | Editor markup and draft handling | `own_words_open_the_editor_and_come_back`, `an_edited_story_is_kept_then_saved_for_review` |
 | Question text pin in `test_owner_question_text_cannot_escape_script_or_dossier_html` (the script escaping checks stay) | `question_text_stays_text` |
+
+## Replaced by the fourth slice
+
+The fourth slice moved everything around the map: the story list with its meters,
+plan bar and row menu, and the top bar, search, machine load, runners, live work,
+snail trails, themes, text size and Background panel. The page's scripts keep the
+rules and hand React a plain model with a set of actions, one named region at a time.
+The map itself is still drawn by the page's own script.
+
+`map-rail.spec.ts` and `map-top.spec.ts` do the same things on the page from before the
+move and on the new one, and compare what both show after every step, with where the
+focus is. Three differences are improvements, and the tests say so where they happen:
+the focus stays put when the list or the work log is redrawn, an open team stays open
+when live work is refreshed, and a state chosen from a view is announced correctly.
+
+Named by Stories. Every test keeps its name and its question; what it reads changed, so
+this slice needs the owner's approval to merge (`question:react-map-replacement-tests`).
+
+| Story | Test | On-screen check |
+| --- | --- | --- |
+| `project-cluster-level` | `test_merged_cluster_rail_lists_each_platform_and_its_stories` | `the_list_looks_the_same_after_every_step` (one level); the merged levels are read from the list's model |
+| `cluster-load-strip` | `test_strip_lists_every_cluster_machine`, `test_unreported_values_read_unknown_not_zero`, `test_offline_and_stale_machines_are_marked`, `test_missing_source_shows_one_line_and_vizzer_still_works` | `machine_load_shows_what_fits_and_folds_the_rest` |
+| `constellation-named-themes` | `test_theme_choice_persists_and_system_removes_override`, `test_earlier_cyber_names_keep_the_saved_theme_and_depth`, `test_cyber_scanlines_switch_off_and_stay_off` | `themes_text_size_and_the_folded_list_are_remembered` |
+| `local-themes-and-fonts` | `test_theme_menu_offers_private_themes_and_survives_their_absence`, `test_theme_families_and_light_and_dark_versions` | `themes_text_size_and_the_folded_list_are_remembered` |
+| `hub-master-dashboard` | `test_the_hub_offers_built_in_and_private_themes` | the hub page fills its own menu from the same list of themes |
+| `panel-header-folds` | `test_strip_carries_the_title_and_question_stepper` | `the_panel_header_folds_to_a_strip_that_still_steps` |
+| `attention-pulse` | `test_the_count_mark_sits_on_its_sign_and_survives_a_new_label` | only its stand-in page changed |
+| `map-node-menu` | `test_map_menu_targets_one_story_and_reveals_its_whole_dependency_chain` | `a_story_on_the_map_has_a_menu` |
+
+Not named by a Story:
+
+| Changed check | Now covered on screen by |
+| --- | --- |
+| List markup, location and foundation marks in `test_illtool_improvements.py`, `test_constellation_appearance.py` | `the_list_looks_the_same_after_every_step`, "a story row opens its story and outside selection marks its rail location" |
+| `test_a_result_updates_the_bar_without_rebuilding_it` (removed) | "a result updates the plan bar without moving the writer" |
+| Counts, filter, search and lens markup in `test_render_constellation.py` | `counts_states_and_releases_follow_every_click`, `holding_a_state_or_release_shows_only_that_one`, `search_counts_clears_and_says_when_nothing_is_left` |
+| Story rows and the size chip in `test_generic_story_navigation_regressions.py`, `test_constellation_focus_spread.py` | "a story row opens its story and outside selection marks its rail location", `counts_states_and_releases_follow_every_click` |
+| Background picker in `test_constellation_background.py` | `the_background_panel_takes_an_image_and_gives_it_back`, `a_slider_is_saved_once_when_it_is_let_go` |
+| Runner markup in `test_runner_status.py` | `runners_say_how_they_are_and_open_a_card` |
+| History markup in `test_session_history.py` | `trails_are_chosen_and_their_records_read` |
+| Repair list in `question_attention.cjs` | `questions_that_need_repair_are_listed_and_open` |

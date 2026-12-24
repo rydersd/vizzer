@@ -15,14 +15,6 @@ function workNavigationIndexes(lane){
     .sort((a,b)=>b[1]-a[1]||DATA.nodes[a[0]].id.localeCompare(DATA.nodes[b[0]].id))
     .map(([index])=>index);
 }
-function workNavigationHint(){
-  const active=workNavigationIndexes('active').length,recent=workNavigationIndexes('recent').length;
-  const lanes=[];
-  if(active)lanes.push(`<span><kbd>←</kbd><kbd>→</kbd> active ${active}</span>`);
-  if(recent)lanes.push(`<span><kbd>↑</kbd><kbd>↓</kbd> recent ${recent}</span>`);
-  dossier.setAttribute('aria-keyshortcuts',lanes.length?'ArrowLeft ArrowRight ArrowUp ArrowDown':'');
-  return lanes.length?`<p class="dossierkeyboard" aria-label="Keyboard Story navigation">${lanes.join('')}</p>`:'';
-}
 function navigateWorkLane(lane,step){
   const indexes=workNavigationIndexes(lane);
   if(!indexes.length)return false;

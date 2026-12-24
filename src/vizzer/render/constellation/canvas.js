@@ -521,23 +521,12 @@ function drawCapabilityRegions(){
 // Cache the optical response of a point light. A feathered edge with a
 // faint lip keeps overlapping distant points legible at different depths.
 const apertureCache=new Map();
-const depthControl=document.getElementById('cyber-depth'),depthKey='vizzer:cyber-depth';
-let cyberDepth=.65;
-if(depthControl){
-  const readDepth=()=>{
-    cyberDepth=Number(depthControl.value)/100;
-    const label=cyberDepth?depthControl.value+'%':'Off';
-    document.getElementById('cyber-depth-value').value=label;
-    depthControl.setAttribute('aria-valuetext',label);
-  };
-  try{
-    // The setting was first saved under the theme's earlier spelling.
-    const saved=localStorage.getItem(depthKey)??localStorage.getItem('vizzer:cyper-depth');
-    if(saved!=null&&/^(?:100|[0-9]{1,2})$/.test(saved))depthControl.value=saved;
-  }catch(_){}
-  readDepth();
-  depthControl.addEventListener('input',()=>{readDepth();markInteraction();});
-  depthControl.addEventListener('change',()=>{try{localStorage.setItem(depthKey,depthControl.value);}catch(_){}});
+let cyberDepth=backgroundPanelState.depth/100;
+function applyCyberDepth(value,{persist=false,interact=false}={}){
+  const depth=Math.max(0,Math.min(100,Math.round(Number(value)||0)));
+  cyberDepth=depth/100;backgroundPanelState.depth=depth;backgroundPanelState.depthLabel=depth?depth+'%':'Off';
+  renderBackgroundPanel();if(interact)markInteraction();
+  if(persist){try{localStorage.setItem(depthKey,String(depth));}catch(_){}}
 }
 let depthCluster=null,wheelAnchor=-1;
 function apertureSprite(rgb){

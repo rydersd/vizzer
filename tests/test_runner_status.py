@@ -268,48 +268,45 @@ def test_rendered_views_never_read_runner_state(tmp_path, make_repo):
 
 _FRONTEND = r"""
 const elements=new Map();
-const element=id=>{if(!elements.has(id))elements.set(id,{id,hidden:true,innerHTML:'',style:{},
+const element=id=>{if(!elements.has(id))elements.set(id,{id,hidden:true,style:{},
   dataset:{},addEventListener(){}});return elements.get(id);};
-globalThis.document={getElementById:element};
-globalThis.esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const regions={},renders={};
+globalThis.document={getElementById:element};globalThis.window=globalThis;
+globalThis.VizzerReact={renderRegion(name,model,actions){regions[name]={model,actions};renders[name]=(renders[name]||0)+1;}};
 globalThis.SERVED=false;
 const source=require('fs').readFileSync(process.argv[1],'utf8');
 require('vm').runInThisContext(source);
 const payload=JSON.parse(require('fs').readFileSync(0,'utf8'));
 const out={};
 applyRunnerStatus(payload);
-out.markup=element('runners').innerHTML;out.hidden=element('runners').hidden;
+out.model=regions.runners.model;out.hidden=element('runners').hidden;
 const index=payload.runners.findIndex(r=>r.name==='illtool-mbp-uitest');
-showRunnerCard({dataset:{runnerName:'illtool-mbp-uitest'},getBoundingClientRect:()=>({left:40,bottom:30})});
+const button=name=>({dataset:{runnerName:name},isConnected:true,getBoundingClientRect:()=>({left:name==='illtool-mini-linux'?1250:40,bottom:30})});
+showRunnerCard(button('illtool-mbp-uitest'));
 out.cardShown=element('runnercard').hidden===false;
 dismissRunnerCardOnEscape({key:'Escape'});
 out.escapeHidden=element('runnercard').hidden===true;
 element('runnercard').offsetWidth=300;
-showRunnerCard({dataset:{runnerName:'illtool-mini-linux'},getBoundingClientRect:()=>({left:1250,bottom:30})});
+showRunnerCard(button('illtool-mini-linux'));
 out.clampedLeft=element('runnercard').style.left;
-let writes=0, markupNow=element('runners').innerHTML;
-Object.defineProperty(element('runners'),'innerHTML',{get:()=>markupNow,set:value=>{writes+=1;markupNow=value;}});
+const firstRenders=renders.runners;
 applyRunnerStatus(JSON.parse(JSON.stringify(payload)));
-out.writesWhenUnchanged=writes;out.cardStillOpen=element('runnercard').hidden===false;
-const focusedBefore={dataset:{runnerName:'illtool-mini-linux'}};let refocused='';
-document.activeElement=focusedBefore;element('runners').contains=e=>e===focusedBefore;
-element('runners').querySelectorAll=()=>payload.runners.map(r=>({dataset:{runnerName:r.name},
-  focus(){refocused=r.name;},getBoundingClientRect:()=>({left:10,bottom:30})}));
+out.rendersWhenUnchanged=renders.runners-firstRenders;out.cardStillOpen=element('runnercard').hidden===false;
 const changed=JSON.parse(JSON.stringify(payload));
 changed.runners.find(r=>r.name==='illtool-mini-linux').state='busy';
 applyRunnerStatus(changed);
-out.writesWhenChanged=writes;out.refocused=refocused;
+out.rendersWhenChanged=renders.runners-firstRenders;out.cardName=regions.runnercard.model.name;
 applyRunnerStatus({schema:1,available:null,loading:true,runners:[]});
-out.loading=markupNow;out.loadingRepoll=runnerRepollDelay({loading:true});out.settledRepoll=runnerRepollDelay(payload);
+out.loading=regions.runners.model;out.loadingRepoll=runnerRepollDelay({loading:true});out.settledRepoll=runnerRepollDelay(payload);
 hideRunnerCard();
 const now=Date.parse('2026-09-25T05:01:11Z');
-out.busyCard=runnerCardMarkup(payload.runners[index],payload,now);
+out.busyCard=runnerCardModel(payload.runners[index],payload,now);
 const stopped=Object.assign({},payload.runners.find(r=>r.name==='illtool-mini-xctest'),
   {state:'offline',alarm:true,online:false,lastSeenOnline:'2026-09-25T04:59:11Z'});
 out.stoppedText=runnerIndicatorText(stopped);
-out.stoppedCard=runnerCardMarkup(stopped,payload,now);
+out.stoppedCard=runnerCardModel(stopped,payload,now);
 applyRunnerStatus({schema:1,available:false,error:'Runner status unavailable: gh dead'});
-out.unavailable=markupNow;
+out.unavailable=regions.runners.model;
 applyRunnerStatus(null);
 out.disabledHidden=element('runners').hidden;
 process.stdout.write(JSON.stringify(out));
@@ -326,18 +323,19 @@ def test_frontend_indicators_and_hover_card():
         text=True, capture_output=True, check=False)
     assert completed.returncode == 0, completed.stderr
     out = json.loads(completed.stdout)
-    assert not out["hidden"] and out["markup"].count('class="runner ') == 6
-    assert "xctest-pr · mini · heavy" in out["markup"]
-    assert 'class="runner out-of-pool"' in out["markup"]
+    assert not out["hidden"] and len(out["model"]["items"]) == 6
+    assert any(item["indicator"] == "xctest-pr · mini · heavy" for item in out["model"]["items"])
+    assert any(item["state"] == "out-of-pool" for item in out["model"]["items"])
     assert out["cardShown"]
-    assert "PR #1349" in out["busyCard"] and "running 3m 07s" in out["busyCard"]
+    assert out["busyCard"]["job"]["reference"] == "PR #1349"
+    assert out["busyCard"]["job"]["elapsed"] == "3m 07s"
     assert out["stoppedText"] == "offline · xctest-pr · mini · heavy", (
         "the alarm word comes first, so a narrow window clips the lane")
     assert out["escapeHidden"] and out["clampedLeft"] == "972px"
-    assert out["writesWhenUnchanged"] == 0 and out["cardStillOpen"]
-    assert out["writesWhenChanged"] == 1 and out["refocused"] == "illtool-mini-linux"
-    assert "runners…" in out["loading"] and "unavailable" not in out["loading"]
+    assert out["rendersWhenUnchanged"] == 0 and out["cardStillOpen"]
+    assert out["rendersWhenChanged"] == 1 and out["cardName"] == "illtool-mini-linux"
+    assert out["loading"]["kind"] == "loading"
     assert out["loadingRepoll"] == 3000 and out["settledRepoll"] is None
-    assert "Last seen online 2m 00s ago" in out["stoppedCard"]
-    assert "runners unavailable" in out["unavailable"]
+    assert out["stoppedCard"]["offline"] == "Last seen online 2m 00s ago"
+    assert out["unavailable"]["kind"] == "unavailable"
     assert out["disabledHidden"]

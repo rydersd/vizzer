@@ -124,12 +124,13 @@ def test_recursive_rail_executes_nested_story_leaf_and_opens_matching_dossier(tm
     shim = support._CONSTELLATION_COUNT_DOM_SHIM.replace(
         "process.stdout.write(JSON.stringify(out));",
         r'''
-const nested=desc(ids.get('rail')).filter(e=>e.classList.contains('railgroup'));
-const leaf=desc(ids.get('rail')).find(e=>e.getAttribute('data-story-id')==='story:b');
-if(leaf)leaf.click();
-process.stdout.write(JSON.stringify({nestedGroups:nested.length,leafTitle:leaf?.textContent||null,
-      selected:ev(`sel>=0?DATA.nodes[sel].id:null`),dossierOpen:ids.get('dossier').classList.contains('open'),
-      ariaLabel:leaf?.getAttribute('aria-label')||null}));
+const {model,actions}=sandbox.window.VizzerReact.regions.rail;
+const under=rows=>rows.flatMap(row=>row.children?[row,...under(row.children)]:[row]);
+const rows=under(model.hierarchy.capabilities.flatMap(capability=>capability.children));
+const nested=rows.filter(row=>row.children),leaf=rows.find(row=>row.id==='story:b');
+if(leaf)actions.openStory(leaf.index);
+process.stdout.write(JSON.stringify({nestedGroups:nested.length,leafTitle:leaf?.title||null,
+      selected:ev(`sel>=0?DATA.nodes[sel].id:null`),dossierOpen:ids.get('dossier').classList.contains('open')}));
 ''',
     )
     shim = shim.replace(
@@ -154,7 +155,8 @@ process.stdout.write(JSON.stringify({nestedGroups:nested.length,leafTitle:leaf?.
     assert completed.returncode == 0, completed.stderr
     state = json.loads(completed.stdout)
     assert state["nestedGroups"] == 2 and state["leafTitle"] == "B" and state["selected"] == "story:b" \
-        and state["dossierOpen"] and state["ariaLabel"] == "Open story: B", state
+        and state["dossierOpen"], state
+    # Its spoken name: web/tests/map-rail.spec.ts::the_list_looks_the_same_after_every_step
 
 
 @pytest.mark.parametrize("version", ["unknown", "v0.0.0-unknown", "0.8.0.unknown", ""])

@@ -94,7 +94,7 @@ const context = {
   sessionStorage: {getItem: () => null, setItem: noop},
   localStorage: {getItem: () => null, setItem: noop},
   setTimeout: () => 0, clearTimeout: noop, setInterval: () => 0, clearInterval: noop,
-  VizzerReact: {renderPanel(model, actions){panelRenders.push({model, actions});}, clearPanel(){}, renderView(){}, clear(){}},
+  VizzerReact: {renderPanel(model, actions){panelRenders.push({model, actions});}, clearPanel(){}, renderRegion(){}, renderView(){}, clear(){}},
 };
 context.window = context;
 context.__panelRenders = panelRenders;

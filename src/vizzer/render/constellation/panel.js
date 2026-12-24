@@ -338,9 +338,9 @@ function panelModel(kind,value){
   return null;
 }
 let storyShown=null; // the last story model drawn
-function showPanel(model){
+function showPanel(model,actions=panelActions){
   storyShown=model?.kind==='story'?model:null;
-  if(model&&window.VizzerReact?.renderPanel)window.VizzerReact.renderPanel(model,panelActions);
+  if(model&&window.VizzerReact?.renderPanel)window.VizzerReact.renderPanel(model,actions);
   return model;
 }
 function drawPanel(kind,value){return showPanel(panelModel(kind,value));}

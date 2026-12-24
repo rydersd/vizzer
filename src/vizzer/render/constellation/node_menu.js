@@ -3,16 +3,18 @@
 // Every action uses the page's own navigation, camera and bulk-planning
 // functions. The menu holds no planning state and never changes source truth.
 let nodeMenu=null;
+const nodeMenuHost=document.getElementById('nodemenu');
 const dependencyExit=document.getElementById('dependencyexit');
 function syncDependencyExit(){
   const shown=dependencyFocus||dependencyPeriphery;
   dependencyExit.hidden=!shown;
-  dependencyExit.textContent=dependencyFocus?'Show all nodes ×':'Hide open prerequisites ×';
+  window.VizzerReact?.renderRegion?.('dependencyexit',{text:dependencyFocus?'Show all nodes ×':'Hide open prerequisites ×'},{});
 }
+syncDependencyExit();
 
 function closeNodeMenu(restoreFocus=false){
   if(!nodeMenu)return false;
-  nodeMenu.host.remove();nodeMenu=null;
+  nodeMenuHost.hidden=true;window.VizzerReact?.renderRegion?.('nodemenu',null,{});nodeMenu=null;
   if(restoreFocus)cv.focus({preventScroll:true});
   return true;
 }
@@ -58,20 +60,12 @@ function openNodeMenu(i,x,y){
   const n=DATA.nodes[i];
   if(!n||n.foundation)return false;
   clearPointerState();
-  const host=document.createElement('div');
-  host.id='nodemenu';host.className='railmenu';
-  host.setAttribute('role','menu');host.setAttribute('aria-label',`Story actions: ${n.t}`);
-  const title=document.createElement('strong');title.textContent=n.t;title.setAttribute('aria-hidden','true');
-  host.appendChild(title);
-  const buttons=nodeMenuActions(i).map(action=>{
-    const button=document.createElement('button');
-    button.type='button';button.setAttribute('role','menuitem');
-    button.textContent=action.label;button.disabled=Boolean(action.disabled);
-    button.addEventListener('click',()=>{closeNodeMenu();action.run();});
-    host.appendChild(button);return button;
-  });
-  document.body.appendChild(host);
-  nodeMenu={host,buttons};
+  const actions=nodeMenuActions(i),model={title:n.t,items:actions.map((action,index)=>({key:`${index}:${action.label}`,label:action.label,disabled:Boolean(action.disabled)}))};
+  nodeMenuHost.setAttribute('aria-label',`Story actions: ${n.t}`);nodeMenuHost.hidden=false;
+  window.VizzerReact?.renderRegion?.('nodemenu',model,{choose(index){const action=actions[index];closeNodeMenu();action.run();}});
+  const buttons=[...nodeMenuHost.querySelectorAll('[role="menuitem"]')];
+  nodeMenu={host:nodeMenuHost,buttons};
+  const host=nodeMenuHost;
   const inset=8;
   host.style.left=Math.max(inset,Math.min(x,innerWidth-host.offsetWidth-inset))+'px';
   host.style.top=Math.max(inset,Math.min(y,innerHeight-host.offsetHeight-inset))+'px';
