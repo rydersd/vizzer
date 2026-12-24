@@ -27,6 +27,7 @@ class Service {
   sent: { path: string; method: string; token: string; body: any }[] = [];
   refuse: string | null = null;
   missing = new Set<string>();
+  hold: Promise<void> | null = null;
   revision = 7;
   decisions: Answer[] = [];
   queues: Record<string, string[]> = { codex: [], claude: ["story:full-05"] };
@@ -40,6 +41,7 @@ class Service {
       if (request.method() !== "GET") {
         const body = request.postDataJSON();
         this.sent.push({ path, method: request.method(), token: request.headers()["x-vizzer-csrf"], body });
+        await this.hold;
         if (this.refuse) return route.fulfill({ status: 409, json: { error: this.refuse } });
         return route.fulfill({ json: await this.accept(path, body) });
       }
@@ -444,6 +446,25 @@ for (const [name, path] of Object.entries(PAGES)) {
       await open(page, "story:full-04");
       await page.evaluate(() => openPlanningArea("paint"));
       await expect(page.locator("#areaquestion")).toHaveValue("How <wet>?");
+    });
+
+    test("a_late_reply_leaves_the_panel_the_reader_moved_to", async ({ page }) => {
+      const service = await openPanelPage(page, path);
+      await page.evaluate(() => openPlanningArea("paint"));
+      await press(page, '[data-area-view="chat"]');
+      let release = () => {};
+      service.hold = new Promise((done) => { release = done; });
+      service.refuse = "Disk full";
+      await page.locator("#areaquestion").fill("How <wet>?");
+      await press(page, ".areachat button[type=submit]");
+      await expect(page.locator(".areastatus")).toHaveText("Saving…");
+      await open(page, "story:full-04");
+      const reply = page.waitForResponse((response) => response.request().method() === "POST");
+      release();
+      await reply;
+      await page.waitForTimeout(100);
+      await expect(page.locator("#dossieridentity h2")).toContainText("Full story 04");
+      await expect(page.locator(".areachat")).toHaveCount(0);
     });
 
     test("a_comment_stays_open_while_it_is_emptied_and_closes_when_asked", async ({ page }) => {

@@ -274,7 +274,7 @@ function storyLinkModels(n,{reference=false}={}){
   if(REPO&&n.p)links.push({kind:'link',key:'source',href:REPO+n.p,target:'_blank',rel:'noopener',text:'source',external:true});
   return links;
 }
-function panelStoryModel(i){
+function panelStoryModel(i,insight=nodeInsightModel(i)){
   const n=DATA.nodes[i],unresolved=ownerQuestions(i),questions=unresolved.map(questionPanelModel);
   const {facts,trail}=storyFactModels(i,n);
   const active=workNavigationIndexes('active').length,recent=workNavigationIndexes('recent').length;
@@ -292,7 +292,7 @@ function panelStoryModel(i){
     identity:{title:n.t,summary,location:storyLocationModel(n),navigator:questionNavigatorState(i),
       pills:[{text:n.st,background:`var(--${n.g},var(--faint))`},...(n.rec?[{text:'next step',background:'var(--accent)',icon:'star-fill'}]:[])],
       navigationHint:{active,recent}},
-    insight:nodeInsightModel(i),journeys:storyJourneyModel(i),createTest:reference?null:createTestModel(i),testReviews:reference?[]:testReviewModels(i),
+    insight,journeys:storyJourneyModel(i),createTest:reference?null:createTestModel(i),testReviews:reference?[]:testReviewModels(i),
     facts:reference?[]:facts,blocker:unresolved.length?{text:`${unresolved.length} owner decision${unresolved.length===1?'':'s'} must be resolved before this story is dispatchable. Select an option below or suggest something else.`}:null,
     work:reference?[]:work,questions:reference?[]:questions,decisions:reference?[]:decisions,historicalQuestions:reference?[]:historical,
     planning:reference?null:planningPanelModel(n),deepLink:n.id?storyDeepLink(n.id):'',sections,links:storyLinkModels(n,{reference}),
@@ -335,18 +335,27 @@ function panelModel(kind,value){
   if(kind==='area')return panelAreaModel(value);
   return null;
 }
-function drawPanel(kind,value){
-  const model=panelModel(kind,value);
+let storyShown=null; // the last story model drawn
+function showPanel(model){
+  storyShown=model?.kind==='story'?model:null;
   if(model&&window.VizzerReact?.renderPanel)window.VizzerReact.renderPanel(model,panelActions);
   return model;
+}
+function drawPanel(kind,value){return showPanel(panelModel(kind,value));}
+// A reply may arrive after the reader has moved on: it must not take the panel back.
+function redrawArea(id){
+  if(activePlanningArea===id&&dossier.classList.contains('open'))drawPanel('area',id);
 }
 
 function liveQuestion(id){return(DATA.questions||[]).find(question=>question.id===id);}
 function mutableQuestionDraft(id){
   const q=liveQuestion(id),draft=testingPlanDraft(q||{id});questionDrafts.set(id,draft);return draft;
 }
-// The reader's own edit: only the drawing changes, not the place or the announcement.
-function redrawStory(){if(sel>=0)drawPanel('story',sel);}
+// The reader's own edit: only the drawing changes, not the place, the announcement
+// or the story's relations, which take a walk over every story.
+function redrawStory(){
+  if(sel>=0)showPanel(panelStoryModel(sel,storyShown?.index===sel?storyShown.insight:undefined));
+}
 function mutateQuestion(id,change){
   questionSubmissionError='';const draft=mutableQuestionDraft(id);change(draft);persistQuestionDrafts();redrawStory();
 }
@@ -495,15 +504,16 @@ const panelActions={
   editStory:index=>openStoryEditor(DATA.nodes[index]),
   createTest:(index,button)=>queueTestDesignRequest(index,button),
   queueDiscussion:(storyId,provider)=>enqueueDiscussion(storyId,provider),
-  updateAreaDraft:(id,value)=>{areaDrafts.set(id,value);drawPanel('area',id);},
+  updateAreaDraft:(id,value)=>{areaDrafts.set(id,value);redrawArea(id);},
   submitAreaMessage:async id=>{
-    const view=areaViews.get(id),area=view?.data,text=(areaDrafts.get(id)||'').trim();if(!view||!area||!text||view.busy)return;
+    let view=areaViews.get(id);const area=view?.data,text=(areaDrafts.get(id)||'').trim();if(!view||!area||!text||view.busy)return;
     let pending=areaPending.get(id);if(!pending||pending.text!==text){pending={id:crypto.randomUUID(),text};areaPending.set(id,pending);}
-    view.busy=true;view.status='Saving…';drawPanel('area',id);
+    view.busy=true;view.status='Saving…';redrawArea(id);
     try{
       const response=await fetch('/api/area-chat/'+encodeURIComponent(id),{method:'POST',headers:{'Content-Type':'application/json','X-Vizzer-CSRF':area.csrfToken},body:JSON.stringify({id:pending.id,text})});
       const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not save message');
-      if((areaDrafts.get(id)||'').trim()===text)areaDrafts.delete(id);if(areaPending.get(id)===pending)areaPending.delete(id);view.status='';applyAreaData(id,data);
-    }catch(error){view.status=error.message+' · Your draft is retained.';}finally{view.busy=false;drawPanel('area',id);}
+      if((areaDrafts.get(id)||'').trim()===text)areaDrafts.delete(id);if(areaPending.get(id)===pending)areaPending.delete(id);view=areaViews.get(id)||view;view.status='';applyAreaData(id,data);
+    }catch(error){view=areaViews.get(id)||view;view.status=error.message+' · Your draft is retained.';}
+    finally{view.busy=false;redrawArea(id);}
   },
 };

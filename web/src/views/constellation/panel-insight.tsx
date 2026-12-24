@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import type { PlainRecord } from "./panel-model";
 import { usePanelActions } from "./panel";
@@ -63,7 +63,7 @@ function Inspection({ insight, selected, onBack }: { insight: PlainRecord; selec
   );
 }
 
-export function Insight({ insight }: { insight: PlainRecord }) {
+export const Insight = memo(function Insight({ insight }: { insight: PlainRecord }) {
   const actions = usePanelActions();
   const [chosen, setPage] = useState<string | null>(insight.first);
   // An answer or a finished story can take the open page away.
@@ -122,4 +122,4 @@ export function Insight({ insight }: { insight: PlainRecord }) {
       </div>
     </section>
   );
-}
+});
