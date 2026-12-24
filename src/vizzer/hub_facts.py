@@ -125,6 +125,19 @@ def question_url(url: str | None, route: str | None, story: str | None) -> str |
     return url + route + quote(story, safe="") if url and route and story else None
 
 
+def latest(*stamps: str | None) -> str | None:
+    """The later of these times; one that cannot be read does not count."""
+    known = []
+    for stamp in stamps:
+        try:
+            at = parse_stamp(stamp)
+        except OverflowError:
+            continue
+        if at is not None:
+            known.append((at, stamp))
+    return max(known)[1] if known else None
+
+
 def freshness(graph_exists: bool, readable: bool, refreshed: str | None,
               now: datetime) -> tuple[str, int | None]:
     """How far the figures can be trusted: fresh, old, unreadable or none."""

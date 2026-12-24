@@ -63,7 +63,8 @@ def _parsed(path: Path, limit: int, parse):
     """A file's parsed content, or None when it is absent, unreadable or malformed."""
     try:
         return parse(_read_file(path, limit))
-    except (OSError, ValueError, TypeError, AttributeError, KeyError, RecursionError):
+    except (OSError, ValueError, TypeError, AttributeError, KeyError, RecursionError,
+            OverflowError):  # a date too far out to convert to UTC
         return None
 
 
@@ -220,7 +221,7 @@ class Hub:
             watch = self.watcher.status(project_id)
             state = "missing" if fact.get("missing") else server.state
             detail = "folder not found" if state == "missing" else server.detail
-            refreshed = watch.last_refreshed or fact.get("lastRefreshed")
+            refreshed = hub_facts.latest(fact.get("lastRefreshed"), watch.last_refreshed)
             data, age = hub_facts.freshness(
                 fact.get("hasGraph", False), fact.get("readable", False), refreshed, now)
             url = server.url if state == "running" else None
@@ -303,9 +304,9 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
                 self.send_header("Content-Length", str(len(page)))
                 self.end_headers()
                 self.wfile.write(page)
-            elif hub.theme_file(unquote(parsed.path[1:])) is not None:
-                # A lookup by exact name in memory; the address is never a file path.
-                body = hub.theme_file(unquote(parsed.path[1:]))
+            # A lookup by exact name in memory; the address is never a file path.
+            # Looked up once: the theme thread may replace the files at any moment.
+            elif (body := hub.theme_file(unquote(parsed.path[1:]))) is not None:
                 self.send_response(200)
                 self.send_header("Content-Type", "font/woff2" if parsed.path.endswith(".woff2")
                                  else "text/javascript; charset=utf-8")
