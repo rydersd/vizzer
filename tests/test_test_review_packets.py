@@ -71,15 +71,26 @@ def test_blank_or_newline_smuggled_identity_fields_invalidate():
 def test_constellation_exposes_state_outcome_and_durable_create_test_controls():
     root = Path(__file__).resolve().parents[1] / "src/vizzer/render/constellation"
     canvas = (root / "canvas.js").read_text()
-    dossier = (root / "dossier.js").read_text()
+    panel = (root / "panel.js").read_text()
     assert "function testReviewVisualState" in canvas
     for value in ("preparing", "under-review", "running", "unauthorized-execution",
                   "expected-red", "infrastructure-failure", "cancelled"):
         assert value in canvas
-    assert "function activeTestDesignRequest" in dossier
-    assert "request.provider===activeProvider" in dossier
-    assert "data-create-test" in dossier
-    assert "Risk B/C requires a separate testing-agent PASS" in dossier
+    model_fn = panel[panel.index("function createTestModel"):panel.index("function storyFactModels")]
+    script = r'''
+const DATA={nodes:[{id:'story:review'},{id:'story:done'}]};
+let discussionContext={queue:{requests:[{kind:'test-design',storyId:'story:review',state:'queued',provider:'codex',fingerprint:'0123456789abcdef'}]}};
+const storyNeedsTestReview=node=>node.id==='story:review';
+const nodeTestReviews=()=>[];
+const activeTestDesignRequest=(id,queue)=>queue.requests.find(request=>request.storyId===id);
+''' + model_fn + r'''
+const assert=require('node:assert/strict');
+assert.deepEqual(createTestModel(0),{queued:true,provider:'codex',fingerprint:'0123456789ab'});
+assert.equal(createTestModel(1),null);
+discussionContext.queue.requests=[];
+assert.deepEqual(createTestModel(0),{queued:false,index:0});
+'''
+    subprocess.run(["node", "-e", script], check=True, timeout=5)
 
 
 def test_create_test_persists_before_best_effort_clipboard_and_visual_states_execute():

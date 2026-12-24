@@ -44,7 +44,7 @@ DRIVER = r"""
   out.before=shown();
   open('c');click('Show all dependencies');
   out.during=shown();out.selected=sel===at('c');
-  out.chainListed=dbody.innerHTML.includes('all hard dependencies');
+  out.chainListed=window.VizzerReact.model.dependencies.some(group=>group.label==='all hard dependencies');
   out.listUntouched=!visible(DATA.nodes[at('a')]);
   out.exitShown=dependencyExit.hidden===false;
   dependencyExit.handlers.click();
@@ -106,7 +106,8 @@ def test_map_menu_targets_one_story_and_reveals_its_whole_dependency_chain(tmp_p
     node = shutil.which("node")
     assert node is not None, "Node is required to execute the rendered constellation"
     scripts = re.findall(r"<script>\s*(.*?)</script>", html, flags=re.DOTALL)
-    run = subprocess.run([node, "-e", ASYNC_RUNNER], input="\n".join(scripts) + DRIVER,
+    react_stub = "window.VizzerReact={renderPanel(model,actions){this.model=model;this.actions=actions;},clearPanel(){},renderView(){},clear(){}};"
+    run = subprocess.run([node, "-e", ASYNC_RUNNER], input=react_stub + "\n".join(scripts) + DRIVER,
                          text=True, capture_output=True, timeout=60, check=False)
     assert run.returncode == 0, run.stdout + run.stderr
     out = json.loads(run.stdout.strip().splitlines()[-1])

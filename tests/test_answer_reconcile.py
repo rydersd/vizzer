@@ -35,6 +35,8 @@ from vizzer.question_answers import (
 
 QUESTIONS_JS = (Path(__file__).resolve().parents[1]
                 / "src/vizzer/render/constellation/questions.js")
+PANEL_JS = (Path(__file__).resolve().parents[1]
+            / "src/vizzer/render/constellation/panel.js")
 
 _DRIVER = r"""
 const vm=require('vm');
@@ -43,6 +45,7 @@ globalThis.sessionStorage={getItem:()=>null,setItem(){},removeItem(){}};globalTh
 globalThis.addEventListener=()=>{};globalThis.location={hash:'',search:'',protocol:'http:'};
 globalThis.RENDER_ID='render-1';globalThis.SERVED=true;globalThis.sel=-1;
 globalThis.esc=value=>String(value??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+globalThis.renderStoryMarkdown=value=>String(value??'');
 globalThis.updateViewStatus=()=>{};globalThis.refreshDossier=()=>{};globalThis.openNode=()=>{};
 const option=(id,label)=>({id,label,tradeoff:''});
 const question=(id,fingerprint)=>({id,fingerprint,n:0,owner:'owner',prompt:'Pick?',
@@ -51,6 +54,7 @@ const question=(id,fingerprint)=>({id,fingerprint,n:0,owner:'owner',prompt:'Pick
 const q1=question('question:bar-glyph','fp-1'), q2=question('question:hover-key','fp-2');
 globalThis.DATA={questions:[q1,q2],nodes:[{id:'story:bar',oq:[0,1],od:[]}],decisions:[]};
 vm.runInThisContext(require('fs').readFileSync(process.argv[1],'utf8'));
+vm.runInThisContext(require('fs').readFileSync(process.argv[2],'utf8'));
 const decision=(q,revision,optionId)=>({question:{id:q.id,fingerprint:q.fingerprint},fingerprint:q.fingerprint,
   revision,answeredAt:'2026-09-24T22:03:00-07:00',answeredBy:'owner',kind:'option',optionId,text:''});
 const answerFor=(q,optionId)=>({questionId:q.id,expectedFingerprint:q.fingerprint,answer:{kind:'option',optionId}});
@@ -94,7 +98,7 @@ async function run(scripted,questions,answers,limit=200){
   questionDrafts.set(q1.id,{kind:'option',optionId:'placeholder-only-on-bar',text:''});
   reconcileAcceptedDecisions(other.value.decisions,other.value.revision,{notes:other.value.notes});
   out.differsDraftKept=questionDrafts.get(q1.id)?.optionId||'';
-  out.differsCard=decisionCard(DATA.decisions[DATA.decisions.length-1]);
+  out.differsCard=decisionPanelModel(DATA.decisions[DATA.decisions.length-1]);
   out.nodeOpen=DATA.nodes[0].oq;
   const batch=[answerFor(q1,'placeholder-only-on-bar'),answerFor(q2,'diamond-on-both')];
   const partial=await run(server(refused(409,'stale question answer revision 322; current is 323'),
@@ -108,7 +112,7 @@ async function run(scripted,questions,answers,limit=200){
 def _page_outcomes():
     node = shutil.which("node")
     assert node is not None, "Node is required for the answer reconcile test"
-    completed = subprocess.run([node, "-e", _DRIVER, str(QUESTIONS_JS)],
+    completed = subprocess.run([node, "-e", _DRIVER, str(QUESTIONS_JS), str(PANEL_JS)],
                                text=True, capture_output=True, check=False)
     assert completed.returncode == 0, completed.stdout + completed.stderr
     return json.loads(completed.stdout)
@@ -142,7 +146,7 @@ def test_an_answer_recorded_differently_says_so_and_keeps_the_draft():
     assert "Answered in another window as “Diamond on both”" in note
     assert "Your choice “Placeholder only on the bar” was not recorded" in note
     assert out["differsDraftKept"] == "placeholder-only-on-bar"
-    assert "data-question-note" in out["differsCard"]
+    assert out["differsCard"]["note"] == note
     assert out["nodeOpen"] == [1]
 
 
@@ -196,6 +200,7 @@ globalThis.addEventListener=()=>{};globalThis.location={hash:'',search:'',protoc
 globalThis.RENDER_ID='render-1';globalThis.SERVED=true;globalThis.sel=-1;
 globalThis.esc=value=>String(value??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let redraws=0, openedFromTop=0;
+globalThis.renderStoryMarkdown=value=>String(value??'');
 globalThis.updateViewStatus=()=>{redraws++;};globalThis.refreshDossier=()=>{};
 globalThis.openNode=()=>{openedFromTop++;};
 const option=(id,label)=>({id,label,tradeoff:''});
@@ -205,6 +210,7 @@ const question=(id,fingerprint,n)=>({id,fingerprint,n,owner:'ryder',prompt:'Pick
 const q1=question('question:answered','a'.repeat(64),0), q2=question('question:reworded','b'.repeat(64),0);
 globalThis.DATA={questions:[q1,q2],nodes:[{id:'story:s',oq:[0,1],od:[]}],decisions:[]};
 vm.runInThisContext(require('fs').readFileSync(process.argv[1],'utf8'));
+vm.runInThisContext(require('fs').readFileSync(process.argv[2],'utf8'));
 const decision=(q,revision,optionId)=>({question:{id:q.id,fingerprint:q.fingerprint},fingerprint:q.fingerprint,
   revision,answeredAt:'2026-09-24T22:03:00-07:00',answeredBy:'owner',kind:'option',optionId,text:''});
 const out={};
@@ -220,7 +226,7 @@ out.decided=DATA.decisions.map(d=>d.id);
 out.contextDecisions=questionContext.decisions.length;
 out.redraws=redraws;out.openedFromTop=openedFromTop;
 out.supersededNote=questionNotes.get(q2.id)||'';
-out.card=questionCard(q2);
+out.card=questionPanelModel(q2);
 // Behind for only 20 s with no failure: the normal refresh window stays quiet.
 out.quietNote=viewsBehindText(body,now);
 // Behind for over a minute: say so.
@@ -248,7 +254,7 @@ out.decidedAgain=DATA.decisions.length;out.contextDecisionsAgain=questionContext
 def _load_outcomes():
     node = shutil.which("node")
     assert node is not None, "Node is required for the answer reconcile test"
-    completed = subprocess.run([node, "-e", LOAD_DRIVER, str(QUESTIONS_JS)],
+    completed = subprocess.run([node, "-e", LOAD_DRIVER, str(QUESTIONS_JS), str(PANEL_JS)],
                                text=True, capture_output=True, check=False,
                                env={**os.environ, "TZ": "UTC"})
     assert completed.returncode == 0, completed.stdout + completed.stderr
@@ -268,7 +274,7 @@ def test_a_reworded_question_card_shows_the_earlier_answer():
     note = out["supersededNote"]
     assert "You answered an earlier wording on 2026-09-20" in note
     assert "“Option B”" in note and "The question changed since; answer again." in note
-    assert "data-question-note" in out["card"]
+    assert out["card"]["note"] == note
 
 
 def test_the_views_behind_note_is_quiet_in_the_normal_window_and_named_after():

@@ -26,7 +26,7 @@ for(const id of ['meterfill','meterlab','search','searchinput','searchclear','se
 const document={title:'fixture',documentElement:new Element('html'),activeElement:null,getElementById:id=>ids.get(id)||null,createElement:t=>new Element(t)};
 const ctx=new Proxy({measureText:text=>({width:String(text).length*7}),createLinearGradient:()=>({addColorStop(){}})},{get:(o,k)=>o[k]??(()=>{}),set:(o,k,v)=>(o[k]=v,true)}),windowListeners={};
 class MutationObserver{observe(){}};class Image{};const indexedDB={open(){return {result:{createObjectStore(){}}}}};
-const sandbox={indexedDB,MutationObserver,Image,console,document,location:{protocol:'file:',hash:'',pathname:'/fixture.html'},sessionStorage:{getItem(){return null},setItem(){}},window:null,innerWidth:1200,innerHeight:800,devicePixelRatio:1,performance:{now:()=>0},Date,Math,JSON,Map,Set,Boolean,String,Number,Object,Array,Promise,URL,Error,setTimeout,clearTimeout,addEventListener(k,f){(windowListeners[k]??=[]).push(f)},getComputedStyle(){return{getPropertyValue:()=>'#808080'}},matchMedia(){return{matches:true,addEventListener(){}}},requestAnimationFrame(f){sandbox.nextFrame=f},fetch(){throw new Error('unexpected fetch')}};sandbox.window=sandbox;sandbox.window.__vizzerBoot={ready(){}};sandbox.globalThis=sandbox;
+const sandbox={indexedDB,MutationObserver,Image,console,document,location:{protocol:'file:',hash:'',pathname:'/fixture.html'},sessionStorage:{getItem(){return null},setItem(){}},window:null,innerWidth:1200,innerHeight:800,devicePixelRatio:1,performance:{now:()=>0},Date,Math,JSON,Map,Set,Boolean,String,Number,Object,Array,Promise,URL,Error,setTimeout,clearTimeout,addEventListener(k,f){(windowListeners[k]??=[]).push(f)},getComputedStyle(){return{getPropertyValue:()=>'#808080'}},matchMedia(){return{matches:true,addEventListener(){}}},requestAnimationFrame(f){sandbox.nextFrame=f},fetch(){throw new Error('unexpected fetch')}};sandbox.window=sandbox;sandbox.window.VizzerReact={renderPanel(model,actions){this.model=model;this.actions=actions;},clearPanel(){},renderView(){},clear(){}};sandbox.window.__vizzerBoot={ready(){}};sandbox.globalThis=sandbox;
 const html=fs.readFileSync(0,'utf8'),scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]);if(scripts.length!==2)throw new Error(`expected 2 scripts, got ${scripts.length}`);const cx=vm.createContext(sandbox);vm.runInContext(scripts[1],cx,{filename:'constellation.js',timeout:2000});const ev=s=>vm.runInContext(s,cx,{timeout:1000});
 const dispatchWindow=(kind,event={})=>{event.target??=document.activeElement;event.defaultPrevented??=false;event.preventDefault??=()=>{event.defaultPrevented=true};(windowListeners[kind]||[]).forEach(listener=>listener(event));return event};
 const snapshot=()=>{const cap=desc(ids.get('rail')).find(e=>e.classList.contains('cap'));return{shipped:ids.get('shippedcount').textContent,bugs:ids.get('defectcount').textContent,questions:ids.get('questionfilter').textContent,completion:ids.get('completioncount').textContent,items:ids.get('searchcount').textContent,capCount:cap.querySelector('.capcount').textContent,capShipped:cap.querySelector('.capbar i').style.width,capBugs:cap.querySelector('.capbar b').style.width,capLabel:cap.getAttribute('aria-label')}};
@@ -64,7 +64,7 @@ out.workNavigation={
   modifiedPrevented:modifiedEvent.defaultPrevented,modifiedPreserved,
   handledPreserved,separatorPrevented:separatorEvent.defaultPrevented,separatorPreserved,
   closedPrevented:closedEvent.defaultPrevented,closedPreserved,
-  hint:ids.get('dossieridentity').innerHTML,
+  hint:ev(`window.VizzerReact.model.identity.navigationHint`),
   shortcuts:ids.get('dossier').getAttribute('aria-keyshortcuts'),
 };
 process.stdout.write(JSON.stringify(out));
@@ -74,6 +74,24 @@ process.stdout.write(JSON.stringify(out));
 _CONSTELLATION_COUNT_DOM_SHIM = _CONSTELLATION_COUNT_DOM_SHIM.replace(
     "segBtns.R1.dispatch('pointerup')", "segBtns.R1.click()",
 )
+
+
+def _panel_model(html: str, action: str):
+    """Run the complete page and return the React bridge's observed model/action result."""
+    node = shutil.which("node")
+    assert node is not None, "Node is required to execute constellation JavaScript tests"
+    harness = _CONSTELLATION_COUNT_DOM_SHIM.split("const out={initial:", 1)[0]
+    runner = (
+        "const result=ev(" + json.dumps(action) + ");"
+        "Promise.resolve(result).then(value=>process.stdout.write(JSON.stringify(value)))"
+        ".catch(error=>{console.error(error);process.exit(1)});"
+    )
+    completed = subprocess.run(
+        [node, "-e", harness + "\n" + runner], input=html,
+        text=True, capture_output=True, timeout=5,
+    )
+    assert completed.returncode == 0, completed.stderr
+    return json.loads(completed.stdout)
 _CONSTELLATION_COUNT_DOM_SHIM = _CONSTELLATION_COUNT_DOM_SHIM.replace(
     "const i=DATA.nodes.findIndex((n,i)=>P[i].on&&visible(n)&&!n.foundation),p=P[i],before=ry;",
     "const i=DATA.nodes.findIndex(n=>visible(n)&&!n.foundation),p=P[i];p.x=400;p.y=300;p.on=true;const before=ry;",
@@ -807,11 +825,9 @@ def test_constellation_keeps_file_mode_source_link_relative_and_http_open_by_id(
     assert data["nodes"][0]["h"] == "../../s/a.md"
     assert str(tmp_path) not in html
     assert "const SERVED = location.protocol === 'http:';" in html
-    assert "n.h&&!SERVED" in html
-    assert "n.id&&SERVED" in html
-    assert "fetch('/api/open/'+encodeURIComponent(b.dataset.openItem)" in html
-    assert '>read story</button>' in html
-    assert "b.textContent = 'story opened'" in html
+    model = _panel_model(html, "openNode(0);window.VizzerReact.model")
+    assert model["links"] == [{"kind": "link", "key": "markdown", "href": "../../s/a.md",
+                                "text": "open Markdown", "external": True}]
 
 
 def test_constellation_default_never_serializes_root(tmp_path):
@@ -1112,7 +1128,8 @@ def test_constellation_work_keyboard_navigation_executes_recency_and_focus_contr
     assert state["handledPreserved"] == "C"
     assert state["separatorPrevented"] is False and state["separatorPreserved"] == "C"
     assert state["closedPrevented"] is False and state["closedPreserved"] == "C"
-    assert "active 2" in state["hint"] and "recent 4" in state["hint"]
+    hint = _panel_model(html, "const c=DATA.nodes.findIndex(node=>node.id==='story:c');openNode(c);window.VizzerReact.model.identity.navigationHint")
+    assert hint == {"active": 2, "recent": 4}
     assert state["shortcuts"] == "ArrowLeft ArrowRight ArrowUp ArrowDown"
 
 
@@ -1257,8 +1274,14 @@ def test_constellation_only_shows_explicit_researched_owner_questions(tmp_path):
     assert "questionHitRadius" not in html
     assert "if(unresolved.length>1)" in html
     assert "Never infer them from a" in html
-    assert "[w.state,stale?'stale':'']" in html
-    assert "questioncard" in html
+    model = _panel_model(html, "openNode(0);window.VizzerReact.model.questions")
+    assert [(question["id"], question["prompt"]) for question in model] == [
+        ("question:hit-priority", "Should close-target or handle hit win?"),
+    ]
+    work = _panel_model(html, "openNode(1);window.VizzerReact.model.work")
+    assert [(entry["state"], entry["stateText"]) for entry in work] == [
+        ("blocked", "blocked · stale"),
+    ]
     assert ".workcard.blocked{border-color:var(--buggap)}" in html
     assert _search_ids(data, "geometric priority") == ["story:a"]
     assert _search_ids(data, "588 cadence") == ["story:b"]
@@ -1288,7 +1311,7 @@ def test_owner_question_text_cannot_escape_script_or_dossier_html(tmp_path):
     assert data["questions"][0]["prompt"] == attack
     assert "</script><img src=x onerror=alert(1)>" not in html
     assert "<\\/script><img src=x onerror=alert(1)>" in html
-    assert "${esc(q.prompt)}" in html
+    # On screen: web/tests/map-panel.spec.ts::question_text_stays_text
 
 
 def test_constellation_lenses_are_accessible_and_reduced_motion_is_semantic(tmp_path):
@@ -1421,11 +1444,10 @@ def test_constellation_question_blocker_is_explicit_and_actionable(tmp_path):
     html = render_all(graph, Config(data=DEFAULTS), tmp_path,
                       only={"constellation"})["constellation.html"]
 
-    assert '<div class="questionblocker" role="status">' in html
-    assert "Blocked — answer required" in html
-    assert "must be resolved before this story is dispatchable" in html
-    assert "decision required · ${esc(q.owner)}" in html
-    assert "currentQuestionButtonLabel" in html
+    model = _panel_model(html, "openNode(0);window.VizzerReact.model.blocker")
+    react = Path("web/src/views/constellation/panel-story.tsx").read_text()
+    assert model["text"] == "1 owner decision must be resolved before this story is dispatchable. Select an option below or suggest something else."
+    assert "questionblocker" in react and "Blocked — answer required" in react
     assert "blocked stor${questionStories===1?'y':'ies'}" in html
     assert '#meterlab .questioncount{border:1px solid var(--owner-override)' in html
 
@@ -1616,51 +1638,12 @@ def test_constellation_question_cards_are_selectable_but_static_files_are_read_o
     html = render_all(graph, Config(data=DEFAULTS), tmp_path,
                       only={"constellation"})["constellation.html"]
 
-    assert '<form class="questioncard" data-question-id=' in html
-    assert 'type="radio"' in html and 'data-question-option' in html
-    assert 'data-question-custom' in html and "Suggest something else" in html
-    assert 'maxlength="2000"' in html and 'data-question-text' in html
-    assert 'data-question-queue' in html
-    assert "Provide ${questions.length===1?'answer'" in html
-    assert 'data-chat-primary' in html and 'data-chat-overflow' in html
-    assert "0 of ${questions.length} ready" in html
-    assert "const writable=Boolean(SERVED&&questionContext&&!questionError)" in html
-    assert "Read-only file · run vizzer serve to answer" in html
-    assert "expectedFingerprint:q.fingerprint" in html
-    assert "async function preflightQuestionAuthority(forms)" in html
-    assert "fetch('/api/questions',{cache:'no-store'})" in html
-    assert "Reload this page before answering" in html
-    assert "await preflightQuestionAuthority(forms)" in html
-    assert "fetch('/api/questions/answers'" in html
-    assert "reconcileAcceptedDecisions(accepted.decisions,accepted.revision,{showFromTop:true,notes:accepted.notes})" in html
-    assert "location.reload()" not in html.split("function bindQuestionControls(n){", 1)[1].split("function planSection", 1)[0]
-    assert "function refreshDossier()" in html
-    assert "const previousScrollExtent=inPlace&&sel===i?(dbody.scrollHeight||0):0" in html
-    assert "data-scroll-preserver" in html
-    assert "overflow-anchor:none" in html
-    assert "if(inPlace)requestAnimationFrame" not in html
-    # Recommendation is a visible hint; it must not silently preselect a radio.
-    assert "draft.kind==='option'&&draft.optionId===option.id?'checked':''" in html
-    queue_logic = html.split("function bindQuestionControls(n){", 1)[1].split(
-        "function planSection", 1)[0]
-    assert "location.reload()" not in queue_logic
-    assert "fetch('/api/questions/answers'" in queue_logic
-    assert "count!==forms.length" in queue_logic
-    assert "await recordQuestionAnswers(forms,answers," in queue_logic
-    assert "reconcileAcceptedDecisions(accepted.decisions,accepted.revision,{showFromTop:true,notes:accepted.notes})" in queue_logic
-    reconcile = html.split("function reconcileAcceptedDecisions", 1)[1].split(
-        "function planSection", 1)[0]
-    assert "refreshDossier()" in reconcile
-    assert "questionDrafts.delete(q.id)" not in reconcile
-    assert "Selected · ready to answer" in queue_logic
-    assert "questionSubmissionError||countText" in queue_logic
-    assert "if(dossierFooter.contains(queue))syncQueue();else refreshDossier()" in queue_logic
-    assert "queueButton.setAttribute('aria-disabled',String(queueButton.disabled))" in queue_logic
-    assert ".questionqueuefooter{position:sticky;bottom:0" in html
-    assert "else if(sel>=0){sel=-1" not in html
-    for reset in ("rx=", "ry=", "zoom=", "panX=", "panY=", "currentView="):
-        assert reset not in reconcile
-    assert "const ownerDecisions = i =>\n  (DATA.nodes[i].od||[])" in html
+    model = _panel_model(html, "openNode(0);window.VizzerReact.model")
+    question = model["questions"][0]
+    assert [option["id"] for option in question["options"]] == ["a", "b"]
+    assert question["writable"] is False
+    assert question["status"] == "Read-only file · run vizzer serve to answer"
+    assert model["footer"]["canSubmit"] is False
 
 
 def test_constellation_physical_option_click_keeps_dossier_open_and_enables_answer(tmp_path):
@@ -1882,15 +1865,11 @@ def test_constellation_dossier_pins_identity_and_compact_summary_above_scroll_bo
     assert "transform:translateX(105%);transition:none" in html
     assert "transition:transform .22s ease" not in html
     assert "-webkit-line-clamp:2" in html
-    # The pinned identity leads with the owner-question navigator (empty when
-    # there is nothing to step to), then the title and pills.
-    # The location crumbs (capability > epic) lead, so Shift+Tab from close still
-    # reaches the question navigator first.
-    assert 'dossierIdentity.innerHTML=`${dossierLocationMarkup(n)}${questionNavigatorMarkup(questionNavigatorState(i))}<h2>${esc(n.t)}</h2><div class="dossierpills">' in html
-    assert 'const pinnedSummary=n.summary||trail||\'\'' in html
-    body_assignment = html.split("dbody.innerHTML = `", 1)[1].split("`;", 1)[0]
-    assert "<h2>" not in body_assignment
-    assert "class=\"pill\"" not in body_assignment
+    model = _panel_model(html, "openNode(0);window.VizzerReact.model.identity")
+    assert model["title"] == graph.items[0].title
+    assert model["summary"] == graph.items[0].one_liner
+    assert model["pills"][0]["text"] == graph.items[0].status
+    assert model["navigator"] is None
 
 
 def _run_handle_dom(html, action, storage=None, width=1200):
@@ -2153,8 +2132,9 @@ def test_constellation_has_portable_path_escaped_markdown_anchor(tmp_path):
     assert node["h"] == "../../stories/a%20story%231.md"
     assert node["id"] == "story:linked"
     assert str(tmp_path) not in html
-    assert 'open Markdown ${icon(\'arrow-up-right\')}' in html
-    assert "n.h&&!SERVED" in html and "n.id&&SERVED" in html
+    model = _panel_model(html, "openNode(0);window.VizzerReact.model.links")
+    assert model == [{"kind": "link", "key": "markdown", "href": node["h"],
+                      "text": "open Markdown", "external": True}]
     assert "data-source-path" not in html
 
 
@@ -2239,9 +2219,17 @@ def test_constellation_search_is_accessible_local_and_topology_preserving(tmp_pa
     # Search dims painter output; it does not enter visibility/layout filtering.
     visible_body = html.split("function visible(n)", 1)[1].split("}", 1)[0]
     assert "search" not in visible_body
-    # Neither source-opening route becomes server-dependent merely because search exists.
-    assert "n.h&&!SERVED" in html and "n.id&&SERVED" in html
-    assert "fetch('/api/open/'+encodeURIComponent(b.dataset.openItem)" in html
+    # Search does not change the action's server route for an open request.
+    opened = _panel_model(html, r'''
+(async()=>{
+  openNode(0);
+  let request=null;
+  fetch=async(url,options)=>{request={url,options};return {ok:true};};
+  const result=await window.VizzerReact.actions.openItem('story:a');
+  return {request,result};
+})()
+''')
+    assert opened == {"request": {"url": "/api/open/story%3Aa", "options": {"method": "POST"}}, "result": "opened"}
     assert "prefers-reduced-motion: reduce" in html
 
 

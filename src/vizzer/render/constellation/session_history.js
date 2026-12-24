@@ -117,6 +117,7 @@ function historySidebar(title,body){
   if(!guardNavigationAway(()=>{dismissDossier({focusCanvas:false,skipGuard:true});historySidebar(title,body)}))return false;
  }
  if(sel>=0&&!dismissDossier({focusCanvas:false}))return false;
+ window.VizzerReact?.clearPanel?.();
  document.getElementById('dossieridentity').innerHTML=`<h2>${esc(title)}</h2><p class="historymeta">Session history · previous ${historySpanLabel(HISTORY_WINDOW_HOURS)}</p>`;
  dbody.innerHTML=body;document.getElementById('dossierfooter').innerHTML='';dossier.classList.add('open');dossier.setAttribute('aria-hidden','false');document.documentElement.classList.add('dossier-open');return true;
 }

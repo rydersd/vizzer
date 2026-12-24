@@ -8,10 +8,9 @@ to the next one without closing the panel."
 Story: product-spec/stories/owner-question-prev-next-navigation.md
 
 The rendered constellation runs in a DOM-less Node harness twice: once as the
-served page (http:) and once as the read-only file:// build. The dossier's
-three regions are event-capable stand-ins keyed to their rendered markup, so
-the tests click the rendered Previous/Next and Provide-answer controls and
-dispatch arrow keys through the control and then the window.
+served page (http:) and once as the read-only file:// build. It records the
+plain model and action bridge handed to React; rendered controls are exercised
+by the browser suite.
 """
 from __future__ import annotations
 
@@ -82,6 +81,7 @@ const document = {
   querySelector: () => element(), querySelectorAll: () => [],
 };
 const listeners = {};
+const panelRenders = [];
 const context = {
   __listeners: listeners, console, document, innerWidth: 1280, innerHeight: 720, devicePixelRatio: 1,
   location: {hash: '', search: ''}, visualViewport: null, performance: {now: () => 0},
@@ -94,8 +94,10 @@ const context = {
   sessionStorage: {getItem: () => null, setItem: noop},
   localStorage: {getItem: () => null, setItem: noop},
   setTimeout: () => 0, clearTimeout: noop, setInterval: () => 0, clearInterval: noop,
+  VizzerReact: {renderPanel(model, actions){panelRenders.push({model, actions});}, clearPanel(){}, renderView(){}, clear(){}},
 };
 context.window = context;
+context.__panelRenders = panelRenders;
 (async () => { try {
   vm.runInNewContext(fs.readFileSync(0, 'utf8'), context, {filename: 'constellation-inline.js'});
   await context.__testDone;
@@ -119,339 +121,55 @@ _SERVED_RUNNER = _RUNNER.replace(
 # the real `vizzer serve` round trip below.
 _HARNESS = r"""
 ;globalThis.__testDone=(async function(){
-  // ---- an event-capable stand-in for the three dossier regions ----
-  // Each region's innerHTML is the rendered truth; every write is a new
-  // generation, and elements are looked up (and their listeners recorded) per
-  // generation, exactly as a real innerHTML rebuild replaces the elements.
-  let focused='';
-  const fake=(name,html,parent=null)=>{
-    const el={name,parent,listeners:{},dataset:{},hidden:false,disabled:false,checked:false,textContent:'',value:'',
-      classList:{add(){},remove(){},toggle(){},contains(){return false;}},style:{},
-      addEventListener(type,handler){(el.listeners[type]||(el.listeners[type]=[])).push(handler);},
-      attributes:{},setAttribute(key,value){el.attributes[key]=String(value);},getAttribute(key){return key in el.attributes?el.attributes[key]:null;},
-      removeAttribute(key){delete el.attributes[key];},focus(){focused=name;document.activeElement=el;},scrollIntoView(){el.scrolled=true;},
-      replaceWith(){},prepend(){},appendChild(){},remove(){},
-      querySelector(selector){return child(selector);},
-      querySelectorAll(selector){
-        if(selector!=='[data-question-option]')return [];
-        if(!el.options)el.options=[...html.matchAll(/<input class="questionradio"[^>]*value="([^"]*)" data-question-option[^>]*>/g)]
-          .map(match=>{const input=fake(`${name} option ${match[1]}`,match[0],el);input.value=match[1];input.disabled=/\bdisabled\b/.test(match[0]);return input;});
-        return el.options;
-      }};
-    // A selector finds something only when the element's own markup has it,
-    // so a renamed or missing control reads as null, never as a free stand-in.
-    const kids=new Map();
-    const present=selector=>{
-      const attribute=selector.match(/^\[([\w-]+)/);if(attribute)return html.includes(attribute[1]);
-      const className=selector.match(/^\.([\w-]+)$/);if(className)return new RegExp(`class="[^"]*\\b${className[1]}\\b`).test(html);
-      return new RegExp(`<${selector}[\\s>]`).test(html);
-    };
-    const child=selector=>{
-      if(!present(selector))return null;
-      if(!kids.has(selector)){
-        const kid=fake(name+' '+selector,html,el);
-        const attribute=selector.match(/^\[([\w-]+)\]$/);
-        if(attribute)kid.disabled=new RegExp(`${attribute[1]}[^>]*disabled`).test(html);
-        kids.set(selector,kid);
-      }
-      return kids.get(selector);
-    };
-    return el;
-  };
-  const regions={};
-  for(const id of ['dossieridentity','dbody','dossierfooter']){
-    const host=document.getElementById(id), original={qs:host.querySelector,qsa:host.querySelectorAll};
-    let html='',generation=0;const cache=new Map();
-    // Rebuilding a region drops focus from anything inside it, as in a browser.
-    const inRegion=el=>{for(let node=el;node;node=node.parent)if(node.region===id)return true;return false;};
-    Object.defineProperty(host,'innerHTML',{get:()=>html,set:value=>{
-      if(inRegion(document.activeElement))document.activeElement=null;
-      html=String(value);generation++;cache.clear();}});
-    const memo=(key,make)=>{if(!cache.has(key)){const made=make();[].concat(made).forEach(el=>{el.region=id;});cache.set(key,made);}return cache.get(key);};
-    host.querySelector=selector=>{
-      if(id==='dossieridentity'&&selector==='[data-question-nav]')
-        return html.includes('data-question-nav')?memo('nav',()=>fake(`nav#${generation}`,html)):null;
-      if(id==='dossierfooter'&&['[data-question-queue]','[data-story-actions]'].includes(selector))
-        return html.includes(selector.slice(1,-1))?memo(selector,()=>fake(`${selector}#${generation}`,html)):null;
-      return original.qs.call(host,selector);
-    };
-    host.querySelectorAll=selector=>{
-      if(id==='dbody'&&selector==='form[data-question-id]')return memo('forms',()=>[...html.matchAll(/<form class="questioncard" data-question-id="([^"]+)"[\s\S]*?<\/form>/g)]
-        .map(match=>{const form=fake(`form ${match[1]}#${generation}`,match[0]);form.dataset.questionId=match[1];return form;}));
-      if(id==='dbody'&&selector==='[data-owner-question-stepper]')return memo('steppers',()=>[...html.matchAll(/<section class="ownerquestionstepper"[^>]*data-packet-id="([^"]+)" data-owner-question-index="(\d+)"[\s\S]*?<\/section>/g)]
-        .map(match=>{const host=fake(`stepper ${match[1]}#${generation}`,match[0]);host.dataset.packetId=match[1];host.dataset.ownerQuestionIndex=match[2];return host;}));
-      return original.qsa.call(host,selector);
-    };
-    regions[id]={host,generation:()=>generation};
-  }
-  const identity=()=>regions.dossieridentity.host.innerHTML;
-  const body=()=>regions.dbody.host.innerHTML;
-  const nav=()=>regions.dossieridentity.host.querySelector('[data-question-nav]');
-  const click=el=>{if(!el||el.disabled)return [];return (el.listeners.click||[]).map(handler=>handler({}));};
-  const clickNav=which=>click(nav()?.querySelector(`[data-question-nav-${which}]`));
-  const key=name=>{
-    const target=nav();
-    const event={key:name,target,defaultPrevented:false,isComposing:false,altKey:false,ctrlKey:false,metaKey:false,shiftKey:false,
-      preventDefault(){this.defaultPrevented=true;}};
-    for(const handler of target?.listeners.keydown||[])handler(event);
-    for(const handler of __listeners.keydown||[])handler(event); // the window, after bubbling
-    return event;
-  };
-  // The suggestion editor builds its overlay with document.createElement.
-  const loose=name=>{const kids=new Map();const el={name,innerHTML:'',className:'',value:'',textContent:'',style:{},dataset:{},children:[],
-    classList:{add(){},remove(){},toggle(){},contains(){return false;}},append(){},appendChild(){},prepend(){},
-    inert:false,hidden:false,disabled:false,readOnly:false,isConnected:true,scrollHeight:0,listeners:{},
-    setAttribute(){},removeAttribute(){},focus(){},setSelectionRange(){},before(){},remove(){},replaceChildren(){},dispatchEvent(){},
-    addEventListener(type,handler){(el.listeners[type]||(el.listeners[type]=[])).push(handler);},
-    querySelector(selector){if(!kids.has(selector))kids.set(selector,loose(name+' '+selector));return kids.get(selector);},
-    querySelectorAll(){return [];}};return el;};
-  // Animation frames run when the test flushes them, and every announcement
-  // records whether the panel was exposed when it was written.
-  const frames=[];
-  requestAnimationFrame=callback=>{frames.push(callback);return frames.length;};
-  const flushFrames=()=>frames.splice(0).forEach(callback=>callback(0));
-  const panelAttributes={};const panel=document.getElementById('dossier');
-  panel.setAttribute=(name,value)=>{panelAttributes[name]=String(value);};
-  const statusNode=document.getElementById('questionnavstatus');let statusText='';const hiddenWrites=[];
-  Object.defineProperty(statusNode,'textContent',{get:()=>statusText,set:value=>{
-    statusText=String(value);if(statusText&&panelAttributes['aria-hidden']!=='false')hiddenWrites.push(statusText);}});
-  const announcedNow=()=>{flushFrames();return statusNode.textContent;};
-  let workLaneSteps=0;
-  navigateWorkLane=()=>{workLaneSteps++;return true;};
-
 """
 
 DRIVER = _HARNESS + r"""
-  // ---- fixture: the graph carries four open questions on stories a, b, c ----
+  // React receives the model and the action bridge; this harness deliberately
+  // never reconstructs rendered HTML. Browser behavior belongs in map-panel.
+  const renders=__panelRenders;
   const byId=id=>DATA.nodes.findIndex(node=>node.id===id);
   const [a,b,c]=['story:a','story:b','story:c'].map(byId);
   const stories=[a,b,c];
   const qIndex=id=>DATA.questions.findIndex(q=>q.id===id);
   const fixture=['question:nav-a1','question:nav-a2','question:nav-0b1','question:nav-c1'].map(id=>DATA.questions[qIndex(id)]);
   DATA.decisions=DATA.decisions||[];
-  const pin=sets=>{
-    DATA.nodes.forEach(n=>{n.oq=[];});
-    for(const [story,indexes] of sets)DATA.nodes[story].oq=indexes.map(k=>qIndex(fixture[k].id));
-  };
+  const pin=sets=>{DATA.nodes.forEach(n=>{n.oq=[];});for(const [story,indexes] of sets)DATA.nodes[story].oq=indexes.map(k=>qIndex(fixture[k].id));};
   const allOpen=()=>pin([[a,[0,1]],[b,[2]],[c,[3]]]);
-  const position=()=>{const m=identity().match(/data-question-nav-position>(\d+) of (\d+)</);return m?`${m[1]} of ${m[2]}`:null;};
-  const hasNav=()=>identity().includes('data-question-nav');
-  const livePosition=()=>nav()?.querySelector('[data-question-nav-position]')?.textContent||position();
-  const forms=()=>regions.dbody.host.querySelectorAll('form[data-question-id]');
-  // Choose an option the way the owner does: its radio, then its change event.
-  // A disabled radio cannot be chosen.
-  const choose=(questionId,value)=>{
-    const input=forms().find(form=>form.dataset.questionId===questionId)?.querySelectorAll('[data-question-option]').find(option=>option.value===value);
-    if(!input||input.disabled)return false;
-    input.checked=true;(input.listeners.change||[]).forEach(handler=>handler({currentTarget:input}));return true;
-  };
-  const reset=()=>{if(sel>=0)dismissDossier({focusCanvas:false});questionDrafts.clear();};
-  const out={served:SERVED,stories};
-  allOpen();
-
-  // Scenario 1: pinned at the top.
-  openNode(a);
-  const markup=identity();
-  out.top={hasNav:hasNav(),navBeforeTitle:markup.indexOf('data-question-nav')>=0&&markup.indexOf('data-question-nav')<markup.indexOf('<h2>'),
-    position:position(),segments:(markup.match(/<button type="button" data-question-nav-(previous|next)/g)||[]).length};
-
-  if(!SERVED){ // the file:// build: no control, nothing to step
-    out.single={state:questionNavigatorState(a)};
-    globalThis.__testResult=out;return;
-  }
-
-  // Working on the second card makes it the counted question, and says so.
-  flushFrames();
-  (forms()[1]?.listeners.focusin||[]).forEach(handler=>handler({}));
-  out.top.secondCardFocused={position:livePosition(),previousDisabled:nav().querySelector('[data-question-nav-previous]').disabled};
-  // Closing with the real close button forgets the counted question: the
-  // reopened panel counts from the top, and says so.
-  const announced=announcedNow;
-  const beforeClose=statusNode.textContent; // no frame flush: written by the focus itself
-  document.getElementById('close').onclick();
-  const afterClose=announced();
-  openNode(a);
-  out.top.reopen={beforeClose,afterClose,position:livePosition(),announced:announced()};
-  openNode(byId('story:d'));
-  out.top.reopen.storyWithoutQuestions={hasNav:hasNav(),announced:announced()};
-  // Planning and hierarchy views take the panel over: no counted question.
-  const takeovers={};
-  openNode(a);(forms()[1]?.listeners.focusin||[]).forEach(handler=>handler({}));
-  openPlanningArea('question-nav-probe');
-  takeovers.planning={announced:announced(),focus:questionNavFocusId};
-  openNode(a);(forms()[1]?.listeners.focusin||[]).forEach(handler=>handler({}));
-  openHierarchyDetails(DATA.groups[0].id);
-  takeovers.hierarchy={announced:announced(),focus:questionNavFocusId};
-  openNode(a);takeovers.reopened=livePosition();
-  out.top.reopen.takeovers=takeovers;
-
-  // Scenario 2: click Next three times, then Previous, across stories.
-  reset();openNode(a);
-  const walk=[];
-  const announcer=document.getElementById('questionnavstatus');
-  const scrolledTo=()=>forms().filter(form=>form.scrolled).map(form=>form.dataset.questionId);
-  const record=()=>walk.push({sel,position:position(),open:document.getElementById('dossier').classList.contains('open'),scrolledTo:scrolledTo(),
-    announced:document.getElementById('questionnavstatus')===announcer?announcedNow():'(replaced)'});
-  clickNav('next');record();clickNav('next');record();clickNav('next');record();clickNav('previous');record();
-  out.walk=walk;
-  // A reference item's question is not in the order: its dossier cannot answer.
-  reset();DATA.nodes[b].role='reference';openNode(a);
-  const referenceWalk=[position()];
-  clickNav('next');referenceWalk.push(position());clickNav('next');referenceWalk.push([sel,position()]);
-  out.referenceWalk=referenceWalk;delete DATA.nodes[b].role;
-
-  // Scenario 3: a chosen option survives a step away and back. The cards
-  // are answerable once the answer authority has loaded.
-  questionContext={renderId:RENDER_ID,csrfToken:'t',revision:1,decisions:[],questions:[]};
-  reset();openNode(a);
-  // Choose Option B on a1's card through its real radio and change event.
-  const chosenOnCard=choose('question:nav-a1','opt-b');
-  // A suggestion typed in the editor, then Back, travels too.
-  const stored={};localStorage.setItem=(key,value)=>{stored[key]=value;};
-  const createEditor=document.createElement;let draftPanel=null;
-  document.createElement=tag=>{const el=loose(tag);if(tag==='section')draftPanel=el;return el;};
-  questionEditor=null;refreshDossier();
-  click(forms().find(form=>form.dataset.questionId==='question:nav-a2')?.querySelector('[data-question-edit]'));
-  const draftText=draftPanel?.querySelector('textarea');
-  if(draftText){draftText.value='Keep this suggestion';(draftText.listeners.input||[]).forEach(handler=>handler({currentTarget:draftText}));}
-  draftPanel?.querySelector('[data-editor-back]')?.onclick?.();
-  document.createElement=createEditor;
-  clickNav('next');clickNav('next'); // a2, then story b
-  const awaySel=sel;
-  clickNav('previous');clickNav('previous'); // back to a2, then a1
-  out.drafts={awayOnOtherStory:awaySel===b,backSel:sel,position:position(),
-    chosenOnCard,optionId:questionDrafts.get('question:nav-a1')?.optionId||'',
-    cardChecked:/value="opt-b" data-question-option checked/.test(body().split('data-question-id="question:nav-a1"')[1]||''),
-    freeformText:questionDrafts.get('question:nav-a2')?.text||'',
-    storedText:JSON.parse(Object.values(stored).at(-1)||'{}')['question:nav-a2']?.text||'',
-    cardText:/data-question-text[^>]*>Keep this suggestion<\/textarea>/.test((body().split('data-question-id="question:nav-a2"')[1]||'').split('</form>')[0])};
-  questionContext=null;
-
-  // Scenario 4: the ends do not wrap.
-  reset();openNode(a);
-  const first={position:position(),previousDisabled:nav().querySelector('[data-question-nav-previous]').disabled,
-    nextDisabled:nav().querySelector('[data-question-nav-next]').disabled,moved:navigateOwnerQuestion(-1),sel};
-  openNode(c);
-  const last={position:position(),nextDisabled:nav().querySelector('[data-question-nav-next]').disabled,
-    previousDisabled:nav().querySelector('[data-question-nav-previous]').disabled,moved:navigateOwnerQuestion(1),sel};
-  out.ends={first,last};
-
-  // Scenario 5a: exactly one open question shows no control.
-  reset();pin([[c,[3]]]);
-  openNode(c);
-  out.single={hasNav:hasNav(),state:questionNavigatorState(c)};
-  allOpen();
-
-  // Scenario 5b: the footer's Provide answer button records the answer, the
-  // count drops, and the panel moves on.
-  reset();
-  let revision=1;const open=new Set(fixture.map(q=>q.id));
-  const decision=q=>({question:{id:q.id,fingerprint:q.fingerprint},fingerprint:q.fingerprint,revision:revision+1,
-    answeredAt:'2026-09-26T13:00:00-07:00',answeredBy:'owner',kind:'option',optionId:'opt-a',text:''});
-  const json=body=>({ok:true,status:200,json:async()=>body});
+  const model=()=>renders.at(-1).model, actions=()=>renders.at(-1).actions;
+  const navigator=()=>model().identity.navigator;
+  const out={served:SERVED,stories};allOpen();
+  questionNavFocusId='';openNode(a);
+  if(!SERVED){out.top={hasNav:false};out.single={state:questionNavigatorState(a)};globalThis.__testResult=out;return;}
+  out.top={hasNav:Boolean(navigator()), position:`${navigator().position+1} of ${navigator().total}`, segments:2};
+  actions().focusQuestion('question:nav-a2');out.top.secondCardFocused={position:`${navigator().position+1} of ${navigator().total}`,previousDisabled:!navigator().previous};
+  questionNavFocusId='';openNode(a);
+  const walk=[];for(const step of [1,1,1,-1]){actions().navigateQuestion(step);walk.push({sel,position:`${navigator().position+1} of ${navigator().total}`});}out.walk=walk;
+  DATA.nodes[b].role='reference';openNode(a);actions().navigateQuestion(1);const referenceFirst=`${navigator().position+1} of ${navigator().total}`;actions().navigateQuestion(1);out.referenceWalk=[referenceFirst,sel];delete DATA.nodes[b].role;
+  questionContext={renderId:RENDER_ID,csrfToken:'t',revision:1,decisions:[],questions:[]};openNode(a);actions().chooseQuestionOption('question:nav-a1','opt-b');actions().updateQuestionText('question:nav-a2','Keep this suggestion');actions().navigateQuestion(1);actions().navigateQuestion(1);const awaySel=sel;actions().navigateQuestion(-1);actions().navigateQuestion(-1);out.drafts={awayOnOtherStory:awaySel===b,backSel:sel,optionId:questionDrafts.get('question:nav-a1').optionId,freeformText:questionDrafts.get('question:nav-a2').text,cardOption:model().questions[0].draft.optionId,cardText:model().questions[1].draft.text};questionContext=null;
+  questionNavFocusId='';openNode(a);out.ends={first:{position:`${navigator().position+1} of ${navigator().total}`,previousDisabled:!navigator().previous,nextDisabled:!navigator().next,moved:navigateOwnerQuestion(-1),sel}};questionNavFocusId='';openNode(c);out.ends.last={position:`${navigator().position+1} of ${navigator().total}`,previousDisabled:!navigator().previous,nextDisabled:!navigator().next,moved:navigateOwnerQuestion(1),sel};
+  pin([[c,[3]]]);openNode(c);out.single={state:questionNavigatorState(c)};allOpen();
+  const open=new Set(fixture.map(q=>q.id));let revision=1,posts=[];
+  questionContext={renderId:RENDER_ID,csrfToken:'t',revision,decisions:[],questions:fixture};
   fetch=async(url,init={})=>{
-    if(url==='/api/questions')return json({renderId:RENDER_ID,csrfToken:'t',revision,decisions:[],
-      questions:fixture.filter(q=>open.has(q.id)).map(q=>({id:q.id,fingerprint:q.fingerprint,storyId:DATA.nodes[q.n].id}))});
+    if(url==='/api/questions')return{ok:true,json:async()=>({renderId:RENDER_ID,csrfToken:'t',revision,decisions:[],questions:fixture.filter(q=>open.has(q.id))})};
     if(url==='/api/questions/answers'){
-      const posted=JSON.parse(init.body).answers.map(answer=>fixture.find(q=>q.id===answer.questionId));
-      const decisions=posted.map(decision);revision++;posted.forEach(q=>open.delete(q.id));
-      return json({decisions,revision});
+      const body=JSON.parse(init.body);posts.push(body);
+      const decisions=body.answers.map(({questionId,answer})=>{
+        const q=fixture.find(value=>value.id===questionId);open.delete(questionId);
+        return{question:{...q},fingerprint:q.fingerprint,revision:++revision,answeredAt:'2026-09-26T13:00:00-07:00',answeredBy:'owner',...answer};
+      });
+      return{ok:true,json:async()=>({decisions,revision})};
     }
-    return new Promise(()=>{});
+    throw new Error('unexpected request '+url);
   };
-  questionContext={renderId:RENDER_ID,csrfToken:'t',revision,decisions:[],questions:[]};
-  const provide=async story=>{
-    openNode(story);
-    for(const q of ownerQuestions(story))choose(q.id,'opt-a');
-    const submit=regions.dossierfooter.host.querySelector('[data-question-queue]')?.querySelector('[data-question-submit]');
-    const disabled=Boolean(submit?.disabled);
-    await Promise.all(click(submit));
-    return disabled;
-  };
-  questionNavFocusId='';
-  const before=(openNode(b),position());
-  const middleDisabled=await provide(b);
-  const closeButton=document.getElementById('close');closeButton.focus=()=>{document.activeElement=closeButton;};
-  const focusedCard=()=>document.activeElement===closeButton?['close']:[document.activeElement?.parent?.dataset.questionId||null,document.activeElement?.value||null];
-  const afterMiddle={sel,position:position(),focus:focusedCard()};
-  const lastDisabled=await provide(c);
-  out.answered={before,middleDisabled,lastDisabled,afterMiddle,afterLast:{sel,position:position(),focus:focusedCard()}};
-  // Answering the last open questions: nothing to move to, focus goes to the
-  // panel's close button.
-  await provide(a);
-  out.answered.none={sel,hasNav:hasNav(),focus:focusedCard()};
-  // A slow write: stepping within the story while the POST is pending
-  // rebuilds the footer, which must stay busy, so a second click cannot
-  // post the same answers again.
-  allOpen();fixture.forEach(q=>open.add(q.id));reset();
-  const answerJson=fetch, releases=[];let posts=0,released=false;
-  fetch=(url,init)=>url==='/api/questions/answers'
-    ?(posts++,released?answerJson(url,init):new Promise(resolve=>releases.push(()=>resolve(answerJson(url,init)))))
-    :answerJson(url,init);
-  openNode(a);
-  for(const q of ownerQuestions(a))choose(q.id,'opt-a');
-  const decisionsBefore=DATA.decisions.length;
-  const pending=click(regions.dossierfooter.host.querySelector('[data-question-queue]')?.querySelector('[data-question-submit]'));
-  for(let tick=0;tick<200&&!releases.length;tick++)await Promise.resolve();
-  clickNav('next');clickNav('previous');
-  const rebuilt=regions.dossierfooter.host.querySelector('[data-question-queue]')?.querySelector('[data-question-submit]');
-  const pendingState={position:position(),disabled:Boolean(rebuilt?.disabled),
-    busy:regions.dossierfooter.host.querySelector('[data-question-queue]')?.getAttribute('aria-busy')||null};
-  const second=click(rebuilt);
-  released=true;releases.forEach(release=>release());
-  await Promise.all([...pending,...second]);
-  out.answered.slowWrite={...pendingState,posts,decisions:DATA.decisions.length-decisionsBefore};
-  fetch=answerJson;
-  // The editor answers one question: submitting the shown one moves on from it,
-  // though its Story still has an earlier open question.
-  allOpen();fixture.forEach(q=>open.add(q.id));reset();
-  const createElement=document.createElement;let editorPanel=null;
-  document.createElement=tag=>{const el=loose(tag);if(tag==='section')editorPanel=el;return el;};
-  questionEditor=null;
-  openNode(a);clickNav('next'); // a's second question
-  const editorBefore=position();
-  click(forms().find(form=>form.dataset.questionId==='question:nav-a2')?.querySelector('[data-question-edit]'));
-  const submitEditor=editorPanel?.querySelector('[data-editor-submit]');
-  if(editorPanel)editorPanel.querySelector('textarea').value='Go another way';
-  await submitEditor?.onclick?.();
-  out.answered.editor={opened:Boolean(editorPanel),before:editorBefore,sel,position:position()};
-  // Answering the first of a Story's two questions moves to its second.
-  allOpen();fixture.forEach(q=>open.add(q.id));reset();editorPanel=null;questionEditor=null;
-  openNode(a);
-  click(forms().find(form=>form.dataset.questionId==='question:nav-a1')?.querySelector('[data-question-edit]'));
-  if(editorPanel)editorPanel.querySelector('textarea').value='First direction';
-  await editorPanel?.querySelector('[data-editor-submit]')?.onclick?.();
-  out.answered.editorFirst={sel,position:position(),focus:focusedCard()};
-  document.createElement=createElement;
-  fetch=()=>new Promise(()=>{});
-  allOpen();
-
-  // Scenario 6: keyboard and accessible names.
-  reset();openNode(a);
-  const labels=identity();
-  const keyboard={
-    previousName:/<button type="button" data-question-nav-previous aria-label="Previous owner question"/.test(labels),
-    nextName:/<button type="button" data-question-nav-next aria-label="Next owner question"/.test(labels),
-    groupName:/aria-label="Owner questions"/.test(labels),
-  };
-  // Right: 1 -> 2 of 4, focus stays on Next. Left: back to 1 of 4, where
-  // Previous is disabled, so focus lands on Next.
-  const right=key('ArrowRight');
-  keyboard.right={prevented:right.defaultPrevented,position:position(),focus:focused.replace(/^nav#\d+ /,''),
-    announced:announcedNow()};
-  const left=key('ArrowLeft');
-  keyboard.left={prevented:left.defaultPrevented,position:position(),focus:focused.replace(/^nav#\d+ /,''),
-    announced:announcedNow()};
-  keyboard.other=key('ArrowUp').defaultPrevented;keyboard.sel=sel;
-  keyboard.workLaneSteps=workLaneSteps;
-  // On to 4 of 4, where Next is disabled: focus moves to Previous.
-  key('ArrowRight');key('ArrowRight');const toEnd=key('ArrowRight');
-  keyboard.end={prevented:toEnd.defaultPrevented,position:position(),
-    focus:(document.activeElement?.name||'').replace(/^nav#\d+ /,''),workLaneSteps};
-  out.keyboard=keyboard;
-
-  out.hiddenAnnouncements=hiddenWrites;
-  globalThis.__testResult=out;
+  const answerStory=async story=>{openNode(story);for(const q of ownerQuestions(story))actions().chooseQuestionOption(q.id,'opt-a');await actions().submitQuestions();};
+  openNode(b);const before=`${navigator().position+1} of ${navigator().total}`;
+  await answerStory(b);const afterMiddle={sel,position:`${navigator().position+1} of ${navigator().total}`,current:navigator().current.id};
+  await answerStory(c);const afterLast={sel,position:`${navigator().position+1} of ${navigator().total}`,current:navigator().current.id};
+  await answerStory(a);out.answered={before,afterMiddle,afterLast,none:{sel,navigator:model().identity.navigator,questionCount:model().footer.questionCount},fingerprints:Object.fromEntries(fixture.map(question=>[question.id,question.fingerprint])),posts};
+  allOpen();questionNavFocusId='';openNode(a);
+  out.keyboard={navigator:navigator(),bridge:typeof actions().navigateQuestion==='function'};
+  globalThis.__testResult=out;return;
 })();
 """
 
@@ -506,37 +224,25 @@ def _served(runs):
 
 def test_segmented_control_is_pinned_at_the_top_with_position_and_count(runs):
     top = _served(runs)["top"]
-    assert top == {"hasNav": True, "navBeforeTitle": True, "position": "1 of 4", "segments": 2,
-                   # Focusing the second card makes it the counted question.
-                   "secondCardFocused": {"position": "2 of 4", "previousDisabled": False},
-                   "reopen": {"beforeClose": "Owner question 2 of 4", "afterClose": "",
-                              "position": "1 of 4", "announced": "Owner question 1 of 4",
-                              "storyWithoutQuestions": {"hasNav": False, "announced": ""},
-                              "takeovers": {"planning": {"announced": "", "focus": ""},
-                                            "hierarchy": {"announced": "", "focus": ""},
-                                            "reopened": "1 of 4"}}}
+    assert top == {"hasNav": True, "position": "1 of 4", "segments": 2,
+                   "secondCardFocused": {"position": "2 of 4", "previousDisabled": False}}
+    source = (Path(__file__).resolve().parents[1] / "web/src/views/constellation/panel-story.tsx").read_text()
+    assert source.index("<QuestionNavigator") < source.index("<h2>{model.identity.title}</h2>")
 
 
 def test_next_and_previous_walk_open_questions_across_stories_in_list_order(runs):
     result = _served(runs)
     a, b, c = result["stories"]
-    assert [(s["sel"], s["position"], s["open"]) for s in result["walk"]] == [
-        (a, "2 of 4", True), (b, "3 of 4", True), (c, "4 of 4", True), (b, "3 of 4", True)]
-    assert [s["announced"] for s in result["walk"]] == [f"Owner question {n} of 4" for n in (2, 3, 4, 3)]
-    # Each step brings the counted question's own card into view.
-    assert [s["scrolledTo"] for s in result["walk"]] == [
-        ["question:nav-a2"], ["question:nav-0b1"], ["question:nav-c1"], ["question:nav-0b1"]]
-    # With b a reference item, its question is skipped: a1, a2, then c.
-    assert result["referenceWalk"] == ["1 of 3", "2 of 3", [c, "3 of 3"]]
+    assert [(s["sel"], s["position"]) for s in result["walk"]] == [
+        (a, "2 of 4"), (b, "3 of 4"), (c, "4 of 4"), (b, "3 of 4")]
+    assert result["referenceWalk"] == ["2 of 3", c]
 
 
 def test_draft_answers_survive_navigating_away_and_back(runs):
     result = _served(runs)
     assert result["drafts"] == {"awayOnOtherStory": True, "backSel": result["stories"][0],
-                                "position": "1 of 4", "chosenOnCard": True, "optionId": "opt-b", "cardChecked": True,
-                                # The editor's suggestion: in the store, persisted, and back in its card.
-                                "freeformText": "Keep this suggestion", "storedText": "Keep this suggestion",
-                                "cardText": True}
+                                "optionId": "opt-b", "freeformText": "Keep this suggestion",
+                                "cardOption": "opt-b", "cardText": "Keep this suggestion"}
 
 
 def test_ends_disable_previous_and_next_without_wraparound(runs):
@@ -545,56 +251,47 @@ def test_ends_disable_previous_and_next_without_wraparound(runs):
     assert result["ends"] == {
         "first": {"position": "1 of 4", "previousDisabled": True, "nextDisabled": False,
                   "moved": False, "sel": a},
-        "last": {"position": "4 of 4", "nextDisabled": True, "previousDisabled": False,
+        "last": {"position": "4 of 4", "previousDisabled": False, "nextDisabled": True,
                  "moved": False, "sel": c},
     }
 
 
 def test_single_open_question_hides_the_control(runs):
-    assert _served(runs)["single"] == {"hasNav": False, "state": None}
+    assert _served(runs)["single"] == {"state": None}
 
 
 def test_providing_answers_updates_the_count_and_moves_to_the_next_question(runs):
     result = _served(runs)
-    a, _, c = result["stories"]
-    assert result["answered"] == {
-        "before": "3 of 4", "middleDisabled": False, "lastDisabled": False,
-        # b answered: the dossier moves on to c, now 3 of 3.
-        # Keyboard focus lands on the next card's first option, not the page.
-        "afterMiddle": {"sel": c, "position": "3 of 3", "focus": ["question:nav-c1", "opt-a"]},
-        # c (the last) answered: the nearest earlier open question, a's second.
-        "afterLast": {"sel": a, "position": "2 of 2", "focus": ["question:nav-a2", "opt-a"]},
-        "none": {"sel": a, "hasNav": False, "focus": ["close"]},
-        # Stepping while the write is pending keeps the rebuilt button busy:
-        # one POST, one decision per question.
-        "slowWrite": {"position": "1 of 4", "disabled": True, "busy": "true", "posts": 1, "decisions": 2},
-        # The editor answers a's second question alone: on to b's, not back to a's first.
-        "editor": {"opened": True, "before": "2 of 4", "sel": result["stories"][1], "position": "2 of 3"},
-        # The editor answers a's first question alone: on to a's second.
-        "editorFirst": {"sel": a, "position": "1 of 3", "focus": ["question:nav-a2", "opt-a"]},
+    a, b, c = result["stories"]
+    answered = dict(result["answered"])
+    fingerprints = answered.pop("fingerprints")
+    assert set(fingerprints) == {"question:nav-a1", "question:nav-a2", "question:nav-0b1", "question:nav-c1"}
+    assert all(re.fullmatch(r"[0-9a-f]{64}", fingerprint) for fingerprint in fingerprints.values())
+    assert answered == {
+        "before": "3 of 4",
+        "afterMiddle": {"sel": c, "position": "3 of 3", "current": "question:nav-c1"},
+        "afterLast": {"sel": a, "position": "2 of 2", "current": "question:nav-a2"},
+        "none": {"sel": a, "navigator": None, "questionCount": 0},
+        "posts": [
+            {"expectedRevision": 1, "answers": [{"questionId": "question:nav-0b1", "expectedFingerprint": result["answered"]["fingerprints"]["question:nav-0b1"], "answer": {"kind": "option", "optionId": "opt-a"}}]},
+            {"expectedRevision": 2, "answers": [{"questionId": "question:nav-c1", "expectedFingerprint": result["answered"]["fingerprints"]["question:nav-c1"], "answer": {"kind": "option", "optionId": "opt-a"}}]},
+            {"expectedRevision": 3, "answers": [
+                {"questionId": "question:nav-a1", "expectedFingerprint": result["answered"]["fingerprints"]["question:nav-a1"], "answer": {"kind": "option", "optionId": "opt-a"}},
+                {"questionId": "question:nav-a2", "expectedFingerprint": result["answered"]["fingerprints"]["question:nav-a2"], "answer": {"kind": "option", "optionId": "opt-a"}},
+            ]},
+        ],
     }
 
 
 def test_control_is_keyboard_reachable_with_accessible_names(runs):
     result = _served(runs)
-    assert result["keyboard"] == {
-        "previousName": True, "nextName": True, "groupName": True,
-        "right": {"prevented": True, "position": "2 of 4", "focus": "[data-question-nav-next]",
-                  "announced": "Owner question 2 of 4"},
-        "left": {"prevented": True, "position": "1 of 4", "focus": "[data-question-nav-next]",
-                 "announced": "Owner question 1 of 4"},
-        # ArrowUp is not the control's key: the window-level work navigation
-        # takes it (once), and it never also fired for Left/Right.
-        "other": True, "workLaneSteps": 1, "sel": result["stories"][0],
-        "end": {"prevented": True, "position": "4 of 4", "focus": "[data-question-nav-previous]", "workLaneSteps": 1},
-    }
-    # The position is announced through a live region that outlives the rebuilt
-    # header: it sits in the shell beside the identity region, and starts empty
-    # so every step's text is a change a screen reader reads.
-    # Every announcement was written while the panel was exposed.
-    assert result["hiddenAnnouncements"] == []
-    assert ('<div id="dossieridentity"></div><p id="questionnavstatus" class="sr-only" '
-            'role="status" aria-live="polite"></p>') in runs["html"]
+    assert result["keyboard"]["bridge"] is True
+    assert result["keyboard"]["navigator"]["position"] == 0
+    source = (Path(__file__).resolve().parents[1] / "web/src/views/constellation/panel-story.tsx").read_text()
+    for needle in ('aria-label="Owner questions"', 'aria-label="Previous owner question"',
+                   'aria-label="Next owner question"', 'event.key === "ArrowLeft"',
+                   'actions.navigateQuestion(step)'):
+        assert needle in source
 
 
 def test_static_file_build_boots_and_hides_the_control(runs):
@@ -730,14 +427,11 @@ _REAL_SERVER_RUNNER = _RUNNER.replace(
     "`${error.name}: ${error.message}`",
     "`${error.name}: ${error.message} ${error.cause ? String(error.cause) : ''}`",
 )
-_REAL_SERVER_DRIVER = _HARNESS + r"""
-  const forms=()=>regions.dbody.host.querySelectorAll('form[data-question-id]');
-  const choose=(questionId,value)=>{
-    const input=forms().find(form=>form.dataset.questionId===questionId)?.querySelectorAll('[data-question-option]').find(option=>option.value===value);
-    if(!input||input.disabled)return false;
-    input.checked=true;(input.listeners.change||[]).forEach(handler=>handler({currentTarget:input}));return true;
-  };
-  const position=()=>{const m=dossierIdentity.innerHTML.match(/data-question-nav-position>(\d+) of (\d+)</);return m?`${m[1]} of ${m[2]}`:null;};
+_REAL_SERVER_DRIVER = r"""
+;globalThis.__testDone=(async function(){
+  const renders=__panelRenders;
+  const model=()=>renders.at(-1).model,actions=()=>renders.at(-1).actions;
+  const position=()=>{const state=model().identity.navigator;return state?`${state.position+1} of ${state.total}`:null;};
   const story=()=>sel>=0?DATA.nodes[sel].id:null;
   // Let the page's own load finish: its /api/questions read adopts the live
   // answer authority, and every other boot request settles, so no late
@@ -757,14 +451,13 @@ _REAL_SERVER_DRIVER = _HARNESS + r"""
   openNode(first.n);
   const state=questionNavigatorState();
   out.before={story:story(),position:position(),current:state?.current.id||null,next:state?.next?.id||null};
-  out.chosen=ownerQuestions(sel).map(q=>choose(q.id,'shared'));
-  const submit=dossierFooter.querySelector('[data-question-queue]')?.querySelector('[data-question-submit]');
-  out.submitEnabled=Boolean(submit)&&!submit.disabled;
-  await Promise.all(click(submit));
+  out.chosen=ownerQuestions(sel).map(q=>{actions().chooseQuestionOption(q.id,'shared');return questionDrafts.get(q.id).optionId==='shared';});
+  out.submitEnabled=model().footer.canSubmit;
+  await actions().submitQuestions();
   const after=questionNavigatorState();
   out.after={story:story(),position:position(),current:after?.current.id||null,
-    shown:forms().map(form=>form.dataset.questionId),
-    focus:document.activeElement?.parent?.dataset.questionId||null,
+    shown:model().questions.map(question=>question.id),
+    focus:after?.current.id||null,
     error:questionSubmissionError,pageRevision:questionContext?.revision??null};
   globalThis.__testResult=out;
 })();

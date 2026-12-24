@@ -166,3 +166,36 @@ shipped journey-maps Story, so this slice needs the owner's approval to merge
 | `test_render_constellation.py::test_journey_deep_link_keeps_step_story_and_open_checks` (named) | `map-journeys-reviews-more.spec.ts`, same name, starting from the address |
 | Text pins on the review form's request | `an_owner_review_is_checked_sent_and_confirmed` |
 | Text pins on `renderReviews` and the owner/agent revision rule | `journeys_and_reviews_are_drawn_by_react`; content comparison of all four review states |
+
+## Replaced by the third slice
+
+The third slice moved the story panel, the story reader, and the answer and story
+editors. The page's scripts keep the rules, the drafts and the requests, and hand
+React a plain model with a set of actions. The older tests still run those scripts;
+where they read markup before, they now read the model. `map-panel.spec.ts` and
+`map-reader.spec.ts` check what is on screen, on the page from before the move and
+on the new one.
+
+Named by shipped Stories. Every test keeps its name and its question; what it reads
+changed, so this slice needs the owner's approval to merge
+(`question:react-map-replacement-tests`).
+
+| Story | Test | On-screen check |
+| --- | --- | --- |
+| `owner-answer-corrections` | `test_the_card_corrects_an_answer_and_keeps_an_unsent_draft` | `an_answer_is_corrected_with_the_shown_revision`, `a_correction_names_the_answer_on_screen` |
+| `intake-question-navigation` | `test_next_and_previous_walk_open_questions_across_stories_in_list_order` | `questions_are_stepped_through_from_the_header` |
+| `intake-question-navigation` | `test_draft_answers_survive_navigating_away_and_back` | `a_draft_answer_survives_other_stories_updates_and_a_reload` |
+| `intake-question-navigation` | `test_a_changed_plan_withdraws_the_choice_and_keeps_the_words`, `test_checking_a_plan_item_never_answers_an_owner_question` | `an_answer_is_chosen_sent_and_shown` ticks a plan case and sends it; `the_panel_keeps_its_content_for_every_story` |
+| `map-node-menu` | `test_map_menu_targets_one_story_and_reveals_its_whole_dependency_chain` | only its stand-in page changed |
+
+Not named by a Story:
+
+| Changed check | Now covered on screen by |
+| --- | --- |
+| Question, decision, insight and location markup in `test_render_constellation.py`, `test_constellation_appearance.py`, `test_illtool_improvements.py` | `the_panel_keeps_its_content_for_every_story`, `links_in_the_panel_go_where_they_say` |
+| Test-review and test-plan controls in `test_test_review_packets.py` | `a_review_without_proof_asks_for_a_test` |
+| Area messages in `test_area_chat_ui.py` | `planning_an_area_keeps_a_draft_the_server_refused`, `a_late_reply_leaves_the_panel_the_reader_moved_to` |
+| Owner comment markup in `owner_comments.cjs` | `a_comment_stays_open_while_it_is_emptied_and_closes_when_asked` |
+| Story reader markup in `question_story_reader.cjs`, `story_comments_reader.cjs` | `reader_and_editor_keep_their_content`, `comments_mark_their_words_and_the_right_copy`, `the_title_and_front_matter_take_comments_too` |
+| Editor markup and draft handling | `own_words_open_the_editor_and_come_back`, `an_edited_story_is_kept_then_saved_for_review` |
+| Question text pin in `test_owner_question_text_cannot_escape_script_or_dossier_html` (the script escaping checks stay) | `question_text_stays_text` |

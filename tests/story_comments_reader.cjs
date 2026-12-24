@@ -1,4 +1,4 @@
-// Pure comment logic from story_reader.js: quote anchoring, payload shape, safe list markup.
+// Pure comment logic from story_reader.js: quote anchoring and payload shape.
 const fs=require('fs'),path=require('path'),vm=require('vm');
 const dir=path.join(__dirname,'..','src','vizzer','render','constellation');
 const read=n=>fs.readFileSync(path.join(dir,n),'utf8');
@@ -6,8 +6,8 @@ const sandbox={SERVED:true,console};sandbox.window=sandbox;sandbox.document={};
 vm.createContext(sandbox);
 const esc="const esc = s => String(s).replace(/[&<>\"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));";
 vm.runInContext(esc+read('markdown.js')+read('story_reader.js')+
-  ';this.api={findQuoteSegments,storyCommentPayload,storyCommentsListMarkup,quoteOccurrenceAt,selectionQuote};',sandbox);
-const {findQuoteSegments,storyCommentPayload,storyCommentsListMarkup,quoteOccurrenceAt,selectionQuote}=sandbox.api;
+  ';this.api={findQuoteSegments,storyCommentPayload,quoteOccurrenceAt,selectionQuote};',sandbox);
+const {findQuoteSegments,storyCommentPayload,quoteOccurrenceAt,selectionQuote}=sandbox.api;
 const fail=m=>{console.error('FAIL '+m);process.exit(1);};
 const eq=(a,b,m)=>{if(JSON.stringify(a)!==JSON.stringify(b))fail(m+' '+JSON.stringify(a));};
 // anchoring inside one text node
@@ -26,16 +26,6 @@ eq([p.storyId,p.path,p.questionId,p.heading,p.comment],['story:a','p.md','questi
 if(p.quote.length!==2000)fail('quote capped at 2000');
 if(!/^\d{4}-\d\d-\d\dT/.test(p.clientTime))fail('client time ISO');
 if('questionId' in storyCommentPayload({storyId:'s',path:'p',quote:'q',heading:'',comment:'c'}))fail('no question id omitted');
-// list markup: text only, status shown, unanchored named, delete only for open
-const html=storyCommentsListMarkup([
-  {id:'1',status:'open',quote:'<img src=x onerror=alert(1)>',heading:'<b>H</b>',comment:'</aside><script>x</script>'},
-  {id:'2',status:'resolved',quote:'gone',heading:'',comment:'old'}],new Set(['1']));
-if(/<img|<script|<b>/.test(html))fail('markup injected: '+html);
-if(!html.includes('&lt;img'))fail('escaped quote');
-if(!html.includes('data-delete-story-comment="1"'))fail('delete for open');
-if(html.includes('data-delete-story-comment="2"'))fail('no delete for resolved');
-if(!html.includes('unanchored'))fail('unanchored label');
-if(!html.includes('resolved')||!html.includes('open'))fail('status text');
 // PR #37 review: repeated prose anchors to the selected occurrence, not the first.
 const repeated=['water moves. Later, water moves.'];
 eq(findQuoteSegments(repeated,'water moves',1),[{node:0,start:20,end:31}],'second occurrence');

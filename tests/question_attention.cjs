@@ -17,7 +17,7 @@ const sandbox={SERVED:false,console,location:{origin:'test://vizzer'},
 sandbox.window=sandbox;
 vm.createContext(sandbox);
 const stateJsEsc="const esc = s => String(s).replace(/[&<>\"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));";
-vm.runInContext(stateJsEsc+read('questions.js')+';this.api={renderQuestionAttention,questionCard};',sandbox);
+vm.runInContext(stateJsEsc+read('questions.js')+read('panel.js')+';this.api={renderQuestionAttention,questionPanelModel};',sandbox);
 const fail=m=>{console.error('FAIL '+m);process.exit(1);};
 sandbox.api.renderQuestionAttention();
 if(panel.hidden)fail('attention panel stayed hidden');
@@ -26,11 +26,11 @@ if(!panel.innerHTML.includes('question:elsewhere')||!panel.innerHTML.includes('s
 if(!panel.innerHTML.includes('Option X'))fail('unlisted options');
 if(!panel.innerHTML.includes('question:no-rec')||!panel.innerHTML.includes('data-attention-open="question:no-rec"'))fail('repaired question link');
 if(panel.innerHTML.includes('question:ok'))fail('well-formed question listed as needing attention');
-const card=sandbox.api.questionCard(sandbox.DATA.questions[1]);
-if(!card.includes('needs attention')||!card.includes('missing recommendation'))fail('card names its problems');
-if(!card.includes('recommended · (not provided)'))fail('card shows missing recommendation');
-if(sandbox.api.questionCard(sandbox.DATA.questions[0]).includes('needs attention'))fail('well-formed card marked');
+const card=sandbox.api.questionPanelModel(sandbox.DATA.questions[1]);
+if(!card.problems.join().includes('missing recommendation'))fail('card names its problems');
+if(card.recommendationLabel!=='(not provided)')fail('card shows missing recommendation');
+if(sandbox.api.questionPanelModel(sandbox.DATA.questions[0]).problems.length)fail('well-formed card marked');
 sandbox.DATA.questionAttention=null;
 sandbox.api.renderQuestionAttention();
 if(!panel.hidden)fail('panel hides when nothing needs attention');
-console.log('attention ok: 10 checks passed');
+console.log('attention ok: checks passed');
