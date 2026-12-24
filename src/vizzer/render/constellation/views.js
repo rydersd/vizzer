@@ -17,9 +17,7 @@ function reactActions(){
     for(const group of Object.keys(filt))filt[group]=group===selected;
     renderFilterChips();
     applyViewState(pressed);
-  },filterQuestions:()=>setQuestionFilter(true),openGroup:async id=>{
-    try{return (await fetch('/api/open/'+encodeURIComponent(id),{method:'POST'})).ok;}catch(_){return false;}
-  }};
+  },filterQuestions:()=>setQuestionFilter(true),openGroup:(id,opener)=>openStoryReader(id,opener)};
 }
 function renderCurrentView(){
   if(currentView==='constellation'){

@@ -644,8 +644,9 @@ def test_title_bar_controls_sidebar_reading_size_and_left_rail_width(tmp_path):
     type_model = _panel_model(html, "regionModels.sidebartype")
     assert title < type_control < view_menu
     assert type_model == {"sizes": [12, 14, 16], "size": 12}
-    assert "--sidebar-type-size',`${size}px`" in html
-    assert ".chip,.pill,#top button:not([data-sidebar-size]){font-size:11px}" in html
+    assert "--type-scale',String(typeSize/typeBase)" in html
+    assert "--sidebar-type-size:calc(12px*var(--type-scale,1))" in html
+    assert ".chip,.pill,#top button:not([data-sidebar-size]){font-size:calc(11px*var(--type-scale,1))}" in html
     assert '<button id="railresize" type="button" role="separator"' in html
     assert "--rail-width',`${railWidth}px`" in html
     assert "['ArrowLeft','ArrowRight','Home']" in html

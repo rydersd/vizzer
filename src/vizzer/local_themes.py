@@ -14,6 +14,8 @@ import re
 import tempfile
 from pathlib import Path
 
+from .render.type_scale import scale_css
+
 LOCAL_DIR = "local"
 SCHEMES = ("light", "dark")
 MANIFEST = "files.json"  # what vizzer wrote there, so nothing else is ever removed
@@ -216,12 +218,12 @@ def _script(themes: list[dict], fonts: dict[str, list[dict]]) -> bytes:
         f'font-style:{face["style"]};font-display:swap;'
         f'src:url("{LOCAL_DIR}/fonts/{family}/{face["file"]}") format("woff2")}}'
         for family, faces in fonts.items() for face in faces]
-    css = "\n".join(rules + [theme["css"] for theme in themes])
+    css = "\n".join(rules + [scale_css(theme["css"]) for theme in themes])
     menu = [{"id": theme["id"], "label": theme["label"],
              **({"group": theme["group"]} if theme["group"] else {}),
              **({"schemes": True} if theme["schemes"] else {})} for theme in themes]
     sheets = [["", css]] + [
-        [scheme, "\n".join(theme["schemes"][scheme] for theme in themes if theme["schemes"])]
+        [scheme, "\n".join(scale_css(theme["schemes"][scheme]) for theme in themes if theme["schemes"])]
         for scheme in SCHEMES if any(theme["schemes"] for theme in themes)]
     # Added as inline sheets, not links, so the palette is there before the map
     # first reads its colours. Light and dark follow the computer until the page

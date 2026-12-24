@@ -4,7 +4,8 @@ import { openDeterministicConstellation } from "./constellation-states";
 import { outline } from "./map-outline";
 
 // Story: product-spec/stories/react-migration-constellation.md
-// The story reader and the story editor, on the page before the migration and on today's.
+// and product-spec/stories/story-read-and-edit.md
+// The story reader, on the page before the migration and on today's; editing, on today's.
 test.use({ actionTimeout: 4_000 });
 const PAGES = { before: "/legacy/map-panel.html", now: "/map-panel.html" } as const;
 
@@ -23,7 +24,7 @@ interface Sent { path: string; method: string; body: any }
 
 async function openStory(page: Page, path: string, story = "story:full-03") {
   await openDeterministicConstellation(page, path, "light");
-  const state = { sent: [] as Sent[], refuse: "", comments: [saved("c1", { occurrence: 1 }), saved("c2", { status: "answered", quote: "words that left" })] as object[] };
+  const state = { sent: [] as Sent[], refuse: "", files: { ...STORIES } as Record<string, string>, edits: { revision: 4, sourceHash: "hash-1", latest: null as object | null }, comments: [saved("c1", { occurrence: 1 }), saved("c2", { status: "answered", quote: "words that left" })] as object[] };
   await page.route("**/api/**", async (route) => {
     const request = route.request(), at = decodeURIComponent(new URL(request.url()).pathname);
     if (request.method() !== "GET") {
@@ -31,15 +32,23 @@ async function openStory(page: Page, path: string, story = "story:full-03") {
       state.sent.push({ path: at, method: request.method(), body });
       if (state.refuse) return route.fulfill({ status: 409, json: { error: state.refuse } });
       if (at === "/api/story-comments") return route.fulfill({ json: { comment: { ...body, id: "c3", status: "open" } } });
-      return route.fulfill({ json: { revision: 5 } });
+      if (at === "/api/story-edits") {
+        state.files[body.storyId] = body.text;
+        return route.fulfill({ json: { revision: 5, status: "saved", sourcePath: `docs/${body.storyId.slice(6)}.md` } });
+      }
+      return route.fulfill({ json: {} });
     }
     if (at.startsWith("/api/question-story/")) {
       const id = at.slice("/api/question-story/".length);
-      return STORIES[id] ? route.fulfill({ json: { path: `docs/${id.slice(6)}.md`, markdown: STORIES[id] } })
+      return state.files[id] ? route.fulfill({ json: { path: `docs/${id.slice(6)}.md`, markdown: state.files[id] } })
         : route.fulfill({ status: 404, json: { error: "No <file>." } });
     }
     if (at === "/api/story-comments") return route.fulfill({ json: { comments: state.comments, csrfToken: "token-2" } });
-    if (at.startsWith("/api/story-edits/")) return route.fulfill({ json: { source: "# Third\n\nOld text.\n", sourceHash: "hash-1", revision: 4, latest: null, csrfToken: "token-3" } });
+    if (at.startsWith("/api/story-edits/")) {
+      const id = at.slice("/api/story-edits/".length);
+      return route.fulfill({ json: { source: state.files[id], sourcePath: `docs/${id.slice(6)}.md`, csrfToken: "token-3", ...state.edits } });
+    }
+    if (at === "/api/story/capability:colour/body") return route.fulfill({ contentType: "text/markdown", body: "# Colour contract\n\nIts rules.\n" });
     const renderId = await page.evaluate(() => RENDER_ID);
     if (at === "/api/questions") return route.fulfill({ json: { renderId, csrfToken: "token-1", revision: 7, questions: [], decisions: [] } });
     return route.fulfill({ status: 404, json: { error: "off" } });
@@ -78,29 +87,15 @@ const select = (page: Page, words: string, copy = 0) => page.evaluate(([text, nt
   throw new Error(`no copy ${nth} of ${text}`);
 }, [words, copy] as const);
 
-test("reader_and_editor_keep_their_content", async ({ context }) => {
+test("the_reader_keeps_its_content", async ({ context }) => {
   const pages = [await context.newPage(), await context.newPage()];
-  const read = async (page: Page, selector: string) => (await outline(page, selector));
   await openStory(pages[0], PAGES.before);
   await openStory(pages[1], PAGES.now);
   for (const page of pages) await openReader(page);
-  const reader = await read(pages[0], ".storyreader");
+  await pages[1].locator("[data-story-reader-edit]").evaluate((node) => node.remove()); // new since
+  const reader = await outline(pages[0], ".storyreader");
   expect(reader.split("\n").length).toBeGreaterThan(40);
-  expect.soft(await read(pages[1], ".storyreader"), "reader").toBe(reader);
-  for (const page of pages) {
-    await click(page, "[data-story-reader-back]");
-    await click(page, "[data-edit-story]");
-    await expect(page.locator("[data-edit-status]")).toContainText("Your changes will be saved");
-    await expect(page.locator(".markdownmode button")).toBeEnabled();
-  }
-  // The formatted editor's inside belongs to its own library, and the height of the
-  // source box while it is hidden depends on when the page last measured it.
-  for (const page of pages) {
-    await page.locator(".markdownsurface").evaluate((node) => node.replaceChildren());
-    await expect(page.locator("#story-editor-text")).toBeHidden();
-    await page.locator("#story-editor-text").evaluate((node) => node.removeAttribute("style"));
-  }
-  expect.soft(await read(pages[1], ".questioneditor"), "editor").toBe(await read(pages[0], ".questioneditor"));
+  expect(await outline(pages[1], ".storyreader")).toBe(reader);
 });
 
 test("reader_and_editor_are_drawn_by_react", async ({ page }) => {
@@ -241,35 +236,84 @@ for (const [name, path] of Object.entries(PAGES)) {
       await expect(page.locator("mark.storycommentmark")).toHaveCount(0);
       expect(state.sent.at(-1)).toMatchObject({ path: "/api/story-comments/c1", method: "DELETE" });
     });
-
-    test("an_edited_story_is_kept_then_saved_for_review", async ({ page }) => {
-      const state = await openStory(page, path);
-      const write = (words: string) => page.evaluate((next) => {
-        const text = document.querySelector<HTMLTextAreaElement>("#story-editor-text")!;
-        text.value = next;
-        text.dispatchEvent(new Event("input", { bubbles: true }));
-      }, words);
-      const edit = async () => {
-        await click(page, "[data-edit-story]");
-        await expect(page.locator("[data-edit-status]")).toContainText("Your changes will be saved");
-        await expect(page.locator(".markdownmode button")).toBeEnabled();
-        if (await page.locator("#story-editor-text").isHidden()) await click(page, ".markdownmode button");
-      };
-      await edit();
-      await write("# Third\n\nNew text.\n");
-      await click(page, "[data-edit-back]");
-      await expect(page.locator(".questioneditor")).toHaveCount(0);
-      await expect(page.locator("[data-edit-story]")).toBeFocused();
-      await edit();
-      await expect(page.locator("#story-editor-text")).toHaveValue("# Third\n\nNew text.\n");
-      state.refuse = "The file changed";
-      await click(page, "[data-edit-save]");
-      await expect(page.locator("[data-edit-status]")).toHaveText("The file changed");
-      await expect(page.locator("#story-editor-text")).toHaveValue("# Third\n\nNew text.\n");
-      state.refuse = "";
-      await click(page, "[data-edit-save]");
-      await expect(page.locator("[data-edit-status]")).toContainText("Revision 5 saved · pending review.");
-      expect(state.sent.at(-1)!.body).toEqual({ storyId: "story:full-03", expectedSourceHash: "hash-1", expectedRevision: 4, text: "# Third\n\nNew text.\n" });
-    });
   });
 }
+
+const source = (page: Page) => page.locator("#story-editor-text");
+const status = (page: Page) => page.locator("[data-edit-status]");
+async function write(page: Page, words: string) {
+  await expect(page.locator(".markdownmode button")).toBeEnabled();
+  if (await source(page).isHidden()) await click(page, ".markdownmode button");
+  await source(page).evaluate((node, next) => {
+    (node as HTMLTextAreaElement).value = next;
+    node.dispatchEvent(new Event("input", { bubbles: true }));
+  }, words);
+}
+
+test("a_story_opens_here_and_is_edited_where_it_is_read", async ({ page }) => {
+  const state = await openStory(page, PAGES.now);
+  await click(page, "[data-read-item]");
+  await expect(page.locator(".storyreadertitle")).toHaveText("Third <story>");
+  await expect(page.locator("[data-story-reader-back]")).toHaveText("← Back");
+  await click(page, "[data-story-reader-edit]");
+  await expect(status(page)).toHaveText("Save writes to docs/full-03.md.");
+  await expect(page.locator("[data-edit-save]")).toBeDisabled();
+  // One sentence is reworded in the formatted editor; the rest of the file is not touched.
+  await expect(page.locator(".markdownmode button")).toBeEnabled();
+  await expect(source(page)).toBeHidden();
+  const body = page.locator(".markdownsurface [contenteditable]").first();
+  await expect(body).not.toContainText("status: ready");
+  await body.getByText("Why", { exact: true }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" now");
+  await page.clock.runFor(300); // the editor reports a moment after the last key
+  await click(page, "[data-edit-save]");
+  await expect(page.locator(".storyreadernotice")).toContainText("Saved to docs/full-03.md.");
+  await expect(page.locator(".storyreaderbody")).toContainText("Why now");
+  expect(state.sent.map((sent) => sent.path)).toEqual(["/api/story-edits"]); // nothing opened outside
+  expect(state.sent[0].body).toEqual({ storyId: "story:full-03", expectedSourceHash: "hash-1", expectedRevision: 4,
+    text: STORIES["story:full-03"].replace("## Why", "## Why now") });
+});
+
+test("unsaved_words_are_kept_and_a_refused_save_loses_nothing", async ({ page }) => {
+  const state = await openStory(page, PAGES.now);
+  await click(page, "[data-edit-story]");
+  await write(page, "# Third\n\nNew text.\n");
+  await click(page, "[data-edit-back]");
+  await expect(page.locator(".storyreadernotice")).toContainText("Your unsaved changes are kept");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".storyreader")).toHaveCount(0);
+  await click(page, "[data-edit-story]");
+  await expect(source(page)).toHaveValue("# Third\n\nNew text.\n");
+  await expect(status(page)).toContainText("Your unsaved draft.");
+  state.refuse = "The story file changed";
+  await click(page, "[data-edit-save]");
+  await expect(status(page)).toHaveText("The story file changed");
+  await expect(source(page)).toHaveValue("# Third\n\nNew text.\n");
+  await click(page, "[data-edit-discard]");
+  await expect(source(page)).toHaveValue(STORIES["story:full-03"]);
+  await expect(page.locator("[data-edit-discard]")).toHaveCount(0);
+});
+
+test("a_draft_older_than_the_file_says_so", async ({ page }) => {
+  const state = await openStory(page, PAGES.now);
+  await click(page, "[data-edit-story]");
+  await write(page, "# Third\n\nMine.\n");
+  await click(page, "[data-edit-back]");
+  state.edits.sourceHash = "hash-2";
+  await click(page, "[data-story-reader-edit]");
+  await expect(status(page)).toContainText("docs/full-03.md changed after this draft was started");
+  await click(page, "[data-edit-save]");
+  await expect.poll(() => state.sent.length).toBe(1);
+  expect(state.sent[0].body.expectedSourceHash).toBe("hash-1"); // so the server refuses it
+});
+
+test("a_contract_opens_in_the_reader_without_an_edit_button", async ({ page }) => {
+  const state = await openStory(page, PAGES.now);
+  await page.evaluate(() => (window as any).openStoryReader("capability:colour", document.body));
+  await expect(page.locator(".storyreadertitle")).toHaveText("Colour contract");
+  await expect(page.locator("[data-story-reader-edit]")).toHaveCount(0);
+  await page.evaluate(() => (window as any).openStoryReader("capability:none", document.body));
+  await expect(page.locator(".storyreaderbody [role=alert]")).toContainText("could not be opened");
+  expect(state.sent).toEqual([]);
+});

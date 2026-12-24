@@ -1,5 +1,6 @@
 import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
 
+import { Editor, type EditorActions, type EditorModel } from "./editor";
 import { Markdown } from "./panel-markdown";
 import type { PlainRecord } from "./panel-model";
 
@@ -19,6 +20,11 @@ export interface StoryReaderModel {
   commentsError: string;
   canComment: boolean;
   hasPrevious: boolean;
+  backLabel: string;
+  canEdit: boolean;
+  /** What happened to the last edit, said once above the story. */
+  notice: string;
+  editor: EditorModel | null;
 }
 
 export interface StoryReaderActions {
@@ -30,6 +36,9 @@ export interface StoryReaderActions {
   selectionQuote(text: string): string;
   saveComment(input: PlainRecord): Promise<void>;
   deleteComment(id: string): Promise<void>;
+  edit(): void;
+  leaveEditor(): void;
+  editor: EditorActions;
 }
 
 interface ComposeState {
@@ -129,16 +138,20 @@ export function StoryReader({ model, actions }: { model: StoryReaderModel; actio
   const [anchored, setAnchored] = useState(new Set<string>());
   const [offer, setOffer] = useState<ComposeState | null>(null);
   const [compose, setCompose] = useState<ComposeState | null>(null);
-  useEffect(() => { back.current?.focus({ preventScroll: true }); }, [model.session]);
+  const editing = Boolean(model.editor);
+  useEffect(() => { if (!editing) back.current?.focus({ preventScroll: true }); }, [model.session, editing]);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      // The editor closes its own menus with Escape first.
+      if (editing && (event.target as HTMLElement)?.closest?.(".questioneditor")) return;
       event.preventDefault(); event.stopImmediatePropagation();
-      if (compose) { setCompose(null); setOffer(null); } else actions.close();
+      if (editing) actions.leaveEditor();
+      else if (compose) { setCompose(null); setOffer(null); } else actions.close();
     };
     document.addEventListener("keydown", key, true);
     return () => document.removeEventListener("keydown", key, true);
-  }, [actions, compose]);
+  }, [actions, compose, editing]);
   // Comments may quote the title and the front matter too, and their copy numbers count
   // from there, so the marks go over everything the reader shows.
   useLayoutEffect(() => {
@@ -163,7 +176,7 @@ export function StoryReader({ model, actions }: { model: StoryReaderModel; actio
     }
     setAnchored(found);
     return () => unwrapMarks(root);
-  }, [actions, model.storyId, model.bodyHtml, model.comments, model.status]);
+  }, [actions, model.storyId, model.bodyHtml, model.comments, model.status, editing]);
   useLayoutEffect(() => {
     if (body.current) body.current.scrollTop = 0;
     setOffer(null); setCompose(null);
@@ -191,10 +204,15 @@ export function StoryReader({ model, actions }: { model: StoryReaderModel; actio
     if (!link?.dataset.mdStory) return;
     event.preventDefault(); actions.openStory(link.dataset.mdStory);
   };
+  if (model.editor) return <div className="storyreader" role="dialog" aria-modal="true" aria-label="Edit story">
+    <Editor key={model.editor.key} model={model.editor} actions={actions.editor} />
+  </div>;
   return <div className="storyreader" role="dialog" aria-modal="true" aria-label="Story">
-    <header className="storyreaderbar"><button ref={back} type="button" className="storyreaderback" data-story-reader-back="" onClick={actions.close}>← Back to question</button>
+    <header className="storyreaderbar"><button ref={back} type="button" className="storyreaderback" data-story-reader-back="" onClick={actions.close}>{model.backLabel}</button>
       <button type="button" className="storyreaderprev" data-story-reader-prev="" hidden={!model.hasPrevious} onClick={actions.previous}>← Previous story</button>
-      <code className="storyreaderpath">{model.path}</code></header>
+      <code className="storyreaderpath">{model.path}</code>
+      {model.canEdit ? <button type="button" className="storyreaderedit" data-story-reader-edit="" onClick={actions.edit}>Edit</button> : null}</header>
+    {model.notice ? <p className="storyreadernotice" role="status">{model.notice}</p> : null}
     <div className="storyreaderlayout"><div ref={body} className="storyreaderbody" onClick={linked} onMouseUp={selected} onMouseDown={() => { if (!compose) setOffer(null); }}>
       {model.status === "loading" ? <p className="storysectionmissing">Loading {model.slug}…</p> : null}
       {model.status === "error" ? <p className="storyreadererror" role="alert"><b>{model.slug}</b> could not be opened. {model.error}</p> : null}

@@ -1,4 +1,4 @@
-"""Owner-authored story revisions queued for review, without replacing source."""
+"""Owner edits to a story: saved to the story's own file, with the text they replaced kept."""
 from datetime import datetime, timezone
 import difflib
 import hashlib
@@ -48,16 +48,16 @@ def save_edit(root, story_id, source, body):
     if isinstance(body['expectedRevision'], bool) or not isinstance(body['expectedRevision'], int):
         raise ValueError('expectedRevision must be an integer')
     if body['expectedSourceHash'] != state['sourceHash'] or body['expectedRevision'] != state['revision']:
-        raise StoryEditConflict('The story or pending revision changed. Keep your draft and reopen to compare before saving.')
+        raise StoryEditConflict('The story file changed after you opened it. Your draft is kept in this browser; nothing was overwritten.')
     text = body['text']
     if not isinstance(text, str) or not text.strip() or len(text.encode('utf-8')) > 200000:
         raise ValueError('Story must contain 1–200000 UTF-8 bytes')
-    previous = state['latest']['edited'] if state['latest'] else state['source']
-    if text == previous:
+    if text == state['source']:
         raise ValueError('No changes to save')
     path = edit_path(root, story_id)
-    ledger = json.loads(path.read_text()) if path.exists() else {'schema': 1, 'storyId': story_id, 'revision': 0, 'revisions': []}
-    entry = dict(revision=state['revision'] + 1, status='pending-review',
+    kept = path.read_bytes() if path.exists() else None
+    ledger = json.loads(kept) if kept else {'schema': 1, 'storyId': story_id, 'revision': 0, 'revisions': []}
+    entry = dict(revision=state['revision'] + 1, status='saved',
                  submittedAt=datetime.now(timezone.utc).isoformat(), submittedBy='owner',
                  sourcePath=state['sourcePath'], baseHash=state['sourceHash'], editedHash=digest(text),
                  original=state['source'], edited=text,
@@ -65,11 +65,36 @@ def save_edit(root, story_id, source, body):
                                                 fromfile=state['sourcePath'], tofile=state['sourcePath']+' (owner revision)')))
     ledger['revision'] = entry['revision']; ledger['revisions'].append(entry)
     path.parent.mkdir(parents=True, exist_ok=True)
+    # The replaced text is kept before the story changes, so no edit can lose it.
+    _replace(path, (json.dumps(ledger, ensure_ascii=False, indent=2) + '\n').encode('utf-8'))
+    try:
+        _replace(source, _with_line_endings_of(source, text).encode('utf-8'))
+    except OSError:
+        if kept is None:
+            path.unlink(missing_ok=True)
+        else:
+            _replace(path, kept)
+        raise
+    return dict(revision=entry['revision'], status='saved', sourcePath=state['sourcePath'],
+                path=str(path.relative_to(root)))
+
+
+def _with_line_endings_of(source, text):
+    """The browser speaks LF; a file written with CRLF keeps it."""
+    data = source.read_bytes()
+    windows = data.count(b'\r\n') * 2 > data.count(b'\n')
+    text = text.replace('\r\n', '\n')
+    return text.replace('\n', '\r\n') if windows else text
+
+
+def _replace(path, content):
+    """Replace one file in a single step, keeping its permissions."""
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix='.story-edit-')
     try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
-            json.dump(ledger, stream, ensure_ascii=False, indent=2); stream.write('\n'); stream.flush(); os.fsync(stream.fileno())
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(content); stream.flush(); os.fsync(stream.fileno())
+        if path.exists():
+            os.chmod(tmp, path.stat().st_mode & 0o777)
         os.replace(tmp, path)
     finally:
         Path(tmp).unlink(missing_ok=True)
-    return dict(revision=entry['revision'], status='pending-review', path=str(path.relative_to(root)))

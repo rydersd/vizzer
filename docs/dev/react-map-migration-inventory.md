@@ -152,7 +152,7 @@ test. The browser tests run on the page from before the move and on the new one.
 | Card and figure counts per view in `test_constellation_version_filter_executes_dynamic_count_updates` | `every_migrated_view_keeps_its_content`, including one release switched off |
 | Card click in `test_constellation_exact_target_cards_and_lifecycle_hold_execute` | `a_card_opens_its_story`, `a_card_opens_its_story_at_the_top` |
 | `test_velocity_tab_executes_the_exported_wip_and_window_contract` | `test_the_page_carries_the_same_velocity_figures_as_the_summary`; `every_migrated_view_keeps_its_content` |
-| Text pins on `render*` functions, the foundation branch and the contract button | `migrated_views_are_drawn_by_react`, `every_migrated_view_keeps_its_content`, `read_contract_asks_the_server_and_says_what_happened` |
+| Text pins on `render*` functions, the foundation branch and the contract button | `migrated_views_are_drawn_by_react`, `every_migrated_view_keeps_its_content`, `read_contract_opens_it_in_the_page` |
 
 ## Replaced by the second slice
 
@@ -196,8 +196,8 @@ Not named by a Story:
 | Test-review and test-plan controls in `test_test_review_packets.py` | `a_review_without_proof_asks_for_a_test` |
 | Area messages in `test_area_chat_ui.py` | `planning_an_area_keeps_a_draft_the_server_refused`, `a_late_reply_leaves_the_panel_the_reader_moved_to` |
 | Owner comment markup in `owner_comments.cjs` | `a_comment_stays_open_while_it_is_emptied_and_closes_when_asked` |
-| Story reader markup in `question_story_reader.cjs`, `story_comments_reader.cjs` | `reader_and_editor_keep_their_content`, `comments_mark_their_words_and_the_right_copy`, `the_title_and_front_matter_take_comments_too` |
-| Editor markup and draft handling | `own_words_open_the_editor_and_come_back`, `an_edited_story_is_kept_then_saved_for_review` |
+| Story reader markup in `question_story_reader.cjs`, `story_comments_reader.cjs` | `the_reader_keeps_its_content`, `comments_mark_their_words_and_the_right_copy`, `the_title_and_front_matter_take_comments_too` |
+| Editor markup and draft handling | `own_words_open_the_editor_and_come_back`, `a_story_opens_here_and_is_edited_where_it_is_read` |
 | Question text pin in `test_owner_question_text_cannot_escape_script_or_dossier_html` (the script escaping checks stay) | `question_text_stays_text` |
 
 ## Replaced by the fourth slice
@@ -240,3 +240,13 @@ Not named by a Story:
 | Runner markup in `test_runner_status.py` | `runners_say_how_they_are_and_open_a_card` |
 | History markup in `test_session_history.py` | `trails_are_chosen_and_their_records_read` |
 | Repair list in `question_attention.cjs` | `questions_that_need_repair_are_listed_and_open` |
+
+## After the fourth slice: stories edited in the reader
+
+The separate story editor is gone; the reader edits the story and saves its file
+([Story](../../product-spec/stories/story-read-and-edit.md)). The old page has no such
+editor to compare with, so `map-reader.spec.ts` checks the new one by what it does.
+`read_contract_opens_it_in_the_page` replaces the check that asked the server to open the
+file in another app.
+`parity.spec.ts` no longer compares the reader with the old page, because the reader now has
+an Edit button and one title. Every other screen is still compared.
