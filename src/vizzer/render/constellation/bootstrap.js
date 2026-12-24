@@ -59,7 +59,7 @@ if(SERVED){
     if(currentView==='workstreams')renderCurrentView();
     return body;
   }).catch(error=>{console.warn('Vizzer workstreams:',error.message||String(error));});
-  loadReviewContext();
+  globalThis.loadReviewContext?.();
   // Runner fleet indicators (opt-in [runners]); the server caches ~60s.
   refreshRunnerStatus();
   setInterval(refreshRunnerStatus,90000);

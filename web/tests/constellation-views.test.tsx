@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 
 import type { Node, Snapshot, ViewActions } from "../src/views/constellation/model";
+import { journeyRouteFromHash, resolveJourneyRoute } from "../src/views/constellation/journeys";
 import { ConstellationActions } from "../src/views/constellation/parts";
 import {
   compareModified,
@@ -10,6 +11,7 @@ import {
   roadmapQueryFromHash,
   setRoadmapQuery,
 } from "../src/views/constellation/roadmap-query";
+import { reviewVerdict } from "../src/views/constellation/review-store";
 import { ConstellationView } from "../src/views/constellation/views";
 
 const actions: ViewActions = {
@@ -70,6 +72,35 @@ test("modified ordering uses evidence timestamps then stable IDs", () => {
 test("hostile titles are text, never executable markup", () => {
   const hostile = { ...nodes[0], t: '<img src=x onerror="boom">' };
   const html = page("features", snapshot({ entries: [{ node: hostile, index: 0 }], data: { nodes: [hostile] } }));
+  expect(html).toContain("&lt;img src=x onerror=&quot;boom&quot;&gt;");
+  expect(html).not.toContain("<img src=x");
+});
+
+test("journey addresses fall back for unknown plan, step, and mode", () => {
+  const plans = [{
+    id: "first", title: "First", goal: "Finish", steps: [{
+      id: "start", action: "Start", task: "Build", outcome: "Done", checks: [],
+    }],
+  }];
+  const route = journeyRouteFromHash("#journeys?plan=missing&step=else&mode=surprise");
+  expect(resolveJourneyRoute(plans, route)).toMatchObject({ plan: plans[0], step: plans[0].steps[0], mode: "user" });
+});
+
+test("review verdict gives failure, block, and skip their established priority", () => {
+  expect(reviewVerdict(["pass", "skipped", "blocked", "fail"])).toBe("fail");
+  expect(reviewVerdict(["pass", "skipped", "blocked"])).toBe("blocked");
+  expect(reviewVerdict(["pass", "skipped"])).toBe("skipped");
+  expect(reviewVerdict(["pass"])).toBe("pass");
+});
+
+test("hostile journey text is text, never executable markup", () => {
+  const hostile = '<img src=x onerror="boom">';
+  const html = page("journeys", snapshot({ data: { nodes, journeys: { plans: [{
+    id: "route", title: hostile, goal: hostile, steps: [{
+      id: "step", action: hostile, task: hostile, outcome: hostile,
+      checks: [{ name: hostile, state: "missing", story: hostile }],
+    }],
+  }] } } }));
   expect(html).toContain("&lt;img src=x onerror=&quot;boom&quot;&gt;");
   expect(html).not.toContain("<img src=x");
 });

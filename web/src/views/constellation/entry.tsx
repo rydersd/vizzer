@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 
 import type { Snapshot, ViewActions } from "./model";
 import { ConstellationActions } from "./parts";
+import { loadReviewContext } from "./review-store";
 import { ConstellationView } from "./views";
 
 declare global {
@@ -11,6 +12,7 @@ declare global {
       renderView(name: string, container: HTMLElement, snapshot: Snapshot, actions: ViewActions): void;
       clear(container: HTMLElement): void;
     };
+    loadReviewContext?: typeof loadReviewContext;
   }
 }
 
@@ -58,3 +60,5 @@ window.VizzerReact = {
     }
   },
 };
+
+window.loadReviewContext = loadReviewContext;
