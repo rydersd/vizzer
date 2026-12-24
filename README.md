@@ -870,6 +870,19 @@ While the hub runs, it watches each project's source files and refreshes the vie
 once changes have settled for three seconds. A refresh writes the project's
 generated files. Turn it off for one project with `hub watch <name> off`.
 
+A project runs its own copy of Vizzer unless you choose the hub's:
+
+```bash
+python3 vizzer/engine hub engine my-project shared   # or: own
+```
+
+A shared project gets every fix and private theme when the hub is updated and
+restarted, with no copy to keep current. Its settings, answers and files stay where
+they are. Switching is refused, with a list, when the project's copy has files or
+edits the hub's Vizzer lacks; `--drop-local-changes` overrides that. A folder with
+`vizzer/vizzer.toml` and no copy can be registered and is always shared. If someone
+refreshes a shared project with its old copy, the hub redraws the pages.
+
 The hub listens on this computer only. Projects can be registered from the
 command line, never from a web page, because opening a project runs the engine in
 its folder: register only folders you trust. The list lives in `~/.vizzer/hub.json`

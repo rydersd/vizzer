@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from . import hub_registry
+from . import __version__, hub_registry
 from .hub_page import _nonce, render_page
 
 
@@ -120,7 +120,9 @@ class Hub:
             fact["missing"] = not project.root.is_dir()
             if not fact["missing"]:
                 fact["openQuestions"], fact["lastRefreshed"] = self._graph(project.root)
-                fact["engineVersion"] = _engine_version(project.root)
+                shared = getattr(project, "engine", "own") == "shared"
+                fact["engineVersion"] = (f"shared {__version__}" if shared
+                                         else _engine_version(project.root))
         finally:
             with self._lock:
                 self._reading.discard(project.id)
@@ -243,13 +245,15 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
 
 def serve(port: int, open_browser: bool) -> int:
     """Serve the hub until interrupted, stopping only hub-owned project servers."""
+    from .hub_engine import SharedEngine
     from .hub_refresh import Refresher
     from .hub_servers import Supervisor
     from .hub_watch import Watcher
 
-    refresher = Refresher()
-    supervisor = Supervisor(hub_registry.load, refresher=refresher)
-    watcher = Watcher(hub_registry.load, refresh=refresher.run)
+    shared = SharedEngine()
+    refresher = Refresher(shared.for_root(hub_registry.load))
+    supervisor = Supervisor(hub_registry.load, refresher=refresher, shared=shared)
+    watcher = Watcher(hub_registry.load, refresh=refresher.run, shared=shared)
     made = Hub(supervisor, watcher)
     try:
         server = make_server(port, made)

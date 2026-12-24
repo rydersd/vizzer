@@ -13,7 +13,9 @@ import sys
 import tempfile
 import threading
 import time
-from typing import Dict, Iterable
+from typing import Callable, Dict, Iterable
+
+from .hub_engine import own_engine
 
 
 STOPPING = "the hub is stopping"
@@ -21,7 +23,7 @@ GRACE = 5.0  # seconds a process gets to end by itself before it is killed
 
 
 def engine_environment() -> Dict[str, str]:
-    """A project runs its own engine, never this process's import path."""
+    """An engine runs from its own folder, never this process's import path."""
     environment = dict(os.environ)
     environment.pop("PYTHONPATH", None)
     return environment
@@ -57,7 +59,8 @@ class _Run:
 
 
 class Refresher:
-    def __init__(self):
+    def __init__(self, engine: Callable[[Path], Path] = own_engine):
+        self._engine = engine  # the engine folder to run for a project folder
         self._lock = threading.Lock()  # protects _active, and starting against closing
         self._active: Dict[Path, _Run] = {}
         self._closed = threading.Event()
@@ -70,6 +73,10 @@ class Refresher:
         otherwise run again, because the caller saw a change it may have missed.
         """
         root = Path(root).resolve()
+        try:
+            engine = self._engine(root)
+        except Exception as exc:  # an unreadable list, or no room for the snapshot
+            return "could not prepare Vizzer: {}".format(exc)
         while True:
             with self._lock:
                 if self._closed.is_set():
@@ -80,7 +87,7 @@ class Refresher:
                     current = _Run()
                     try:
                         child = subprocess.Popen(
-                            [sys.executable, "-u", str(root / "vizzer" / "engine"), "refresh",
+                            [sys.executable, "-u", str(engine), "refresh",
                              "--root", str(root)],
                             cwd=str(root), env=engine_environment(), stdin=subprocess.DEVNULL,
                             stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
