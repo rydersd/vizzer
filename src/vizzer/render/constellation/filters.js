@@ -36,19 +36,7 @@ function updateVisibleCounts(){
   const action=questionOnly?'Remove owner-question filter':'Show only stories with explicit owner questions';
   questionFilter.title=questions===0&&!questionOnly?'No explicit owner questions in the current filters':action;
   questionFilter.setAttribute('aria-label',questions===0&&!questionOnly?questionFilter.title:`${action}. ${currentQuestionCountLabel}.`);
-  for(const [cap,meter] of capabilityMeters){
-    const nodes=deliveryNodes.filter(n=>meter.matches(n)&&filt[n.g]&&rfilt[relKey(n)]
-      &&(!questionOnly||nodeHasOwnerQuestions(n)));
-    const capShipped=nodes.filter(n=>n.g==='shipped').length;
-    const capBugs=nodes.filter(n=>n.st==='bug-gap').length;
-    const unfinished=foundationRemaining(nodes);
-    if(unfinished||meter.foundational)meter.count.innerHTML=foundationCountMarkup(unfinished,meter.foundational)+`${capShipped}/${nodes.length}`;
-    else meter.count.textContent=`${capShipped}/${nodes.length}`;
-    meter.shipped.style.width=(100*capShipped/Math.max(1,nodes.length)).toFixed(1)+'%';
-    meter.bugs.style.width=(100*capBugs/Math.max(1,nodes.length)).toFixed(1)+'%';
-    const label=`${meter.label}, ${capShipped} of ${nodes.length} delivery items shipped, ${capBugs} bug gap${capBugs===1?'':'s'} open`;
-    meter.element.setAttribute('aria-label',unfinished?`${label}, ${unfinished} unfinished foundational ${unfinished===1?'story':'stories'}`:label);
-  }
+  updateRailVisibleCounts();
 }
 function updateViewStatus(){
   let visibleCount=0, matchingCount=0, visibleQuestionCount=0;
@@ -206,9 +194,6 @@ for (const [key,label] of [['delivery','Delivery'],['activity','Activity'],['str
 chips.appendChild(lensSeg);
 // ---- rail ----
 const rail = document.getElementById('rail');
-// Rail elements by hierarchy id, so selecting a story on the canvas can open
-// and mark where it lives (capability > nested groups > story leaf).
-const railCapabilityDetails=new Map(),railGroupDetails=new Map(),railGroupRows=new Map(),railStoryButtons=new Map();
 const structuralKindLabel=kind=>({capability:'capability',subcapability:'sub-capability',tool:'tool',utility:'utility',assistance:'assistance'}[kind]||kind||'');
 const structuralTitle=group=>group.title.replace(/^(?:Subcapability|Tool|Utility|Assistance)\s*·\s*/i,'');
 const railStorageScope=`${String(DATA.projectId||DATA.title||'project')}|${String(location.pathname||'')}`;
@@ -227,7 +212,6 @@ function foundationalGroup(group,nodes=[]){
   }
   return nodes.some(node=>nodeFoundationTier(node)!==null);
 }
-const foundationChip=()=>'<span class="foundationchip" title="Foundational work" aria-label="Foundational">F</span>';
 const groupsById=new Map((DATA.groups||[]).map(group=>[group.id,group]));
 function nodeFoundationTier(node){
   if(node.foundational===true||(node.tags||[]).some(tag=>/^(foundation|foundational)$/i.test(tag)))return 'tagged';
@@ -243,7 +227,6 @@ function nodeFoundationTier(node){
 function foundationRemaining(nodes=[]){
   return new Set(nodes.filter(node=>!node.foundation&&(node.role||'delivery')==='delivery'&&node.g!=='shipped'&&nodeFoundationTier(node)!==null).map(node=>node.id)).size;
 }
-const foundationCountMarkup=(count,show=false)=>show||count?`<span class="foundationcount" title="${count} unfinished foundational ${count===1?'story':'stories'}">${count} F</span>`:'';
 function groupProgressDetails(nodes=[]){
   const ids=new Set(nodes.map(node=>node.id));
   const prerequisites=new Set();
@@ -270,56 +253,47 @@ function feedbackBadgeText(entry){
   if(entry.proposed>0)parts.push(`${entry.proposed} proposed`);
   return parts.length?`Feedback: ${parts.join(' · ')}`:'';
 }
-function meterMarkup(label,total,shipped,bugs,kind='',foundational=false,nodes=[]){
-  const remaining=foundationRemaining(nodes);
+function selectHierarchy(capability,groupId=null){
+  if(typeof questionEditor!=='undefined'&&questionEditor)return false;
+  const alreadySelected=capFocus===capability&&groupFocus===groupId;
+  capFocus=alreadySelected?null:capability;
+  groupFocus=alreadySelected?null:groupId;
+  applyViewState();
+  const area=planningAreaFor(capability,groupId);
+  if(area)openPlanningArea(area.id);
+  else if(groupId&&typeof openHierarchyDetails==='function')openHierarchyDetails(groupId);
+  else openCapabilityDependencyPeriphery(capability);
+}
+function railMeterStats(nodes){
+  const shown=nodes.filter(node=>filt[node.g]&&rfilt[relKey(node)]&&(!questionOnly||nodeHasOwnerQuestions(node)));
+  return {nodes:shown,shipped:shown.filter(node=>node.g==='shipped').length,bugs:shown.filter(node=>node.st==='bug-gap').length};
+}
+function railMeterModel(key,label,nodes,{kind='',foundational=false,rank}={}){
+  const stats=railMeterStats(nodes),remaining=foundationRemaining(stats.nodes);
   const detail=groupProgressDetails(nodes),signals=[];
   if(detail.declaredBlockers)signals.push(`${detail.declaredBlockers} declared blocker${detail.declaredBlockers===1?'':'s'}`);
   if(detail.blockedTasks)signals.push(`${detail.blockedTasks} blocked task${detail.blockedTasks===1?'':'s'}`);
   if(detail.unmetPrerequisites)signals.push(`${detail.unmetPrerequisites} unmet prerequisite${detail.unmetPrerequisites===1?'':'s'}`);
   if(detail.workStories)signals.push(`${detail.workStories} stories with agent work`);
   if(detail.checkpointTotal)signals.push(`${detail.checkpointDone}/${detail.checkpointTotal} checkpoints`);
-  return `<span class="caphead"><span class="caplabel">${kind?`<small>${esc(structuralKindLabel(kind))}</small>`:''}<span>${esc(label)}${foundational?foundationChip():''}</span></span><span class="capcount">${foundationCountMarkup(remaining,foundational)}${shipped}/${total} delivery shipped</span>${signals.length?`<span class="capactivity">${signals.map(esc).join(' · ')}</span>`:''}</span>
-    <span class="capbar"><i style="width:${100*shipped/Math.max(1,total)}%"></i><b style="width:${100*bugs/Math.max(1,total)}%"></b></span>`;
+  const aria=`${label}, ${stats.shipped} of ${stats.nodes.length} delivery items shipped, ${stats.bugs} bug gap${stats.bugs===1?'':'s'} open`;
+  const model={key,label,kind:structuralKindLabel(kind),foundational,foundationRemaining:remaining,
+    count:`${stats.shipped}/${stats.nodes.length} delivery shipped`,
+    shippedWidth:(100*stats.shipped/Math.max(1,stats.nodes.length)).toFixed(1)+'%',
+    bugsWidth:(100*stats.bugs/Math.max(1,stats.nodes.length)).toFixed(1)+'%',
+    ariaLabel:remaining?`${aria}, ${remaining} unfinished foundational ${remaining===1?'story':'stories'}`:aria,
+    signals:signals.join(' · '),rank};
+  capabilityMeters.set(key,{label,nodes,foundational,model});
+  return model;
 }
-function registerMeter(key,element,label,matches,foundational=false){
-  capabilityMeters.set(key,{element,label,matches,foundational,count:element.querySelector('.capcount'),shipped:element.querySelector('.capbar i'),bugs:element.querySelector('.capbar b')});
+function updateRailVisibleCounts(){
+  if(capabilityMeters.size)renderRail();
 }
-function meterButton(key,label,matches,total,shipped,bugs,onSelect,container=rail,kind=''){
-  const d=document.createElement('button');d.type='button';d.className='cap';d.setAttribute('aria-pressed','false');
-  const group=(DATA.groups||[]).find(group=>group.id===key);
-  const nodes=deliveryNodes.filter(matches);
-  d.innerHTML=meterMarkup(label,total,shipped,bugs,kind,foundationalGroup(group,nodes),nodes);
-  registerMeter(key,d,label,matches,foundationalGroup(group,nodes));
-  d.onclick=()=>onSelect(d);container.appendChild(d);
-  return d;
-}
-function syncRailSelection(active){
-  rail.querySelectorAll('.cap').forEach(button=>{
-    const selected=button===active&&Boolean(capFocus||groupFocus);
-    button.classList.toggle('on',selected);
-    button.setAttribute('aria-pressed',String(selected));
-  });
-}
-function selectHierarchy(button,capability,groupId=null){
-  if(typeof questionEditor!=='undefined'&&questionEditor)return false;
-  const alreadySelected=capFocus===capability&&groupFocus===groupId;
-  capFocus=alreadySelected?null:capability;
-  groupFocus=alreadySelected?null:groupId;
-  syncRailSelection(button);
-  applyViewState(button);
-  const area=planningAreaFor(capability,groupId);
-  if(area)openPlanningArea(area.id);
-  else if(groupId&&typeof openHierarchyDetails==='function')openHierarchyDetails(groupId);
-  else openCapabilityDependencyPeriphery(capability);
-}
+
+const focusExitActions={exit:()=>exitClusterFocus()};
+function focusExitModel(){return{text:clusterFocus?`Exit ${capabilityTitle(clusterFocus)} focus (Esc)`:'',shown:Boolean(clusterFocus)};}
 function syncFocusExitControl(){
-  let button=document.getElementById('focusexit');
-  if(!button){
-    button=document.createElement('button');button.type='button';button.id='focusexit';button.className='flycap';
-    button.addEventListener('click',()=>exitClusterFocus());document.body.appendChild(button);
-  }
-  button.textContent=clusterFocus?`Exit ${capabilityTitle(clusterFocus)} focus (Esc)`:'';
-  button.classList.toggle('show',Boolean(clusterFocus));button.setAttribute('aria-hidden',String(!clusterFocus));
+  window.VizzerReact?.renderRegion('focus-exit',focusExitModel(),focusExitActions);
 }
 addEventListener('keydown',event=>{
   if(event.key!=='Escape'||event.defaultPrevented||document.getElementById('dossier').classList.contains('open'))return;
@@ -329,89 +303,71 @@ addEventListener('keydown',event=>{
 // the cluster's slug (ipad/painting and shared/painting are both `painting`).
 const groupSlug=group=>group.id.split(':').pop().split('/').pop();
 const clusterLevelHeading=level=>{const t=level.replace(/-/g,' ');const p=/y$/.test(t)?t.slice(0,-1)+'ies':t+'s';return p.charAt(0).toUpperCase()+p.slice(1);};
-function renderCapabilityAccordions(){
-  const heading=document.createElement('h2');heading.className='railhead';heading.textContent=DATA.clusterLevel?clusterLevelHeading(DATA.clusterLevel):(DATA.groups||[]).some(group=>!group.parent&&group.kind==='platform')?'Platforms':'Capabilities';rail.appendChild(heading);
+function railRankModel(node){
+  const info=railRankInfo(node);
+  return {kind:info.kind,label:info.label,title:railWhyRank(node),ariaLabel:info.kind==='ranked'?`priority rank ${info.rank}`:info.label};
+}
+function railGroupRankModel(info){return{kind:info.kind,label:info.label,title:RAIL_EPIC_RANK_RULE};}
+function railStoryModel(node){
+  const index=nodeById.get(node.id),passes=railStoryPasses(index);
+  return{id:node.id,index,title:node.t,wrapped:railPrioHasRanks()||railCanPlan(),checkbox:railCanPlan()&&!node.foundation,
+    checked:railPrio.ready&&bulkSelection.has(index),disabled:!passes,filtered:!passes,
+    context:railContext?.storyId===node.id,menu:Boolean(railCanPlan()&&railPrio.ready),rank:railPrioHasRanks()?railRankModel(node):undefined};
+}
+let railContext=null;
+let railPlanningAreaModels=[];
+function renderCapabilityModel(){
+  const heading=DATA.clusterLevel?clusterLevelHeading(DATA.clusterLevel):(DATA.groups||[]).some(group=>!group.parent&&group.kind==='platform')?'Platforms':'Capabilities';
   const groups=DATA.groups||[];
   const roots=new Map(groups.filter(group=>!group.parent).map(group=>[capTail(group.id),group]));
   const capOrder=(a,b)=>DATA.caps[b].total-DATA.caps[a].total||a.localeCompare(b);
   const orderedCaps=railCapabilityOrder([...caps].sort(capOrder),capOrder);
-  orderedCaps.forEach((capability,index)=>{
+  const capabilities=orderedCaps.map((capability,index)=>{
     const clusterGroups=DATA.clusterLevel?groups.filter(group=>group.kind===DATA.clusterLevel&&groupSlug(group)===capability).sort((a,b)=>a.id.localeCompare(b.id)):[];
-    const root=DATA.clusterLevel?(clusterGroups.length===1?clusterGroups[0]:null):roots.get(capability),summaryMatches=node=>node.c===capability;
-    const clusterGroupIds=new Set(clusterGroups.map(group=>group.id));
-    const summaryNodes=deliveryNodes.filter(summaryMatches);
-    const summaryShipped=summaryNodes.filter(node=>node.g==='shipped').length;
-    const summaryBugs=summaryNodes.filter(node=>node.st==='bug-gap').length;
-    const details=document.createElement('details');details.className='railcapability';
-    details.open=capFocus===capability||railDisclosureOpen(`root:${root?.id||capability}`,!capFocus&&index===0);
-    details.setAttribute('data-rail-id',`root:${root?.id||capability}`);
-    railCapabilityDetails.set(capability,details);
+    const root=DATA.clusterLevel?(clusterGroups.length===1?clusterGroups[0]:null):roots.get(capability);
+    const summaryNodes=deliveryNodes.filter(node=>node.c===capability),rootRailId=`root:${root?.id||capability}`;
     const clusterTitle=DATA.clusterTitles?.[capability]||root?.title||capability.replace(/-/g,' ')||'Project';
-    const summary=document.createElement('summary');summary.innerHTML=meterMarkup(clusterTitle,summaryNodes.length,summaryShipped,summaryBugs,'',foundationalGroup(root,summaryNodes),summaryNodes);
-    summary.addEventListener('click',event=>{
-      if(typeof questionEditor!=='undefined'&&questionEditor){event.preventDefault();return;}
-      const area=planningAreaFor(capability);
-      if(area)openPlanningArea(area.id);
-      else{enterClusterFocus(capability);if(root)openHierarchyDetails(root.id);else openCapabilityDependencyPeriphery(capability);}
-    });
     const feedbackText=feedbackBadgeText(DATA.feedback[capability]);
-    if(feedbackText){const badge=document.createElement('span');badge.className='railfeedback';badge.textContent=feedbackText;summary.appendChild(badge);}
-    details.appendChild(summary);
-    registerMeter(`capability:${capability}`,summary,clusterTitle,summaryMatches,foundationalGroup(root,summaryNodes));
-    details.addEventListener('toggle',()=>saveRailDisclosure(details.getAttribute('data-rail-id'),details.open));
-    const children=document.createElement('div');children.className='railcapabilitybody';
-    const appendStoryLeaf=(container,node)=>{
-      const story=document.createElement('button');story.type='button';story.className='railstory';story.setAttribute('data-story-id',node.id);story.textContent=node.t;story.title=node.t;story.setAttribute('aria-label',`Open story: ${node.t}`);
-      story.onclick=()=>{const nodeIndex=nodeById.get(node.id);if(nodeIndex!==undefined)openNode(nodeIndex);};
-      railMountStory(container,story,node);railStoryButtons.set(node.id,story);
-    };
-    meterButton(`all:${capability}`,'All work',summaryMatches,summaryNodes.length,summaryShipped,summaryBugs,
-      button=>selectHierarchy(button,capability),children,'capability');
     const kindOrder={platform:0,capability:1,epic:2,tool:3,subcapability:4,utility:5,assistance:6};
     const byKindThenTitle=(a,b)=>(kindOrder[a.kind]??9)-(kindOrder[b.kind]??9)||structuralTitle(a).localeCompare(structuralTitle(b));
     const childrenByParent=new Map();
     for(const group of groups){const siblings=childrenByParent.get(group.parent)||[];siblings.push(group);childrenByParent.set(group.parent,siblings);}
     // `label` names a cluster group by its parent when one cluster spans several
     // parents, so two `Painting` rows read as `Shared` and `iPad`.
-    const renderGroup=(group,container,depth,label='')=>{
+    const renderGroup=(group,depth,label='')=>{
       const title=label||structuralTitle(group);
       const matches=node=>nodeBelongsToGroup(node,group.id),nodes=deliveryNodes.filter(matches);
-      if(!nodes.length)return;
+      if(!nodes.length)return null;
       const childGroups=(childrenByParent.get(group.id)||[]).slice().sort(railGroupCompare(byKindThenTitle));
       const direct=deliveryNodes.filter(node=>node.group===group.id);
       const hasChildren=childGroups.length>0||direct.length>0;
+      const foundational=foundationalGroup(group,nodes),rank=railPrioHasRanks()?railGroupRankModel(railGroupInfoFor(group)):undefined;
       if(!hasChildren){
-        const shipped=nodes.filter(node=>node.g==='shipped').length,bugs=nodes.filter(node=>node.st==='bug-gap').length;
-        const button=meterButton(group.id,title,matches,nodes.length,shipped,bugs,
-          selected=>selectHierarchy(selected,capability,group.id),container,group.kind);
-        button.classList.add('railgroup-leaf');railGroupRows.set(group.id,button);
-        if(groupFocus===group.id){button.classList.add('on');button.setAttribute('aria-pressed','true');}
-        return;
+        return{id:group.id,capability,depth,details:false,open:false,context:railContext?.groupId===group.id,
+          meter:railMeterModel(`${capability}\u0000${group.id}`,title,nodes,{kind:group.kind,foundational,rank}),
+          selected:groupFocus===group.id,children:[]};
       }
-      const detailsGroup=document.createElement('details');detailsGroup.className='railgroup';detailsGroup.setAttribute('data-rail-id',`group:${group.id}`);
-      detailsGroup.open=groupFocus===group.id||railDisclosureOpen(detailsGroup.getAttribute('data-rail-id'),false);
-      const summaryGroup=document.createElement('summary');summaryGroup.innerHTML=meterMarkup(title,nodes.length,nodes.filter(node=>node.g==='shipped').length,nodes.filter(node=>node.st==='bug-gap').length,group.kind,foundationalGroup(group,nodes),nodes);
-      registerMeter(`group-summary:${group.id}`,summaryGroup,title,matches,foundationalGroup(group,nodes));
-      summaryGroup.addEventListener('click',event=>{if(typeof questionEditor!=='undefined'&&questionEditor)event.preventDefault();else{enterClusterFocus(capability);openHierarchyDetails(group.id);}});
-      detailsGroup.appendChild(summaryGroup);
-      railGroupDetails.set(group.id,detailsGroup);railGroupRows.set(group.id,summaryGroup);
-      const body=document.createElement('div');body.className='railgroupbody';body.setAttribute('data-depth',String(depth));
-      detailsGroup.addEventListener('toggle',()=>saveRailDisclosure(detailsGroup.getAttribute('data-rail-id'),detailsGroup.open));
-      const selected=meterButton(`all:${group.id}`,`All ${structuralKindLabel(group.kind)||'work'}`,matches,nodes.length,nodes.filter(node=>node.g==='shipped').length,nodes.filter(node=>node.st==='bug-gap').length,
-        button=>selectHierarchy(button,capability,group.id),body,group.kind);
-      detailsGroup.appendChild(body);
-      if(groupFocus===group.id){selected.classList.add('on');selected.setAttribute('aria-pressed','true');}
-      for(const child of childGroups)renderGroup(child,body,depth+1);
-      for(const node of railSortStories(direct))appendStoryLeaf(body,node);
-      container.appendChild(detailsGroup);
+      const railId=`group:${group.id}`;
+      return{id:group.id,capability,railId,depth,details:true,
+        open:groupFocus===group.id||railDisclosureOpen(railId,false),context:railContext?.groupId===group.id,
+        meter:railMeterModel(`${capability}\u0000${group.id}`,title,nodes,{kind:group.kind,foundational,rank}),
+        all:railMeterModel(`all:${group.id}`,`All ${structuralKindLabel(group.kind)||'work'}`,nodes,{kind:group.kind,foundational}),
+        selected:groupFocus===group.id,
+        children:[...childGroups.map(child=>renderGroup(child,depth+1)).filter(Boolean),...railSortStories(direct).map(railStoryModel)]};
     };
-    for(const node of railSortStories(deliveryNodes.filter(node=>node.group===root?.id||(node.c===capability&&!node.group))))appendStoryLeaf(children,node);
+    const children=railSortStories(deliveryNodes.filter(node=>node.group===root?.id||(node.c===capability&&!node.group))).map(railStoryModel);
     if(clusterGroups.length>1){
       const byId=new Map(groups.map(group=>[group.id,group]));
-      for(const group of clusterGroups)renderGroup(group,children,1,structuralTitle(byId.get(group.parent)||group));
-    }else (childrenByParent.get(root?.id)||[]).slice().sort(railGroupCompare(byKindThenTitle)).forEach(group=>renderGroup(group,children,1));
-    details.appendChild(children);rail.appendChild(details);
+      children.push(...clusterGroups.map(group=>renderGroup(group,1,structuralTitle(byId.get(group.parent)||group))).filter(Boolean));
+    }else children.push(...(childrenByParent.get(root?.id)||[]).slice().sort(railGroupCompare(byKindThenTitle)).map(group=>renderGroup(group,1)).filter(Boolean));
+    const foundational=foundationalGroup(root,summaryNodes),rank=railPrioHasRanks()?railGroupRankModel(railCapabilityInfo(capability)):undefined;
+    return{id:capability,groupId:root?.id,railId:rootRailId,
+      open:capFocus===capability||railDisclosureOpen(rootRailId,!capFocus&&index===0),context:railContext?.capability===capability,
+      meter:railMeterModel(`capability:${capability}`,clusterTitle,summaryNodes,{foundational,rank}),feedback:feedbackText,
+      all:railMeterModel(`all:${capability}`,'All work',summaryNodes,{kind:'capability',foundational}),
+      selected:capFocus===capability&&!groupFocus,children};
   });
+  return{heading,capabilities};
 }
 // Where a story lives: its capability, the root group and the chain of nested
 // groups between the root and the story.
@@ -422,68 +378,79 @@ function nodeHierarchyPath(node){
     if(!group)break;chain.unshift(group);current=group.parent||'';
   }
   const capability=node?.c||'';
-  const root=chain.find(group=>!group.parent)||(DATA.groups||[]).find(group=>!group.parent&&capTail(group.id)===capability)||null;
-  return {capability,root,groups:chain.filter(group=>group!==root)};
+  const topRoot=chain.find(group=>!group.parent)||(DATA.groups||[]).find(group=>!group.parent&&capTail(group.id)===capability)||null;
+  if(!DATA.clusterLevel)return {capability,root:topRoot,groups:chain.filter(group=>group!==topRoot)};
+  const clusters=(DATA.groups||[]).filter(group=>group.kind===DATA.clusterLevel&&groupSlug(group)===capability);
+  const root=clusters.length===1?clusters[0]:null;
+  return {capability,root,groups:chain.filter(group=>group!==topRoot&&group!==root)};
 }
-function clearRailContext(){
-  railGroupRows.forEach(row=>{row.classList.remove('context');row.removeAttribute('aria-current');});
-  railStoryButtons.forEach(button=>{button.classList.remove('context');button.removeAttribute('aria-current');});
-  railCapabilityDetails.forEach(details=>details.classList.remove('context'));
-}
+function clearRailContext(){railContext=null;renderRail();}
 // Selecting a story opens its capability and every ancestor group, marks the
 // deepest listed group as the location and the story leaf as current, and
 // scrolls the leaf into view. Other open disclosures are left as they are.
 function revealNodeInRail(node,{scroll=true}={}){
-  clearRailContext();
+  railContext=null;
   if(!node)return null;
   const path=nodeHierarchyPath(node);
-  const details=railCapabilityDetails.get(path.capability);
-  if(!details)return null;
-  details.open=true;details.classList.add('context');
-  for(const group of path.groups){const nested=railGroupDetails.get(group.id);if(nested)nested.open=true;}
-  const deepest=[...path.groups].reverse().find(group=>railGroupRows.has(group.id))||null;
-  const row=deepest?railGroupRows.get(deepest.id):null;
-  if(row){row.classList.add('context');row.setAttribute('aria-current','location');}
-  const leaf=railStoryButtons.get(node.id)||null;
-  if(leaf){leaf.classList.add('context');leaf.setAttribute('aria-current','true');}
-  const target=leaf||row||details.querySelector('summary');
+  const rootId=`root:${path.root?.id||path.capability}`;
+  saveRailDisclosure(rootId,true);
+  for(const group of path.groups)saveRailDisclosure(`group:${group.id}`,true);
+  const deepest=[...path.groups].reverse()[0]||null;
+  railContext={capability:path.capability,groupId:deepest?.id||null,storyId:node.id||null};
+  renderRail();
+  const leaf=[...rail.querySelectorAll('.railstory')].find(button=>button.dataset.storyId===node.id);
+  const group=deepest?[...rail.querySelectorAll('.railgroup')].find(details=>details.dataset.railId===`group:${deepest.id}`)?.querySelector('summary'):null;
+  const root=[...rail.querySelectorAll('.railcapability')].find(details=>details.dataset.railId===rootId)?.querySelector('summary');
+  const target=leaf||group||root;
   if(scroll&&target&&typeof target.scrollIntoView==='function')
     target.scrollIntoView({block:'nearest',behavior:reducedMotion?'auto':'smooth'});
-  return {capability:path.capability,groupId:deepest?deepest.id:null,storyId:leaf?node.id:null};
+  return {capability:path.capability,groupId:deepest?.id||null,storyId:leaf?node.id:null};
 }
-function renderRail(){
-  if(SERVED)setTimeout(()=>renderPlanningAreaLinks(),0);
+function railModel(){
   railPriorityBeforeRender();
-  rail.replaceChildren();capabilityMeters.clear();
-  railCapabilityDetails.clear();railGroupDetails.clear();railGroupRows.clear();railStoryButtons.clear();
+  capabilityMeters.clear();
+  const model={planningAreas:railPlanningAreaModels};
   if(hasAreaFacets){
-    const heading=document.createElement('h2');heading.className='railhead';heading.textContent='Areas';rail.appendChild(heading);
-    const modes=document.createElement('div');modes.className='seg railseg';modes.setAttribute('role','group');modes.setAttribute('aria-label','Area type');
-    for(const area of areaDefinitions){
-      const b=document.createElement('button');b.textContent=area.title;b.className=areaMode===area.id?'on':'';
-      b.setAttribute('aria-pressed',String(areaMode===area.id));
-      b.onclick=()=>{if(areaMode===area.id)return;areaMode=area.id;areaFocus=null;renderRail();applyViewState(b);};
-      modes.appendChild(b);
-    }
-    rail.appendChild(modes);
     const values=currentArea()?.values||[];
-    for(const value of values){
+    model.areas={active:areaMode,definitions:areaDefinitions.map(area=>({id:area.id,title:area.title})),meters:values.map(value=>{
       const matches=n=>nodeAreaValues(n).includes(value);
-      const nodes=deliveryNodes.filter(matches), shipped=nodes.filter(n=>n.g==='shipped').length, bugs=nodes.filter(n=>n.st==='bug-gap').length;
+      const nodes=deliveryNodes.filter(matches);
       const label=value.charAt(0).toUpperCase()+value.slice(1);
-      meterButton(value,label,matches,nodes.length,shipped,bugs,d=>{
-        areaFocus=areaFocus===value?null:value;
-        rail.querySelectorAll('.cap').forEach(x=>{x.classList.toggle('on',x===d&&Boolean(areaFocus));x.setAttribute('aria-pressed',String(x===d&&Boolean(areaFocus)));});
-        applyViewState(d);
-      });
-    }
+      return{id:value,selected:areaFocus===value,meter:railMeterModel(value,label,nodes)};
+    })};
     // A configured cluster level turns the levels above it into areas; the
     // cluster hierarchy still follows them rather than being replaced.
-    if(!DATA.clusterLevel)return;
+    if(!DATA.clusterLevel)return model;
   }
-  renderCapabilityAccordions();
-  railPriorityAfterRender();
-  if(sel>=0)revealNodeInRail(DATA.nodes[sel],{scroll:false});
+  model.hierarchy=renderCapabilityModel();
+  if(railPrioHasRanks()||railCanPlan())model.controls={mode:railSortMode(),showSort:railPrioHasRanks(),showSelectAll:railCanPlan(),rankRule:RAIL_EPIC_RANK_RULE};
+  return model;
+}
+const railActions={
+  sort:value=>{railPrio.sort=value;railRerender();rail.querySelector('.railsort')?.focus?.();},
+  selectAll:()=>addBulkSelection(railVisibleRowIds().map(id=>nodeById.get(id))),
+  chooseAreaMode:id=>{if(areaMode===id)return;areaMode=id;areaFocus=null;applyViewState();},
+  chooseArea:id=>{areaFocus=areaFocus===id?null:id;applyViewState();},
+  chooseHierarchy:(capability,groupId)=>selectHierarchy(capability,groupId||null),
+  openCapability:(capability,groupId)=>{
+    if(typeof questionEditor!=='undefined'&&questionEditor)return false;
+    const area=planningAreaFor(capability);
+    if(area)openPlanningArea(area.id);
+    else{enterClusterFocus(capability);if(groupId)openHierarchyDetails(groupId);else openCapabilityDependencyPeriphery(capability);}
+    return true;
+  },
+  openGroup:(capability,groupId)=>{
+    if(typeof questionEditor!=='undefined'&&questionEditor)return false;
+    enterClusterFocus(capability);openHierarchyDetails(groupId);return true;
+  },
+  disclosure:(id,open)=>saveRailDisclosure(id,open),
+  openStory:index=>{if(index!==undefined)openNode(index);},
+  checkStory:(id,checked,shift)=>railCheckStory(id,checked,shift),
+  openMenu:(id,x,y)=>openRailMenu(id,x,y),
+  openPlanningArea:id=>openPlanningArea(id),
+};
+function renderRail(){
+  window.VizzerReact?.renderRegion('rail',railModel(),railActions);
 }
 renderRail();
 updateViewStatus();

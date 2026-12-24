@@ -210,14 +210,8 @@ async function loadPlanningAreas(){
   }catch(_){}
 }
 function renderPlanningAreaLinks(){
-  document.getElementById('planningareas')?.remove();
-  if(!planningAreas.length)return;
-  const section=document.createElement('section');section.id='planningareas';
-  section.innerHTML='<h2 class="railhead">Planning areas</h2>';
-  planningAreas.forEach(area=>{
-    const button=document.createElement('button');button.type='button';button.className='cap';
-    button.textContent=area.title;button.onclick=()=>openPlanningArea(area.id);section.appendChild(button);
-  });rail.appendChild(section);
+  railPlanningAreaModels=planningAreas.map(area=>({id:area.id,title:area.title}));
+  renderRail();
 }
 async function openPlanningArea(id){
   const ticket=++areaRequest;activePlanningArea=id;sel=-1;clearDependencyFocus({restoreCamera:true});clearDependencyPeriphery({restoreCamera:true});

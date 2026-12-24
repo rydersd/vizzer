@@ -233,16 +233,20 @@ process.stdout.write(JSON.stringify({before,filtered}));
 
 def test_foundation_chip_uses_authored_membership_and_handles_parent_cycles():
     source=(ROOT/'filters.js').read_text()
-    functions=source[source.index('function foundationalGroup'):source.index('function registerMeter')]
+    functions=source[source.index('function foundationalGroup'):source.index('const focusExitActions')]
     script="""
 const DATA={groups:[{id:'root',kind:'foundation'},{id:'epic',parent:'root'},
-{id:'cycle',parent:'cycle'}]};
-const esc=value=>String(value);const structuralKindLabel=value=>value;
+{id:'cycle',parent:'cycle'}],edges:[],nodes:[],work:[]};
+const structuralKindLabel=value=>value,capabilityMeters=new Map();
+const filt={ready:true},rfilt={R1:true},relKey=()=> 'R1';
+const questionOnly=false,nodeHasOwnerQuestions=()=>false;
 """+functions+"""
+const tagged={id:'tagged',g:'ready',role:'delivery',tags:['foundational']};
+const ordinary={id:'ordinary',g:'ready',role:'delivery',tags:['unrelated']};
 const results=[foundationalGroup(DATA.groups[1]),foundationalGroup(DATA.groups[2]),
-foundationalGroup(null,[{tags:['foundational']}]),foundationalGroup(null,[{tags:['unrelated']}]),
-meterMarkup('Epic',4,1,0,'epic',true).includes('aria-label="Foundational"'),
-meterMarkup('Other',4,1,0,'epic',false).includes('foundationchip')];
+foundationalGroup(null,[tagged]),foundationalGroup(null,[ordinary]),
+railMeterModel('epic','Epic',[tagged],{kind:'epic',foundational:true}).foundational,
+railMeterModel('other','Other',[ordinary],{kind:'epic'}).foundational];
 console.log(JSON.stringify(results));
 """
     result=subprocess.run([shutil.which('node'),'-e',script],capture_output=True,text=True,check=True)

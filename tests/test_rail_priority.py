@@ -341,7 +341,7 @@ RAIL_DRIVER = r"""
   gate.resolve(reply(200,{overlay:{revision:6,state:{promote:[idOf(a)],defer:[],order:[idOf(a)]}}}));
   await pending;
   out.refreshFail={selectionKept:bulkSelection.size,error:bulkError,revision:planContext.overlay.revision,
-    retryOffered:bulkResultMarkup().includes('data-bulk-retry'),busy:bulkBusy};
+    retryOffered:bulkResultModel().retry,busy:bulkBusy};
   next.plan=async()=>reply(200,planBody(6));
   await finishBulkApply(); clearTimeout(bulkAnalyzeTimer);
   // ranks: a story the engine no longer reports loses its rank; plan keys replaced
@@ -361,10 +361,9 @@ RAIL_DRIVER = r"""
   out.stale.canReanalyze=Boolean(bulkAnalysis)&&bulkError==='';
 
   // a result arriving updates the bar in place: the skeleton is not rebuilt
-  const host=document.getElementById('bulkplan');
-  host.innerHTML='SENTINEL';
+  const stableActions=bulkPlanActions;
   bulkAnalysis=null; renderBulkPopover(); next.analyze=async()=>analysisOf(1); await runBulkAnalyze();
-  out.skeletonKept=host.innerHTML==='SENTINEL';
+  out.skeletonKept=bulkPlanActions===stableActions&&Boolean(bulkPlanModel());
 
   // right-click on a row outside the selection leaves the selection alone
   select([a,b]); next.analyze=async()=>analysisOf(1);
@@ -392,7 +391,7 @@ RAIL_DRIVER = r"""
   toggleBulkSelection(c); toggleBulkSelection(b); clearTimeout(bulkAnalyzeTimer);
   planGate.resolve(reply(200,planBody(7))); await pending; clearTimeout(bulkAnalyzeTimer);
   out.midRefresh={ids:[...bulkSelection].map(idOf),keepsC:bulkSelection.has(c),analysis:bulkAnalysis,
-    barOpen:Boolean(document.getElementById('bulkplan')),applyEnabled:document.querySelector('[data-bulk-apply]')?.disabled};
+    barOpen:Boolean(bulkPlanModel()),applyDisabled:bulkPlanModel()?.applyDisabled};
   // The refresh fails while the person edits the selection, then the retry succeeds:
   // the submitted ids (not the current ones) are removed.
   clearBulkSelection(); clearBulkSelection(); select([a,b]); next.analyze=async()=>analysisOf(2); await runBulkAnalyze();
@@ -400,7 +399,7 @@ RAIL_DRIVER = r"""
   pending=runBulkApply(); await Promise.resolve(); await Promise.resolve();
   toggleBulkSelection(c); clearTimeout(bulkAnalyzeTimer);
   planGate.resolve(reply(500,{error:'down'})); await pending; clearTimeout(bulkAnalyzeTimer);
-  out.retryAfterEdit={offered:bulkResultMarkup().includes('data-bulk-retry'),error:bulkError,kept:bulkSelection.size};
+  out.retryAfterEdit={offered:bulkResultModel().retry,error:bulkError,kept:bulkSelection.size};
   next.plan=async()=>reply(200,planBody(7)); await finishBulkApply(); clearTimeout(bulkAnalyzeTimer);
   out.retryAfterEdit.ids=[...bulkSelection].map(idOf);
 
@@ -441,14 +440,14 @@ RAIL_DRIVER = r"""
   out.menuCloses=bulkActiveIndexes().length;
 
   // what each served state lets the page show
-  const servedRow=()=>{const kids=[];railMountStory({appendChild:x=>kids.push(x)},'BUTTON',DATA.nodes[a]);return kids;};
+  const servedRow=()=>railStoryModel(DATA.nodes[a]);
   out.canPlan=railCanPlan();
-  out.mounted=servedRow()[0]!=='BUTTON';
+  out.mounted=servedRow().wrapped;
   const savedRanks=DATA.nodes.map(node=>node.pr);
   ACCEPTED_PLAN.enabled=false;DATA.nodes.forEach(node=>{node.pr=null;});railPriorityBeforeRender();
-  out.disabled={canPlan:railCanPlan(),mode:railSortMode(),plain:servedRow()[0]==='BUTTON'};
+  out.disabled={canPlan:railCanPlan(),mode:railSortMode(),plain:!servedRow().wrapped};
   ACCEPTED_PLAN.enabled=true;DATA.nodes.forEach((node,i)=>{node.pr=savedRanks[i];});railPriorityBeforeRender();
-  ACCEPTED_PLAN.ranked=false;out.unranked={canPlan:railCanPlan(),plain:servedRow()[0]==='BUTTON'};ACCEPTED_PLAN.ranked=true;
+  ACCEPTED_PLAN.ranked=false;out.unranked={canPlan:railCanPlan(),plain:!servedRow().wrapped};ACCEPTED_PLAN.ranked=true;
   out.modeWhenRanksReturn=railSortMode();
 
   // rank info is computed once per rail render
