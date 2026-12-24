@@ -93,8 +93,13 @@ test("reader_and_editor_keep_their_content", async ({ context }) => {
     await expect(page.locator("[data-edit-status]")).toContainText("Your changes will be saved");
     await expect(page.locator(".markdownmode button")).toBeEnabled();
   }
-  // The formatted editor's inside belongs to its own library.
-  for (const page of pages) await page.locator(".markdownsurface").evaluate((node) => node.replaceChildren());
+  // The formatted editor's inside belongs to its own library, and the height of the
+  // source box while it is hidden depends on when the page last measured it.
+  for (const page of pages) {
+    await page.locator(".markdownsurface").evaluate((node) => node.replaceChildren());
+    await expect(page.locator("#story-editor-text")).toBeHidden();
+    await page.locator("#story-editor-text").evaluate((node) => node.removeAttribute("style"));
+  }
   expect.soft(await read(pages[1], ".questioneditor"), "editor").toBe(await read(pages[0], ".questioneditor"));
 });
 
@@ -106,6 +111,7 @@ test("reader_and_editor_are_drawn_by_react", async ({ page }) => {
   expect.soft(await byReact(".storyreader"), "reader").toBe(true);
   await click(page, "[data-story-reader-back]");
   await click(page, "[data-edit-story]");
+  await expect(page.locator(".markdownmode button")).toBeEnabled();
   expect.soft(await byReact(".questioneditor"), "editor").toBe(true);
 });
 
@@ -169,6 +175,34 @@ for (const [name, path] of Object.entries(PAGES)) {
       await expect(page.locator(".storycommentform")).toHaveCount(0);
       expect(state.sent.at(-1)!.body).toMatchObject({ storyId: "story:full-03", path: "docs/full-03.md",
         questionId: "question:synthetic-01", quote: "is", heading: "Third <story>", comment: "Kept <where>?", occurrence: 1 });
+    });
+
+    test("the_title_and_front_matter_take_comments_too", async ({ page }) => {
+      const state = await openStory(page, path);
+      state.comments = [saved("c4", { quote: "Third", occurrence: 1 }), saved("c5", { quote: "A & B" })];
+      await openReader(page);
+      const place = (id: string) => page.locator(`mark[data-comment-id="${id}"]`).evaluate((mark) => mark.parentElement!.className || mark.parentElement!.tagName);
+      expect(await place("c4")).toContain("mdh");
+      expect(await place("c5")).toBe("DD");
+      await select(page, "Third");
+      await page.clock.runFor(20);
+      await click(page, ".storycommentadd");
+      await page.locator(".storycommentform textarea").fill("Rename");
+      await click(page, ".storycommentform [type=submit]");
+      await expect(page.locator(".storycommentitem")).toHaveCount(3);
+      expect(state.sent.at(-1)!.body).toMatchObject({ quote: "Third", heading: "Third <story>" });
+      expect(state.sent.at(-1)!.body.occurrence).toBeUndefined();
+    });
+
+    test("a_comment_form_closes_when_another_story_opens", async ({ page }) => {
+      await openStory(page, path);
+      await openReader(page);
+      await select(page, "drawn");
+      await page.clock.runFor(20);
+      await click(page, ".storycommentadd");
+      await click(page, ".storyreaderbody [data-md-story]");
+      await expect(page.locator(".storyreaderbody h2").first()).toHaveText("Sixth");
+      await expect(page.locator(".storycommentform")).toHaveCount(0);
     });
 
     test("escape_closes_the_comment_before_the_reader", async ({ page }) => {

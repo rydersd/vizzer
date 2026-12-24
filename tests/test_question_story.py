@@ -250,9 +250,12 @@ class InlineReaderFrontend(unittest.TestCase):
                            / 'web/src/views/constellation/panel-questions.tsx').read_text(encoding='utf-8')
         self.assertIn('data-open-question-story={story.id}', panel_questions)
         self.assertIn('Read story: {story.slug}', panel_questions)
+        panel_bundle = _frontend_text('web/constellation.js')
+        self.assertIn('data-open-question-story', panel_bundle)
         reader = _frontend_text('story_reader.js')
-        for needle in ('data-open-question-story', '/api/question-story/', 'Back to question'):
+        for needle in ('data-open-question-story', '/api/question-story/', 'renderStoryReader'):
             self.assertIn(needle, reader)
+        self.assertIn('Back to question', panel_bundle)
         self.assertIn('__VIZZER_STORY_READER_JS__', _frontend_text('shell.html'))
 
     def test_reader_renders_front_matter_headings_and_back(self):
