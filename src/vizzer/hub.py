@@ -244,7 +244,17 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
 
 
 def serve(port: int, open_browser: bool) -> int:
-    """Serve the hub until interrupted, stopping only hub-owned project servers."""
+    """Serve the hub until interrupted. One hub at a time manages the projects."""
+    from .hub_engine import only_hub
+
+    with only_hub() as alone:
+        if not alone:
+            print("hub serve: another hub is already running for this user")
+            return 2
+        return _serve_alone(port, open_browser)
+
+
+def _serve_alone(port: int, open_browser: bool) -> int:
     from .hub_engine import SharedEngine
     from .hub_refresh import Refresher
     from .hub_servers import Supervisor

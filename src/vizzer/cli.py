@@ -117,8 +117,8 @@ def _serve_version_error(root: Path) -> str | None:
         )
     if not (root / "vizzer/engine/vizzer").is_dir():
         return None
-    from .hub_engine import running_from_snapshot
-    if running_from_snapshot():
+    from .hub_engine import chosen_for
+    if chosen_for(root):
         return None  # the owner chose the shared Vizzer over the project's copy
     try:
         on_disk = render_id(root)

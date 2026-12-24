@@ -184,18 +184,19 @@ def set_watch(name_or_id, on: bool) -> Project:
 
 def set_engine(name_or_id, engine: str, *, drop_local_changes: bool = False) -> Project:
     """Choose which Vizzer the hub runs for a project. Changes no project file."""
-    from .hub_engine import SharedEngine, losses
+    from .hub_engine import losses
 
     if engine not in ("own", "shared"):
         raise HubError("engine must be own or shared")
-    root = _find(load(), name_or_id).root
+    checked = _find(load(), name_or_id)
+    root = checked.root
     copy = root / "vizzer" / "engine"
     if engine == "own" and not copy.is_dir():
         raise HubError(f"{root} has no Vizzer copy of its own")
     if engine == "shared" and copy.is_dir() and not drop_local_changes:
         if not (copy / "vizzer").is_dir():
             raise HubError(f"{root} runs Vizzer from its own source")
-        lost = losses(root, SharedEngine())
+        lost = losses(root)
         if lost.only_here or lost.edited:
             lines = ["switching would lose what only this project's copy has:"]
             lines += [f"  not in the shared Vizzer: {name}" for name in lost.only_here]
@@ -205,7 +206,9 @@ def set_engine(name_or_id, engine: str, *, drop_local_changes: bool = False) -> 
             raise HubError("\n".join(lines))
 
     def mutate(projects):
-        project = _find(projects, name_or_id)
+        project = _find(projects, checked.id)
+        if project.root != root:
+            raise HubError(f"{name_or_id} changed meanwhile; try again")
         updated = replace(project, engine=engine)
         projects[projects.index(project)] = updated
         return updated, updated != project

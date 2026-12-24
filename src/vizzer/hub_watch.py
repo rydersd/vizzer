@@ -236,7 +236,6 @@ class _State:
     retry_index: int = 0
     started: Optional[float] = None
     redrawn: Optional[tuple] = None  # the page left by the last try to redraw it
-    engine: Optional[str] = None  # the project's engine choice when last scanned
     status: WatchStatus = WatchStatus()
 
 
@@ -307,7 +306,7 @@ class Watcher:
             self._fail(state, str(exc) or exc.__class__.__name__)
             return
         self._settle(state, after)
-        state.redrawn = _page_identity(root)
+        state.redrawn = (getattr(project, "engine", hub_engine.OWN), _page_identity(root))
         if not reason:
             state.retry_deadline = None
             state.retry_index = 0
@@ -324,15 +323,12 @@ class Watcher:
 
     def _drawn_by_another(self, project, state: _State) -> bool:
         """Whether the page is not the chosen engine's, and was not just redrawn."""
-        chosen = getattr(project, "engine", hub_engine.OWN)
-        before, state.engine = state.engine, chosen
-        if chosen != hub_engine.SHARED:
-            return before == hub_engine.SHARED
         root = Path(project.root)
-        page = _page_identity(root)
-        if self._shared is None or page == state.redrawn:
+        chosen = getattr(project, "engine", hub_engine.OWN)
+        page = (chosen, _page_identity(root))
+        if self._shared is None or page[1] is None or page == state.redrawn:
             return False
-        if hub_engine.drawn_by(root) == self._shared.id:
+        if not hub_engine.page_is_foreign(root, chosen, self._shared):
             state.redrawn = page  # right already; read it again only when it changes
             return False
         return True

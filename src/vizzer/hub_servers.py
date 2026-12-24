@@ -478,7 +478,7 @@ class Supervisor:
         return path
 
     def _views_ready(self, root: Path, engine: str) -> bool:
-        if engine == hub_engine.SHARED and hub_engine.drawn_by(root) != self._shared.id:
+        if hub_engine.page_is_foreign(root, engine, self._shared):
             return False  # another version drew them
         try:
             output = Config.load(root).get("render.output_dir", "vizzer/views")

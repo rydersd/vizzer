@@ -36,6 +36,8 @@ that project's copy.
   updated, and after someone refreshes the project with its own copy.
 - Switching needs no hub restart. The hub stops a server it started with the other
   engine. One it did not start keeps running, and its row says it is not the shared one.
+- One hub runs per user. A second one says so and stops, because two would refresh the
+  same projects at once and could redraw each other's pages.
 - The list shows which projects use the shared Vizzer and its version.
 
 ## Not included
@@ -61,6 +63,7 @@ that project's copy.
 - `tests/test_shared_engine.py::test_a_shared_project_runs_the_hub_vizzer_and_saves_its_answers`
 - `tests/test_shared_engine.py::test_switching_refuses_to_lose_what_only_the_project_has`
 - `tests/test_shared_engine.py::test_pages_drawn_by_another_version_are_redrawn_once`
+- `tests/test_shared_engine.py::test_only_one_hub_runs_and_a_changed_snapshot_is_replaced`
 
 ## Test plan (RC, not automated)
 

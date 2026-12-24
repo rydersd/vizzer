@@ -13,7 +13,7 @@ import time
 import pytest
 
 from test_question_http import _question, _request, _write_feed
-from vizzer import hub_engine, hub_refresh, hub_registry, hub_servers, hub_watch
+from vizzer import render_id, hub_engine, hub_refresh, hub_registry, hub_servers, hub_watch
 from vizzer.cli import main
 from vizzer.install import _vendor
 
@@ -85,6 +85,12 @@ def test_a_shared_project_runs_the_hub_vizzer_and_saves_its_answers(project, sha
 
         # Switching back stops the server the hub started, without a hub restart.
         assert main(["hub", "engine", "Mine", "own"]) == 0
+        connection = http.client.HTTPConnection("127.0.0.1", status.port, timeout=20)
+        code, body = _request(
+            connection, "POST", "/api/questions/question%3Aroute/answer", {},
+            {"Origin": f"http://127.0.0.1:{status.port}", "X-Vizzer-CSRF": context["csrfToken"]})
+        connection.close()
+        assert code == 409, "until then it no longer accepts writes"
         supervisor.rescan()
         assert supervisor.status(row).state == "stopped"
     finally:
@@ -106,8 +112,10 @@ def test_switching_refuses_to_lose_what_only_the_project_has(
     # A file that is merely old loses nothing.
     (package / "adapters/catalog_table.py").unlink()
     old = (package / "hub_page.py").read_bytes()
-    recorded = hashlib.sha1(b"blob %d\0" % len(old) + old).hexdigest()
-    monkeypatch.setattr(hub_engine, "_recorded_blobs", lambda: {recorded})
+    blob = hashlib.sha1(b"blob %d\0" % len(old) + old).hexdigest()
+    monkeypatch.setattr(hub_engine, "_recorded_files", lambda: {("elsewhere.py", blob)})
+    assert main(["hub", "engine", "Mine", "shared"]) != 0, "known, but at another path"
+    monkeypatch.setattr(hub_engine, "_recorded_files", lambda: {("hub_page.py", blob)})
     assert main(["hub", "engine", "Mine", "shared"]) == 0
     assert hub_registry.load()[0].engine == "shared"
     assert hub_registry.set_watch("Mine", False).engine == "shared", "other settings keep it"
@@ -146,3 +154,26 @@ def test_pages_drawn_by_another_version_are_redrawn_once(project, shared):
     assert (hub_engine.drawn_by(project), len(runs)) == (shared.id, 2)
     pass_time()
     assert len(runs) == 2, "a page that is already right is left alone"
+
+    # Switched back while no hub ran: the next hub returns the page to the copy.
+    assert main(["hub", "engine", "Mine", "own"]) == 0
+    watcher = hub_watch.Watcher(hub_registry.load, refresh=refresh,
+                                clock=lambda: now[0], shared=shared)
+    pass_time()
+    pass_time()
+    assert (hub_engine.drawn_by(project), len(runs)) == (render_id(project), 3)
+
+
+def test_only_one_hub_runs_and_a_changed_snapshot_is_replaced(shared):
+    engine = shared.path()
+    (engine / "__main__.py").write_text("raise SystemExit('not what the hub made')\n")
+    (engine / "json.py").write_text("raise SystemExit('planted')\n")
+    again = hub_engine.SharedEngine().path()
+    assert again == engine and not (again / "json.py").exists()
+    assert "vizzer.cli" in (again / "__main__.py").read_text()
+
+    with hub_engine.only_hub() as first:
+        assert first
+        second = subprocess.run([sys.executable, str(again), "hub", "serve", "--port", "0"],
+                                capture_output=True, text=True, timeout=30)
+        assert second.returncode == 2 and "already running" in second.stdout
