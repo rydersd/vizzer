@@ -148,16 +148,64 @@ for (const served of [true, false]) {
   });
 }
 
+/** Elements in the panel that React did not create, apart from rendered Markdown. */
+const strangers = (page: Page) => page.evaluate((parts) => parts.flatMap((part) =>
+  [...document.querySelectorAll(`${part} *`)].filter((node) => !Object.keys(node).some((key) => key.startsWith("__reactFiber$"))
+    && !node.parentElement!.closest(".storymd, .storymarkdown") && !node.hasAttribute("data-scroll-preserver"))
+    .map((node) => `${part} <${node.tagName.toLowerCase()} class="${node.className}">`)).slice(0, 5), [...PARTS]);
+
 test("the_panel_is_drawn_by_react", async ({ page }) => {
   await openPanelPage(page, PAGES.now);
-  await open(page, "story:full-03");
-  for (const part of PARTS) {
-    expect.soft(await page.locator(part).evaluate((root) => root.firstElementChild !== null
-      && Object.keys(root.firstElementChild).some((key) => key.startsWith("__reactFiber$"))), part).toBe(true);
+  const drawn = async (what: string) => {
+    expect.soft(await page.locator("#dossieridentity *").count(), what).toBeGreaterThan(0);
+    expect.soft(await strangers(page), what).toEqual([]);
+  };
+  for (const at of ["00", "02", "03", "04", "05", "06", "08"]) {
+    await open(page, `story:full-${at}`);
+    await drawn(`story ${at}`);
   }
+  await open(page, "doc:spec");
+  await drawn("document");
   await page.evaluate(() => openHierarchyDetails("capability:drawing"));
-  expect.soft(await page.locator("#dbody").evaluate((root) => root.firstElementChild !== null
-    && Object.keys(root.firstElementChild).some((key) => key.startsWith("__reactFiber$"))), "group").toBe(true);
+  await drawn("group");
+  await page.evaluate(() => openPlanningArea("paint"));
+  await expect(page.locator(".areamessages article")).toHaveCount(1);
+  await drawn("planning area");
+  // The page no longer builds the panel as text, and nothing turns text into elements for React.
+  const scripts = await page.locator("script:not([src]):not([data-vizzer-react])").allTextContents();
+  const source = scripts.join("\n");
+  for (const gone of ["dbody.innerHTML", "dossierIdentity.innerHTML", "dossierFooter.innerHTML", "function questionCard(", "function decisionCard(",
+    "function planSection(", "function storySidebarSectionsMarkup(", "function testReviewMarkup(", "function nodeInsightMarkup(",
+    "function storyDiscussionActions(", "function bindQuestionControls(", "function bindPlanControls("]) {
+    expect.soft(source.includes(gone), `${gone} is gone`).toBe(false);
+  }
+});
+
+test("a_redraw_keeps_what_the_reader_is_doing", async ({ page }) => {
+  await openPanelPage(page, PAGES.now);
+  await open(page, "story:full-03");
+  const comment = page.locator('form[data-question-id="question:synthetic-10"] [data-question-comment]');
+  await press(page, 'form[data-question-id="question:synthetic-10"] [data-question-feedback]');
+  await press(page, '[data-story-accordion="definition-of-done"]');
+  await press(page, "[data-chat-overflow]");
+  await comment.fill("Half a thought");
+  await comment.evaluate((node) => {
+    (node as HTMLTextAreaElement).setSelectionRange(4, 6);
+    (window as unknown as { kept: Element }).kept = node;
+  });
+  const place = await page.locator("#dbody").evaluate((node) => node.scrollTop);
+  await page.evaluate(() => refreshDossier());
+  await expect(comment).toBeFocused();
+  expect(await comment.evaluate((node) => (window as unknown as { kept: Element }).kept === node)).toBe(true);
+  expect(await comment.evaluate((node) => [(node as HTMLTextAreaElement).selectionStart, (node as HTMLTextAreaElement).selectionEnd])).toEqual([4, 6]);
+  await expect(page.locator('[data-story-accordion-panel="definition-of-done"]')).toBeVisible();
+  await expect(page.locator("[data-chat-menu]")).toBeVisible();
+  expect(await page.locator("#dbody").evaluate((node) => node.scrollTop)).toBe(place);
+  // Another story starts fresh.
+  await open(page, "story:full-04");
+  await open(page, "story:full-03");
+  await expect(page.locator('[data-story-accordion-panel="definition-of-done"]')).toBeHidden();
+  await expect(comment).toHaveValue("Half a thought");
 });
 
 // The page before the migration drew these buttons and never connected them.
