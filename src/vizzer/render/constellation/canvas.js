@@ -1030,10 +1030,12 @@ function draw(){
   // Owner decisions use one centered, static X on a dedicated top layer.
   // Pulses and offset badges made the signal look like a neighboring Story;
   // letting ordinary nodes paint over the X made its advertised target lie.
+  const waiting=[];
   for(const i of order){
     if(P[i].distant)continue;
     const p=P[i],rr=nodeRadius(i),unresolved=ownerQuestions(i);
     if(!unresolved.length||dimmed(i))continue;
+    if(i!==sel)waiting.push(i); // an open story already has the owner's attention
     ctx.globalAlpha=.95;
     if(indicatorGlyphFits(rr*.72)){
       ctx.strokeStyle=C.owner;ctx.lineWidth=1.5;xPath(p.x,p.y,Math.max(4,rr*.72));ctx.stroke();
@@ -1045,6 +1047,7 @@ function draw(){
       if(unresolved.length>1)drawIndicatorGlyph('•',C.owner,countDot.x,countDot.y,rr*.72,'');
     }
   }
+  syncAttention(waiting,{...bounds,left:paint.left,right:paint.right});
   ctx=nodeCtx;ctx.globalAlpha=1;
   if(C.map?.nameFont)drawNodeNames(lit);
   drawNodePath();
