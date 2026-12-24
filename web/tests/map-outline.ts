@@ -1,7 +1,11 @@
 import type { Page } from "@playwright/test";
 
+// Renamed on purpose since the page before: the size control covers the whole app, and
+// "read story" opens the story here (story-read-and-edit, text-size-everywhere).
+const RENAMED = [["Sidebar text size", "Text size"], ["pixel sidebar text", "pixel text"], ["data-open-item=", "data-read-item="]];
+
 /** An element's children as plain text: tags, attributes and words, not how they were made. */
-export const outline = (page: Page, selector = "#viewpanel") => page.locator(selector).evaluate((root) => {
+export const outline = (page: Page, selector = "#viewpanel") => page.locator(selector).evaluate((root, renamed) => {
   const lines: string[] = [];
   const walk = (node: Element, depth: number) => {
     const attributes = node.getAttributeNames().filter((name) => !["style", "selected"].includes(name) && (name !== "class" || node.className !== "")
@@ -23,5 +27,5 @@ export const outline = (page: Page, selector = "#viewpanel") => page.locator(sel
     flush();
   };
   for (const child of root.children) walk(child, 0);
-  return lines.join("\n");
-});
+  return renamed.reduce((text, [was, now]) => text.replaceAll(was, now), lines.join("\n"));
+}, RENAMED);

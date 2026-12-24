@@ -192,7 +192,7 @@ function syncDependencyPeriphery(){
 // canvas bounds, and optional hierarchy titles are inputs.
 const HULL_ALPHA=.07, HULL_LABEL_ALPHA=.55, HULL_MIN_NODES=4, HULL_MIN_WIDTH=60, HULL_DIM_TIER=.25;
 const HULL_LABEL_FONT='11px ui-monospace,monospace', HULL_LABEL_LINE=16;
-const hullLabelFont=()=>C.map?.labelFont?C.map.labelFont:C.fuiMode?'600 11px Menlo,Consolas,monospace':HULL_LABEL_FONT;
+const hullLabelFont=()=>C.map?.labelFont?C.map.labelFont:mapFont(C.fuiMode?'600 11px Menlo,Consolas,monospace':HULL_LABEL_FONT);
 const fontPixels=font=>parseFloat((font||'').match(/([\d.]+)px/)?.[1])||0;
 const hullTitle=title=>C.map?.lowercase?title.toLowerCase():title;
 // A hull edge longer than this many mean member spacings (sqrt of the bounding
@@ -311,7 +311,7 @@ const rectsOverlap=(a,b)=>a.x0<b.x1&&b.x0<a.x1&&a.y0<b.y1&&b.y0<a.y1;
 // The focused capability chooses first, then bigger regions, so the map's
 // main areas keep their names.
 function placeHullLabels(hulls,nodeBoxes,bounds){
-  const gap=4,half=Math.max(HULL_LABEL_LINE,1.2*fontPixels(C.map?.labelFont))/2;
+  const gap=4,half=Math.max(HULL_LABEL_LINE*(C.type||1),1.2*fontPixels(C.map?.labelFont))/2;
   const placed=[];
   hulls.sort((a,b)=>(b.c===clusterFocus)-(a.c===clusterFocus)||b.members-a.members||a.c.localeCompare(b.c));
   for(const entry of hulls){
@@ -465,7 +465,7 @@ function computeCapabilityHulls(){
 function capabilityHulls(){
   let onCount=0,onSum=0;
   for(let i=0;i<P.length;i++)if(P[i].on){onCount++;onSum+=i;}
-  const key=[rx,ry,zoom,panX,panY,cc.x,cc.y,cc.z,W,H,sizeMode,clusterFocus,clusterSpread,onCount,onSum,C.fuiMode,C.map?.labelFont,C.map?.lowercase,C.map?.fonts].join(',');
+  const key=[rx,ry,zoom,panX,panY,cc.x,cc.y,cc.z,W,H,sizeMode,clusterFocus,clusterSpread,onCount,onSum,C.fuiMode,C.type,C.map?.labelFont,C.map?.lowercase,C.map?.fonts].join(',');
   if(key!==hullCache.key)hullCache={key,hulls:computeCapabilityHulls()};
   return hullCache.hulls;
 }
@@ -752,7 +752,7 @@ function draw(){
     if(P[a].distant||P[b].distant)ctx.globalAlpha*=.22;
     ctx.beginPath(); ctx.moveTo(P[a].x,P[a].y); ctx.lineTo(P[b].x,P[b].y); ctx.stroke();
     if(lit&&dependencyPeriphery&&(dependencyPeriphery.pulled.has(a)||dependencyPeriphery.pulled.has(b))){
-      ctx.save();ctx.globalAlpha=.92;ctx.fillStyle=C.active;ctx.font='10px system-ui';
+      ctx.save();ctx.globalAlpha=.92;ctx.fillStyle=C.active;ctx.font=mapFont('10px system-ui');
       ctx.textAlign='center';ctx.textBaseline='bottom';
       ctx.fillText('Story waits for / dependency',(P[a].x+P[b].x)/2,(P[a].y+P[b].y)/2-4);ctx.restore();
     }

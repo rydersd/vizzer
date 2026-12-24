@@ -12,8 +12,8 @@ def test_story_revision_http_roundtrip_and_guards(tmp_path, make_repo):
         status,_=_request(connection,'POST','/api/story-edits',request)
         assert status==403
         status,result=_request(connection,'POST','/api/story-edits',request,headers)
-        assert status==200 and result['status']=='pending-review'
-        assert source.read_bytes()==original
+        assert status==200 and result['status']=='saved'
+        assert source.read_text()==request['text'] and source.read_bytes()!=original
         entry=json.loads((repo/result['path']).read_text())['revisions'][0]
         assert entry['edited']==request['text'] and '+**Changed in browser**' in entry['diff']
         status,_=_request(connection,'POST','/api/story-edits',request,headers)
@@ -35,12 +35,11 @@ def test_story_revision_reads_refreshed_graph_without_server_restart(tmp_path, m
         assert main(['refresh', '--root', str(repo)]) == 0
         status, state = _request(connection, 'GET', '/api/story-edits/story%3Anew-import')
         assert status == 200
-        original = source.read_bytes()
         request = dict(storyId=state['storyId'], expectedSourceHash=state['sourceHash'],
                        expectedRevision=state['revision'], text=state['source']+'\nOwner revision.\n')
         status, result = _request(connection, 'POST', '/api/story-edits', request, headers)
         assert status == 200 and result['revision'] == 1
-        assert source.read_bytes() == original
+        assert source.read_text() == request['text']
         ledger = json.loads((repo / result['path']).read_text())
         assert ledger['revisions'][-1]['edited'] == request['text']
         source.unlink()

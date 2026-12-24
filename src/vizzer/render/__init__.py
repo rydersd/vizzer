@@ -9,6 +9,7 @@ from pathlib import Path
 
 from ..config import Config
 from ..model import Graph
+from .type_scale import scale_page
 
 
 # Values are relative module names so importing this package does not require
@@ -103,4 +104,6 @@ def render_all(
         assets = frontend / "third-party"
         for name in ("milkdown.js", "milkdown.css", "THIRD-PARTY-NOTICES.txt", "about.html"):
             output[name] = (assets / name).read_text(encoding="utf-8")
-    return _with_view_titles(output, cfg)
+    titled = _with_view_titles(output, cfg)
+    return {name: scale_page(page) if name.endswith(".html") else page
+            for name, page in titled.items()}

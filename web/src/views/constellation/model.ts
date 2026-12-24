@@ -222,5 +222,5 @@ export interface ViewActions {
   openNode(index: number): void;
   filterLifecycle(group: string, pressed: HTMLButtonElement): void;
   filterQuestions(): void;
-  openGroup(id: string): Promise<boolean>;
+  openGroup(id: string, opener: HTMLElement): void;
 }

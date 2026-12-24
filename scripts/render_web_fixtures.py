@@ -21,6 +21,7 @@ from vizzer import radar as radar_engine  # noqa: E402
 from vizzer.release_guide import record_staged  # noqa: E402
 from vizzer.render.radar import render as render_radar, render_legacy as render_radar_legacy  # noqa: E402
 from vizzer.render.release_guide import render as render_release_guide  # noqa: E402
+from vizzer.render.type_scale import scale_page  # noqa: E402
 from vizzer.render.release_guide import render_legacy as render_release_guide_legacy  # noqa: E402
 from vizzer.render.story_map import render as render_story_map  # noqa: E402
 from vizzer.render.story_map import render_legacy as render_story_map_legacy  # noqa: E402
@@ -358,7 +359,7 @@ def main() -> int:
     (legacy_dir / "story-map.html").write_text(legacy_story_map, encoding="utf-8")
     (output_dir / "story-map.html").write_text(migrated_story_map, encoding="utf-8")
     (legacy_dir / "release-guide.html").write_text(release_legacy, encoding="utf-8")
-    (output_dir / "release-guide.html").write_text(release_migrated, encoding="utf-8")
+    (output_dir / "release-guide.html").write_text(scale_page(release_migrated), encoding="utf-8")
     (legacy_dir / "agent-ops.html").write_text(agent_ops_legacy, encoding="utf-8")
     (output_dir / "agent-ops.html").write_text(agent_ops, encoding="utf-8")
     (legacy_dir / "agent-ops-empty.html").write_text(agent_ops_empty_legacy, encoding="utf-8")

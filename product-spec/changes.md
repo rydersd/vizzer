@@ -31,6 +31,8 @@ history; downstream changes enter here only after comparison.
 | Testing plans on owner questions, as a checklist recorded with the answer (from illtool-standalone) | [PR #48](https://github.com/rydersd/vizzer/pull/48) | [Story](stories/intake-question-navigation.md) |
 | Open a review step in the project's app, and check it first, through declared programs (from illtool-standalone) | [PR #49](https://github.com/rydersd/vizzer/pull/49) | [Story](stories/intake-review-launch.md) |
 | Project hub: register project folders, open each one's views from one page, refresh them when sources change | [PR #119](https://github.com/rydersd/vizzer/pull/119) | [Story](stories/project-hub.md) |
+| Stories open, read and save in one reader, straight to the project's own file | This change | [Story](stories/story-read-and-edit.md) |
+| One text size for every page, private theme and map label | This change | [Story](stories/text-size-everywhere.md) |
 
 ## Next work
 

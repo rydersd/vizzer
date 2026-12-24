@@ -60,7 +60,7 @@ function createEntry(container: HTMLElement, actions: ViewActions): RootEntry {
     openNode: (index) => entry.latest.openNode(index),
     filterLifecycle: (group, pressed) => entry.latest.filterLifecycle(group, pressed),
     filterQuestions: () => entry.latest.filterQuestions(),
-    openGroup: (id) => entry.latest.openGroup(id),
+    openGroup: (id, opener) => entry.latest.openGroup(id, opener),
   };
   return entry;
 }
