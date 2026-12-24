@@ -27,7 +27,7 @@ const START = new Date("2026-12-23T12:00:00.000Z");
 
 // The page's clock is stopped at one moment and then stepped by hand, so every
 // capture paints the same frames however fast the computer is.
-async function openDeterministicConstellation(page: Page, path: string, theme: string): Promise<void> {
+export async function openDeterministicConstellation(page: Page, path: string, theme: string): Promise<void> {
   await page.addInitScript((mode) => {
     localStorage.setItem("vizzer:color-mode", mode);
     let seed = 0x5eed1234;
@@ -48,7 +48,7 @@ async function openDeterministicConstellation(page: Page, path: string, theme: s
 
 /** Opens a fresh page in one named state and captures it. Use each page once. */
 export async function captureConstellationState(
-  page: Page, state: ConstellationState, theme: string, path = "/constellation.html",
+  page: Page, state: ConstellationState, theme: string, path = "/map-full.html",
 ): Promise<Buffer> {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -113,7 +113,7 @@ async function driveConstellationState(page: Page, state: ConstellationState): P
     return;
   }
   if (state === "search-active") {
-    await page.locator("#searchinput").fill("synthetic story 0042");
+    await page.locator("#searchinput").fill("full story 0");
     return;
   }
   const view = state.replace(/^view-/, "");
