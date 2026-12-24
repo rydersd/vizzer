@@ -56,3 +56,18 @@ Vizzer loads both from a folder on the computer, never from the project.
 In Safari and Chrome, open a project with a private theme from disk and from
 `vizzer serve`: check the fonts load, labels sit clear of nodes, and orbiting a
 large project stays smooth with story names on.
+
+## Owner refinement: families, light and dark (2026-12-23)
+
+Ryder: "put all the same theme 'groups' into a sub directory. and there should be
+light and dark ersions of each."
+
+- A folder may hold a family: `~/.vizzer/themes/paper/warm/theme.css` is the theme
+  `paper-warm`, listed under **Paper** in the Theme menu. The family folder may be a
+  theme itself. Themes directly in `themes/` work as before.
+- A theme may add `light.css` and `dark.css` beside `theme.css`, always as a pair.
+  They follow the computer's setting. While such a theme is on, a second menu offers
+  Auto, Light and Dark, and the choice is remembered in the browser.
+- The project hub lists families too; its themes follow the computer.
+
+Named test: `tests/test_local_themes.py::test_theme_families_and_light_and_dark_versions`

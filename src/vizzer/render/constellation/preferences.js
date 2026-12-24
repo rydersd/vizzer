@@ -4,19 +4,40 @@ const earlierCyberNames=['matrix','cyper'];
 const themeChoice=document.getElementById('themechoice');
 // Themes kept on this computer, never in the project. Absent on most machines.
 const localThemes=(globalThis.VIZZER_LOCAL_THEMES||[]);
+const themeGroups=new Map();
 for(const theme of localThemes){
   const option=document.createElement('option');option.value=theme.id;option.textContent=theme.label;
-  themeChoice?.append(option);
+  let menu=themeChoice;
+  if(theme.group){
+    menu=themeGroups.get(theme.group);
+    if(!menu){menu=document.createElement('optgroup');menu.label=theme.group;themeGroups.set(theme.group,menu);themeChoice?.append(menu);}
+  }
+  menu?.append(option);
 }
+// A private theme with both a light and a dark version follows the computer unless told.
+const schemeStorageKey='vizzer:theme-scheme',schemeChoice=document.getElementById('schemechoice');
+function applyThemeScheme(scheme,{persist=false}={}){
+  scheme=['light','dark'].includes(scheme)?scheme:'auto';
+  for(const sheet of document.querySelectorAll?.('style[data-vizzer-scheme]')||[]){
+    const own=sheet.dataset.vizzerScheme;
+    sheet.media=scheme==='auto'?`(prefers-color-scheme:${own})`:scheme===own?'all':'not all';
+  }
+  if(schemeChoice)schemeChoice.value=scheme;
+  if(persist){recolor();try{localStorage.setItem(schemeStorageKey,scheme);}catch(_){}}
+}
+schemeChoice?.addEventListener('change',()=>applyThemeScheme(schemeChoice.value,{persist:true}));
 function applyColorMode(mode,{persist=false}={}){
   if(earlierCyberNames.includes(mode))mode='cyber'; // Migrate existing saved preferences.
   mode=['light','dark','cyber','rez','orange','slate','system',...localThemes.map(theme=>theme.id)].includes(mode)?mode:'system';
   if(mode==='system')document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme',mode);
   if(themeChoice)themeChoice.value=mode;
+  if(schemeChoice)schemeChoice.hidden=!localThemes.find(theme=>theme.id===mode)?.schemes;
   recolor();
   if(persist){try{localStorage.setItem(themeStorageKey,mode);}catch(_){}}
 }
+let storedScheme='auto';try{storedScheme=localStorage.getItem(schemeStorageKey)||'auto';}catch(_){}
+applyThemeScheme(storedScheme);
 let storedColorMode='system';try{storedColorMode=localStorage.getItem(themeStorageKey)||'system';}catch(_){}
 applyColorMode(storedColorMode,{persist:earlierCyberNames.includes(storedColorMode)});
 themeChoice?.addEventListener('change',()=>applyColorMode(themeChoice.value,{persist:true}));

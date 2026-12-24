@@ -438,7 +438,7 @@ assert.ok(!vm.runInContext("renderStoryMarkdown(historyInsights('The task failed
     def test_history_filter_bars_stick_inside_existing_sidebar_scroller(self):
         css=(module.parent/'render/constellation/session_history.css').read_text()
         rule=css.split('.historyfilterbar{',1)[1].split('}',1)[0]
-        for declaration in ('position:sticky','top:-12px','background:var(--panel)','z-index:2'):
+        for declaration in ('position:sticky','top:28px','background:var(--panel)','z-index:2'):
             self.assertIn(declaration,rule)
         layout=(module.parent/'render/constellation/layout.css').read_text()
         self.assertIn('overflow-y:auto',layout.split('#dbody{',1)[1].split('}',1)[0])

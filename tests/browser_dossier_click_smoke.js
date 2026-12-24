@@ -170,7 +170,7 @@ try{
     queue:document.querySelector('[data-question-queue] span').textContent,
     drafts:DATA.questions.map(q=>questionDrafts.get(q.id)),queueButtons:document.querySelectorAll('[data-question-queue] button').length,
     outerScroll:dossier.scrollTop,
-    headerVisible:dossierIdentity.getBoundingClientRect().top>=dossier.getBoundingClientRect().top,
+    headerVisible:dossierSliver.getBoundingClientRect().top>=dossier.getBoundingClientRect().top,
     bodyVisible:dbody.getBoundingClientRect().top>=dossier.getBoundingClientRect().top,
     rectInside:(${JSON.stringify(rect)}).right<=(${JSON.stringify(rect)}).width,
     backgroundPointerEvents:getComputedStyle(bgcv).pointerEvents,

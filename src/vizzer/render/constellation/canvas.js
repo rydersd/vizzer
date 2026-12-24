@@ -1120,6 +1120,24 @@ function frame(now=performance.now()){
   stepClusterSpread();stepNodeFlight(now);
   project(); if(pointerActive&&!orbiting)updatePointerAt(pointerX,pointerY); draw(); requestAnimationFrame(frame); }
 // ---- input ----
+// Turn the map about the selected story, or about the map's own centre when nothing is
+// selected. The camera centre moves so the pivot keeps its exact place and depth on screen.
+let mapCentre=null,turnedCentre=null;
+function turnMap(yaw,pitch){
+  if(ct!==turnedCentre)mapCentre={...ct}; // someone else aimed the camera since the last turn
+  const pivot=sel>=0?spreadPos(DATA.nodes[sel]):ct===turnedCentre?mapCentre:null;
+  if(!pivot||nodeFlight){ry+=yaw;rx+=pitch;return;}
+  const cy=Math.cos(ry),sy=Math.sin(ry),cx=Math.cos(rx),sx=Math.sin(rx);
+  ry+=yaw;rx+=pitch;
+  const cy2=Math.cos(ry),sy2=Math.sin(ry),cx2=Math.cos(rx),sx2=Math.sin(rx);
+  const swing=centre=>{
+    const nx=pivot.x-centre.x,ny=pivot.y-centre.y,nz=pivot.z-centre.z;
+    const x=nx*cy+nz*sy,flat=-nx*sy+nz*cy,y=ny*cx-flat*sx,depth=ny*sx+flat*cx,back=-y*sx2+depth*cx2;
+    return {x:pivot.x-(x*cy2-back*sy2),y:pivot.y-(y*cx2+depth*sx2),z:pivot.z-(x*sy2+back*cy2)};
+  };
+  // The point the camera is easing toward swings too, so a glide under way still ends.
+  cc=swing(cc);ct=turnedCentre=swing(ct);
+}
 let pointerDown=false, orbiting=false, downTarget=-1, lx=0, ly=0, downX=0, downY=0,
   pointerActive=false, pointerX=0, pointerY=0;
 const orbitThreshold=6;
@@ -1373,7 +1391,7 @@ cv.addEventListener('pointermove',e=>{
       orbiting=true;downTarget=-1;cv.classList.add('drag');clearPointerState();
       document.getElementById('tip').style.display='none';
     }
-    if(orbiting){ry+=(e.clientX-lx)*.005;rx+=(e.clientY-ly)*.005;vy=0;}
+    if(orbiting){turnMap((e.clientX-lx)*.005,(e.clientY-ly)*.005);vy=0;}
     lx=e.clientX;ly=e.clientY;
   }
   else {
@@ -1438,7 +1456,7 @@ cv.addEventListener('wheel',e=>{ e.preventDefault();
   } else if (e.metaKey){ // Command + two-finger scroll pans in screen space
     panX -= e.deltaX; panY -= e.deltaY;
   } else { // two-finger scroll orbits
-    ry += e.deltaX*.0035; rx += e.deltaY*.0035;
+    turnMap(e.deltaX*.0035,e.deltaY*.0035);
   }
   project();updatePointerAt(e.clientX,e.clientY);
 },{passive:false});

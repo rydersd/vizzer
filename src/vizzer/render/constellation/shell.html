@@ -34,6 +34,7 @@ __VIZZER_FUI_CSS__
     <button type="button" data-sidebar-size="14" aria-label="14 pixel sidebar text">A</button>
     <button type="button" data-sidebar-size="16" aria-label="16 pixel sidebar text">A</button>
   </div>
+  <div id="themepick">
   <select id="themechoice" aria-label="Theme" title="Theme">
     <option value="system">System</option>
     <option value="light">Light</option>
@@ -43,6 +44,12 @@ __VIZZER_FUI_CSS__
     <option value="orange">Orange</option>
     <option value="slate">Slate</option>
   </select>
+  <select id="schemechoice" aria-label="Light or dark" title="Light or dark" hidden>
+    <option value="auto">Auto</option>
+    <option value="light">Light</option>
+    <option value="dark">Dark</option>
+  </select>
+  </div>
   <button id="background-open" type="button" aria-expanded="false" aria-controls="background-panel">Background</button>
   <button id="frictiontoggle" type="button" aria-pressed="false" hidden>Friction</button>
   <button id="restart-service" type="button" hidden>Restart Vizzer</button>
@@ -112,7 +119,7 @@ __VIZZER_RADAR_LINK__
 <aside id="workqueue" aria-label="Active work queue" aria-live="polite"></aside>
 <div id="dossier" aria-hidden="true">
   <button id="dossierresize" type="button" role="separator" aria-orientation="vertical" aria-label="Resize Story drawer" aria-valuemin="320" aria-valuemax="720" aria-valuenow="360"></button>
-  <header id="dossierhead"><div id="dossieridentity"></div><p id="questionnavstatus" class="sr-only" role="status" aria-live="polite"></p><button id="close" aria-label="Close"><svg class="symbol" aria-hidden="true"><use href="#sym-xmark"/></svg></button></header>
+  <header id="dossierhead"><div id="dossieridentity"></div><p id="questionnavstatus" class="sr-only" role="status" aria-live="polite"></p><div id="dossiersliver" aria-hidden="true"></div><button id="close" aria-label="Close"><svg class="symbol" aria-hidden="true"><use href="#sym-xmark"/></svg></button></header>
   <div id="dbody"></div>
   <div id="dossierfooter"></div>
 </div>
