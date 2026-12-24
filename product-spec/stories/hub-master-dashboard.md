@@ -57,7 +57,7 @@ its graph.
 | --- | --- |
 | Total (M) | Graph items with the `delivery` role (or no role). The dashboard's `phase:` and `todo:` entries are left out, as are reference, decision, coverage and foundation items. Parked items, ideas and unknown statuses stay in: the dashboard's release totals count them. |
 | Shipped (N) | Those whose status is marked `done`. |
-| Release | As the dashboard's Progress section: every item in the release except `phase:` and `todo:`. The target is the first unfinished `[[release]]` that has a target date; otherwise `priority.target_releases`, together. A target manifest is not a release. |
+| Release | As the dashboard's Progress section: every item in the release except `phase:` and `todo:`. The target is the first unfinished `[[release]]` that has a target date; otherwise `priority.target_releases`, together. A `priority.target_manifest` gets no bar (see below). |
 | In progress | Status role `active`, as the dashboard's In progress list. |
 | Blocked | The dashboard's "Blocked on decisions": items named by `[[gates]]` and not done. |
 | Open bugs | Status `bug-gap`; unknown where the project has no such status. |
@@ -69,7 +69,10 @@ its graph.
 
 - Refreshing, sorting or filtering from the dashboard.
 - History charts and forecasts.
-- Progress toward a target manifest.
+- Progress toward a target manifest. A project's own views use a manifest to rank
+  recommended work; none of them reports how much of it is shipped (checked in
+  IllTool's dashboard, roadmap, completion sheet and constellation, 2026-12-23), so
+  the hub has no figure to agree with. Such a row's main bar is "All items".
 
 ## Named tests
 
