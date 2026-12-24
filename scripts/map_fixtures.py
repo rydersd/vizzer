@@ -9,6 +9,8 @@ is compared with the page it replaces. All content is invented.
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -18,8 +20,8 @@ from datetime import datetime, timedelta, timezone
 from vizzer import velocity
 from vizzer.config import Config, DEFAULTS
 from vizzer.model import (
-    ActiveWork, ActiveWorkMember, Graph, Group, Item, OwnerQuestion,
-    OwnerQuestionOption, OwnerQuestionRecommendation, Relation,
+    ActiveWork, ActiveWorkMember, Graph, Group, Item, OwnerDecision, OwnerQuestion,
+    OwnerQuestionOption, OwnerQuestionRecommendation, Relation, owner_question_fingerprint,
 )
 from vizzer.render import render_all
 
@@ -237,7 +239,130 @@ def full_map(root: Path) -> tuple[Graph, Config]:
     return graph, cfg
 
 
-FIXTURES = {"map-full.html": full_map, "constellation.html": large_map}
+def _story_file(root: Path, index: int) -> str:
+    path = Path(f"docs/stories/full-{index:02d}.md")
+    (root / path).parent.mkdir(parents=True, exist_ok=True)
+    (root / path).write_text(f"""# Full story {index:02d}
+
+## Declared blockers
+
+- Waiting on `tokens` & <paint>
+
+## Next action
+
+Draw **one** line, then stop.
+
+## Owner test list
+
+1. Open the page
+2. Read the [notes](full-00.md)
+
+## Acceptance criteria
+
+- It draws
+- It saves
+
+## Definition of done
+
+| Check | State |
+| --- | --- |
+| Drawn | yes |
+""", encoding="utf-8")
+    return path.as_posix()
+
+
+def _test_packets(story_id: str) -> list[dict]:
+    """One packet a separate reviewer passed, and one still waiting."""
+    def packet(ident: str, risk: str, **extra: str) -> tuple[dict, str]:
+        fields = {
+            "Proposal ID": ident, "Story": story_id, "Test Risk": risk,
+            "Goal": f"Prove {ident} draws.", "Selectors": "testDraws", "Bounds": "one run",
+            "Evidence": "result file", "Defect": story_id, "Challenge": "it could pass unseen",
+            "Opportunity": "add a <negative> check", "Source boundary": "abc123",
+            "Falsifiers": "no drawing", "Environment": "local", "Executor": "executor",
+        }
+        mark = hashlib.sha256(json.dumps(fields, ensure_ascii=False, sort_keys=True,
+                                         separators=(",", ":")).encode()).hexdigest()
+        lines = ["TEST REVIEW PACKET", *(f"{key}: {value}" for key, value in fields.items()),
+                 f"Packet fingerprint: {mark}", *(f"{key}: {value}" for key, value in extra.items())]
+        return ({"id": f"discussion-{ident}", "workstreamId": "canvas", "author": "Author",
+                 "createdAt": "2026-12-20T12:00:00Z", "body": "\n".join(lines)}, mark)
+
+    passed, mark = packet("packet-1", "B", State="ready", Outcome="pass", Phase="run", Elapsed="3s")
+    waiting, _ = packet("packet-2", "C", State="ready", Outcome="pending", Phase="design", Elapsed="0s", Snag="No device & no <time>")
+    verdict = {"id": "verdict-1", "workstreamId": "canvas", "author": "Checker",
+               "replyTo": passed["id"], "createdAt": "2026-12-20T12:01:00Z",
+               "body": "\n".join(["TEST REVIEW VERDICT", "Proposal ID: packet-1", f"Story: {story_id}",
+                                  f"Packet fingerprint: {mark}", "Reviewer session: review-1", "Verdict: PASS"])}
+    return [passed, verdict, waiting]
+
+
+def _assessment(established: bool) -> dict:
+    names = ("implementation", "verification", "integration", "coordination")
+    return {
+        "size": {"assessed_band": "M", "normalized_appetite": "S", "uncertainty": "U1",
+                 "provenance": "authored", "raw_authored_appetite": "two <days>",
+                 "plausible_range": {"min": "S", "max": "L"},
+                 "dimensions": {name: {"band": "M", "provenance": "authored"}
+                                for name in (names if established else names[:1])},
+                 "evidence": ["one & two"], "unknowns": ["how <much>"]},
+        "impact": {"structural_target_reach": 2, "immediate_unlock": 1, "frontier_reach": 5,
+                   "provenance": "derived"},
+        "parallelism": {"classification": "safe", "conflicts": []},
+    }
+
+
+def panel_map(root: Path) -> tuple[Graph, Config]:
+    """The full project again, with a story panel that has every kind of section."""
+    graph, cfg = full_map(root)
+    cfg.data["planning"]["enabled"] = True
+    for item in graph.items:
+        index = int(item.id[-2:]) if item.id.startswith("story:full-") else None
+        if index is not None and index < 6:
+            item.source = {"adapter": "spec_tree", "path": _story_file(root, index)}
+    items = {item.id: item for item in graph.items}
+    items["story:full-02"].status = "in review"
+    items["story:full-08"].status = "in review"
+    items["story:full-03"].tags = ["ink", "a <tag>"]
+    items["story:full-04"].activity = {"commits": 1, "mentions": 2, "last_touched": int(START.timestamp())}
+    graph.assessment["items"] = {"story:full-00": _assessment(True), "story:full-01": _assessment(False)}
+
+    two = [OwnerQuestionOption(id="ink", label="Ink <first>", tradeoff="Fast & rough"),
+           OwnerQuestionOption(id="wash", label="Wash first", tradeoff="Slow")]
+    plan = [{"id": "opens", "action": "Open the page", "expected": "It opens"},
+            {"id": "draws", "action": "Draw a line", "expected": "A <line>"}]
+    first = _question(10, "story:full-03")
+    graph.owner_questions += [
+        replace(first, prompt="Ink or wash & why?", options=two, testing_plan=plan,
+                recommendation=OwnerQuestionRecommendation("ink", "Quicker <to try>")),
+        replace(_question(11, "story:full-08"), problems=["evidence not provided"]),
+    ]
+    answered = replace(_question(20, "story:full-04"), prompt="Which paper?", options=two)
+    planned = replace(_question(21, "story:full-04"), prompt="Which tests?", testing_plan=plan)
+    written = replace(_question(22, "story:full-05"), prompt="What name?", options=two)
+
+    def decision(question: OwnerQuestion, revision: int, **extra) -> OwnerDecision:
+        return OwnerDecision(question=question, fingerprint=owner_question_fingerprint(question),
+                             revision=revision, answered_at="2026-12-19T10:00:00Z",
+                             answered_by="Owner", **extra)
+
+    graph.owner_decisions = [
+        decision(answered, 4, kind="option", option_id="wash", supersedes=2, comment="Not <sure>",
+                 option_comments={"ink": "Too quick"},
+                 superseded=[{"revision": 2, "choice": "Ink <first>", "answeredAt": "2026-12-18T10:00:00Z",
+                              "answeredBy": "Owner"}]),
+        decision(planned, 5, kind="option", option_id="continue", included_case_ids=["draws"]),
+        decision(written, 6, kind="freeform", text="Call it **Paper** & <ink>"),
+    ]
+    graph.workstreams["discussions"] += _test_packets("story:full-02")
+    graph.active_work.append(ActiveWork(
+        story_id="story:full-06", agent="Blocked agent", task="Wait for <paint>", state="blocked",
+        completed=2, total=5, checkpoint="Half done", blocked_by=["story:full-01"],
+        updated_at="2026-12-21T12:10:00Z", stale_at="2026-12-21T14:10:00Z"))
+    return graph, cfg
+
+
+FIXTURES = {"map-full.html": full_map, "map-panel.html": panel_map, "constellation.html": large_map}
 
 
 def main() -> int:
