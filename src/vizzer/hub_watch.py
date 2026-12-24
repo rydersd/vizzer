@@ -12,6 +12,7 @@ import time
 from typing import Callable, Optional
 
 from .config import Config
+from . import hub_engine
 from .hub_refresh import run_refresh
 
 
@@ -202,6 +203,15 @@ def source_signature(root) -> tuple:
     return tuple(sorted(entries))
 
 
+def _page_identity(root: Path) -> Optional[tuple]:
+    try:
+        output = Config.load(root).get("render.output_dir", "vizzer/views")
+        found = (root / str(output) / "constellation.html").stat()
+    except Exception:
+        return None
+    return (found.st_mtime_ns, found.st_size, found.st_ino)
+
+
 @dataclass(frozen=True)
 class WatchStatus:
     refreshing: bool = False
@@ -225,6 +235,7 @@ class _State:
     retry_deadline: Optional[float] = None
     retry_index: int = 0
     started: Optional[float] = None
+    redrawn: Optional[tuple] = None  # the page left by the last try to redraw it
     status: WatchStatus = WatchStatus()
 
 
@@ -237,7 +248,9 @@ class Watcher:
 
     def __init__(self, projects: Callable[[], list], *, refresh=None,
                  clock: Callable[[], float] = time.monotonic, interval: float = 5.0,
-                 quiet: float = 3.0, stuck_after: float = 60.0):
+                 quiet: float = 3.0, stuck_after: float = 60.0,
+                 shared: Optional[hub_engine.SharedEngine] = None):
+        self._shared = shared
         self._projects = projects
         self._refresh = run_refresh if refresh is None else refresh
         self._clock = clock
@@ -293,6 +306,7 @@ class Watcher:
             self._fail(state, str(exc) or exc.__class__.__name__)
             return
         self._settle(state, after)
+        state.redrawn = (getattr(project, "engine", hub_engine.OWN), _page_identity(root))
         if not reason:
             state.retry_deadline = None
             state.retry_index = 0
@@ -306,6 +320,18 @@ class Watcher:
             state.changed_signature = after
             state.changed_at = self._clock()
         self._fail(state, reason)
+
+    def _drawn_by_another(self, project, state: _State) -> bool:
+        """Whether the page is not the chosen engine's, and was not just redrawn."""
+        root = Path(project.root)
+        chosen = getattr(project, "engine", hub_engine.OWN)
+        page = (chosen, _page_identity(root))
+        if self._shared is None or page[1] is None or page == state.redrawn:
+            return False
+        if not hub_engine.page_is_foreign(root, chosen, self._shared):
+            state.redrawn = page  # right already; read it again only when it changes
+            return False
+        return True
 
     def _needs_refresh(self, project, state: _State, now: float) -> bool:
         root = Path(project.root)
@@ -332,7 +358,7 @@ class Watcher:
                 state.retry_deadline = None
                 state.retry_index = 0
                 self._set_status(state, error="", error_at=None, retry_at=None)
-            return stale
+            return self._drawn_by_another(project, state) or stale
         if signature != state.signature:
             if state.changed_signature != signature:
                 state.changed_signature = signature
@@ -341,7 +367,9 @@ class Watcher:
             return state.changed_at is not None and now - state.changed_at >= self.quiet
         state.changed_signature = None
         state.changed_at = None
-        return state.retry_deadline is not None and now >= state.retry_deadline
+        if state.retry_deadline is not None:
+            return now >= state.retry_deadline
+        return self._drawn_by_another(project, state)
 
     def _scan(self) -> None:
         """Mark the projects that need a refresh. Never runs one."""

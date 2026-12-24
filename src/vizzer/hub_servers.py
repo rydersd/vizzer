@@ -14,10 +14,10 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 from .config import Config
-from . import local_themes
+from . import hub_engine, local_themes
 from .hub_refresh import Refresher, engine_environment, stop_groups
 
 
@@ -41,6 +41,12 @@ class _OwnedProcess:
     """A ready server this Supervisor started, never an adopted process."""
 
     process: subprocess.Popen
+    engine: str = hub_engine.OWN
+
+
+class _Found(NamedTuple):
+    port: int
+    engine: str  # "own", "shared", or "older": a snapshot this hub no longer uses
 
 
 def _tool_output(argv: List[str]) -> Optional[str]:
@@ -167,26 +173,26 @@ def _is_interpreter(prefix: str) -> bool:
 _LONGEST_COMMAND = 8192
 
 
-def _absolute_engine_matches(command: str, root: Path) -> bool:
-    """Whether Python is running this root's ``vizzer/engine serve``.
+def _absolute_engine(command: str, accepted: Callable[[Path], bool]) -> Optional[Path]:
+    """The accepted ``.../vizzer/engine`` folder that Python is serving from.
 
     ``ps`` flattens argv, so an engine path with spaces cannot be split
     reliably. Try each word start as the path's beginning and let realpath
     reject what is not a path.
     """
     ending = "/vizzer/engine"
-    engine = root / "vizzer" / "engine"
     for found in re.finditer(re.escape(ending) + r"/? serve(?=\s|$)", command):
         end = found.start() + len(ending)
         for word in re.finditer(r"(?<=\s)\S", command[:end]):
             if not _is_interpreter(command[:word.start()]):
                 continue
             try:
-                if Path(command[word.start():end]).resolve() == engine:
-                    return True
+                engine = Path(command[word.start():end]).resolve()
+                if accepted(engine):
+                    return engine
             except OSError:
                 continue
-    return False
+    return None
 
 
 def _relative_engine(command: str) -> bool:
@@ -201,7 +207,8 @@ def _runs_project_engine(command: str, root: Path, cwd: Callable[[], Optional[Pa
     """
     if len(command) > _LONGEST_COMMAND:
         return False
-    if _absolute_engine_matches(command, root):
+    own = hub_engine.own_engine(root)
+    if _absolute_engine(command, lambda engine: engine == own) is not None:
         folder = None if "--root" in command else cwd()
     elif _relative_engine(command):
         folder = cwd()
@@ -212,12 +219,22 @@ def _runs_project_engine(command: str, root: Path, cwd: Callable[[], Optional[Pa
     return _root_option_matches(command, root, folder)
 
 
-def discover(projects: Iterable[object]) -> Dict[str, int]:
+def _snapshot_engine(command: str, root: Path) -> Optional[Path]:
+    """The shared Vizzer snapshot that serves this root, if one does."""
+    if len(command) > _LONGEST_COMMAND or "--root" not in command:
+        return None
+    engine = _absolute_engine(command, hub_engine.is_snapshot)
+    return engine if engine and _root_option_matches(command, root, None) else None
+
+
+def discover(projects: Iterable[object],
+             shared: Optional[hub_engine.SharedEngine] = None) -> Dict[str, int]:
     """Find proved project servers without making an HTTP request."""
-    return _discover(projects) or {}
+    return {i: found.port for i, found in (_discover(projects, shared) or {}).items()}
 
 
-def _discover(projects: Iterable[object]) -> Optional[Dict[str, int]]:
+def _discover(projects: Iterable[object],
+              shared: Optional[hub_engine.SharedEngine] = None) -> Optional[Dict[str, _Found]]:
     """As ``discover``, but None when ``ps`` or ``lsof`` could not answer.
 
     ``ps`` identifies the executable/root claim and ``lsof`` independently
@@ -228,8 +245,9 @@ def _discover(projects: Iterable[object]) -> Optional[Dict[str, int]]:
     listeners = _listening_ports()
     if commands is None or listeners is None:
         return None
-    by_id: Dict[str, int] = {}
-    project_rows = [(str(project.id), Path(project.root).resolve()) for project in projects]
+    by_id: Dict[str, _Found] = {}
+    project_rows = [(str(project.id), Path(project.root).resolve(), _engine_of(project))
+                    for project in projects]
     for line in commands.splitlines():
         fields = line.strip().split(None, 1)
         if len(fields) != 2:
@@ -244,10 +262,32 @@ def _discover(projects: Iterable[object]) -> Optional[Dict[str, int]]:
         if "vizzer/engine" not in fields[1]:
             continue
         cwd = functools.lru_cache(maxsize=None)(functools.partial(_cwd_for_pid, pid))
-        for project_id, root in project_rows:
-            if _runs_project_engine(fields[1], root, cwd):
-                by_id[project_id] = next(iter(ports))
+        for project_id, root, wanted in project_rows:
+            snapshot = _snapshot_engine(fields[1], root)
+            if snapshot is not None:
+                engine = (hub_engine.SHARED if shared is None or snapshot == shared.path()
+                          else "older")
+            elif _runs_project_engine(fields[1], root, cwd):
+                engine = hub_engine.OWN
+            else:
+                continue
+            # Two servers for one project: show the one the owner chose.
+            if project_id not in by_id or engine == wanted:
+                by_id[project_id] = _Found(next(iter(ports)), engine)
     return by_id
+
+
+def _engine_of(project: object) -> str:
+    return getattr(project, "engine", hub_engine.OWN)
+
+
+def _wrong_engine_detail(wanted: str, found: _Found, ours: bool) -> str:
+    if ours or found.engine == wanted:
+        return ""
+    if wanted == hub_engine.SHARED:
+        which = "an earlier shared Vizzer" if found.engine == "older" else "its own Vizzer copy"
+        return "still run by {}; stop that server to use the shared one".format(which)
+    return "still run by the shared Vizzer; stop that server to use its own copy"
 
 
 def _url(port: int) -> str:
@@ -299,9 +339,11 @@ class Supervisor:
     """Start only project engines, and retain enough identity to stop only ours."""
 
     def __init__(self, projects: Callable[[], List[object]], *, start_timeout: float = 90.0,
-                 refresher: Optional[Refresher] = None):
+                 refresher: Optional[Refresher] = None,
+                 shared: Optional[hub_engine.SharedEngine] = None):
         self._projects = projects
-        self._refresher = refresher or Refresher()
+        self._shared = shared or hub_engine.SharedEngine()
+        self._refresher = refresher or Refresher(self._shared.for_root(projects))
         self._start_timeout = start_timeout
         # Protects everything below as one lifecycle transaction.  In particular
         # it prevents concurrent open() calls from creating two children.
@@ -349,7 +391,10 @@ class Supervisor:
 
     def _rescan(self) -> bool:
         projects = list(self._projects())
-        found = _discover(projects)
+        self._stop_switched(projects)
+        # Never make a snapshot that no project uses.
+        uses_snapshot = any(_engine_of(p) == hub_engine.SHARED for p in projects)
+        found = _discover(projects, self._shared) if uses_snapshot else _discover(projects)
         if found is None:
             return False
         with self._lock:
@@ -361,9 +406,10 @@ class Supervisor:
                     self._remember(project, ServerStatus("missing", detail="folder not found"))
                 elif project_id in found:
                     ours = self._child_is_alive(project_id)
-                    port = found[project_id]
+                    server = found[project_id]
                     self._remember(project, ServerStatus(
-                        "running", _url(port), port, ours
+                        "running", _url(server.port), server.port, ours,
+                        _wrong_engine_detail(_engine_of(project), server, ours),
                     ))
                 elif project_id in self._opening:
                     self._remember(project, ServerStatus("starting"))
@@ -374,6 +420,18 @@ class Supervisor:
                     if previous is None or previous.state != "failed":
                         self._remember(project, ServerStatus("stopped"))
         return True
+
+    def _stop_switched(self, projects: List[object]) -> None:
+        """Stop servers of ours that run the engine a project no longer uses."""
+        stopping = []
+        with self._lock:
+            for project in projects:
+                project_id = str(project.id)
+                owned = self._owned.get(project_id)
+                if owned is not None and owned.engine != _engine_of(project):
+                    stopping.append(self._owned.pop(project_id).process)
+                    self._remember(project, ServerStatus("stopped"))
+        stop_groups(stopping)
 
     def run(self, stop: threading.Event, interval: float = 3.0) -> None:
         while not stop.is_set():
@@ -419,8 +477,9 @@ class Supervisor:
         _open_log(path, os.O_TRUNC).close()
         return path
 
-    @staticmethod
-    def _views_ready(root: Path) -> bool:
+    def _views_ready(self, root: Path, engine: str) -> bool:
+        if hub_engine.page_is_foreign(root, engine, self._shared):
+            return False  # another version drew them
         try:
             output = Config.load(root).get("render.output_dir", "vizzer/views")
         except Exception:
@@ -428,8 +487,9 @@ class Supervisor:
         return ((root / "vizzer" / "vizzer-graph.json").is_file()
                 and (root / str(output) / "constellation.html").is_file())
 
-    def _start_child(self, root: Path, port: int, log_path: Path) -> Tuple[Optional[subprocess.Popen], str]:
-        command = [sys.executable, "-u", str(root / "vizzer" / "engine"), "serve",
+    def _start_child(self, root: Path, port: int, log_path: Path,
+                     engine: Path) -> Tuple[Optional[subprocess.Popen], str]:
+        command = [sys.executable, "-u", str(engine), "serve",
                    "--root", str(root), "--port", str(port)]
         try:
             with _open_log(log_path) as log:
@@ -488,7 +548,15 @@ class Supervisor:
             self._finish(project, token,
                          ServerStatus("failed", detail="could not open log: {}".format(exc)))
             return
-        if not self._views_ready(root):
+        chosen = _engine_of(project)
+        try:
+            engine = (self._shared.path() if chosen == hub_engine.SHARED
+                      else hub_engine.own_engine(root))
+        except Exception as exc:  # no room for the snapshot, for example
+            self._finish(project, token, ServerStatus(
+                "failed", detail="could not prepare the shared Vizzer: {}".format(exc)))
+            return
+        if not self._views_ready(root, chosen):
             problem = self._refresher.run(root, join=True, timeout=self._start_timeout)
             if problem:
                 self._finish(project, token, ServerStatus("failed", detail=problem))
@@ -506,7 +574,7 @@ class Supervisor:
             with self._lock:
                 if not self._current(project_id, token):
                     return
-            child, problem = self._start_child(root, port, log_path)
+            child, problem = self._start_child(root, port, log_path, engine)
             if child is None:
                 self._finish(project, token, ServerStatus("failed", detail=problem))
                 return
@@ -518,7 +586,7 @@ class Supervisor:
                 with self._lock:
                     current = self._current(project_id, token)
                     if current and ready:
-                        self._owned[project_id] = _OwnedProcess(child)
+                        self._owned[project_id] = _OwnedProcess(child, chosen)
                         self._finish(project, token, ServerStatus("running", _url(port), port, True))
                         return
                 if not current:

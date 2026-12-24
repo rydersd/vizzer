@@ -1,7 +1,7 @@
 """The user's local registry of projects served by the Vizzer hub."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import os
@@ -24,6 +24,7 @@ class Project:
     name: str
     root: Path
     watch: bool = True
+    engine: str = "own"  # or "shared": the hub's Vizzer
 
 
 def registry_path() -> Path:
@@ -52,12 +53,13 @@ def _read_projects(path: Path) -> list[Project]:
             name = entry["name"]
             root = entry["root"]
             watch = entry.get("watch", True)
+            engine = entry.get("engine", "own")
             if (not isinstance(project_id, str) or not project_id
                     or not isinstance(name, str) or not name
                     or not isinstance(root, str) or not root
-                    or not isinstance(watch, bool)):
+                    or not isinstance(watch, bool) or engine not in ("own", "shared")):
                 raise ValueError("invalid project entry")
-            projects.append(Project(project_id, name, Path(root), watch))
+            projects.append(Project(project_id, name, Path(root), watch, engine))
         return projects
     except (OSError, UnicodeError, ValueError, TypeError, KeyError) as exc:
         raise HubError(f"could not read hub registry: {exc}") from exc
@@ -73,7 +75,7 @@ def _write_projects(path: Path, projects: list[Project]) -> None:
         "schema": 1,
         "projects": [
             {"id": project.id, "name": project.name, "root": str(project.root),
-             "watch": project.watch}
+             "watch": project.watch, "engine": project.engine}
             for project in projects
         ],
     }
@@ -131,14 +133,14 @@ def add(folder, *, name=None, allow_worktree=False) -> Project:
         raise HubError(f"not a folder: {root}")
     if not (root / "vizzer" / "vizzer.toml").is_file():
         raise HubError(f"not a Vizzer project: {root} (missing vizzer/vizzer.toml)")
-    if not (root / "vizzer" / "engine").is_dir():
-        raise HubError(f"not a Vizzer project: {root} (missing vizzer/engine)")
     if not allow_worktree and _is_linked_worktree(root):
         raise HubError(f"refusing linked Git worktree: {root}; pass --worktree")
     project_name = name.strip() if isinstance(name, str) and name.strip() else _configured_name(root)
     if not project_name:
         raise HubError("project name cannot be empty")
-    project = Project(_project_id(root), project_name, root)
+    # Without a copy of its own a project runs the hub's Vizzer.
+    engine = "own" if (root / "vizzer" / "engine").is_dir() else "shared"
+    project = Project(_project_id(root), project_name, root, engine=engine)
 
     def mutate(projects):
         if any(existing.root == root for existing in projects):
@@ -173,7 +175,41 @@ def set_watch(name_or_id, on: bool) -> Project:
 
     def mutate(projects):
         project = _find(projects, name_or_id)
-        updated = Project(project.id, project.name, project.root, on)
+        updated = replace(project, watch=on)
+        projects[projects.index(project)] = updated
+        return updated, updated != project
+
+    return _update(mutate)
+
+
+def set_engine(name_or_id, engine: str, *, drop_local_changes: bool = False) -> Project:
+    """Choose which Vizzer the hub runs for a project. Changes no project file."""
+    from .hub_engine import losses
+
+    if engine not in ("own", "shared"):
+        raise HubError("engine must be own or shared")
+    checked = _find(load(), name_or_id)
+    root = checked.root
+    copy = root / "vizzer" / "engine"
+    if engine == "own" and not copy.is_dir():
+        raise HubError(f"{root} has no Vizzer copy of its own")
+    if engine == "shared" and copy.is_dir() and not drop_local_changes:
+        if not (copy / "vizzer").is_dir():
+            raise HubError(f"{root} runs Vizzer from its own source")
+        lost = losses(root)
+        if lost.only_here or lost.edited:
+            lines = ["switching would lose what only this project's copy has:"]
+            lines += [f"  not in the shared Vizzer: {name}" for name in lost.only_here]
+            lines += [f"  {'edited here' if lost.history_known else 'differs, maybe edited here'}: {name}"
+                      for name in lost.edited]
+            lines.append("nothing changed; pass --drop-local-changes to switch anyway")
+            raise HubError("\n".join(lines))
+
+    def mutate(projects):
+        project = _find(projects, checked.id)
+        if project.root != root:
+            raise HubError(f"{name_or_id} changed meanwhile; try again")
+        updated = replace(project, engine=engine)
         projects[projects.index(project)] = updated
         return updated, updated != project
 

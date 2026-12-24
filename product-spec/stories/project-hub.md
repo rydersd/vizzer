@@ -85,7 +85,8 @@ This Story therefore covers the hub. Sharing one engine is a proposed later Stor
 
 ## Proposed later Stories
 
-1. **Projects share one engine.** The hub runs its own engine for a project whose
+1. **Projects share one engine.** Approved by Ryder on 2026-12-23; see
+   [shared-engine](shared-engine.md). The hub runs its own engine for a project whose
    copy has nothing Vizzer lacks, starting with EQ_AI_Experience. The project keeps
    its settings and data. This amends the current rule that Vizzer installs a copy
    into each project, so it needs Ryder's approval.

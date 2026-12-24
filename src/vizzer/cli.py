@@ -117,6 +117,9 @@ def _serve_version_error(root: Path) -> str | None:
         )
     if not (root / "vizzer/engine/vizzer").is_dir():
         return None
+    from .hub_engine import chosen_for
+    if chosen_for(root):
+        return None  # the owner chose the shared Vizzer over the project's copy
     try:
         on_disk = render_id(root)
     except RenderIdError as exc:
@@ -2961,7 +2964,12 @@ def _hub(args: argparse.Namespace) -> int:
             print(hub_registry.remove(args.name).name)
         elif args.hub_action == "list":
             for project in hub_registry.load():
-                print(f"{project.name}\t{project.root}\t{'on' if project.watch else 'off'}")
+                print(f"{project.name}\t{project.root}\t{'on' if project.watch else 'off'}"
+                      f"\t{project.engine}")
+        elif args.hub_action == "engine":
+            project = hub_registry.set_engine(
+                args.name, args.engine, drop_local_changes=args.drop_local_changes)
+            print("{}: {} Vizzer".format(project.name, project.engine))
         elif args.hub_action == "watch":
             print(hub_registry.set_watch(args.name, args.state == "on").name)
         else:
@@ -2993,6 +3001,12 @@ def _parser() -> argparse.ArgumentParser:
     hub_watch.add_argument("name")
     hub_watch.add_argument("state", choices=("on", "off"))
     hub_watch.set_defaults(handler=_hub)
+    hub_engine = hub_commands.add_parser(
+        "engine", help="run a project with the hub's Vizzer, or with its own copy")
+    hub_engine.add_argument("name")
+    hub_engine.add_argument("engine", choices=("own", "shared"))
+    hub_engine.add_argument("--drop-local-changes", action="store_true")
+    hub_engine.set_defaults(handler=_hub)
     hub_serve = hub_commands.add_parser("serve")
     hub_serve.add_argument("--port", type=int, default=8470)
     hub_serve.add_argument("--open", dest="open_browser", action="store_true")
