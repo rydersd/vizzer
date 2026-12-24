@@ -53,6 +53,8 @@ export interface ReviewContext {
 }
 
 export interface ReviewDraft {
+  /** The plan and agent run the outcomes were chosen against. */
+  basis: string;
   outcomes: Record<string, string>;
   note: string;
 }
@@ -96,10 +98,25 @@ export function subscribeReviewStore(listener: Listener) {
   return () => listeners.delete(listener);
 }
 
-export function updateReviewDraft(key: string, change: Partial<ReviewDraft>) {
-  const prior = state.drafts.get(key) || { outcomes: {}, note: "" };
+/**
+ * The draft for a row as it is now. Outcomes chosen against another plan or
+ * agent run are withdrawn, because they would approve something not looked at;
+ * the owner's words stay.
+ */
+export function reviewDraft(plan: ReviewPlan, row: ReviewRow): { draft: ReviewDraft; withdrawn: boolean } {
+  const basis = `${plan.fingerprint}/${row.latest.agent?.eventId || ""}`;
+  const saved = state.drafts.get(reviewKey(plan.id, row.id));
+  if (!saved) return { draft: { basis, outcomes: {}, note: "" }, withdrawn: false };
+  if (saved.basis === basis) return { draft: saved, withdrawn: false };
+  return {
+    draft: { basis, outcomes: {}, note: saved.note },
+    withdrawn: Object.values(saved.outcomes).some(Boolean),
+  };
+}
+
+export function saveReviewDraft(key: string, draft: ReviewDraft) {
   const drafts = new Map(state.drafts);
-  drafts.set(key, { ...prior, ...change });
+  drafts.set(key, draft);
   publish({ ...state, drafts });
 }
 
@@ -154,21 +171,28 @@ export function errorMessage(error: unknown) {
 
 declare const RENDER_ID: string;
 
+let latestLoad = 0;
+
 export async function loadReviewContext() {
+  // A slow reply must not replace a newer one: its token may be out of date.
+  const load = ++latestLoad;
+  const publishLatest = (change: Pick<ReviewState, "context" | "error">) => {
+    if (load === latestLoad) publish({ ...state, ...change });
+  };
   try {
     const response = await fetch("/api/reviews", { cache: "no-store" });
     const body = await response.json() as ReviewContext & { error?: string };
     if (response.status === 404) {
-      publish({ ...state, context: null, error: "Reviews are disabled for this project." });
+      publishLatest({ context: null, error: "Reviews are disabled for this project." });
     } else if (!response.ok) {
       throw new Error(body.error || "reviews unavailable");
     } else if (body.renderId !== RENDER_ID) {
       throw new Error(`Vizzer server is out of date (${body.renderId || "unknown"} vs ${RENDER_ID}). Restart vizzer serve.`);
     } else {
-      publish({ ...state, context: body, error: "" });
+      publishLatest({ context: body, error: "" });
     }
   } catch (error) {
-    publish({ ...state, context: null, error: errorMessage(error) });
+    publishLatest({ context: null, error: errorMessage(error) });
   }
 }
 

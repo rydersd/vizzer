@@ -9,15 +9,16 @@ import {
   errorMessage,
   finishReviewSend,
   loadReviewContext,
+  reviewDraft,
   reviewKey,
   reviewState,
   reviewVerdict,
+  saveReviewDraft,
   saveReviewReceipt,
   setReviewLaunch,
   setReviewReceipt,
   startReviewSend,
   subscribeReviewStore,
-  updateReviewDraft,
 } from "./review-store";
 
 function reviewStatus(event: ReviewEvent | undefined) {
@@ -87,8 +88,10 @@ function ReviewLaunch({ context, plan, row, stepId }: {
 function ReviewOwnerForm({ context, plan, row }: { context: ReviewContext; plan: ReviewPlan; row: ReviewRow }) {
   const state = useSyncExternalStore(subscribeReviewStore, reviewState, reviewState);
   const key = reviewKey(plan.id, row.id);
-  const draft = state.drafts.get(key) || { outcomes: {}, note: "" };
-  const receipt = state.sending.has(key) ? "Recording…" : state.receipts.get(key) || "";
+  const { draft, withdrawn } = reviewDraft(plan, row);
+  let receipt = state.receipts.get(key) || "";
+  if (withdrawn) receipt = "The plan or the agent run changed. Check the steps and choose the outcomes again.";
+  if (state.sending.has(key)) receipt = "Recording…";
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const outcomes = row.steps.map((step) => draft.outcomes[step.id] || "");
@@ -130,11 +133,11 @@ function ReviewOwnerForm({ context, plan, row }: { context: ReviewContext; plan:
     <p>Repeat the authored steps. This records a separate owner event; it does not edit or replace the agent run.</p>
     <div className="reviewsteps">{row.steps.map((step, index) => <label className="reviewstep" key={step.id}><span><b>{index + 1}. {step.instruction}</b>
       <small>Expected · {step.expected}</small></span><select data-review-step={step.id} aria-label={`Outcome for step ${index + 1}`}
-      value={draft.outcomes[step.id] || ""} onChange={(event) => updateReviewDraft(key, {
-        outcomes: { ...draft.outcomes, [step.id]: event.currentTarget.value },
+      value={draft.outcomes[step.id] || ""} onChange={(event) => saveReviewDraft(key, {
+        ...draft, outcomes: { ...draft.outcomes, [step.id]: event.currentTarget.value },
       })}><option value="">Choose outcome</option>{["pass", "fail", "blocked", "skipped"].map((value) => <option value={value} key={value}>{value}</option>)}</select></label>)}</div>
     <label className="reviewnotefield"><span>Review note (optional)</span><textarea maxLength={2000} rows={2}
-      placeholder="What differed, failed, or convinced you?" value={draft.note} onChange={(event) => updateReviewDraft(key, { note: event.currentTarget.value })} /></label>
+      placeholder="What differed, failed, or convinced you?" value={draft.note} onChange={(event) => saveReviewDraft(key, { ...draft, note: event.currentTarget.value })} /></label>
     <div className="reviewactions"><button type="submit" disabled={state.sending.has(key)}>Record owner validation</button><output aria-live="polite"
       className={receipt.startsWith("Recorded as revision") ? "saved" : undefined}>{receipt}</output></div>
   </form>;
