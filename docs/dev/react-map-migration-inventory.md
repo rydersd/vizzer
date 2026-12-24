@@ -235,6 +235,7 @@ Not named by a Story:
 | List markup, location and foundation marks in `test_illtool_improvements.py`, `test_constellation_appearance.py` | `the_list_looks_the_same_after_every_step`, "a story row opens its story and outside selection marks its rail location" |
 | `test_a_result_updates_the_bar_without_rebuilding_it` (removed) | "a result updates the plan bar without moving the writer" |
 | Counts, filter, search and lens markup in `test_render_constellation.py` | `counts_states_and_releases_follow_every_click`, `holding_a_state_or_release_shows_only_that_one`, `search_counts_clears_and_says_when_nothing_is_left` |
+| Story rows and the size chip in `test_generic_story_navigation_regressions.py`, `test_constellation_focus_spread.py` | "a story row opens its story and outside selection marks its rail location", `counts_states_and_releases_follow_every_click` |
 | Background picker in `test_constellation_background.py` | `the_background_panel_takes_an_image_and_gives_it_back`, `a_slider_is_saved_once_when_it_is_let_go` |
 | Runner markup in `test_runner_status.py` | `runners_say_how_they_are_and_open_a_card` |
 | History markup in `test_session_history.py` | `trails_are_chosen_and_their_records_read` |
