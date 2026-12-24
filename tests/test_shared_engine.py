@@ -5,6 +5,7 @@ These start the real engine, so the version check that guards answers is exercis
 import hashlib
 import http.client
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -171,6 +172,22 @@ def test_only_one_hub_runs_and_a_changed_snapshot_is_replaced(shared):
     again = hub_engine.SharedEngine().path()
     assert again == engine and not (again / "json.py").exists()
     assert "vizzer.cli" in (again / "__main__.py").read_text()
+
+    # Old snapshots are emptied, except one that a server still runs from.
+    home = hub_engine.snapshots()
+    old = [home / (digit * 16) for digit in "abcde"]
+    for age, path in enumerate(old):
+        (path / "vizzer/engine").mkdir(parents=True)
+        os.utime(path, (1000 - age, 1000 - age))
+    (old[4] / "vizzer/engine/__main__.py").write_text("import time; time.sleep(60)\n")
+    server = subprocess.Popen([sys.executable, str(old[4] / "vizzer/engine"), "serve"])
+    try:
+        hub_engine.SharedEngine().path()
+        assert [(p / "vizzer").is_dir() for p in old] == [True, True, False, False, True]
+        assert old[2].is_dir(), "its name still marks the pages it drew"
+    finally:
+        server.kill()
+        server.wait()
 
     with hub_engine.only_hub() as first:
         assert first

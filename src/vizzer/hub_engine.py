@@ -156,11 +156,25 @@ class SharedEngine:
 
     @staticmethod
     def _prune(home: Path, current: Path) -> None:
+        """Empty old snapshots that nothing runs.
+
+        The empty folder stays: its name still tells that a page drawn by that
+        snapshot came from the hub.
+        """
         others = [path for path in home.iterdir()
-                  if path != current and re.fullmatch(r"[0-9a-f]{16}", path.name)]
+                  if path != current and re.fullmatch(r"[0-9a-f]{16}", path.name)
+                  and (path / "vizzer").is_dir()]
         others.sort(key=lambda path: path.stat().st_mtime, reverse=True)
+        if len(others) < _KEEP:
+            return
+        try:
+            running = subprocess.run(["ps", "-axo", "command="], capture_output=True, text=True,
+                                     errors="replace", timeout=10, check=True).stdout
+        except (OSError, subprocess.SubprocessError):
+            return  # cannot tell what is in use, so remove nothing
         for path in others[_KEEP - 1:]:
-            shutil.rmtree(path, ignore_errors=True)
+            if f"/{path.name}/vizzer/engine" not in running:
+                shutil.rmtree(path / "vizzer", ignore_errors=True)
 
     def for_root(self, projects: Callable[[], Iterable]) -> Callable[[Path], Path]:
         """Look up a folder's engine each time, so a switch needs no restart."""
