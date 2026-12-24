@@ -18,7 +18,7 @@ WOFF2 = b'wOF2' + b'\0' * 60
 
 def private_theme(name='studio', css=None, label='Studio'):
     folder = Path(os.environ['VIZZER_HOME']) / 'themes' / name
-    folder.mkdir(parents=True)
+    folder.mkdir(parents=True, exist_ok=True)
     (folder / 'theme.css').write_text(
         css or ':root[data-theme="studio"]{--bg:#123456;font-family:"Secret Sans"}')
     (folder / 'theme.json').write_text(json.dumps({'label': label}))
@@ -136,6 +136,51 @@ def test_font_install_reads_css_or_file_names_and_refuses_unsafe_input(tmp_path,
     private_theme('blank', label='')
     themes, warnings = installed_themes()
     assert themes == [] and len(warnings) == 2
+
+
+def test_theme_families_and_light_and_dark_versions(tmp_path):
+    from vizzer.local_themes import _script, signature, used_fonts
+    warm = private_theme('paper/warm', ':root[data-theme="paper-warm"]{--rule:1px}', 'Paper Warm')
+    private_theme('paper', ':root[data-theme="paper"]{--bg:#eeeeee}', 'Paper')
+    private_theme('studio')
+    before = signature()
+    (warm / 'light.css').write_text(':root[data-theme="paper-warm"]{--bg:#ffffff}')
+    themes, warnings = installed_themes()
+    assert [theme['id'] for theme in themes] == ['paper', 'studio']
+    assert warnings == ['theme paper-warm skipped: light.css and dark.css must come as a pair']
+    (warm / 'dark.css').write_text(
+        ':root[data-theme="paper-warm"]{--bg:#000000;font-family:"Secret Sans"}')
+    assert signature() != before  # the hub notices a change inside a family
+    install_fonts(font_folder(tmp_path / 'fonts'))
+    themes, warnings = installed_themes()
+    assert warnings == []
+    assert [(theme['id'], theme['group'], sorted(theme['schemes'])) for theme in themes] == [
+        ('paper', 'Paper', []), ('paper-warm', 'Paper', ['dark', 'light']), ('studio', '', [])]
+    assert 'Secret Sans' in used_fonts(themes)  # named only by the dark version
+
+    preferences = (SOURCES / 'preferences.js').read_text().split('// ---- title-bar', 1)[0]
+    program = '''
+const node=tag=>({tag,children:[],dataset:{},append(...c){this.children.push(...c);},addEventListener(_,run){this.change=run;}});
+const head=node('head'),byId={themechoice:node('select'),schemechoice:node('select')},store={'vizzer:color-mode':'paper-warm'};
+const attrs={};globalThis.window=globalThis;let recoloured=0;const recolor=()=>{recoloured++;};
+globalThis.document={head,createElement:node,getElementById:id=>byId[id],
+  querySelectorAll:()=>head.children.filter(s=>s.dataset.vizzerScheme),
+  documentElement:{setAttribute(k,v){attrs[k]=v},removeAttribute(k){delete attrs[k]}}};
+Object.defineProperty(globalThis,'localStorage',{value:{getItem:k=>store[k],setItem(k,v){store[k]=v}}});
+''' + _script(themes, {}).decode() + preferences + '''
+const media=()=>document.querySelectorAll().map(s=>s.dataset.vizzerScheme+' '+s.media);
+const out={menu:byId.themechoice.children.map(c=>c.tag==='optgroup'?[c.label,...c.children.map(o=>o.value)]:c.value),
+  hidden:byId.schemechoice.hidden,auto:media()};
+byId.schemechoice.value='dark';const seen=recoloured;byId.schemechoice.change();
+out.dark=media();out.saved=store['vizzer:theme-scheme'];out.recoloured=recoloured>seen;
+byId.themechoice.value='paper';byId.themechoice.change();out.single=byId.schemechoice.hidden;
+console.log(JSON.stringify(out));'''
+    done = subprocess.run([shutil.which('node'), '-e', program], capture_output=True, text=True, timeout=10)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == {
+        'menu': [['Paper', 'paper', 'paper-warm'], 'studio'], 'hidden': False,
+        'auto': ['light (prefers-color-scheme:light)', 'dark (prefers-color-scheme:dark)'],
+        'dark': ['light not all', 'dark all'], 'saved': 'dark', 'recoloured': True, 'single': True}
 
 
 def test_theme_menu_offers_private_themes_and_survives_their_absence():

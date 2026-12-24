@@ -65,6 +65,44 @@ function bindStorySidebar(container){
   });
 }
 const dossier = document.getElementById('dossier'), dbody = document.getElementById('dbody'), dossierFooter = document.getElementById('dossierfooter'), dossierIdentity = document.getElementById('dossieridentity'), dossierResize = document.getElementById('dossierresize');
+// ---- the header folds to a strip as the panel scrolls ----
+// The panel keeps a gap as tall as the header, and the header slides up over it, so
+// nothing below is laid out again and the text never jumps.
+const dossierHead=document.getElementById('dossierhead'),dossierSliver=document.getElementById('dossiersliver');
+const DOSSIER_SLIVER=40;
+let dossierHeadHeight=0,dossierCloseLift=0;
+function foldDossierHead(){
+  const travel=Math.max(0,dossierHeadHeight-DOSSIER_SLIVER),shift=Math.max(0,Math.min(travel,dbody.scrollTop));
+  // The title gives way to its one-line copy over the last stretch.
+  const fold=travel?Math.max(0,1-(travel-shift)/Math.min(48,travel)):0;
+  dossierHead.style.setProperty('--head-shift',`${shift}px`);
+  dossierHead.style.setProperty('--head-fold',fold.toFixed(3));
+  dossierHead.style.setProperty('--close-lift',`${dossierCloseLift*fold}px`);
+  dossierHead.classList.toggle('folded',fold===1);
+}
+function measureDossierHead(){
+  const height=dossierHead.offsetHeight;if(!height)return;
+  const close=document.getElementById('close');
+  dossierHeadHeight=dossierHead.clientHeight; // the theme's bottom rule stays below the strip
+  dossierCloseLift=(DOSSIER_SLIVER-close.offsetHeight)/2-close.offsetTop;
+  dossierSliver.style.paddingLeft=`${dossierIdentity.offsetLeft}px`;
+  dbody.style.setProperty('--head-full',`${height}px`);
+  foldDossierHead();
+}
+function fillDossierSliver(){
+  const title=dossierIdentity.querySelector('h2')?.textContent||'',state=questionNavigatorState();
+  // Hidden from assistive tech and the tab order: the header above has both.
+  dossierSliver.innerHTML=`<b title="${esc(title)}">${esc(title)}</b>`+(state?`<span><button type="button" tabindex="-1" data-sliver-step="-1" ${state.previous?'':'disabled'}>‹</button>${state.position+1} of ${state.total}<button type="button" tabindex="-1" data-sliver-step="1" ${state.next?'':'disabled'}>›</button></span>`:'');
+  dossierSliver.querySelectorAll('[data-sliver-step]').forEach(button=>
+    button.addEventListener('click',()=>navigateOwnerQuestion(+button.dataset.sliverStep)));
+}
+if(typeof ResizeObserver==='function'&&dossierHead&&dossierSliver){
+  dbody.addEventListener('scroll',foldDossierHead,{passive:true});
+  new ResizeObserver(measureDossierHead).observe(dossierHead,{box:'border-box'});
+  new MutationObserver(fillDossierSliver).observe(dossierIdentity,{childList:true,subtree:true,characterData:true});
+  // Tabbing back into the folded header brings it down again.
+  dossierIdentity.addEventListener('keyup',event=>{if(event.key==='Tab')dbody.scrollTop=0;});
+}
 const DOSSIER_MIN=320,DOSSIER_MAX=720,DOSSIER_CANVAS_MIN=260,DOSSIER_COMPACT=760;
 const dossierStorageKey=`vizzer:dossier-width:${document.title}`;
 let dossierWidth=0,preferredDossierWidth=0,dossierResizeState=null,dossierUserSized=false;

@@ -15,6 +15,7 @@ import tempfile
 from pathlib import Path
 
 LOCAL_DIR = "local"
+SCHEMES = ("light", "dark")
 MANIFEST = "files.json"  # what vizzer wrote there, so nothing else is ever removed
 MARKER = "# Written by vizzer: private themes and fonts, never committed.\n*\n"
 MAX_FONT_BYTES = 25 * 1024 * 1024
@@ -155,17 +156,36 @@ def installed_fonts() -> dict[str, list[dict]]:
     return found
 
 
+def _theme_folders(store: Path) -> list[tuple[str, Path, str]]:
+    """Each theme's name, folder and group. ``paper/warm`` is ``paper-warm`` in Paper."""
+    found = []
+    for folder in sorted(path for path in store.iterdir() if path.is_dir()):
+        members = sorted(path for path in folder.iterdir()
+                         if path.is_dir() and (path / "theme.css").is_file())
+        group = folder.name.replace("-", " ").title() if members else ""
+        if (folder / "theme.css").is_file() or not members:
+            found.append((folder.name, folder, group))
+        found += [(f"{folder.name}-{member.name}", member, group) for member in members]
+    return found
+
+
 def installed_themes() -> tuple[list[dict], list[str]]:
     """Return usable themes and a warning for each folder that is not one."""
     store, themes, warnings = home() / "themes", [], []
     if not store.is_dir():
         return themes, warnings
-    for folder in sorted(path for path in store.iterdir() if path.is_dir()):
+    for name, folder, group in _theme_folders(store):
         try:
-            if not _THEME_ID.fullmatch(folder.name) or folder.name in BUILT_IN:
+            if not _THEME_ID.fullmatch(name) or name in BUILT_IN:
                 raise LocalThemeError("the folder name is not a free theme name")
+            if any(name == theme["id"] for theme in themes):
+                raise LocalThemeError("another folder already gives this theme name")
             css = (folder / "theme.css").read_text(encoding="utf-8")
-            label = folder.name.replace("-", " ").title()
+            schemes = {scheme: (folder / f"{scheme}.css").read_text(encoding="utf-8")
+                       for scheme in SCHEMES if (folder / f"{scheme}.css").is_file()}
+            if len(schemes) == 1:
+                raise LocalThemeError("light.css and dark.css must come as a pair")
+            label = name.replace("-", " ").title()
             details = folder / "theme.json"
             if details.is_file():
                 value = json.loads(details.read_text(encoding="utf-8")).get("label", label)
@@ -173,15 +193,16 @@ def installed_themes() -> tuple[list[dict], list[str]]:
                     raise LocalThemeError("the label must be 1 to 40 characters")
                 label = value.strip()
         except (OSError, ValueError, AttributeError) as exc:
-            warnings.append(f"theme {folder.name} skipped: {exc}")
+            warnings.append(f"theme {name} skipped: {exc}")
             continue
-        themes.append({"id": folder.name, "label": label, "css": css})
+        themes.append({"id": name, "label": label, "group": group, "css": css,
+                       "schemes": schemes})
     return themes, warnings
 
 
 def used_fonts(themes: list[dict]) -> dict[str, list[dict]]:
     """The installed families that some theme names; no other font is handed out."""
-    styles = "\n".join(theme["css"] for theme in themes)
+    styles = "\n".join(css for theme in themes for css in (theme["css"], *theme["schemes"].values()))
     return {family: faces for family, faces in installed_fonts().items()
             if re.search(rf"['\"]{re.escape(family)}['\"]", styles)}
 
@@ -193,13 +214,20 @@ def _script(themes: list[dict], fonts: dict[str, list[dict]]) -> bytes:
         f'src:url("{LOCAL_DIR}/fonts/{family}/{face["file"]}") format("woff2")}}'
         for family, faces in fonts.items() for face in faces]
     css = "\n".join(rules + [theme["css"] for theme in themes])
-    menu = [{"id": theme["id"], "label": theme["label"]} for theme in themes]
-    # Added as an inline sheet, not a link, so the palette is there before the
-    # map first reads its colours.
+    menu = [{"id": theme["id"], "label": theme["label"],
+             **({"group": theme["group"]} if theme["group"] else {}),
+             **({"schemes": True} if theme["schemes"] else {})} for theme in themes]
+    sheets = [["", css]] + [
+        [scheme, "\n".join(theme["schemes"][scheme] for theme in themes if theme["schemes"])]
+        for scheme in SCHEMES if any(theme["schemes"] for theme in themes)]
+    # Added as inline sheets, not links, so the palette is there before the map
+    # first reads its colours. Light and dark follow the computer until the page
+    # sets another media rule on them.
     return (f"window.VIZZER_LOCAL_THEMES={json.dumps(menu)};\n"
-            "{const sheet=document.createElement('style');"
+            f"for(const [scheme,css] of {json.dumps(sheets)}){{const sheet=document.createElement('style');"
             "sheet.nonce=document.currentScript?.nonce||'';"  # for pages with a strict CSP
-            f"sheet.textContent={json.dumps(css)};document.head.append(sheet);}}\n").encode()
+            "if(scheme){sheet.dataset.vizzerScheme=scheme;sheet.media=`(prefers-color-scheme:${scheme})`;}"
+            "sheet.textContent=css;document.head.append(sheet);}\n").encode()
 
 
 def _digest(content: bytes) -> str:
@@ -233,7 +261,7 @@ def signature() -> tuple:
     """Changes whenever a private theme or font does."""
     found = []
     for folder in (home() / "themes", home() / "fonts"):
-        for path in sorted(folder.glob("*/*")):
+        for path in sorted([*folder.glob("*/*"), *folder.glob("*/*/*")]):
             try:
                 facts = path.stat()
             except OSError:

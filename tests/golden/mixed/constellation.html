@@ -466,8 +466,19 @@ html.dossier-open #workqueue{right:var(--dossier-width);border-radius:8px 0 0 8p
 #dossierresize::after{content:'';position:absolute;left:2px;top:50%;width:3px;height:44px;border-radius:2px;background:var(--line);transform:translateY(-50%)}
 #dossierresize:hover::after,#dossierresize:focus-visible::after,#dossierresize.dragging::after{background:var(--accent)}
 #dossierresize:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-#dossierhead{position:relative;z-index:3;flex:none;min-width:0;padding:16px 42px 11px 16px;border-bottom:1px solid var(--line);background:var(--panel);box-shadow:0 8px 18px color-mix(in srgb,var(--bg) 30%,transparent)}
-#dossieridentity{min-width:0}
+/* The header floats over the panel and rides up with it until only a strip is left. */
+#dossierhead{position:absolute;top:0;left:0;right:0;box-sizing:border-box;transform:translateY(calc(-1*var(--head-shift,0px)));z-index:3;min-width:0;padding:16px 42px 11px 16px;border-bottom:1px solid var(--line);background:var(--panel);box-shadow:0 8px 18px color-mix(in srgb,var(--bg) 30%,transparent)}
+/* One title is gone before the other appears, so they never overlap. */
+#dossieridentity{min-width:0;opacity:calc(1 - 2*var(--head-fold,0))}
+#dossierhead::after{opacity:calc(1 - 2*var(--head-fold,0))}
+#dossierhead #close{translate:0 calc(var(--head-shift,0px) + var(--close-lift,0px))}
+#dossiersliver{position:absolute;left:0;right:0;bottom:0;height:40px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 46px 0 16px;color:inherit;opacity:calc(2*var(--head-fold,0) - 1);pointer-events:none}
+#dossierhead.folded #dossiersliver{pointer-events:auto}
+#dossiersliver b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:700;line-height:1.3}
+#dossiersliver span{flex:none;display:flex;align-items:center;gap:2px;font-size:11px;white-space:nowrap}
+#dossiersliver button{min-width:26px;height:26px;padding:0;border:0;background:transparent;color:inherit;font:600 16px/1 system-ui,sans-serif;cursor:pointer}
+#dossiersliver button[disabled]{opacity:.4;cursor:default}
+#dbody::before{content:"";display:block;height:var(--head-full,0px)}
 .questionnav{display:grid;grid-template-columns:1fr auto 1fr;margin:0 0 10px;border:1px solid var(--line);border-radius:7px;overflow:hidden;font:600 11px/1.2 ui-monospace,"SF Mono",Menlo,monospace}
 .questionnav button{min-height:28px;border:0;border-radius:0;background:transparent;color:var(--ink);padding:6px 10px;cursor:pointer;font:inherit}
 .questionnav button:hover:not([disabled]){background:color-mix(in srgb,var(--accent) 14%,var(--panel))}
@@ -479,7 +490,7 @@ html.dossier-open #workqueue{right:var(--dossier-width);border-radius:8px 0 0 8p
 .dossiersummary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin-top:7px;color:var(--mut);font-size:11px;line-height:1.35}
 .dossierkeyboard{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;color:var(--mut);font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;line-height:1.25}
 .dossierkeyboard span{white-space:nowrap}.dossierkeyboard kbd{display:inline-grid;place-items:center;min-width:17px;height:17px;margin-right:2px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink);font:inherit}
-#dbody{min-width:0;min-height:0;flex:1;overflow-x:hidden;overflow-y:auto;overflow-anchor:none;padding:12px 16px 16px;scrollbar-gutter:stable;font-size:var(--sidebar-type-size)}
+#dbody{min-width:0;min-height:0;flex:1;overflow-x:hidden;overflow-y:auto;overflow-anchor:none;scroll-padding-top:48px;padding:12px 16px 16px;scrollbar-gutter:stable;font-size:var(--sidebar-type-size)}
 #dossierfooter{flex:none;min-width:0}
 #dossier h2,#dossier h3,#dossier h4,#dossier p,#dossier b,#dossier small,#dossier code{overflow-wrap:anywhere}
 #dossier #dbody :where(p,li,dd,button:not(.chip):not(.pill),label,textarea,select){font-size:inherit}.chip,.pill,#top button:not([data-sidebar-size]){font-size:11px}
@@ -500,8 +511,9 @@ html.dossier-open #workqueue{right:var(--dossier-width);border-radius:8px 0 0 8p
 /* Keep segmented controls intact when the self-hosted app runs in a narrow panel. */
 #chips>*{flex-shrink:0}
 
-#themechoice{box-sizing:border-box;height:var(--toolbar-control-height);background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--ink);font:11px/1.2 var(--font-mono);padding:0 8px;cursor:pointer}
-#themechoice option{background:var(--panel);color:var(--ink)}
+#themepick{display:flex;gap:6px}
+#themechoice,#schemechoice{box-sizing:border-box;height:var(--toolbar-control-height);background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--ink);font:11px/1.2 var(--font-mono);padding:0 8px;cursor:pointer}
+#themechoice :is(option,optgroup),#schemechoice option{background:var(--panel);color:var(--ink)}
 /* Slate: yellow is the accent (owner 2026-12-21), a rule under the header and an edge on section heads, never a fill. */
 :root[data-theme="slate"] #top{box-shadow:inset 0 -3px 0 var(--accent)}
 :root[data-theme="slate"] #top :is(#title,#title b){color:var(--accent)}
@@ -511,7 +523,7 @@ html.dossier-open #workqueue{right:var(--dossier-width);border-radius:8px 0 0 8p
 :root[data-theme="slate"] .storycommentadd{background:var(--panel);color:var(--accent)}
 :where(button,a,input,select,summary):focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 input::placeholder{color:var(--mut);opacity:1}
-@media(max-width:760px){#top{grid-template-columns:minmax(0,1fr) repeat(2,max-content);grid-template-rows:32px 28px 28px auto;column-gap:6px}#title{grid-row:1;grid-column:1;letter-spacing:0}#viewmenu{grid-row:1;grid-column:2}#exportmenu{grid-row:1;grid-column:3}#sidebartype{grid-row:3;grid-column:1;justify-self:start}#themechoice{grid-row:3;grid-column:2 / -1;justify-self:end}#chips{grid-row:4;flex-wrap:nowrap;max-height:36px}#runners{grid-row:5;justify-self:start;justify-content:flex-start}}
+@media(max-width:760px){#top{grid-template-columns:minmax(0,1fr) repeat(2,max-content);grid-template-rows:32px 28px 28px auto;column-gap:6px}#title{grid-row:1;grid-column:1;letter-spacing:0}#viewmenu{grid-row:1;grid-column:2}#exportmenu{grid-row:1;grid-column:3}#sidebartype{grid-row:3;grid-column:1;justify-self:start}#themepick{grid-row:3;grid-column:2 / -1;justify-self:end}#chips{grid-row:4;flex-wrap:nowrap;max-height:36px}#runners{grid-row:5;justify-self:start;justify-content:flex-start}}
 /* Feedback counts on a capability in the rail (feedback-map-counts). */
 .railfeedback{display:block;margin-top:2px;font:11px/1.3 var(--font-mono);color:var(--mut)}
 
@@ -1118,6 +1130,7 @@ mark.storycommentmark{background:color-mix(in srgb,var(--accent) 35%,transparent
     <button type="button" data-sidebar-size="14" aria-label="14 pixel sidebar text">A</button>
     <button type="button" data-sidebar-size="16" aria-label="16 pixel sidebar text">A</button>
   </div>
+  <div id="themepick">
   <select id="themechoice" aria-label="Theme" title="Theme">
     <option value="system">System</option>
     <option value="light">Light</option>
@@ -1127,6 +1140,12 @@ mark.storycommentmark{background:color-mix(in srgb,var(--accent) 35%,transparent
     <option value="orange">Orange</option>
     <option value="slate">Slate</option>
   </select>
+  <select id="schemechoice" aria-label="Light or dark" title="Light or dark" hidden>
+    <option value="auto">Auto</option>
+    <option value="light">Light</option>
+    <option value="dark">Dark</option>
+  </select>
+  </div>
   <button id="background-open" type="button" aria-expanded="false" aria-controls="background-panel">Background</button>
   <button id="frictiontoggle" type="button" aria-pressed="false" hidden>Friction</button>
   <button id="restart-service" type="button" hidden>Restart Vizzer</button>
@@ -1196,7 +1215,7 @@ mark.storycommentmark{background:color-mix(in srgb,var(--accent) 35%,transparent
 <aside id="workqueue" aria-label="Active work queue" aria-live="polite"></aside>
 <div id="dossier" aria-hidden="true">
   <button id="dossierresize" type="button" role="separator" aria-orientation="vertical" aria-label="Resize Story drawer" aria-valuemin="320" aria-valuemax="720" aria-valuenow="360"></button>
-  <header id="dossierhead"><div id="dossieridentity"></div><p id="questionnavstatus" class="sr-only" role="status" aria-live="polite"></p><button id="close" aria-label="Close"><svg class="symbol" aria-hidden="true"><use href="#sym-xmark"/></svg></button></header>
+  <header id="dossierhead"><div id="dossieridentity"></div><p id="questionnavstatus" class="sr-only" role="status" aria-live="polite"></p><div id="dossiersliver" aria-hidden="true"></div><button id="close" aria-label="Close"><svg class="symbol" aria-hidden="true"><use href="#sym-xmark"/></svg></button></header>
   <div id="dbody"></div>
   <div id="dossierfooter"></div>
 </div>
@@ -1333,7 +1352,7 @@ globalThis.VizzerViewQuery=Object.freeze({
   global.collectOpenDependencyPeriphery=collectOpenDependencyPeriphery;
 })(globalThis);
 
-const DATA={"projectId":"project","projectIdConfigured":false,"storyAliases":{},"historicalQuestions":[],"warnings":[],"engineVersion":"0.8.40","renderId":"1101fa43367ab790","nodes":[{"id":"doc:docs/design/tokens","s":"tokens","t":"Design tokens","summary":"Color tokens.","st":"shipped","g":"shipped","c":"docs/design","e":"","r":"","role":"reference","tags":["reference"],"facets":{},"stage":"","group":"folder:docs/design","p":"docs/design/tokens.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/design/tokens","title":"Design tokens","summary":"Color tokens.","status":"shipped","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":["reference"],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/design/tokens.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/design/tokens.md","w":1.22,"ac":1,"am":1,"ts":1767323045,"q":"Design tokens doc:docs/design/tokens Color tokens. shipped reference reference folder:docs/design docs/design docs/design/tokens.md ","pg":{"events":[]}},{"id":"doc:docs/roadmap-notes","s":"roadmap-notes","t":"Roadmap notes","summary":"Where we're heading.","st":"unknown","g":"faint","c":"docs","e":"","r":"","role":"reference","tags":[],"facets":{},"stage":"","group":"folder:docs","p":"docs/roadmap-notes.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/roadmap-notes","title":"Roadmap notes","summary":"Where we're heading.","status":"unknown","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/roadmap-notes.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/roadmap-notes.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Roadmap notes doc:docs/roadmap-notes Where we're heading. unknown reference folder:docs docs docs/roadmap-notes.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/01-phase-1-extract-widget-core","s":"01-phase-1-extract-widget-core","t":"Phase 1: Extract widget core","summary":"","st":"shipped","g":"shipped","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"stage":"","group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/01-phase-1-extract-widget-core","title":"Phase 1: Extract widget core","summary":"","status":"shipped","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 1: Extract widget core phase:widget-refactor/01-phase-1-extract-widget-core shipped evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/02-phase-2-port-call-sites","s":"02-phase-2-port-call-sites","t":"Phase 2: Port call sites","summary":"","st":"building","g":"active","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"stage":"","group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/02-phase-2-port-call-sites","title":"Phase 2: Port call sites","summary":"","status":"building","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 2: Port call sites phase:widget-refactor/02-phase-2-port-call-sites building evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","s":"03-phase-3-delete-legacy-shims","t":"Phase 3: Delete legacy shims","summary":"","st":"backlog","g":"faint","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"stage":"","group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","title":"Phase 3: Delete legacy shims","summary":"","status":"backlog","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 3: Delete legacy shims phase:widget-refactor/03-phase-3-delete-legacy-shims backlog evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"story:canvas-core","s":"canvas-core","t":"Canvas core","summary":"Core canvas surface with pan and zoom.","st":"shipped","g":"shipped","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"stage":"","group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/canvas-core.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:canvas-core","title":"Canvas core","summary":"Core canvas surface with pan and zoom.","status":"shipped","sections":{},"core":{"role":"delivery","release":"R0","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/canvas-core.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/canvas-core.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Canvas core story:canvas-core Core canvas surface with pan and zoom. shipped R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/canvas-core.md ","pg":{"events":[]}},{"id":"story:snap-to-grid","s":"snap-to-grid","t":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","st":"building","g":"active","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"stage":"","group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/snap-to-grid.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:snap-to-grid","title":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","status":"building","sections":{},"core":{"role":"delivery","release":"R0","appetite":"medium","tags":[],"flags":["debt"],"facets":{}},"relationships":{"dependsOn":["story:canvas-core"],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/snap-to-grid.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/snap-to-grid.md","w":1.4,"ac":1,"am":0,"ts":1767323045,"q":"Snap to grid story:snap-to-grid Dragging an object snaps its edges to the configured grid. building R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/snap-to-grid.md ","pg":{"events":[]}},{"id":"todo:todo/01-set-up-ci","s":"01-set-up-ci","t":"Set up CI","summary":"","st":"shipped","g":"shipped","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"stage":"","group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/01-set-up-ci","title":"Set up CI","summary":"","status":"shipped","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Set up CI todo:todo/01-set-up-ci shipped delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}},{"id":"todo:todo/02-write-install-docs","s":"02-write-install-docs","t":"Write install docs","summary":"","st":"backlog","g":"faint","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"stage":"","group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/02-write-install-docs","title":"Write install docs","summary":"","status":"backlog","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Write install docs todo:todo/02-write-install-docs backlog delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}}],"orderedStageLayout":false,"stageOrder":[],"journeys":{"plans":[]},"projectDocuments":[],"tagColors":{},"feedback":{},"groups":[{"id":"capability:drawing","kind":"capability","title":"Drawing","parent":"","purpose":"# Capability: Drawing\n","p":"spec/drawing/drawing.md","h":"../../spec/drawing/drawing.md"},{"id":"epic:drawing/tools","kind":"epic","title":"Drawing tools","parent":"capability:drawing","purpose":"# Epic: Drawing tools\n","p":"spec/drawing/epics/tools/tools.md","h":"../../spec/drawing/epics/tools/tools.md"},{"id":"folder:docs","kind":"folder","title":"docs","parent":""},{"id":"folder:docs/design","kind":"folder","title":"docs/design","parent":""},{"id":"ledger:widget-refactor","kind":"ledger","title":"Widget Refactor","parent":""},{"id":"todo-file:TODO.md","kind":"folder","title":"TODO.md","parent":""}],"edges":[[5,6]],"relations":[],"work":[],"workLinks":[],"agentTrails":[],"testReviews":[],"questions":[],"unlistedQuestions":[],"questionAttention":null,"decisions":[],"planning":{"baseTargets":[],"effectiveTargets":[]},"workstreams":{},"caps":{"drawing":{"total":2,"shipped":1},"TODO.md":{"total":2,"shipped":1}},"areas":[],"sourceAreas":[],"now":1767323045,"velocity":{"windowDays":28,"rollingDays":7,"anchor":null,"updatedAt":null,"currentHost":null,"window":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"recent":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"wip":[],"days":[],"hosts":[],"mergeRef":null,"logPath":"vizzer/velocity-log.jsonl","warnings":[]}};
+const DATA={"projectId":"project","projectIdConfigured":false,"storyAliases":{},"historicalQuestions":[],"warnings":[],"engineVersion":"0.8.40","renderId":"80ddd645bba257f0","nodes":[{"id":"doc:docs/design/tokens","s":"tokens","t":"Design tokens","summary":"Color tokens.","st":"shipped","g":"shipped","c":"docs/design","e":"","r":"","role":"reference","tags":["reference"],"facets":{},"stage":"","group":"folder:docs/design","p":"docs/design/tokens.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/design/tokens","title":"Design tokens","summary":"Color tokens.","status":"shipped","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":["reference"],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/design/tokens.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/design/tokens.md","w":1.22,"ac":1,"am":1,"ts":1767323045,"q":"Design tokens doc:docs/design/tokens Color tokens. shipped reference reference folder:docs/design docs/design docs/design/tokens.md ","pg":{"events":[]}},{"id":"doc:docs/roadmap-notes","s":"roadmap-notes","t":"Roadmap notes","summary":"Where we're heading.","st":"unknown","g":"faint","c":"docs","e":"","r":"","role":"reference","tags":[],"facets":{},"stage":"","group":"folder:docs","p":"docs/roadmap-notes.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/roadmap-notes","title":"Roadmap notes","summary":"Where we're heading.","status":"unknown","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/roadmap-notes.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/roadmap-notes.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Roadmap notes doc:docs/roadmap-notes Where we're heading. unknown reference folder:docs docs docs/roadmap-notes.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/01-phase-1-extract-widget-core","s":"01-phase-1-extract-widget-core","t":"Phase 1: Extract widget core","summary":"","st":"shipped","g":"shipped","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"stage":"","group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/01-phase-1-extract-widget-core","title":"Phase 1: Extract widget core","summary":"","status":"shipped","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 1: Extract widget core phase:widget-refactor/01-phase-1-extract-widget-core shipped evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/02-phase-2-port-call-sites","s":"02-phase-2-port-call-sites","t":"Phase 2: Port call sites","summary":"","st":"building","g":"active","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"stage":"","group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/02-phase-2-port-call-sites","title":"Phase 2: Port call sites","summary":"","status":"building","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 2: Port call sites phase:widget-refactor/02-phase-2-port-call-sites building evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","s":"03-phase-3-delete-legacy-shims","t":"Phase 3: Delete legacy shims","summary":"","st":"backlog","g":"faint","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"stage":"","group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","title":"Phase 3: Delete legacy shims","summary":"","status":"backlog","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 3: Delete legacy shims phase:widget-refactor/03-phase-3-delete-legacy-shims backlog evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"story:canvas-core","s":"canvas-core","t":"Canvas core","summary":"Core canvas surface with pan and zoom.","st":"shipped","g":"shipped","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"stage":"","group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/canvas-core.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:canvas-core","title":"Canvas core","summary":"Core canvas surface with pan and zoom.","status":"shipped","sections":{},"core":{"role":"delivery","release":"R0","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/canvas-core.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/canvas-core.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Canvas core story:canvas-core Core canvas surface with pan and zoom. shipped R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/canvas-core.md ","pg":{"events":[]}},{"id":"story:snap-to-grid","s":"snap-to-grid","t":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","st":"building","g":"active","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"stage":"","group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/snap-to-grid.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:snap-to-grid","title":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","status":"building","sections":{},"core":{"role":"delivery","release":"R0","appetite":"medium","tags":[],"flags":["debt"],"facets":{}},"relationships":{"dependsOn":["story:canvas-core"],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/snap-to-grid.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/snap-to-grid.md","w":1.4,"ac":1,"am":0,"ts":1767323045,"q":"Snap to grid story:snap-to-grid Dragging an object snaps its edges to the configured grid. building R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/snap-to-grid.md ","pg":{"events":[]}},{"id":"todo:todo/01-set-up-ci","s":"01-set-up-ci","t":"Set up CI","summary":"","st":"shipped","g":"shipped","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"stage":"","group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/01-set-up-ci","title":"Set up CI","summary":"","status":"shipped","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Set up CI todo:todo/01-set-up-ci shipped delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}},{"id":"todo:todo/02-write-install-docs","s":"02-write-install-docs","t":"Write install docs","summary":"","st":"backlog","g":"faint","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"stage":"","group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/02-write-install-docs","title":"Write install docs","summary":"","status":"backlog","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Write install docs todo:todo/02-write-install-docs backlog delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}}],"orderedStageLayout":false,"stageOrder":[],"journeys":{"plans":[]},"projectDocuments":[],"tagColors":{},"feedback":{},"groups":[{"id":"capability:drawing","kind":"capability","title":"Drawing","parent":"","purpose":"# Capability: Drawing\n","p":"spec/drawing/drawing.md","h":"../../spec/drawing/drawing.md"},{"id":"epic:drawing/tools","kind":"epic","title":"Drawing tools","parent":"capability:drawing","purpose":"# Epic: Drawing tools\n","p":"spec/drawing/epics/tools/tools.md","h":"../../spec/drawing/epics/tools/tools.md"},{"id":"folder:docs","kind":"folder","title":"docs","parent":""},{"id":"folder:docs/design","kind":"folder","title":"docs/design","parent":""},{"id":"ledger:widget-refactor","kind":"ledger","title":"Widget Refactor","parent":""},{"id":"todo-file:TODO.md","kind":"folder","title":"TODO.md","parent":""}],"edges":[[5,6]],"relations":[],"work":[],"workLinks":[],"agentTrails":[],"testReviews":[],"questions":[],"unlistedQuestions":[],"questionAttention":null,"decisions":[],"planning":{"baseTargets":[],"effectiveTargets":[]},"workstreams":{},"caps":{"drawing":{"total":2,"shipped":1},"TODO.md":{"total":2,"shipped":1}},"areas":[],"sourceAreas":[],"now":1767323045,"velocity":{"windowDays":28,"rollingDays":7,"anchor":null,"updatedAt":null,"currentHost":null,"window":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"recent":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"wip":[],"days":[],"hosts":[],"mergeRef":null,"logPath":"vizzer/velocity-log.jsonl","warnings":[]}};
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon = (name,fill=false) => `<svg class="symbol${fill?' fill':''}" aria-hidden="true"><use href="#sym-${name}"/></svg>`;
 
@@ -2063,19 +2082,40 @@ const earlierCyberNames=['matrix','cyper'];
 const themeChoice=document.getElementById('themechoice');
 // Themes kept on this computer, never in the project. Absent on most machines.
 const localThemes=(globalThis.VIZZER_LOCAL_THEMES||[]);
+const themeGroups=new Map();
 for(const theme of localThemes){
   const option=document.createElement('option');option.value=theme.id;option.textContent=theme.label;
-  themeChoice?.append(option);
+  let menu=themeChoice;
+  if(theme.group){
+    menu=themeGroups.get(theme.group);
+    if(!menu){menu=document.createElement('optgroup');menu.label=theme.group;themeGroups.set(theme.group,menu);themeChoice?.append(menu);}
+  }
+  menu?.append(option);
 }
+// A private theme with both a light and a dark version follows the computer unless told.
+const schemeStorageKey='vizzer:theme-scheme',schemeChoice=document.getElementById('schemechoice');
+function applyThemeScheme(scheme,{persist=false}={}){
+  scheme=['light','dark'].includes(scheme)?scheme:'auto';
+  for(const sheet of document.querySelectorAll?.('style[data-vizzer-scheme]')||[]){
+    const own=sheet.dataset.vizzerScheme;
+    sheet.media=scheme==='auto'?`(prefers-color-scheme:${own})`:scheme===own?'all':'not all';
+  }
+  if(schemeChoice)schemeChoice.value=scheme;
+  if(persist){recolor();try{localStorage.setItem(schemeStorageKey,scheme);}catch(_){}}
+}
+schemeChoice?.addEventListener('change',()=>applyThemeScheme(schemeChoice.value,{persist:true}));
 function applyColorMode(mode,{persist=false}={}){
   if(earlierCyberNames.includes(mode))mode='cyber'; // Migrate existing saved preferences.
   mode=['light','dark','cyber','rez','orange','slate','system',...localThemes.map(theme=>theme.id)].includes(mode)?mode:'system';
   if(mode==='system')document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme',mode);
   if(themeChoice)themeChoice.value=mode;
+  if(schemeChoice)schemeChoice.hidden=!localThemes.find(theme=>theme.id===mode)?.schemes;
   recolor();
   if(persist){try{localStorage.setItem(themeStorageKey,mode);}catch(_){}}
 }
+let storedScheme='auto';try{storedScheme=localStorage.getItem(schemeStorageKey)||'auto';}catch(_){}
+applyThemeScheme(storedScheme);
 let storedColorMode='system';try{storedColorMode=localStorage.getItem(themeStorageKey)||'system';}catch(_){}
 applyColorMode(storedColorMode,{persist:earlierCyberNames.includes(storedColorMode)});
 themeChoice?.addEventListener('change',()=>applyColorMode(themeChoice.value,{persist:true}));
@@ -5292,6 +5332,44 @@ function bindStorySidebar(container){
   });
 }
 const dossier = document.getElementById('dossier'), dbody = document.getElementById('dbody'), dossierFooter = document.getElementById('dossierfooter'), dossierIdentity = document.getElementById('dossieridentity'), dossierResize = document.getElementById('dossierresize');
+// ---- the header folds to a strip as the panel scrolls ----
+// The panel keeps a gap as tall as the header, and the header slides up over it, so
+// nothing below is laid out again and the text never jumps.
+const dossierHead=document.getElementById('dossierhead'),dossierSliver=document.getElementById('dossiersliver');
+const DOSSIER_SLIVER=40;
+let dossierHeadHeight=0,dossierCloseLift=0;
+function foldDossierHead(){
+  const travel=Math.max(0,dossierHeadHeight-DOSSIER_SLIVER),shift=Math.max(0,Math.min(travel,dbody.scrollTop));
+  // The title gives way to its one-line copy over the last stretch.
+  const fold=travel?Math.max(0,1-(travel-shift)/Math.min(48,travel)):0;
+  dossierHead.style.setProperty('--head-shift',`${shift}px`);
+  dossierHead.style.setProperty('--head-fold',fold.toFixed(3));
+  dossierHead.style.setProperty('--close-lift',`${dossierCloseLift*fold}px`);
+  dossierHead.classList.toggle('folded',fold===1);
+}
+function measureDossierHead(){
+  const height=dossierHead.offsetHeight;if(!height)return;
+  const close=document.getElementById('close');
+  dossierHeadHeight=dossierHead.clientHeight; // the theme's bottom rule stays below the strip
+  dossierCloseLift=(DOSSIER_SLIVER-close.offsetHeight)/2-close.offsetTop;
+  dossierSliver.style.paddingLeft=`${dossierIdentity.offsetLeft}px`;
+  dbody.style.setProperty('--head-full',`${height}px`);
+  foldDossierHead();
+}
+function fillDossierSliver(){
+  const title=dossierIdentity.querySelector('h2')?.textContent||'',state=questionNavigatorState();
+  // Hidden from assistive tech and the tab order: the header above has both.
+  dossierSliver.innerHTML=`<b title="${esc(title)}">${esc(title)}</b>`+(state?`<span><button type="button" tabindex="-1" data-sliver-step="-1" ${state.previous?'':'disabled'}>‹</button>${state.position+1} of ${state.total}<button type="button" tabindex="-1" data-sliver-step="1" ${state.next?'':'disabled'}>›</button></span>`:'');
+  dossierSliver.querySelectorAll('[data-sliver-step]').forEach(button=>
+    button.addEventListener('click',()=>navigateOwnerQuestion(+button.dataset.sliverStep)));
+}
+if(typeof ResizeObserver==='function'&&dossierHead&&dossierSliver){
+  dbody.addEventListener('scroll',foldDossierHead,{passive:true});
+  new ResizeObserver(measureDossierHead).observe(dossierHead,{box:'border-box'});
+  new MutationObserver(fillDossierSliver).observe(dossierIdentity,{childList:true,subtree:true,characterData:true});
+  // Tabbing back into the folded header brings it down again.
+  dossierIdentity.addEventListener('keyup',event=>{if(event.key==='Tab')dbody.scrollTop=0;});
+}
 const DOSSIER_MIN=320,DOSSIER_MAX=720,DOSSIER_CANVAS_MIN=260,DOSSIER_COMPACT=760;
 const dossierStorageKey=`vizzer:dossier-width:${document.title}`;
 let dossierWidth=0,preferredDossierWidth=0,dossierResizeState=null,dossierUserSized=false;
@@ -7346,6 +7424,22 @@ function frame(now=performance.now()){
   stepClusterSpread();stepNodeFlight(now);
   project(); if(pointerActive&&!orbiting)updatePointerAt(pointerX,pointerY); draw(); requestAnimationFrame(frame); }
 // ---- input ----
+// Turn the map about the selected story, or about the map's own centre when nothing is
+// selected. The camera centre moves so the pivot keeps its exact place and depth on screen.
+let mapCentre=null,turnedCentre=null;
+function turnMap(yaw,pitch){
+  if(ct!==turnedCentre)mapCentre={...ct}; // someone else aimed the camera since the last turn
+  const pivot=sel>=0?spreadPos(DATA.nodes[sel]):ct===turnedCentre?mapCentre:null;
+  if(!pivot||nodeFlight){ry+=yaw;rx+=pitch;return;}
+  const nx=pivot.x-cc.x,ny=pivot.y-cc.y,nz=pivot.z-cc.z;
+  let cy=Math.cos(ry),sy=Math.sin(ry),cx=Math.cos(rx),sx=Math.sin(rx);
+  const x=nx*cy+nz*sy,flat=-nx*sy+nz*cy,y=ny*cx-flat*sx,depth=ny*sx+flat*cx;
+  ry+=yaw;rx+=pitch;
+  cy=Math.cos(ry);sy=Math.sin(ry);cx=Math.cos(rx);sx=Math.sin(rx);
+  const back=-y*sx+depth*cx;
+  cc={x:pivot.x-(x*cy-back*sy),y:pivot.y-(y*cx+depth*sx),z:pivot.z-(x*sy+back*cy)};
+  ct=turnedCentre={...cc};
+}
 let pointerDown=false, orbiting=false, downTarget=-1, lx=0, ly=0, downX=0, downY=0,
   pointerActive=false, pointerX=0, pointerY=0;
 const orbitThreshold=6;
@@ -7599,7 +7693,7 @@ cv.addEventListener('pointermove',e=>{
       orbiting=true;downTarget=-1;cv.classList.add('drag');clearPointerState();
       document.getElementById('tip').style.display='none';
     }
-    if(orbiting){ry+=(e.clientX-lx)*.005;rx+=(e.clientY-ly)*.005;vy=0;}
+    if(orbiting){turnMap((e.clientX-lx)*.005,(e.clientY-ly)*.005);vy=0;}
     lx=e.clientX;ly=e.clientY;
   }
   else {
@@ -7664,7 +7758,7 @@ cv.addEventListener('wheel',e=>{ e.preventDefault();
   } else if (e.metaKey){ // Command + two-finger scroll pans in screen space
     panX -= e.deltaX; panY -= e.deltaY;
   } else { // two-finger scroll orbits
-    ry += e.deltaX*.0035; rx += e.deltaY*.0035;
+    turnMap(e.deltaX*.0035,e.deltaY*.0035);
   }
   project();updatePointerAt(e.clientX,e.clientY);
 },{passive:false});
