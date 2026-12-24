@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from . import __version__, hub_facts, hub_registry
+from . import __version__, hub_facts, hub_registry, local_themes
 from .hub_page import _nonce, render_page
 
 
@@ -97,6 +97,7 @@ class Hub:
         self._known = {}
         self._files = {}  # (root, kind) -> (identity, value); large files are read once
         self._reading = set()  # ids whose facts are being read now
+        self._themes = (None, {})  # (signature, served name -> content)
 
     def _cached(self, key, identity, read):
         cached = self._files.get(key)
@@ -132,6 +133,18 @@ class Hub:
                 "hasGraph": identity is not None, "readable": figures is not None,
                 "lastRefreshed": _timestamp(graph_path) if identity else None,
                 "ledger": ledger, "route": route}
+
+    def scan_themes(self) -> None:
+        """Keep private themes and the fonts they name in memory, current with disk."""
+        try:
+            signature = local_themes.signature()
+            if signature != self._themes[0]:
+                self._themes = (signature, local_themes.served_files())
+        except (OSError, ValueError):
+            return  # the earlier themes stay; an edit in progress is read next time
+
+    def theme_file(self, name: str) -> bytes | None:
+        return self._themes[1].get(name)
 
     def scan_facts(self) -> None:
         """Refresh file-derived facts. HTTP rendering only uses this cache.
@@ -218,7 +231,9 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
     token = csrf_token or secrets.token_urlsafe(32)
     page = render_page(token).encode("utf-8")
     policy = ("default-src 'none'; base-uri 'none'; frame-ancestors 'none'; connect-src 'self'; "
-              "script-src 'nonce-" + _nonce(token) + "'; style-src 'nonce-" + _nonce(token) + "'")
+              "script-src 'nonce-" + _nonce(token) + "'; style-src 'nonce-" + _nonce(token) + "'; "
+              "font-src 'self'; img-src data:")  # private themes: own fonts, inline artwork
+    hub.scan_themes()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format, *args):
@@ -266,6 +281,18 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
                 self.send_header("Content-Length", str(len(page)))
                 self.end_headers()
                 self.wfile.write(page)
+            elif hub.theme_file(unquote(parsed.path[1:])) is not None:
+                # A lookup by exact name in memory; the address is never a file path.
+                body = hub.theme_file(unquote(parsed.path[1:]))
+                self.send_response(200)
+                self.send_header("Content-Type", "font/woff2" if parsed.path.endswith(".woff2")
+                                 else "text/javascript; charset=utf-8")
+                self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
             elif parsed.path == "/api/projects":
                 payload = hub.payload()
                 payload["csrfToken"] = token
@@ -339,7 +366,12 @@ def _serve_alone(port: int, open_browser: bool) -> int:
             made.scan_facts()
             stop.wait(3.0)
 
+    def themes() -> None:  # its own thread: a slow theme never delays the figures
+        while not stop.wait(3.0):
+            made.scan_themes()
+
     threads.append(threading.Thread(target=facts, daemon=True))
+    threads.append(threading.Thread(target=themes, daemon=True))
     for thread in threads:
         thread.start()
     address = "http://127.0.0.1:{}/".format(server.server_address[1])

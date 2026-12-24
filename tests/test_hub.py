@@ -919,6 +919,7 @@ const make = tag => ({tag, children: [], dataset: {}, attrs: {}, className: "", 
   set textContent(text) { this.own = String(text); this.children = []; },
   get textContent() { return this.own + this.children.map(c => typeof c === "string" ? c : c.textContent).join(""); },
   setAttribute(name, value) { this.attrs[name] = String(value); },
+  removeAttribute(name) { delete this.attrs[name]; },
   addEventListener() {}, querySelector() { return null; }, focus() {}});
 const byId = {};
 global.document = {hidden: false, activeElement: null, createElement: make, documentElement: make("html"),

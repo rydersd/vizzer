@@ -36,6 +36,17 @@ to [project-hub](project-hub.md); everything that story accepts still holds.
 - A figure that cannot be worked out reads as unknown, never as 0. A malformed
   file affects only the figures that come from it, and only its own project.
 
+## Themes
+
+Ryder, 2026-12-23: "don't see the updated themes there."
+
+- The page has a Theme menu with the same built-in and private themes as a
+  project's constellation, and remembers the choice for the hub.
+- The figures stay readable in every theme. A colour a private theme leaves out
+  falls back to that theme's own text colour.
+- Only the themes, and the fonts they name, are served, from memory, by known
+  name. An edited theme appears after a reload.
+
 ## How each figure is decided
 
 Each follows the rule of the project's own views, using the status list stored in
@@ -65,6 +76,7 @@ its graph.
 - `tests/test_hub.py::test_old_or_missing_data_is_marked_and_never_zero`
 - `tests/test_hub.py::test_a_malformed_project_leaves_the_others_correct`
 - `tests/test_hub.py::test_the_page_shows_the_figures_as_text`
+- `tests/test_hub.py::test_the_hub_offers_built_in_and_private_themes`
 
 ## Test plan (RC, not automated)
 

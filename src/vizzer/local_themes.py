@@ -179,6 +179,13 @@ def installed_themes() -> tuple[list[dict], list[str]]:
     return themes, warnings
 
 
+def used_fonts(themes: list[dict]) -> dict[str, list[dict]]:
+    """The installed families that some theme names; no other font is handed out."""
+    styles = "\n".join(theme["css"] for theme in themes)
+    return {family: faces for family, faces in installed_fonts().items()
+            if re.search(rf"['\"]{re.escape(family)}['\"]", styles)}
+
+
 def _script(themes: list[dict], fonts: dict[str, list[dict]]) -> bytes:
     rules = [
         f'@font-face{{font-family:"{family}";font-weight:{face["weight"]};'
@@ -191,6 +198,7 @@ def _script(themes: list[dict], fonts: dict[str, list[dict]]) -> bytes:
     # map first reads its colours.
     return (f"window.VIZZER_LOCAL_THEMES={json.dumps(menu)};\n"
             "{const sheet=document.createElement('style');"
+            "sheet.nonce=document.currentScript?.nonce||'';"  # for pages with a strict CSP
             f"sheet.textContent={json.dumps(css)};document.head.append(sheet);}}\n").encode()
 
 
@@ -221,6 +229,32 @@ def _remove(target: Path, listed: dict[str, str]) -> None:
             folder.rmdir()
 
 
+def signature() -> tuple:
+    """Changes whenever a private theme or font does."""
+    found = []
+    for folder in (home() / "themes", home() / "fonts"):
+        for path in sorted(folder.glob("*/*")):
+            try:
+                facts = path.stat()
+            except OSError:
+                continue
+            found.append((str(path), facts.st_mtime_ns, facts.st_size))
+    return tuple(found)
+
+
+def served_files() -> dict[str, bytes]:
+    """What a page needs for private themes, by the only names it may ask for."""
+    themes = installed_themes()[0]
+    files, fonts = {}, {}
+    for family, faces in used_fonts(themes).items():
+        for face in faces:
+            files[f"{LOCAL_DIR}/fonts/{family}/{face['file']}"] = (
+                home() / "fonts" / family / face["file"]).read_bytes()
+        fonts[family] = faces
+    files[f"{LOCAL_DIR}/themes.js"] = _script(themes, fonts)
+    return files
+
+
 def publish(output_dir: Path) -> list[str]:
     """Copy private themes beside the views. Returns warnings; never raises OSError."""
     target = Path(output_dir) / LOCAL_DIR
@@ -245,9 +279,7 @@ def publish(output_dir: Path) -> list[str]:
                         path.unlink(missing_ok=True)
                     target.rmdir()
             return warnings
-        styles = "\n".join(theme["css"] for theme in themes)
-        fonts = {family: faces for family, faces in installed_fonts().items()
-                 if re.search(rf"['\"]{re.escape(family)}['\"]", styles)}
+        fonts = used_fonts(themes)
         files = {f"fonts/{family}/{face['file']}":
                  (home() / "fonts" / family / face["file"]).read_bytes()
                  for family, faces in fonts.items() for face in faces}

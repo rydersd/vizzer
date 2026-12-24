@@ -868,6 +868,9 @@ in progress, blocked or a bug, what shipped this week and how old the data is. T
 figures follow the project's own views; one that cannot be worked out reads as
 unknown. Data older than 7 days is dimmed and left out of the totals.
 
+The Theme menu offers the same built-in and private themes as a project's map, and
+the hub remembers the choice. An edited private theme appears after a reload.
+
 Opening a stopped project starts its server with its
 own engine; opening one that already runs uses that server. When the hub stops, it
 stops only the servers it started.

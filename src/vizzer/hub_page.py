@@ -4,26 +4,53 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
+from pathlib import Path
+
+from .local_themes import BUILT_IN
+
+_FRONTEND = Path(__file__).parent / "render" / "constellation"
 
 
 def _nonce(token: str) -> str:
     return base64.b64encode(hashlib.sha256(token.encode("utf-8")).digest()).decode("ascii")
 
 
+def _theming() -> tuple[str, str, str]:
+    """The constellation's palette, theme menu and preference code, not copies of them."""
+    def read(name: str) -> str:
+        return (_FRONTEND / name).read_text(encoding="utf-8")
+
+    options = re.search(r'<select id="themechoice"[^>]*>(.*?)</select>', read("shell.html"), re.S)
+    preference = read("preferences.js").split("// ---- title-bar", 1)[0]
+    # A private theme that leaves a dashboard colour out would inherit the default
+    # palette's, unreadable on its own background. Its own ink stands in; any
+    # value the theme does set comes later and wins.
+    others = ",".join(f'[data-theme="{name}"]' for name in sorted(BUILT_IN - {"system"}))
+    fallback = (f":root[data-theme]:where(:not({others})){{--bg2:var(--bg);--mut:var(--ink);"
+                "--line:var(--ink);--active:var(--ink);--ready:var(--ink);--buggap:var(--ink);"
+                "--accent:var(--ink);--progress-fill:var(--ink);--progress-track:var(--bg)}")
+    return read("tokens.css") + fallback, options.group(1), preference
+
+
 def render_page(csrf_token: str) -> str:
     """Return the self-contained hub page; project data arrives through its API."""
     nonce = _nonce(csrf_token)
     token = json.dumps(csrf_token)
+    palette, options, preference = _theming()
     return f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vizzer hub</title>
 <style nonce="{nonce}">
-:root{{--bg:#10112e;--bg2:#191b3c;--ink:#f2f4ff;--mut:#b6bfdf;--line:#747eaa;--active:#90caff;--ready:#a0e2b0;--buggap:#ffb1a5;--accent:#f0cf8e;color-scheme:dark;font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}}
-@media(prefers-color-scheme:light){{:root{{--bg:#e3e9f6;--bg2:#eef3fb;--ink:#18223e;--mut:#465578;--line:#737f9b;--active:#164f85;--ready:#205d3a;--buggap:#8c303b;--accent:#72501c;color-scheme:light}}}}
-*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--ink)}}main{{max-width:1200px;margin:0 auto;padding:48px 24px}}h1{{font-size:1.1rem;font-weight:600;letter-spacing:.02em;margin:0 0 8px}}#summary{{color:var(--mut);margin:0 0 24px}}#projects{{list-style:none;margin:0;padding:0}}.project{{display:grid;grid-template-columns:minmax(10rem,1.2fr) minmax(14rem,1.6fr) 7rem 8rem 8rem 8rem;gap:4px 16px;align-items:start;border-top:1px solid var(--line);padding:14px 0}}.project>*{{min-width:0;overflow-wrap:anywhere}}a,button{{color:var(--active);font:inherit;text-align:left}}button{{appearance:none;background:none;border:0;padding:11px 0;min-height:44px;cursor:pointer;text-decoration:underline}}a{{display:inline-block;padding:11px 0;min-height:44px;min-width:44px}}button:focus-visible,a:focus-visible{{outline:2px solid var(--accent);outline-offset:3px}}.cell{{display:flex;flex-direction:column;align-items:flex-start}}.cell>span{{display:block;padding:11px 0 0}}.cell>a+span,.cell>button+span,.cell>span+span{{padding-top:0}}.meta{{color:var(--mut);font-size:.84rem}}.questions.open{{color:var(--accent);font-size:1.25rem;font-weight:700}}a.questions{{text-decoration:underline}}progress{{appearance:none;width:100%;height:8px;margin:4px 0;border:1px solid var(--line);background:var(--bg2)}}progress::-webkit-progress-bar{{background:var(--bg2)}}progress::-webkit-progress-value{{background:var(--ready)}}progress::-moz-progress-bar{{background:var(--ready)}}.old .figure,.old .figure .questions{{color:var(--mut);font-weight:400}}.old progress::-webkit-progress-value{{background:var(--line)}}.old progress::-moz-progress-bar{{background:var(--line)}}.age{{font-size:.9rem}}.old .age{{color:var(--accent)}}.state-running{{color:var(--ready)}}.state-failed,.state-missing{{color:var(--buggap)}}.secondary,.note,.error{{grid-column:1/-1;font-size:.84rem}}.secondary,.note{{color:var(--mut)}}.error{{color:var(--buggap)}}.empty{{color:var(--mut);padding:20px 0}}code{{font:inherit;color:var(--ink)}}@media(max-width:1000px){{.project{{grid-template-columns:1fr 1fr 1fr}}}}@media(max-width:720px){{main{{padding:28px 18px}}.project{{grid-template-columns:1fr 1fr}}.progress{{grid-column:1/-1}}}}
-</style></head><body><main><h1>Vizzer hub</h1><p id="summary"></p><ul id="projects"></ul></main>
+{palette}
+:root{{font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}}
+*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--ink)}}main{{max-width:1200px;margin:0 auto;padding:48px 24px}}header{{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}}h1{{font-size:1.1rem;font-weight:600;letter-spacing:.02em;margin:0}}select{{font:inherit;min-height:44px;min-width:44px;background:var(--bg2);color:var(--ink);border:1px solid var(--line);padding:0 8px}}select:focus-visible{{outline:2px solid var(--accent);outline-offset:3px}}#summary{{color:var(--mut);margin:0 0 24px}}#projects{{list-style:none;margin:0;padding:0}}.project{{display:grid;grid-template-columns:minmax(10rem,1.2fr) minmax(14rem,1.6fr) 7rem 8rem 8rem 8rem;gap:4px 16px;align-items:start;border-top:1px solid var(--line);padding:14px 0}}.project>*{{min-width:0;overflow-wrap:anywhere}}a,button{{color:var(--active);font:inherit;text-align:left}}button{{appearance:none;background:none;border:0;padding:11px 0;min-height:44px;cursor:pointer;text-decoration:underline}}a{{display:inline-block;padding:11px 0;min-height:44px;min-width:44px}}button:focus-visible,a:focus-visible{{outline:2px solid var(--accent);outline-offset:3px}}.cell{{display:flex;flex-direction:column;align-items:flex-start}}.cell>span{{display:block;padding:11px 0 0}}.cell>a+span,.cell>button+span,.cell>span+span{{padding-top:0}}.meta{{color:var(--mut);font-size:.84rem}}.questions.open{{color:var(--accent);font-size:1.25rem;font-weight:700}}a.questions{{text-decoration:underline}}progress{{appearance:none;width:100%;height:8px;margin:4px 0;border:1px solid var(--line);background:var(--progress-track)}}progress::-webkit-progress-bar{{background:var(--progress-track)}}progress::-webkit-progress-value{{background:var(--progress-fill)}}progress::-moz-progress-bar{{background:var(--progress-fill)}}.old .figure,.old .figure .questions{{color:var(--mut);font-weight:400}}.old progress::-webkit-progress-value{{background:var(--line)}}.old progress::-moz-progress-bar{{background:var(--line)}}.age{{font-size:.9rem}}.old .age{{color:var(--accent)}}.state-running{{color:var(--ready)}}.state-failed,.state-missing{{color:var(--buggap)}}.secondary,.note,.error{{grid-column:1/-1;font-size:.84rem}}.secondary,.note{{color:var(--mut)}}.error{{color:var(--buggap)}}.empty{{color:var(--mut);padding:20px 0}}code{{font:inherit;color:var(--ink)}}@media(max-width:1000px){{.project{{grid-template-columns:1fr 1fr 1fr}}}}@media(max-width:720px){{main{{padding:28px 18px}}.project{{grid-template-columns:1fr 1fr}}.progress{{grid-column:1/-1}}}}
+</style></head><body><main><header><h1>Vizzer hub</h1><select id="themechoice" aria-label="Theme" title="Theme">{options}</select></header><p id="summary"></p><ul id="projects"></ul></main>
+<script nonce="{nonce}" src="local/themes.js"></script>
 <script nonce="{nonce}">
 (() => {{
+  const recolor = () => {{}};  // the shared preference code repaints a map; this page has none
+{preference}
   const csrf = {token};
   const list = document.getElementById("projects");
   let rows = [];
