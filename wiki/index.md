@@ -26,6 +26,8 @@ receipts and historical execution plans. Everything is versioned in this repo.
 - [PRDs and living product specifications](concepts/prds-and-living-product-specs.md): artifact authority and longitudinal Stories.
 - [Story sizing and portfolio selection](concepts/story-sizing-and-portfolio-selection.md): appetite, uncertainty, impact and coordination.
 
+- [Prototypes](prototypes/README.md): approved demos, kept to compare with what shipped.
+
 ## Design history and lessons
 
 These records retain their original dates and claims. Consult the current

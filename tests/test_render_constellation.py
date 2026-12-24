@@ -1967,7 +1967,7 @@ def test_constellation_dossier_pins_identity_and_compact_summary_above_scroll_bo
     assert "#dossier{position:fixed;right:0;top:var(--chrome-bottom);bottom:0;width:var(--dossier-width);min-width:320px;max-width:calc(100vw - var(--rail-width) - 24px);display:flex;flex-direction:column;overflow:hidden;overflow:clip" in html
     assert 'id="dossierresize"' in html
     assert "dossier.getBoundingClientRect().left" in html
-    assert "#dossierhead{position:relative;z-index:3;flex:none" in html
+    assert "#dossierhead{position:absolute;top:0;left:0;right:0;" in html  # folds: test_dossier_header.py
     assert ".kv{font-size:inherit;line-height:1.35" in html
     assert "grid-template-columns:70px 1fr;gap:7px 10px" in html
     assert "#dbody{min-width:0;min-height:0;flex:1;overflow-x:hidden;overflow-y:auto" in html
