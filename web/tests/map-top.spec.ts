@@ -401,3 +401,15 @@ test("live_work_keeps_an_open_team_over_its_minute", async ({ context }) => {
   await expect(page.locator("#workqueue time").first()).toContainText("m");
   await expect(page.locator("#workqueue details")).toHaveAttribute("open", "");
 });
+
+test("live_work_never_covers_an_open_menu", async ({ context }) => {
+  const [page] = await openTop(await context.newPage(), PAGES.now);
+  await expect(page.locator("#workqueue")).toBeVisible();
+  await page.locator("#viewmenu > summary").click();
+  // What a press on the middle of each menu item would reach.
+  const covered = await page.locator("#viewmenu a:visible, #viewmenu button:visible").evaluateAll((items) => items.filter((item) => {
+    const box = item.getBoundingClientRect();
+    return !item.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  }).map((item) => item.textContent));
+  expect(covered).toEqual([]);
+});
