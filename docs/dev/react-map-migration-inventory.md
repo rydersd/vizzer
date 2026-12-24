@@ -198,3 +198,4 @@ Not named by a Story:
 | Owner comment markup in `owner_comments.cjs` | `a_comment_stays_open_while_it_is_emptied_and_closes_when_asked` |
 | Story reader markup in `question_story_reader.cjs`, `story_comments_reader.cjs` | `reader_and_editor_keep_their_content`, `comments_mark_their_words_and_the_right_copy`, `the_title_and_front_matter_take_comments_too` |
 | Editor markup and draft handling | `own_words_open_the_editor_and_come_back`, `an_edited_story_is_kept_then_saved_for_review` |
+| Question text pin in `test_owner_question_text_cannot_escape_script_or_dossier_html` (the script escaping checks stay) | `question_text_stays_text` |

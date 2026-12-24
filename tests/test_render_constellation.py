@@ -1311,7 +1311,7 @@ def test_owner_question_text_cannot_escape_script_or_dossier_html(tmp_path):
     assert data["questions"][0]["prompt"] == attack
     assert "</script><img src=x onerror=alert(1)>" not in html
     assert "<\\/script><img src=x onerror=alert(1)>" in html
-    assert "${esc(q.prompt)}" in html
+    # On screen: web/tests/map-panel.spec.ts::question_text_stays_text
 
 
 def test_constellation_lenses_are_accessible_and_reduced_motion_is_semantic(tmp_path):

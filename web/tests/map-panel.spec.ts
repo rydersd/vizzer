@@ -256,6 +256,21 @@ for (const [name, path] of Object.entries(PAGES)) {
       expect(await page.locator("#dbody").evaluate((node) => node.scrollTop)).toBe(0);
     });
 
+    test("question_text_stays_text", async ({ page }) => {
+      await openPanelPage(page, path);
+      const attack = "</h3><img src=x onerror=alert(1)>";
+      await page.evaluate((text) => {
+        const question = DATA.questions.find((entry) => entry.id === "question:synthetic-01") as any;
+        Object.assign(question, { prompt: text, falsifier: text, evidence: [text], recommendation: { ...question.recommendation, rationale: text } });
+        question.options[0].tradeoff = text;
+      }, attack);
+      await open(page, "story:full-03");
+      const card = page.locator('form[data-question-id="question:synthetic-01"]');
+      await expect(card.locator("h3")).toHaveText(attack);
+      expect((await card.innerText()).split(attack).length - 1).toBe(5);
+      await expect(page.locator("#dossier img")).toHaveCount(0);
+    });
+
     test("an_answer_on_its_way_cannot_be_sent_twice", async ({ page }) => {
       const service = await openPanelPage(page, path);
       await open(page, "story:full-06");
