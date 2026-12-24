@@ -186,7 +186,9 @@ const IN_APP_VIEWS = [
 
 async function interactionSamples(page: import("@playwright/test").Page, interaction: string): Promise<number[]> {
   const one = () => page.evaluate(async (kind) => {
-    const rafs = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const rafs = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    // Runs just after the browser has painted a frame.
+    const painted = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
     const click = (element: Element | null) => {
       if (!element) throw new Error(`missing control for ${kind}`);
       element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
@@ -197,19 +199,24 @@ async function interactionSamples(page: import("@playwright/test").Page, interac
       openNode(index);
     };
     // Preparation is deliberately outside the measured interval.  The interval
-    // begins at the real DOM event dispatch and ends after the next painted frame.
+    // begins at the real DOM event dispatch and ends once the result is painted.
     // Each sample starts from the map.  Otherwise a preceding in-app-view
     // measurement would turn later canvas interactions into no-ops.
     // Views too, or the second sample would switch to the view already shown.
     switchView("constellation");
+    // The address too: a click on the view it already names does nothing.
+    history.replaceState(null, "", "#constellation");
     if (kind === "question-next" || kind === "panel-resize" || kind === "panel-close") openQuestion();
     if (kind === "rail-expand") {
       const details = document.querySelectorAll<HTMLDetailsElement>("details.railcapability")[1];
       if (!details) throw new Error("fixture needs at least two capabilities");
       details.open = false;
     }
-    if (kind === "search") (document.querySelector<HTMLInputElement>("#searchinput")!).value = "";
+    // An earlier search would leave one story to draw instead of 1,500.
+    const searchBox = document.querySelector<HTMLInputElement>("#searchinput")!;
+    if (searchBox.value) { searchBox.value = ""; searchBox.dispatchEvent(new InputEvent("input", { bubbles: true })); }
     await rafs();
+    await painted();
     const started = performance.now();
     if (kind === "rail-open") click(document.querySelector(".railstory"));
     else if (kind === "map-open") {
@@ -246,8 +253,19 @@ async function interactionSamples(page: import("@playwright/test").Page, interac
       handle.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 1040, pointerId: 93, button: 0 }));
     } else if (kind === "panel-close") click(document.querySelector("#close"));
     else throw new Error(`unknown interaction ${kind}`);
-    await rafs();
-    return performance.now() - started;
+    await painted();
+    if (kind.startsWith("view:")) {
+      const shown = () => document.documentElement.dataset.view === kind.slice(5)
+        && document.querySelector("#viewpanel")!.childElementCount > 0;
+      while (!shown()) {
+        if (performance.now() - started > 3_000) throw new Error(`${kind} never opened`);
+        await painted();
+      }
+    }
+    const elapsed = performance.now() - started;
+    const cards = document.querySelectorAll("#viewpanel .viewcard").length;
+    if (/roadmap|structure|features/.test(kind) && cards < 1_000) throw new Error(`${kind} drew only ${cards} cards`);
+    return elapsed;
   }, interaction);
   await one(); // warm-up: intentionally excluded from the reported five samples
   const samples: number[] = [];

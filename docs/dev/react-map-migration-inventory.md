@@ -11,6 +11,32 @@ to feed the constellation renderer.
 assertion.  It does not claim that the browser replacement is cheaper or that it
 replaces server-side validation.
 
+## Stories that name these tests
+
+Taken from the Named tests of every Story, and to be trusted over the story
+column in the tables below, which misses several. A shipped Story needs the
+owner's approval before its named test is replaced
+(`question:react-map-replacement-tests`).
+
+| Story | Status | Tests |
+| --- | --- | --- |
+| [attention-pulse](../../product-spec/stories/attention-pulse.md) | building | `test_click_area_does_not_change_during_a_glint`<br>`test_every_open_question_twinkles_and_nothing_else_does`<br>`test_glow_and_glint_stay_behind_the_icons_and_the_mark_never_changes`<br>`test_idle_repaint_rate_is_unchanged`<br>`test_reduced_motion_keeps_a_still_mark`<br>`test_the_count_mark_sits_on_its_sign_and_survives_a_new_label`<br>`test_twinkle_stops_when_answered_or_open_in_the_panel` |
+| [cluster-focus-background-color](../../product-spec/stories/cluster-focus-background-color.md) | building | `test_focused_frame_paints_faded_background_clusters` |
+| [cluster-load-strip](../../product-spec/stories/cluster-load-strip.md) | shipped | `test_missing_source_shows_one_line_and_vizzer_still_works`<br>`test_offline_and_stale_machines_are_marked`<br>`test_strip_lists_every_cluster_machine`<br>`test_strip_stays_one_line_and_overflows_to_more_button`<br>`test_unreported_values_read_unknown_not_zero` |
+| [constellation-named-themes](../../product-spec/stories/constellation-named-themes.md) | shipped | `test_cyber_glare_appears_only_where_nodes_overlap_and_stays_bounded`<br>`test_cyber_glass_panels_keep_text_contrast_over_the_brightest_node`<br>`test_cyber_scanlines_crawl_seamlessly_and_hold_still_for_reduced_motion`<br>`test_cyber_scanlines_switch_off_and_stay_off`<br>`test_cyber_text_flares_only_over_nodes_behind_a_panel`<br>`test_earlier_cyber_names_keep_the_saved_theme_and_depth`<br>`test_fui_readout_uses_only_direct_hard_dependencies_and_escapes_labels`<br>`test_inactive_question_count_stays_legible`<br>`test_named_themes_are_complete_and_keep_problems_outside_the_ramp`<br>`test_slate_owner_questions_are_warm_orange_not_pink`<br>`test_slate_uses_yellow_as_an_accent_not_a_fill`<br>`test_text_and_control_palette_contrast_across_gradient`<br>`test_theme_choice_persists_and_system_removes_override` |
+| [friction-patterns-overlay](../../product-spec/stories/friction-patterns-overlay.md) | shipped | `test_overlay_off_by_default` |
+| [intake-question-navigation](../../product-spec/stories/intake-question-navigation.md) | shipped | `test_a_changed_plan_withdraws_the_choice_and_keeps_the_words`<br>`test_checking_a_plan_item_never_answers_an_owner_question`<br>`test_draft_answers_survive_navigating_away_and_back`<br>`test_next_and_previous_walk_open_questions_across_stories_in_list_order` |
+| [journey-maps](../../product-spec/stories/journey-maps.md) | shipped | `test_journey_deep_link_keeps_step_story_and_open_checks`<br>`test_journey_route_and_task_switch` |
+| [journey-readiness-gates](../../product-spec/stories/journey-readiness-gates.md) | shipped | `test_ordered_layout_places_stages_in_order` |
+| [local-themes-and-fonts](../../product-spec/stories/local-themes-and-fonts.md) | shipped | `test_theme_menu_offers_private_themes_and_survives_their_absence` |
+| [map-icons-dot-when-zoomed-out](../../product-spec/stories/map-icons-dot-when-zoomed-out.md) | specced | `test_indicator_glyphs_become_coloured_dots_when_zoomed_out`<br>`test_indicator_glyphs_draw_when_zoomed_in`<br>`test_two_indicators_stay_two_dots_when_zoomed_out` |
+| [map-node-menu](../../product-spec/stories/map-node-menu.md) | shipped | `test_map_menu_targets_one_story_and_reveals_its_whole_dependency_chain` |
+| [open-dependency-periphery](../../product-spec/stories/open-dependency-periphery.md) | specced | `test_capability_and_epic_pull_member_prerequisites_outside_them`<br>`test_closing_returns_pulled_nodes`<br>`test_pulled_prerequisite_states_why_it_is_open`<br>`test_story_click_pulls_open_prerequisites_from_other_groups` |
+| [owner-answer-corrections](../../product-spec/stories/owner-answer-corrections.md) | shipped | `test_the_card_corrects_an_answer_and_keeps_an_unsent_draft` |
+| [panel-handle-double-click-closes](../../product-spec/stories/panel-handle-double-click-closes.md) | specced | `test_collapsed_list_survives_reload_in_session`<br>`test_double_click_on_handle_keeps_panel_with_unsaved_answer`<br>`test_double_click_on_list_handle_collapses_and_show_list_restores_width`<br>`test_double_click_on_panel_handle_closes_like_close_button` |
+| [project-cluster-level](../../product-spec/stories/project-cluster-level.md) | shipped | `test_merged_cluster_layout_keeps_same_named_epics_apart`<br>`test_merged_cluster_rail_lists_each_platform_and_its_stories` |
+| [story-list-priority](../../product-spec/stories/story-list-priority.md) | shipped | `test_edits_during_the_apply_post_never_clear_unsubmitted_stories` |
+
 ## Tests coupled to the legacy page
 
 | Test(s) (each name is a test function) | Product story whose Named tests cites it | What it checks | Kind | Browser replacement? |
@@ -113,3 +139,17 @@ every local variable.  “Views” means the in-app view rendered by the file;
   mixed; the count is by primary migration concern.
 - 106 of those 111 page-level assertions could be replaced by browser coverage;
   five source/path escaping cases still need a Python-level assertion as well.
+
+## Replaced by the first slice
+
+The first slice moved dashboard, velocity, roadmap, structure, features,
+completion, workstreams and ledgers. None of the checks below is a Story's named
+test. The browser tests run on the page from before the move and on the new one.
+
+| Removed check | Now covered by |
+| --- | --- |
+| `test_roadmap_filters.py` (query and ordering) | `web/tests/constellation-views.test.tsx`; `map-views.spec.ts` roadmap filter tests |
+| Card and figure counts per view in `test_constellation_version_filter_executes_dynamic_count_updates` | `every_migrated_view_keeps_its_content`, including one release switched off |
+| Card click in `test_constellation_exact_target_cards_and_lifecycle_hold_execute` | `a_card_opens_its_story`, `a_card_opens_its_story_at_the_top` |
+| `test_velocity_tab_executes_the_exported_wip_and_window_contract` | `test_the_page_carries_the_same_velocity_figures_as_the_summary`; `every_migrated_view_keeps_its_content` |
+| Text pins on `render*` functions, the foundation branch and the contract button | `migrated_views_are_drawn_by_react`, `every_migrated_view_keeps_its_content`, `read_contract_asks_the_server_and_says_what_happened` |
