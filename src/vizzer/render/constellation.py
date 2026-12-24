@@ -24,6 +24,7 @@ FRONTEND_DIR = "constellation"
 FRONTEND_RESOURCES = (
     ("__VIZZER_FUI_CSS__", "fui.css"),
     ("__VIZZER_FUI_JS__", "fui.js"),
+    ("__VIZZER_PANEL_JS__", "panel.js"),
     ("__VIZZER_BACKGROUND_CSS__", "background.css"),
     ("__VIZZER_SESSION_HISTORY_CSS__", "session_history.css"),
     ("__VIZZER_STORY_READER_CSS__", "story_reader.css"),

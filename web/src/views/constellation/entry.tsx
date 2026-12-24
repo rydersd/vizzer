@@ -2,6 +2,8 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 
 import type { Snapshot, ViewActions } from "./model";
+import type { PanelActions, PanelModel } from "./panel-model";
+import { PanelActionsProvider, PanelBody, PanelFooter, PanelIdentity } from "./panel";
 import { ConstellationActions } from "./parts";
 import { loadReviewContext } from "./review-store";
 import { ConstellationView } from "./views";
@@ -11,6 +13,8 @@ declare global {
     VizzerReact?: {
       renderView(name: string, container: HTMLElement, snapshot: Snapshot, actions: ViewActions): void;
       clear(container: HTMLElement): void;
+      renderPanel(model: PanelModel, actions: PanelActions): void;
+      clearPanel(): void;
     };
     loadReviewContext?: typeof loadReviewContext;
   }
@@ -23,6 +27,7 @@ interface RootEntry {
 }
 
 const roots = new WeakMap<HTMLElement, RootEntry>();
+const panelRoots = new Map<string, { container: HTMLElement; root: Root }>();
 
 function createEntry(container: HTMLElement, actions: ViewActions): RootEntry {
   const entry = {} as RootEntry;
@@ -58,6 +63,32 @@ window.VizzerReact = {
       flushSync(() => entry.root.unmount());
       roots.delete(container);
     }
+  },
+  renderPanel(model, actions) {
+    const parts = [
+      ["dossieridentity", <PanelIdentity key={model.key} model={model} />],
+      ["dbody", <PanelBody key={model.key} model={model} />],
+      ["dossierfooter", <PanelFooter key={model.key} model={model} />],
+    ] as const;
+    flushSync(() => {
+      for (const [id, part] of parts) {
+        const container = document.getElementById(id);
+        if (!container) continue;
+        let entry = panelRoots.get(id);
+        if (!entry || entry.container !== container) {
+          container.replaceChildren();
+          entry = { container, root: createRoot(container) };
+          panelRoots.set(id, entry);
+        }
+        entry.root.render(<PanelActionsProvider actions={actions}>{part}</PanelActionsProvider>);
+      }
+    });
+  },
+  clearPanel() {
+    flushSync(() => {
+      for (const entry of panelRoots.values()) entry.root.unmount();
+      panelRoots.clear();
+    });
   },
 };
 

@@ -56,10 +56,7 @@ const questionNotes=new Map();
 const supersededNoteIds=new Set();
 // "Views are behind your answers since HH:MM" (quiet; footer status line).
 let viewsBehindNote='', viewsBehindTimer=null;
-const questionNoteMarkup=id=>questionNotes.has(id)
-  ?`<p class="questionnote" role="status" data-question-note>${esc(questionNotes.get(id))}</p>`:'';
-const openCommentPanels=new Set();
-const FEEDBACK_ICON='<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M2.5 3h11v7.5H8l-3.5 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
+const openCommentPanels=new Map(); // question and option -> the reader's open or closed
 const draftComments=d=>{
   const out={}, comment=typeof d?.comment==='string'?d.comment:'';
   if(comment.trim())out.comment=comment;
@@ -94,8 +91,6 @@ function answerFromDraft(q,draft){
 const questionStatusText=draft=>(draft.kind==='option'&&draft.optionId)||
   (draft.kind==='freeform'&&draft.text.trim())?'Selected · ready to answer':
   draftHasComments(draft)?'Comments only · ready to send':'Not answered';
-const feedbackButton=(panelId,label,text,open,attr)=>
-  `<button type="button" class="questionfeedback${String(text||'').trim()?' has-comment':''}" ${attr} aria-controls="${panelId}" aria-expanded="${open?'true':'false'}" aria-label="${esc(label)}" title="${esc(label)}">${FEEDBACK_ICON}</button>`;
 // Owner directive 2026-08-22: a typed answer must never be lost to a reload or
 // a server restart. Drafts mirror to localStorage on every edit and clear only
 // when the answer is ACCEPTED by the server. Parked drafts persist the same
@@ -153,23 +148,6 @@ function discussionQueuePosition(storyId){
   }
   return null;
 }
-function storyDiscussionActions(n,questions){
-  const provider=defaultDiscussionProvider(n), queued=discussionQueuePosition(n.id);
-  const message=discussionMessages.get(n.id)||discussionError||(
-    queued?`Queued #${queued.index+1} · ${queued.provider}`:
-    !SERVED?'Read-only file · run vizzer serve to queue discussion':
-    !discussionContext?'Loading discussion queue…':`Default · ${provider} (last relevant touch)`
-  );
-  const answerButton=questions.length
-    ?`<button type="button" data-question-submit disabled>Provide ${questions.length===1?'answer':questions.length+' answers'}</button>`:'';
-  return `<div class="questionqueuefooter" data-story-actions${questions.length?' data-question-queue':''}>
-    <div class="actionstatus">${questions.length?`<span data-question-queue-status>0 of ${questions.length} ready</span>`:''}<span data-discussion-status>${esc(message)}</span>${viewsBehindNote?`<span class="viewsbehind" role="status" data-views-behind>${esc(viewsBehindNote)}</span>`:''}</div>
-    <div class="dossieractions">${answerButton}<div class="chatsplit" data-chat-split>
-      <button type="button" data-chat-primary data-provider="${provider}" ${discussionContext?'':'disabled'}>Chat · ${provider==='claude'?'Claude':'Codex'}</button>
-      <button type="button" data-chat-overflow aria-label="Choose discussion provider" aria-expanded="false" ${discussionContext?'':'disabled'}>…</button>
-      <div class="chatmenu" data-chat-menu hidden><button type="button" data-chat-provider="codex">Codex</button><button type="button" data-chat-provider="claude">Claude</button></div>
-    </div></div></div>`;
-}
 const questionToken=q=>'question-'+Math.max(0,(DATA.questions||[]).indexOf(q));
 // The plan itself, not the question's fingerprint: rewording a question leaves
 // the owner's coverage alone.
@@ -194,18 +172,6 @@ function draftAnswer(q,draft){
   return {...answerFromDraft(q,draft),
     ...(q.testingPlan?.length?{includedCaseIds:[...draft.includedCaseIds]}:{})};
 }
-// The cases ticked inside a card; nothing at all when it shows no plan.
-const checkedPlanCases=root=>root.querySelector('[data-plan-case]')
-  ?{includedCaseIds:[...root.querySelectorAll('[data-plan-case]')].filter(input=>input.checked).map(input=>input.value)}:{};
-function testingPlanMarkup(q,selected,disabled=true){
-  if(!q.testingPlan?.length)return '';
-  return `<section class="testingplan" aria-label="Testing plan"><strong>Testing plan</strong>
-    <p>Checked cases are included in the plan. This does not record that a test ran or passed.</p>
-    ${q.testingPlan.map(c=>`<label><input type="checkbox" data-plan-case value="${esc(c.id)}"${(selected||[]).includes(c.id)?' checked':''}${disabled?' disabled':''}><span>${esc(c.action)}<small>Expected: ${esc(c.expected)}</small></span></label>`).join('')}</section>`;
-}
-function questionProblemMarkup(q){
-  return q.problems?.length?`<p class="questionproblem" role="note"><strong>needs attention</strong> · ${q.problems.map(esc).join(', ')}</p>`:'';
-}
 function renderQuestionAttention(){
   const panel=document.getElementById('questionattention');
   if(!panel)return;
@@ -222,85 +188,9 @@ function renderQuestionAttention(){
     if(question&&typeof showOwnerQuestion==='function')showOwnerQuestion({n:question.n,id:question.id});
   }));
 }
-function questionCard(q){
-  const token=questionToken(q), draft=testingPlanDraft(q);
-  const writable=Boolean(SERVED&&questionContext&&!questionError);
-  const controlsDisabled=writable?'':' disabled';
-  const options=q.options.map((option,index)=>{
-    const id=`${token}-option-${index}`, recommended=option.id===q.recommendation.optionId;
-    const panelId=`${token}-oc-${index}`, comment=draft.comments?.[option.id]||'';
-    const open=Boolean(comment.trim())||openCommentPanels.has(`${q.id}\u0000${option.id}`);
-    return `<div class="questionoptionrow"><input class="questionradio" type="radio" id="${id}" name="${token}-answer" value="${esc(option.id)}" data-question-option ${draft.kind==='option'&&draft.optionId===option.id?'checked':''}${controlsDisabled}>
-      <label class="questionoption" for="${id}"><b>${esc(option.label)}${recommended?' <em>recommended</em>':''}</b><span>${esc(option.tradeoff)}</span></label>
-      ${feedbackButton(panelId,`Comment on “${option.label}”`,comment,open,`data-option-feedback="${esc(option.id)}"`)}
-      <div class="questionfeedbackpanel" id="${panelId}" ${open?'':'hidden'}><label for="${panelId}-text">Your comment on “${esc(option.label)}”</label><textarea id="${panelId}-text" maxlength="2000" data-option-comment="${esc(option.id)}"${controlsDisabled}>${esc(comment)}</textarea></div></div>`;
-  }).join('');
-  const questionPanelId=`${token}-qc`;
-  const questionCommentOpen=Boolean((draft.comment||'').trim())||openCommentPanels.has(`${q.id}\u0000`);
-  const customId=`${token}-custom`, custom=draft.kind==='freeform';
-  const evidence=q.evidence.map(value=>`<code>${esc(value)}</code>`).join('<br>');
-  const ready=(draft.kind==='option'&&draft.optionId)||(custom&&draft.text.trim())||draftHasComments(draft);
-  const status=!SERVED?'Read-only file · run vizzer serve to answer':questionError?esc(questionError):!questionContext?'Loading answer authority…':questionStatusText(draft);
-  return `<form class="questioncard" data-question-id="${esc(q.id)}">${typeof questionStoryLinkMarkup==='function'?questionStoryLinkMarkup(q):''}<fieldset${controlsDisabled}><legend><strong>decision required · ${esc(q.owner)}</strong><span class="questiontitle"><h3>${esc(q.prompt)}</h3>${feedbackButton(questionPanelId,'Comment on the question',draft.comment,questionCommentOpen,'data-question-feedback')}</span></legend>
-    <div class="questionfeedbackpanel" id="${questionPanelId}" ${questionCommentOpen?'':'hidden'}><label for="${questionPanelId}-text">Your comment on the question</label><textarea id="${questionPanelId}-text" maxlength="2000" data-question-comment${controlsDisabled}>${esc(draft.comment||'')}</textarea></div>${questionNoteMarkup(q.id)}
-    ${questionProblemMarkup(q)}
-    ${draft.planChanged?'<p class="questionnote" role="alert">The testing plan changed. Review the current cases and choose your answer again.</p>':''}${testingPlanMarkup(q,draft.includedCaseIds,!writable)}
-    <div class="questionoptions">${options}<div><input class="questionradio" type="radio" id="${customId}" name="${token}-answer" value="__freeform" data-question-custom ${custom?'checked':''}${controlsDisabled}>
-      <label class="questionoption" for="${customId}"><b>Suggest something else</b><span>Record a different owner direction in your own words.</span></label></div></div>
-    <div class="questioncustom" ${custom?'':'hidden'}><button type="button" data-question-edit>Edit in Markdown panel</button><label for="${token}-text">Your suggestion · Markdown supported</label><textarea id="${token}-text" maxlength="2000" data-question-text ${custom&&writable?'':'disabled'}>${esc(draft.text)}</textarea></div>
-    <div class="recommendation">recommended · ${esc(q.options.find(option=>option.id===q.recommendation.optionId)?.label||q.recommendation.optionId)} — ${esc(q.recommendation.rationale)}</div>
-    <small>falsifier · ${esc(q.falsifier)}<br>evidence<br>${evidence}</small>
-    <div class="questionstatus${ready?' ready':''}" aria-live="polite">${status}</div></fieldset></form>`;
-}
-// A corrected answer shows only the operative answer; the superseded ones sit
-// behind a disclosure whose summary carries their count.
-function supersededAnswersMarkup(decision){
-  const earlier=decision.superseded||[];
-  if(!earlier.length)return '';
-  return `<details class="supersededanswers"><summary>superseded answers · ${earlier.length}</summary>${earlier.map(value=>
-    `<div class="supersededanswer">r${esc(value.revision)} · ${esc(value.choice||'')} <small>recorded ${esc(value.answeredAt||'')} · ${esc(value.answeredBy||'owner')}</small></div>`).join('')}</details>`;
-}
-function decisionCommentsMarkup(q,decision){
-  const rows=[];
-  if(decision.comment)rows.push(`<li><b>On the question</b> · ${esc(decision.comment)}</li>`);
-  for(const [optionId,text] of Object.entries(decision.optionComments||{}))
-    rows.push(`<li><b>On ${esc(q.options?.find(option=>option.id===optionId)?.label||optionId)}</b> · ${esc(text)}</li>`);
-  return rows.length?`<ul class="ownercomments" aria-label="Owner comments">${rows.join('')}</ul>`:'';
-}
 // An unsent correction survives the dossier rebuild a background authority
 // re-read causes; it is dropped once the correction is recorded.
 const reviseDrafts=new Map();
-// The revise control: the same option / "suggest something else" choice as an
-// original answer, posted to the served revise route (same CSRF + revision CAS).
-function reviseControlMarkup(decision,q){
-  if(!SERVED)return '';
-  const draft=reviseDrafts.get(q.id),shown=draft||decision;
-  const token=`revise-${String(q.id).replace(/[^a-z0-9]+/gi,'-')}`;
-  const options=(q.options||[]).map(option=>`<label><input type="radio" name="${token}" value="${esc(option.id)}"${shown.kind==='option'&&shown.optionId===option.id?' checked':''}> ${esc(option.label)}</label>`).join('<br>');
-  const comments=shown.comments||shown.optionComments||{};
-  return `<details class="reviseanswer" data-revise-question="${esc(q.id)}" data-revise-revision="${esc(decision.revision||1)}" data-revise-fingerprint="${esc(decision.fingerprint||'')}"${draft?' open':''}>
-    <summary>revise answer${(decision.superseded||[]).length?` · ${decision.superseded.length} superseded`:''}</summary>
-    <div>${options}<br><label><input type="radio" name="${token}" value="__freeform"${shown.kind==='freeform'?' checked':''}> Suggest something else</label>
-    ${testingPlanMarkup(q,shown.includedCaseIds,false)}
-    <textarea maxlength="2000" data-revise-text aria-label="Your corrected suggestion">${esc(draft?draft.text:decision.kind==='freeform'?decision.text||'':'')}</textarea>
-    <label>Comment on the question<textarea maxlength="2000" data-revise-comment>${esc(shown.comment||'')}</textarea></label>
-    ${(q.options||[]).map(option=>`<label>Comment on ${esc(option.label)}<textarea maxlength="2000" data-revise-option-comment="${esc(option.id)}">${esc(comments[option.id]||'')}</textarea></label>`).join('')}
-    <button type="button" data-revise-submit>Record correction</button> <span class="revisestatus" aria-live="polite"></span></div></details>`;
-}
-function decisionCard(decision){
-  const q=decision.question||decision;
-  const chosen=decision.kind==='option'
-    ?q.options?.find(option=>option.id===decision.optionId)?.label||decision.optionId
-    :decision.text;
-  return `<div class="questioncard answered"><strong>answered · ${esc(decision.answeredBy||q.owner||'owner')}${decision.supersedes?' · corrected':''}</strong><h3>${esc(q.prompt)}</h3>
-    <div class="acceptedanswer">${decision.kind==='option'?'accepted option · '+esc(chosen||''):'<div class="storymarkdown">'+renderStoryMarkdown(chosen||'')+'</div>'}</div>
-    ${decisionCommentsMarkup(q,decision)}
-    ${supersededAnswersMarkup(decision)}
-    ${questionNoteMarkup(q.id)}
-    ${testingPlanMarkup(q,decision.includedCaseIds)}
-    <small>recorded ${esc(decision.answeredAt||'')} · decision r${esc(decision.revision||1)} · fingerprint <code>${esc((decision.fingerprint||'').slice(0,12))}</code></small>
-    ${reviseControlMarkup(decision,q)}</div>`;
-}
 // Replace a rendered decision with a later correction of the same question
 // snapshot: this tab's own, or one the ledger holds that the map predates.
 function adoptCorrectedDecisions(decisions){
@@ -318,76 +208,58 @@ function adoptCorrectedDecisions(decisions){
     if(index>=0&&held[index].revision<decision.revision)held[index]=decision;
   }
 }
+// The recorded answer a card shows. The authority may already hold a later one;
+// the owner is correcting what is on screen.
+function revisionSource(id){
+  const decision=(DATA.decisions||[]).slice().reverse().find(value=>(value.question?.id||value.id)===id);
+  return{decision,question:decision?.question||decision};
+}
 // Submit a correction for an answered question. The revision and fingerprint
 // are the ones the card was rendered with; the server refuses a stale pair.
-function collectOptionComments(root,selector,attribute,datasetKey,{trim=true}={}){
-  const comments={};
-  for(const area of root.querySelectorAll?.(selector)||[]){
-    const optionId=area.dataset?.[datasetKey]??area.getAttribute?.(attribute);
-    const value=typeof area.value==='string'?area.value:'';
-    if(typeof optionId==='string'&&optionId&&value.trim())comments[optionId]=trim?value.trim():value;
-  }
-  return comments;
-}
-async function submitRevision(details){
-  const status=details.querySelector('.revisestatus');
-  const say=text=>{if(status)status.textContent=text;};
-  const picked=details.querySelector('input[type=radio]:checked');
-  if(!picked)return say('Choose an answer first.');
-  const freeform=picked.value==='__freeform';
-  const text=details.querySelector('[data-revise-text]')?.value||'';
-  const comment=details.querySelector('[data-revise-comment]')?.value.trim()||'';
-  const optionComments=collectOptionComments(details,'[data-revise-option-comment]',
-    'data-revise-option-comment','reviseOptionComment');
+async function submitRevision(id,shownRevision,shownFingerprint){
+  const {decision,question}=revisionSource(id),draft=reviseDrafts.get(id)||decision;
+  const say=text=>{revisionStatuses.set(id,text);refreshDossier();};
+  if(!draft?.kind)return say('Choose an answer first.');
+  const comment=String(draft.comment||'').trim();
+  const optionComments=Object.fromEntries(Object.entries(draft.comments||draft.optionComments||{})
+    .filter(([,value])=>String(value).trim()).map(([key,value])=>[key,String(value).trim()]));
   const hasComments=Boolean(comment||Object.keys(optionComments).length);
-  if(freeform&&!text.trim()&&!hasComments)return say('Write your suggestion or a comment first.');
+  if(draft.kind==='freeform'&&!String(draft.text||'').trim()&&!hasComments)
+    return say('Write your suggestion or a comment first.');
   if(!questionContext)return say('Answer authority is still loading.');
-  const id=details.dataset.reviseQuestion;
-  say('Recording correction…');
+  if(!decision||!question)return say('The answer on screen is no longer available.');
+  revisionPending.add(id);say('Recording correction…');
   try{
+    const answer=draft.kind==='freeform'
+      ?{kind:'freeform',text:String(draft.text||'').trim()||(comment||COMMENTS_ONLY_TEXT)}
+      :{kind:'option',optionId:draft.optionId};
+    if(comment&&!(draft.kind==='freeform'&&!String(draft.text||'').trim()))answer.comment=comment;
+    if(Object.keys(optionComments).length)answer.optionComments=optionComments;
+    if(question.testingPlan?.length)answer.includedCaseIds=[...(draft.includedCaseIds||[])];
     const response=await fetch(`/api/questions/${encodeURIComponent(id)}/revise`,{method:'POST',
       headers:{'Content-Type':'application/json','X-Vizzer-CSRF':questionContext.csrfToken},
-      body:JSON.stringify({expectedRevision:questionContext.revision,
-        expectedFingerprint:details.dataset.reviseFingerprint,
-        supersedes:Number(details.dataset.reviseRevision),
-        answer:{...(freeform?{kind:'freeform',text:text.trim()||(comment||COMMENTS_ONLY_TEXT)}:{kind:'option',optionId:picked.value}),
-          ...(comment&&!(freeform&&!text.trim())?{comment}:{}),
-          ...(Object.keys(optionComments).length?{optionComments}:{}),
-          ...checkedPlanCases(details)}})});
+      body:JSON.stringify({expectedRevision:questionContext.revision,expectedFingerprint:shownFingerprint,
+        supersedes:Number(shownRevision),answer})});
     const body=await response.json();
-    if(!response.ok)return say(body.error||'The correction was not recorded.');
-    questionContext.revision=body.revision;
-    reviseDrafts.delete(id);
-    adoptCorrectedDecisions([body.decision]);
-    const card=details.closest('.questioncard');
-    if(card)card.outerHTML=decisionCard(body.decision);
-  }catch(error){say(String(error.message||error));}
+    if(!response.ok){revisionPending.delete(id);return say(body.error||'The correction was not recorded.');}
+    questionContext.revision=body.revision;reviseDrafts.delete(id);revisionStatuses.delete(id);
+    adoptCorrectedDecisions([body.decision]);revisionPending.delete(id);refreshDossier();
+  }catch(error){revisionPending.delete(id);say(String(error.message||error));}
 }
-function keepRevisionDraft(details){
-  const picked=details.querySelector('input[type=radio]:checked')?.value||'';
-  const comment=details.querySelector('[data-revise-comment]')?.value||'';
-  const comments=collectOptionComments(details,'[data-revise-option-comment]',
-    'data-revise-option-comment','reviseOptionComment',{trim:false});
-  reviseDrafts.set(details.dataset.reviseQuestion,{kind:picked==='__freeform'?'freeform':picked?'option':'',
-    optionId:picked==='__freeform'?'':picked,text:details.querySelector('[data-revise-text]')?.value||'',
-    ...(comment.trim()?{comment}:{}),...(Object.keys(comments).length?{comments}:{}),
-    ...checkedPlanCases(details)});
-}
-if(typeof document!=='undefined'&&typeof document.addEventListener==='function'){
-  document.addEventListener('click',event=>{
-    const button=event.target?.closest?.('[data-revise-submit]');
-    if(button)submitRevision(button.closest('[data-revise-question]'));
-  });
-  document.addEventListener('input',event=>{
-    const details=event.target?.closest?.('[data-revise-question]');
-    if(!details)return;
-    // Typing a suggestion chooses it, as it does on an open question.
-    if(event.target.matches('[data-revise-text]')){
-      const freeform=details.querySelector('input[value="__freeform"]');
-      if(freeform)freeform.checked=true;
-    }
-    keepRevisionDraft(details);
-  });
+function keepRevisionDraft(id,patch){
+  const {decision}=revisionSource(id);if(!decision)return;
+  const current=reviseDrafts.get(id)||{kind:decision.kind||'',optionId:decision.optionId||'',
+    text:decision.kind==='freeform'?decision.text||'':'',comment:decision.comment||'',
+    comments:{...(decision.optionComments||{})},includedCaseIds:[...(decision.includedCaseIds||[])]};
+  if(patch.choice!==undefined){
+    current.kind=patch.choice==='__freeform'?'freeform':patch.choice?'option':'';
+    current.optionId=patch.choice==='__freeform'?'':patch.choice;
+  }
+  if(patch.text!==undefined){current.text=patch.text;current.kind='freeform';current.optionId='';}
+  if(patch.comment!==undefined)current.comment=patch.comment;
+  if(patch.includedCaseIds!==undefined)current.includedCaseIds=[...patch.includedCaseIds];
+  if(patch.optionId!==undefined){current.comments=current.comments||{};current.comments[patch.optionId]=patch.value||'';}
+  reviseDrafts.set(id,current);revisionStatuses.delete(id);refreshDossier();
 }
 async function preflightQuestionAuthority(forms){
   const response=await fetch('/api/questions',{cache:'no-store'});
@@ -421,153 +293,6 @@ async function preflightDiscussionAuthority(){
   questionContext=questionBody;discussionContext=discussionBody;discussionError='';
   return questionBody;
 }
-function bindDiscussionControls(n,actions){
-  if(!actions)return;
-  const primary=actions.querySelector('[data-chat-primary]'), overflow=actions.querySelector('[data-chat-overflow]');
-  const menu=actions.querySelector('[data-chat-menu]');
-  overflow?.addEventListener('click',()=>{
-    const opening=menu.hidden;menu.hidden=!opening;overflow.setAttribute('aria-expanded',String(opening));
-  });
-  const enqueue=async provider=>{
-    if(!discussionContext)return;
-    discussionMessages.set(n.id,`Queuing at top · ${provider}…`);refreshDossier();
-    const currentActions=dossierFooter.querySelector('[data-story-actions]');
-    currentActions?.querySelectorAll('[data-chat-primary],[data-chat-overflow],[data-chat-provider]').forEach(button=>button.disabled=true);
-    try{
-      const authority=await preflightDiscussionAuthority();
-      const liveQuestions=(authority.questions||[]).filter(question=>questionTargetsStory(question,n.id))
-        .map(question=>({id:question.id,fingerprint:question.fingerprint}));
-      const response=await fetch('/api/discussions/queue',{method:'POST',headers:{'Content-Type':'application/json','X-Vizzer-CSRF':discussionContext.csrfToken},body:JSON.stringify({
-        expectedRevision:discussionContext.queue.revision,provider,storyId:n.id,questions:liveQuestions,
-      })});
-      const body=await response.json();if(!response.ok)throw new Error(body.error||'discussion queue failed');
-      discussionContext.queue=body.queue;
-      discussionMessages.set(n.id,body.changed?`Queued first · ${provider}`:`Already first · ${provider}`);
-      refreshDossier();
-    }catch(error){
-      discussionMessages.set(n.id,error.message||String(error));refreshDossier();
-      dossierFooter.querySelector('[data-chat-primary]')?.focus();
-    }
-  };
-  primary?.addEventListener('click',()=>enqueue(primary.dataset.provider));
-  menu?.querySelectorAll('[data-chat-provider]').forEach(button=>button.addEventListener('click',()=>enqueue(button.dataset.chatProvider)));
-}
-function bindQuestionControls(n){
-  const forms=[...dbody.querySelectorAll('form[data-question-id]')];
-  const queue=dossierFooter.querySelector('[data-question-queue]');
-  bindDiscussionControls(n,dossierFooter.querySelector('[data-story-actions]'));
-  if(!forms.length||!queue)return;
-  const draftFor=id=>{
-    const draft=testingPlanDraft((DATA.questions||[]).find(value=>value.id===id)||{id});
-    questionDrafts.set(id,draft);
-    return draft;
-  };
-  const ready=draft=>(draft.kind==='option'&&Boolean(draft.optionId))||
-    (draft.kind==='freeform'&&Boolean(draft.text.trim()))||draftHasComments(draft);
-  let syncQueue=()=>{};
-  forms.forEach(form=>{
-    const id=form.dataset.questionId;
-    const sync=()=>{
-      persistQuestionDrafts();
-      const draft=draftFor(id), custom=draft.kind==='freeform';
-      const panel=form.querySelector('.questioncustom'), text=form.querySelector('[data-question-text]');
-      const status=form.querySelector('.questionstatus');
-      panel.hidden=!custom;text.disabled=!custom||!questionContext;if(custom)sizeQuestionInput(text);
-      const isReady=ready(draft);
-      status.classList.toggle('ready',isReady);
-      status.textContent=!SERVED?'Read-only file · run vizzer serve to answer'
-        :questionError?questionError:!questionContext?'Loading answer authority…':questionStatusText(draft);
-      syncQueue();
-    };
-    form.querySelectorAll('[data-option-feedback],[data-question-feedback]').forEach(button=>button.addEventListener('click',()=>{
-      const panel=document.getElementById(button.getAttribute('aria-controls'));if(!panel)return;
-      const key=`${id}\u0000${button.dataset.optionFeedback??''}`, open=panel.hidden;
-      panel.hidden=!open;button.setAttribute('aria-expanded',String(open));
-      if(open){openCommentPanels.add(key);panel.querySelector('textarea')?.focus();}
-      else openCommentPanels.delete(key);
-    }));
-    const markFeedback=area=>{
-      const panel=area.closest('.questionfeedbackpanel');
-      form.querySelector(`[aria-controls="${panel.id}"]`)?.classList.toggle('has-comment',Boolean(area.value.trim()));
-    };
-    form.querySelectorAll('[data-option-comment]').forEach(area=>area.addEventListener('input',()=>{
-      questionSubmissionError='';const draft=draftFor(id), optionId=area.dataset.optionComment;
-      if(area.value.trim()){draft.comments=draft.comments||{};draft.comments[optionId]=area.value;}
-      else if(draft.comments){delete draft.comments[optionId];if(!Object.keys(draft.comments).length)delete draft.comments;}
-      markFeedback(area);sync();
-    }));
-    form.querySelector('[data-question-comment]')?.addEventListener('input',event=>{
-      questionSubmissionError='';const area=event.currentTarget,draft=draftFor(id);
-      if(area.value.trim())draft.comment=area.value;else delete draft.comment;
-      markFeedback(area);sync();
-    });
-    form.querySelectorAll('[data-question-option]').forEach(input=>input.addEventListener('change',()=>{
-      if(!input.checked)return;questionSubmissionError='';const draft=draftFor(id);draft.kind='option';draft.optionId=input.value;delete draft.planChanged;sync();
-    }));
-    // Coverage only: ticking a case never chooses the answer.
-    form.querySelectorAll('[data-plan-case]').forEach(input=>input.addEventListener('change',()=>{
-      questionSubmissionError='';const draft=draftFor(id);Object.assign(draft,checkedPlanCases(form));draft.planEdited=true;sync();
-    }));
-    form.querySelector('[data-question-custom]')?.addEventListener('change',event=>{
-      if(!event.currentTarget.checked)return;questionSubmissionError='';const draft=draftFor(id);draft.kind='freeform';draft.optionId='';delete draft.planChanged;sync();openQuestionEditor(id,form.querySelector('[data-question-text]').id);
-    });
-    const text=form.querySelector('[data-question-text]');
-    form.querySelector('[data-question-edit]')?.addEventListener('click',()=>openQuestionEditor(id,text.id));
-    text?.addEventListener('click',()=>openQuestionEditor(id,text.id));
-    text?.addEventListener('focus',()=>{
-      const custom=form.querySelector('[data-question-custom]');if(custom&&!custom.checked){questionSubmissionError='';custom.checked=true;const draft=draftFor(id);draft.kind='freeform';draft.optionId='';delete draft.planChanged;sync();}
-    });
-    text?.addEventListener('input',event=>{questionSubmissionError='';const draft=draftFor(id);draft.kind='freeform';draft.optionId='';delete draft.planChanged;draft.text=event.currentTarget.value;sync();});
-    form.addEventListener('submit',event=>event.preventDefault());
-    sync();
-  });
-  const queueButton=queue.querySelector('[data-question-submit]'), queueStatus=queue.querySelector('[data-question-queue-status]');
-  syncQueue=()=>{
-    const count=forms.filter(form=>ready(draftFor(form.dataset.questionId))).length;
-    const countText=forms.length===1
-      ?(count?'Selected · ready to answer':'0 of 1 ready')
-      :`${count} selected · ${forms.length-count} remaining`;
-    queueStatus.textContent=questionSubmissionError||countText;
-    queueButton.disabled=!questionContext||count!==forms.length||questionSubmissionPending;
-    queueButton.setAttribute('aria-disabled',String(queueButton.disabled));
-    if(questionSubmissionPending){
-      queue.setAttribute('aria-busy','true');queueButton.textContent='Providing…';queueStatus.textContent='Providing answers…';
-      forms.forEach(form=>{const fieldset=form.querySelector('fieldset');if(fieldset)fieldset.disabled=true;});
-    }
-  };
-  syncQueue();
-  queueButton.addEventListener('click',async()=>{
-    if(!questionContext||questionSubmissionPending)return;
-    questionSubmissionError='';
-    const answers=forms.map(form=>{
-      const id=form.dataset.questionId;
-      const q=(DATA.questions||[]).find(value=>value.id===id);
-      const draft=draftFor(id);
-      return {questionId:id,expectedFingerprint:q.fingerprint,answer:draftAnswer(q,draft)};
-    });
-    if(answers.length!==forms.length||forms.some(form=>!ready(draftFor(form.dataset.questionId))))return;
-    questionSubmissionPending=true;
-    queue.setAttribute('aria-busy','true');queueButton.disabled=true;queueButton.textContent='Providing…';queueStatus.textContent='Checking current Vizzer and question authority…';
-    forms.forEach(form=>form.querySelector('fieldset').disabled=true);
-    try{
-      const accepted=await recordQuestionAnswers(forms,answers,
-        {onStatus:text=>{queueStatus.textContent=text;}});
-      questionSubmissionPending=false;
-      reconcileAcceptedDecisions(accepted.decisions,accepted.revision,{showFromTop:true,notes:accepted.notes});
-    }catch(error){
-      questionSubmissionPending=false;
-      queue.removeAttribute('aria-busy');queueButton.textContent=forms.length===1?'Provide answer':`Provide ${forms.length} answers`;
-      forms.forEach(form=>form.querySelector('fieldset').disabled=false);
-      questionSubmissionError=error.message||String(error);
-      // Planning/question bootstrap may rebuild the dossier while this async
-      // request is pending. Never write the useful failure into a detached
-      // footer; reconcile the current dossier from durable state instead.
-      if(dossierFooter.contains(queue))syncQueue();else refreshDossier();
-      dossierFooter.querySelector('[data-question-queue] button')?.focus();
-    }
-  });
-}
-
 // POST the answers and return {decisions, revision, notes}. A slow write can
 // outlive the browser's connection (the serve records the answer, then its
 // reply hits a closed socket, or the browser gives up while the server is

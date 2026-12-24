@@ -26,6 +26,7 @@ const open = (page: Page, story: string) => page.evaluate((id) => openNode(DATA.
 class Service {
   sent: { path: string; method: string; token: string; body: any }[] = [];
   refuse: string | null = null;
+  missing = new Set<string>();
   revision = 7;
   decisions: Answer[] = [];
   queues: Record<string, string[]> = { codex: [], claude: ["story:full-05"] };
@@ -42,6 +43,7 @@ class Service {
         if (this.refuse) return route.fulfill({ status: 409, json: { error: this.refuse } });
         return route.fulfill({ json: await this.accept(path, body) });
       }
+      if (this.missing.has(path)) return route.fulfill({ status: 503, json: { error: "off" } });
       const common = { renderId, csrfToken: "token-1" };
       const replies: Record<string, () => Promise<unknown> | unknown> = {
         "/api/questions": async () => ({ ...common, revision: this.revision, decisions: this.decisions,
@@ -407,6 +409,7 @@ for (const [name, path] of Object.entries(PAGES)) {
       await expect(page.locator("[data-chat-menu]")).toBeVisible();
       await press(page, '[data-chat-provider="claude"]');
       await expect(page.locator("[data-discussion-status]")).toHaveText("Queued first · claude");
+      await expect(page.locator("[data-chat-menu]")).toBeHidden();
       expect(service.sent[0].body).toMatchObject({ expectedRevision: 3, provider: "claude", storyId: "story:full-03" });
       expect(service.sent[0].body.questions).toHaveLength(2);
       service.refuse = "Queue is full";
@@ -433,9 +436,93 @@ for (const [name, path] of Object.entries(PAGES)) {
       await page.locator("#areaquestion").fill("How <wet>?");
       await press(page, ".areachat button[type=submit]");
       await expect(page.locator(".areastatus")).toHaveText("Disk full · Your draft is retained.");
+      const asked = page.waitForResponse((response) => response.url().endsWith("/api/area-chat/paint") && response.request().method() === "GET");
+      await page.clock.runFor(5_100);
+      await asked;
+      await page.waitForTimeout(100);
+      await expect(page.locator(".areastatus")).toHaveText("Disk full · Your draft is retained.");
       await open(page, "story:full-04");
       await page.evaluate(() => openPlanningArea("paint"));
       await expect(page.locator("#areaquestion")).toHaveValue("How <wet>?");
+    });
+
+    test("a_comment_stays_open_while_it_is_emptied_and_closes_when_asked", async ({ page }) => {
+      await openPanelPage(page, path);
+      await open(page, "story:full-03");
+      const form = page.locator('form[data-question-id="question:synthetic-10"]');
+      const comment = form.locator("[data-question-comment]"), button = form.locator("[data-question-feedback]");
+      const click = () => button.evaluate((node) => (node as HTMLElement).click());
+      await click();
+      await expect(comment).toBeFocused();
+      await comment.fill("Hm");
+      await expect(button).toHaveClass(/has-comment/);
+      await open(page, "story:full-04");
+      await open(page, "story:full-03");
+      await comment.fill("");
+      await expect(comment).toBeVisible();
+      await comment.fill("Hm again");
+      await click();
+      await expect(comment).toBeHidden();
+      await expect(button).toHaveAttribute("aria-expanded", "false");
+    });
+
+    test("the_story_explorer_returns_to_the_row_it_left", async ({ page }) => {
+      await openPanelPage(page, path);
+      await open(page, "story:full-03");
+      const row = page.locator(".path-body [data-target]").first();
+      const target = await row.getAttribute("data-target");
+      await row.evaluate((node) => (node as HTMLElement).click());
+      await expect(page.locator("[data-back]")).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(page.locator(`.path-body [data-target="${target}"]`).first()).toBeFocused();
+      await expect(page.locator("html")).toHaveClass(/dossier-open/);
+      await press(page, ".path-body [data-display]");
+      await expect(page.locator('[data-insight][aria-pressed="true"]')).toBeFocused();
+    });
+
+    test("a_story_that_did_not_load_can_be_asked_for_again", async ({ page }) => {
+      const service = await openPanelPage(page, path);
+      service.missing.add("/api/story/story:full-01/body");
+      await open(page, "story:full-01");
+      const button = page.locator('[data-story-accordion="full-story"]');
+      const click = () => button.evaluate((node) => (node as HTMLElement).click());
+      await click();
+      await expect(page.locator("[data-story-body]")).toHaveText("Could not load the story body.");
+      service.missing.clear();
+      await click();
+      await click();
+      await expect(page.locator(".storyfull")).toContainText("All of it.");
+    });
+
+    test("a_correction_names_the_answer_on_screen", async ({ page }) => {
+      const service = await openPanelPage(page, path);
+      await open(page, "story:full-04");
+      // Another window corrected the same answer; this panel has not shown that yet.
+      service.decisions = await page.evaluate(() => {
+        const shown = (DATA as unknown as { decisions: any[] }).decisions.find((entry) => entry.id === "question:synthetic-20");
+        return [{ ...shown, question: shown, revision: 6, supersedes: 4, optionId: "ink" }];
+      });
+      await press(page, "[data-chat-primary]");
+      await expect(page.locator("[data-discussion-status]")).toContainText("Queued first");
+      const details = page.locator('[data-revise-question="question:synthetic-20"]');
+      await details.locator("input[value=ink]").evaluate((node) => (node as HTMLElement).click());
+      await details.locator("[data-revise-submit]").evaluate((node) => (node as HTMLElement).click());
+      await expect.poll(() => service.sent.length).toBe(2);
+      expect(service.sent[1].body.supersedes).toBe(4);
+    });
+
+    test("own_words_in_the_panel_are_shown_whole", async ({ page }) => {
+      await openPanelPage(page, path);
+      await open(page, "story:full-06");
+      const text = page.locator("[data-question-text]");
+      await press(page, "[data-question-custom]");
+      await press(page, "[data-editor-back]");
+      await text.evaluate((node, words) => {
+        (node as HTMLTextAreaElement).focus();
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(node, words);
+        node.dispatchEvent(new Event("input", { bubbles: true }));
+      }, "One line\n".repeat(20));
+      expect(await text.evaluate((node) => node.clientHeight >= node.scrollHeight - 2)).toBe(true);
     });
   });
 }

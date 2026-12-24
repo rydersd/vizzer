@@ -24,14 +24,6 @@ function questionNavigatorState(storyIndex=sel,focusId=questionNavFocusId){
   return {order,position,total:order.length,current,
     previous:order[position-1]||null,next:order[position+1]||null};
 }
-function questionNavigatorMarkup(state){
-  if(!state)return '';
-  return `<nav class="questionnav" aria-label="Owner questions" aria-keyshortcuts="ArrowLeft ArrowRight" data-question-nav>`
-    +`<button type="button" data-question-nav-previous aria-label="Previous owner question" ${state.previous?'':'disabled'}>Previous</button>`
-    +`<span data-question-nav-position>${state.position+1} of ${state.total}</span>`
-    +`<button type="button" data-question-nav-next aria-label="Next owner question" ${state.next?'':'disabled'}>Next</button></nav>`;
-}
-const questionNavKeyStep=key=>key==='ArrowLeft'?-1:key==='ArrowRight'?1:0;
 function navigateOwnerQuestion(step){
   const state=questionNavigatorState();
   const target=state&&(step<0?state.previous:state.next);
@@ -83,31 +75,4 @@ function nextOpenQuestionAfter(before){
   const earlier=before.order.slice(0,before.position).reverse().find(entry=>open.has(entry.id));
   const pick=later||earlier;
   return pick?open.get(pick.id):null;
-}
-function syncQuestionNavigator(){
-  const nav=dossierIdentity.querySelector('[data-question-nav]'), state=questionNavigatorState();
-  if(!nav||!state)return;
-  const position=nav.querySelector('[data-question-nav-position]');
-  if(position)position.textContent=`${state.position+1} of ${state.total}`;
-  const previous=nav.querySelector('[data-question-nav-previous]'), next=nav.querySelector('[data-question-nav-next]');
-  if(previous)previous.disabled=!state.previous;
-  if(next)next.disabled=!state.next;
-}
-function bindQuestionNavigator(){
-  const nav=dossierIdentity.querySelector('[data-question-nav]');
-  if(!nav)return;
-  nav.querySelector('[data-question-nav-previous]')?.addEventListener('click',()=>navigateOwnerQuestion(-1));
-  nav.querySelector('[data-question-nav-next]')?.addEventListener('click',()=>navigateOwnerQuestion(1));
-  // Arrows on the focused control step questions; preventDefault keeps the
-  // window-level work navigation from also firing.
-  nav.addEventListener('keydown',event=>{
-    const step=questionNavKeyStep(event.key);
-    if(!step||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
-    event.preventDefault();navigateOwnerQuestion(step);
-  });
-  // Working on a card makes it the shown question, so "N of M" stays true.
-  (dbody.querySelectorAll?.('form[data-question-id]')||[]).forEach(form=>form.addEventListener('focusin',()=>{
-    if(questionNavFocusId===form.dataset.questionId)return;
-    questionNavFocusId=form.dataset.questionId;syncQuestionNavigator();announceOwnerQuestion();
-  }));
 }

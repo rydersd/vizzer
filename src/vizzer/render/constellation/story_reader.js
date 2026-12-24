@@ -27,15 +27,6 @@ function fetchQuestionStory(storyId,fresh=false){
   }
   return storyReaderCache.get(storyId);
 }
-function questionStoryLinkMarkup(q){
-  const id=q&&q.storyId;
-  if(!id)return '<p class="questionstory missing" role="status">This question names no story.</p>';
-  const slug=String(id).replace(/^story:/,'');
-  if(!SERVED)return `<p class="questionstory"><span>Story <code>${esc(slug)}</code> · open the served view (vizzer serve) to read it inline.</span></p>`;
-  return `<p class="questionstory" data-question-story-row="${esc(id)}"><button type="button" class="questionstorybtn" data-open-question-story="${esc(id)}">Read story: ${esc(slug)}</button>`
-    +` <span class="questionstorystatus" aria-live="polite"></span></p>`;
-}
-// Resolve every story row inside a container up front, so an unresolvable story
 // is stated on the question itself rather than discovered on click.
 function hydrateQuestionStoryLinks(container){
   if(!SERVED||!container)return;
