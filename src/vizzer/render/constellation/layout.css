@@ -5,6 +5,11 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
 #bgcv,#cv{position:fixed;inset:0;width:100vw;height:100vh}
 #bgcv{pointer-events:none}
 #bgcv[hidden],#cv[hidden]{display:none;pointer-events:none}
+#attention{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+#bgcv[hidden]+#attention{display:none}
+.attentionmark{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none}
+.attentionmark i,.attentionmark canvas{position:absolute}
+.attentionmark i{border-radius:50%;opacity:.6;background:radial-gradient(circle closest-side,var(--owner-override) 72%,transparent)}
 #cv{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
 #cv.drag{cursor:grabbing}
 #cv.hover-target{cursor:pointer}
@@ -64,6 +69,8 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
 #meterlab{white-space:nowrap;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
 #meterlab .defectcount{color:var(--buggap)}
 #meterlab .questioncount{border:1px solid var(--owner-override);border-radius:5px;background:var(--bg2);color:var(--owner-override);font:800 10px/1.2 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;cursor:pointer;box-shadow:0 0 0 1px color-mix(in srgb,var(--owner-override) 24%,transparent)}
+#meterlab .questioncount{position:relative;isolation:isolate}
+#meterlab .questioncount .attentionmark{z-index:-1}
 #meterlab .questioncount::before{content:'\00d7';display:inline-block;margin-right:5px;font-size:13px;line-height:.7;vertical-align:-1px}
 #meterlab .questioncount.on{color:var(--bg);background:var(--owner-override);text-shadow:none}
 #meterlab .questioncount:disabled{color:var(--mut);border-color:var(--line);box-shadow:none;cursor:default}

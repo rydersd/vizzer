@@ -42,6 +42,7 @@ FRONTEND_RESOURCES = (
     ("__VIZZER_PREFERENCES_JS__", "preferences.js"),
     ("__VIZZER_MARKDOWN_JS__", "markdown.js"),
     ("__VIZZER_STORY_READER_JS__", "story_reader.js"),
+    ("__VIZZER_ATTENTION_JS__", "attention.js"),
     ("__VIZZER_VIEWS_JS__", "views.js"),
     ("__VIZZER_REVIEWS_JS__", "reviews.js"),
     ("__VIZZER_RAIL_PRIORITY_JS__", "rail_priority.js"),
