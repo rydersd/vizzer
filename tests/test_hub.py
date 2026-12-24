@@ -872,16 +872,19 @@ def test_hub_figures_match_the_project_dashboard(tmp_path, served):
 def test_old_or_missing_data_is_marked_and_never_zero(tmp_path, served, monkeypatch):
     made, _ = served
     figures_project(tmp_path, "Fresh", work("building", "shipped"))
-    old = figures_project(tmp_path, "Old", work("building"), age=49)
+    old = figures_project(tmp_path, "Old one", work("building"), age=49)
     ledger(old, 49)
     figures_project(tmp_path, "None")
-    hub_registry.set_watch("Old", False)
+    rows_of(made)
+    assert made.payload()["watchCommand"] is None, "no project has refresh off"
+    hub_registry.set_watch("Old one", False)
     rows, summary = rows_of(made)
-    assert (rows["Fresh"]["data"], rows["Fresh"]["watchCommand"]) == ("fresh", None)
-    assert (rows["Old"]["data"], rows["Old"]["ageDays"]) == ("old", 49)
-    command = rows["Old"]["watchCommand"]
-    assert command.endswith(" hub watch Old on")
-    assert rows["Old"]["shippedRecently"] is None
+    assert (rows["Fresh"]["data"], rows["Fresh"]["watch"]) == ("fresh", True)
+    assert (rows["Old one"]["data"], rows["Old one"]["ageDays"]) == ("old", 49)
+    command = made.payload()["watchCommand"]
+    assert command.endswith(" hub watch '<project name>' on")
+    command = command.replace("<project name>", "Old one")
+    assert rows["Old one"]["shippedRecently"] is None
     assert rows["None"]["data"] == "none"
     for key in ("shipped", "total", "inProgress", "blocked", "bugs",
                 "openQuestions", "release", "shippedRecently"):
@@ -898,7 +901,7 @@ def test_old_or_missing_data_is_marked_and_never_zero(tmp_path, served, monkeypa
         done = subprocess.run(pasted, shell=True, cwd=tmp_path, env=bare,
                               capture_output=True, text=True, timeout=30)
         assert done.returncode == 0, done.stderr
-    assert {p.name: p.watch for p in hub_registry.load()}["Old"] is True
+    assert {p.name: p.watch for p in hub_registry.load()}["Old one"] is True
     # Run from an engine folder, as the owner's hub is, the command names that folder.
     engine = tmp_path / "with space" / "engine"
     engine.mkdir(parents=True)
@@ -976,8 +979,10 @@ setTimeout(() => {
                                       capture_output=True, text=True, timeout=30).stdout)
     text = drawn["text"]
     assert evil in text and "img" not in drawn["tags"]
+    assert text.count("hub watch '<project name>' on") == 1
     for expected in ("2 of 3 shipped", "66%", "Data from 49 days ago",
-                     "hub watch Old on", "no work graph",
+                     "Automatic refresh off", "no work graph",
+                     "Automatic refresh is off for 1 project. To turn it on for one:",
                      "2 of 3 projects have old or no data"):
         assert expected in text, expected
     assert [2, 3, "All items: 2 of 3 shipped, 66%"] in drawn["bars"]
