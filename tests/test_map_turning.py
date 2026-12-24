@@ -22,7 +22,10 @@ def test_a_turn_keeps_the_selected_story_in_place():
       const other=seen(a);turnMap(.4,0);out.other=[other,seen(a)];
       // Choosing another story afterwards does not jump either.
       const next=seen(c);sel=c;turnMap(.3,.1);out.next=[next,seen(c)];
+      // A glide under way still ends on its target, seen from the new side.
+      sel=b;ct={x:80,y:30,z:-10};turnMap(.2,.1);out.gliding=Math.hypot(ct.x-cc.x,ct.y-cc.y,ct.z-cc.z)>50;
     """)
+    assert out["gliding"] is True
     for key in ("selected", "turned", "next"):
         assert out[key][1] == pytest.approx(out[key][0], abs=1e-6), key
     assert out["other"][1][0] != pytest.approx(out["other"][0][0], abs=1)

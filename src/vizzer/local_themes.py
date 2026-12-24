@@ -174,12 +174,15 @@ def installed_themes() -> tuple[list[dict], list[str]]:
     store, themes, warnings = home() / "themes", [], []
     if not store.is_dir():
         return themes, warnings
-    for name, folder, group in _theme_folders(store):
+    folders = _theme_folders(store)
+    direct = {name for name, folder, _ in folders if folder.parent == store}
+    for name, folder, group in folders:
         try:
             if not _THEME_ID.fullmatch(name) or name in BUILT_IN:
                 raise LocalThemeError("the folder name is not a free theme name")
-            if any(name == theme["id"] for theme in themes):
-                raise LocalThemeError("another folder already gives this theme name")
+            if (folder.parent != store and name in direct) or any(
+                    name == theme["id"] for theme in themes):
+                raise LocalThemeError(f"{folder.relative_to(store)} repeats another theme's name")
             css = (folder / "theme.css").read_text(encoding="utf-8")
             schemes = {scheme: (folder / f"{scheme}.css").read_text(encoding="utf-8")
                        for scheme in SCHEMES if (folder / f"{scheme}.css").is_file()}

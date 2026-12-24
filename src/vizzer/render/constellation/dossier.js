@@ -70,7 +70,7 @@ const dossier = document.getElementById('dossier'), dbody = document.getElementB
 // nothing below is laid out again and the text never jumps.
 const dossierHead=document.getElementById('dossierhead'),dossierSliver=document.getElementById('dossiersliver');
 const DOSSIER_SLIVER=40;
-let dossierHeadHeight=0,dossierCloseLift=0;
+let dossierHeadHeight=0,dossierGap=0,dossierCloseLift=0;
 function foldDossierHead(){
   const travel=Math.max(0,dossierHeadHeight-DOSSIER_SLIVER),shift=Math.max(0,Math.min(travel,dbody.scrollTop));
   // The title gives way to its one-line copy over the last stretch.
@@ -78,7 +78,7 @@ function foldDossierHead(){
   dossierHead.style.setProperty('--head-shift',`${shift}px`);
   dossierHead.style.setProperty('--head-fold',fold.toFixed(3));
   dossierHead.style.setProperty('--close-lift',`${dossierCloseLift*fold}px`);
-  dossierHead.classList.toggle('folded',fold===1);
+  dossierHead.classList.toggle('folded',fold>=.5); // from here only the strip can be clicked
 }
 function measureDossierHead(){
   const height=dossierHead.offsetHeight;if(!height)return;
@@ -87,6 +87,9 @@ function measureDossierHead(){
   dossierCloseLift=(DOSSIER_SLIVER-close.offsetHeight)/2-close.offsetTop;
   dossierSliver.style.paddingLeft=`${dossierIdentity.offsetLeft}px`;
   dbody.style.setProperty('--head-full',`${height}px`);
+  // A header that grows or shrinks while the panel is scrolled must not move the text.
+  if(dossierGap&&dbody.scrollTop>0)dbody.scrollTop+=height-dossierGap;
+  dossierGap=height;
   foldDossierHead();
 }
 function fillDossierSliver(){

@@ -202,7 +202,7 @@ html.dossier-open #workqueue{right:var(--dossier-width);border-radius:8px 0 0 8p
 #dossierhead::after{opacity:calc(1 - 2*var(--head-fold,0))}
 #dossierhead #close{translate:0 calc(var(--head-shift,0px) + var(--close-lift,0px))}
 #dossiersliver{position:absolute;left:0;right:0;bottom:0;height:40px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 46px 0 16px;color:inherit;opacity:calc(2*var(--head-fold,0) - 1);pointer-events:none}
-#dossierhead.folded #dossiersliver{pointer-events:auto}
+#dossierhead.folded #dossiersliver{pointer-events:auto}#dossierhead.folded #dossieridentity{pointer-events:none}
 #dossiersliver b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:700;line-height:1.3}
 #dossiersliver span{flex:none;display:flex;align-items:center;gap:2px;font-size:11px;white-space:nowrap}
 #dossiersliver button{min-width:26px;height:26px;padding:0;border:0;background:transparent;color:inherit;font:600 16px/1 system-ui,sans-serif;cursor:pointer}

@@ -157,6 +157,11 @@ def test_theme_families_and_light_and_dark_versions(tmp_path):
     assert [(theme['id'], theme['group'], sorted(theme['schemes'])) for theme in themes] == [
         ('paper', 'Paper', []), ('paper-warm', 'Paper', ['dark', 'light']), ('studio', '', [])]
     assert 'Secret Sans' in used_fonts(themes)  # named only by the dark version
+    old = private_theme('paper-warm', ':root{--old:1}', 'Older')  # an existing theme keeps its name
+    kept, warnings = installed_themes()
+    assert [theme['label'] for theme in kept] == ['Paper', 'Older', 'Studio']
+    assert warnings == ["theme paper-warm skipped: paper/warm repeats another theme's name"]
+    shutil.rmtree(old)
 
     preferences = (SOURCES / 'preferences.js').read_text().split('// ---- title-bar', 1)[0]
     program = '''

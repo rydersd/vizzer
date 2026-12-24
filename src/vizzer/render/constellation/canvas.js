@@ -1127,14 +1127,16 @@ function turnMap(yaw,pitch){
   if(ct!==turnedCentre)mapCentre={...ct}; // someone else aimed the camera since the last turn
   const pivot=sel>=0?spreadPos(DATA.nodes[sel]):ct===turnedCentre?mapCentre:null;
   if(!pivot||nodeFlight){ry+=yaw;rx+=pitch;return;}
-  const nx=pivot.x-cc.x,ny=pivot.y-cc.y,nz=pivot.z-cc.z;
-  let cy=Math.cos(ry),sy=Math.sin(ry),cx=Math.cos(rx),sx=Math.sin(rx);
-  const x=nx*cy+nz*sy,flat=-nx*sy+nz*cy,y=ny*cx-flat*sx,depth=ny*sx+flat*cx;
+  const cy=Math.cos(ry),sy=Math.sin(ry),cx=Math.cos(rx),sx=Math.sin(rx);
   ry+=yaw;rx+=pitch;
-  cy=Math.cos(ry);sy=Math.sin(ry);cx=Math.cos(rx);sx=Math.sin(rx);
-  const back=-y*sx+depth*cx;
-  cc={x:pivot.x-(x*cy-back*sy),y:pivot.y-(y*cx+depth*sx),z:pivot.z-(x*sy+back*cy)};
-  ct=turnedCentre={...cc};
+  const cy2=Math.cos(ry),sy2=Math.sin(ry),cx2=Math.cos(rx),sx2=Math.sin(rx);
+  const swing=centre=>{
+    const nx=pivot.x-centre.x,ny=pivot.y-centre.y,nz=pivot.z-centre.z;
+    const x=nx*cy+nz*sy,flat=-nx*sy+nz*cy,y=ny*cx-flat*sx,depth=ny*sx+flat*cx,back=-y*sx2+depth*cx2;
+    return {x:pivot.x-(x*cy2-back*sy2),y:pivot.y-(y*cx2+depth*sx2),z:pivot.z-(x*sy2+back*cy2)};
+  };
+  // The point the camera is easing toward swings too, so a glide under way still ends.
+  cc=swing(cc);ct=turnedCentre=swing(ct);
 }
 let pointerDown=false, orbiting=false, downTarget=-1, lx=0, ly=0, downX=0, downY=0,
   pointerActive=false, pointerX=0, pointerY=0;
