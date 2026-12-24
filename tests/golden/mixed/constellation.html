@@ -276,6 +276,11 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
 #bgcv,#cv{position:fixed;inset:0;width:100vw;height:100vh}
 #bgcv{pointer-events:none}
 #bgcv[hidden],#cv[hidden]{display:none;pointer-events:none}
+#attention{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+#bgcv[hidden]+#attention{display:none}
+.attentionmark{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none}
+.attentionmark i,.attentionmark canvas{position:absolute}
+.attentionmark i{border-radius:50%;opacity:.6;background:radial-gradient(circle closest-side,var(--owner-override) 72%,transparent)}
 #cv{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
 #cv.drag{cursor:grabbing}
 #cv.hover-target{cursor:pointer}
@@ -335,6 +340,10 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
 #meterlab{white-space:nowrap;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
 #meterlab .defectcount{color:var(--buggap)}
 #meterlab .questioncount{border:1px solid var(--owner-override);border-radius:5px;background:var(--bg2);color:var(--owner-override);font:800 10px/1.2 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;cursor:pointer;box-shadow:0 0 0 1px color-mix(in srgb,var(--owner-override) 24%,transparent)}
+#meterlab .questioncount{position:relative;isolation:isolate}
+#meterlab .questioncount .attentionmark{z-index:-1}
+/* Here the glow lies behind a thin letter of its own colour, so it stays faint. */
+#meterlab .questioncount .attentionmark i{background:radial-gradient(circle closest-side,color-mix(in srgb,var(--owner-override) 40%,transparent) 45%,transparent)}
 #meterlab .questioncount::before{content:'\00d7';display:inline-block;margin-right:5px;font-size:13px;line-height:.7;vertical-align:-1px}
 #meterlab .questioncount.on{color:var(--bg);background:var(--owner-override);text-shadow:none}
 #meterlab .questioncount:disabled{color:var(--mut);border-color:var(--line);box-shadow:none;cursor:default}
@@ -1099,6 +1108,7 @@ mark.storycommentmark{background:color-mix(in srgb,var(--accent) 35%,transparent
 <img id="cluster-background" alt="" hidden>
 <div id="fui-field" data-title="project — constellation" aria-hidden="true"></div>
 <canvas id="bgcv" aria-hidden="true"></canvas>
+<div id="attention" aria-hidden="true"></div>
 <canvas id="cv" role="application" tabindex="0" aria-label="Interactive Vizzer story constellation"></canvas>
 <div id="clusterload" role="status" aria-live="polite" hidden></div>
 <div id="top">
@@ -1323,7 +1333,7 @@ globalThis.VizzerViewQuery=Object.freeze({
   global.collectOpenDependencyPeriphery=collectOpenDependencyPeriphery;
 })(globalThis);
 
-const DATA={"projectId":"project","projectIdConfigured":false,"storyAliases":{},"historicalQuestions":[],"warnings":[],"engineVersion":"0.8.40","renderId":"4beed01fde96e52c","nodes":[{"id":"doc:docs/design/tokens","s":"tokens","t":"Design tokens","summary":"Color tokens.","st":"shipped","g":"shipped","c":"docs/design","e":"","r":"","role":"reference","tags":["reference"],"facets":{},"stage":"","group":"folder:docs/design","p":"docs/design/tokens.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/design/tokens","title":"Design tokens","summary":"Color tokens.","status":"shipped","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":["reference"],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/design/tokens.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/design/tokens.md","w":1.22,"ac":1,"am":1,"ts":1767323045,"q":"Design tokens doc:docs/design/tokens Color tokens. shipped reference reference folder:docs/design docs/design docs/design/tokens.md ","pg":{"events":[]}},{"id":"doc:docs/roadmap-notes","s":"roadmap-notes","t":"Roadmap notes","summary":"Where we're heading.","st":"unknown","g":"faint","c":"docs","e":"","r":"","role":"reference","tags":[],"facets":{},"stage":"","group":"folder:docs","p":"docs/roadmap-notes.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/roadmap-notes","title":"Roadmap notes","summary":"Where we're heading.","status":"unknown","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/roadmap-notes.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/roadmap-notes.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Roadmap notes doc:docs/roadmap-notes Where we're heading. unknown reference folder:docs docs docs/roadmap-notes.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/01-phase-1-extract-widget-core","s":"01-phase-1-extract-widget-core","t":"Phase 1: Extract widget core","summary":"","st":"shipped","g":"shipped","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"stage":"","group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/01-phase-1-extract-widget-core","title":"Phase 1: Extract widget core","summary":"","status":"shipped","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 1: Extract widget core phase:widget-refactor/01-phase-1-extract-widget-core shipped evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/02-phase-2-port-call-sites","s":"02-phase-2-port-call-sites","t":"Phase 2: Port call sites","summary":"","st":"building","g":"active","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"stage":"","group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/02-phase-2-port-call-sites","title":"Phase 2: Port call sites","summary":"","status":"building","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 2: Port call sites phase:widget-refactor/02-phase-2-port-call-sites building evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","s":"03-phase-3-delete-legacy-shims","t":"Phase 3: Delete legacy shims","summary":"","st":"backlog","g":"faint","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"stage":"","group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","title":"Phase 3: Delete legacy shims","summary":"","status":"backlog","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 3: Delete legacy shims phase:widget-refactor/03-phase-3-delete-legacy-shims backlog evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"story:canvas-core","s":"canvas-core","t":"Canvas core","summary":"Core canvas surface with pan and zoom.","st":"shipped","g":"shipped","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"stage":"","group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/canvas-core.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:canvas-core","title":"Canvas core","summary":"Core canvas surface with pan and zoom.","status":"shipped","sections":{},"core":{"role":"delivery","release":"R0","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/canvas-core.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/canvas-core.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Canvas core story:canvas-core Core canvas surface with pan and zoom. shipped R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/canvas-core.md ","pg":{"events":[]}},{"id":"story:snap-to-grid","s":"snap-to-grid","t":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","st":"building","g":"active","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"stage":"","group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/snap-to-grid.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:snap-to-grid","title":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","status":"building","sections":{},"core":{"role":"delivery","release":"R0","appetite":"medium","tags":[],"flags":["debt"],"facets":{}},"relationships":{"dependsOn":["story:canvas-core"],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/snap-to-grid.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/snap-to-grid.md","w":1.4,"ac":1,"am":0,"ts":1767323045,"q":"Snap to grid story:snap-to-grid Dragging an object snaps its edges to the configured grid. building R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/snap-to-grid.md ","pg":{"events":[]}},{"id":"todo:todo/01-set-up-ci","s":"01-set-up-ci","t":"Set up CI","summary":"","st":"shipped","g":"shipped","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"stage":"","group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/01-set-up-ci","title":"Set up CI","summary":"","status":"shipped","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Set up CI todo:todo/01-set-up-ci shipped delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}},{"id":"todo:todo/02-write-install-docs","s":"02-write-install-docs","t":"Write install docs","summary":"","st":"backlog","g":"faint","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"stage":"","group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/02-write-install-docs","title":"Write install docs","summary":"","status":"backlog","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Write install docs todo:todo/02-write-install-docs backlog delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}}],"orderedStageLayout":false,"stageOrder":[],"journeys":{"plans":[]},"projectDocuments":[],"tagColors":{},"feedback":{},"groups":[{"id":"capability:drawing","kind":"capability","title":"Drawing","parent":"","purpose":"# Capability: Drawing\n","p":"spec/drawing/drawing.md","h":"../../spec/drawing/drawing.md"},{"id":"epic:drawing/tools","kind":"epic","title":"Drawing tools","parent":"capability:drawing","purpose":"# Epic: Drawing tools\n","p":"spec/drawing/epics/tools/tools.md","h":"../../spec/drawing/epics/tools/tools.md"},{"id":"folder:docs","kind":"folder","title":"docs","parent":""},{"id":"folder:docs/design","kind":"folder","title":"docs/design","parent":""},{"id":"ledger:widget-refactor","kind":"ledger","title":"Widget Refactor","parent":""},{"id":"todo-file:TODO.md","kind":"folder","title":"TODO.md","parent":""}],"edges":[[5,6]],"relations":[],"work":[],"workLinks":[],"agentTrails":[],"testReviews":[],"questions":[],"unlistedQuestions":[],"questionAttention":null,"decisions":[],"planning":{"baseTargets":[],"effectiveTargets":[]},"workstreams":{},"caps":{"drawing":{"total":2,"shipped":1},"TODO.md":{"total":2,"shipped":1}},"areas":[],"sourceAreas":[],"now":1767323045,"velocity":{"windowDays":28,"rollingDays":7,"anchor":null,"updatedAt":null,"currentHost":null,"window":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"recent":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"wip":[],"days":[],"hosts":[],"mergeRef":null,"logPath":"vizzer/velocity-log.jsonl","warnings":[]}};
+const DATA={"projectId":"project","projectIdConfigured":false,"storyAliases":{},"historicalQuestions":[],"warnings":[],"engineVersion":"0.8.40","renderId":"8c5f71f11ee1b73c","nodes":[{"id":"doc:docs/design/tokens","s":"tokens","t":"Design tokens","summary":"Color tokens.","st":"shipped","g":"shipped","c":"docs/design","e":"","r":"","role":"reference","tags":["reference"],"facets":{},"stage":"","group":"folder:docs/design","p":"docs/design/tokens.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/design/tokens","title":"Design tokens","summary":"Color tokens.","status":"shipped","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":["reference"],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/design/tokens.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/design/tokens.md","w":1.22,"ac":1,"am":1,"ts":1767323045,"q":"Design tokens doc:docs/design/tokens Color tokens. shipped reference reference folder:docs/design docs/design docs/design/tokens.md ","pg":{"events":[]}},{"id":"doc:docs/roadmap-notes","s":"roadmap-notes","t":"Roadmap notes","summary":"Where we're heading.","st":"unknown","g":"faint","c":"docs","e":"","r":"","role":"reference","tags":[],"facets":{},"stage":"","group":"folder:docs","p":"docs/roadmap-notes.md","detail":{"schema":"vizzer-object-detail/v1","id":"doc:docs/roadmap-notes","title":"Roadmap notes","summary":"Where we're heading.","status":"unknown","sections":{},"core":{"role":"reference","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"loose_docs","locator":"docs/roadmap-notes.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../docs/roadmap-notes.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Roadmap notes doc:docs/roadmap-notes Where we're heading. unknown reference folder:docs docs docs/roadmap-notes.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/01-phase-1-extract-widget-core","s":"01-phase-1-extract-widget-core","t":"Phase 1: Extract widget core","summary":"","st":"shipped","g":"shipped","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"stage":"","group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/01-phase-1-extract-widget-core","title":"Phase 1: Extract widget core","summary":"","status":"shipped","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 1: Extract widget core phase:widget-refactor/01-phase-1-extract-widget-core shipped evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/02-phase-2-port-call-sites","s":"02-phase-2-port-call-sites","t":"Phase 2: Port call sites","summary":"","st":"building","g":"active","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"stage":"","group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/02-phase-2-port-call-sites","title":"Phase 2: Port call sites","summary":"","status":"building","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 2: Port call sites phase:widget-refactor/02-phase-2-port-call-sites building evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","s":"03-phase-3-delete-legacy-shims","t":"Phase 3: Delete legacy shims","summary":"","st":"backlog","g":"faint","c":"widget-refactor","e":"","r":"","role":"evidence","tags":[],"facets":{},"stage":"","group":"ledger:widget-refactor","p":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","detail":{"schema":"vizzer-object-detail/v1","id":"phase:widget-refactor/03-phase-3-delete-legacy-shims","title":"Phase 3: Delete legacy shims","summary":"","status":"backlog","sections":{},"core":{"role":"evidence","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"ledgers","locator":"thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Phase 3: Delete legacy shims phase:widget-refactor/03-phase-3-delete-legacy-shims backlog evidence ledger:widget-refactor Widget Refactor thoughts/ledgers/CONTINUITY_CLAUDE-widget-refactor.md ","pg":{"events":[]}},{"id":"story:canvas-core","s":"canvas-core","t":"Canvas core","summary":"Core canvas surface with pan and zoom.","st":"shipped","g":"shipped","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"stage":"","group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/canvas-core.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:canvas-core","title":"Canvas core","summary":"Core canvas surface with pan and zoom.","status":"shipped","sections":{},"core":{"role":"delivery","release":"R0","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/canvas-core.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/canvas-core.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Canvas core story:canvas-core Core canvas surface with pan and zoom. shipped R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/canvas-core.md ","pg":{"events":[]}},{"id":"story:snap-to-grid","s":"snap-to-grid","t":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","st":"building","g":"active","c":"drawing","e":"Drawing tools","r":"R0","role":"delivery","tags":[],"facets":{},"stage":"","group":"epic:drawing/tools","p":"spec/drawing/epics/tools/stories/snap-to-grid.md","detail":{"schema":"vizzer-object-detail/v1","id":"story:snap-to-grid","title":"Snap to grid","summary":"Dragging an object snaps its edges to the configured grid.","status":"building","sections":{},"core":{"role":"delivery","release":"R0","appetite":"medium","tags":[],"flags":["debt"],"facets":{}},"relationships":{"dependsOn":["story:canvas-core"],"typed":[]},"provenance":{"adapter":"spec_tree","locator":"spec/drawing/epics/tools/stories/snap-to-grid.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../spec/drawing/epics/tools/stories/snap-to-grid.md","w":1.4,"ac":1,"am":0,"ts":1767323045,"q":"Snap to grid story:snap-to-grid Dragging an object snaps its edges to the configured grid. building R0 delivery epic:drawing/tools Drawing tools capability:drawing Drawing spec/drawing/epics/tools/stories/snap-to-grid.md ","pg":{"events":[]}},{"id":"todo:todo/01-set-up-ci","s":"01-set-up-ci","t":"Set up CI","summary":"","st":"shipped","g":"shipped","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"stage":"","group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/01-set-up-ci","title":"Set up CI","summary":"","status":"shipped","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Set up CI todo:todo/01-set-up-ci shipped delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}},{"id":"todo:todo/02-write-install-docs","s":"02-write-install-docs","t":"Write install docs","summary":"","st":"backlog","g":"faint","c":"TODO.md","e":"","r":"","role":"delivery","tags":[],"facets":{},"stage":"","group":"todo-file:TODO.md","p":"TODO.md","detail":{"schema":"vizzer-object-detail/v1","id":"todo:todo/02-write-install-docs","title":"Write install docs","summary":"","status":"backlog","sections":{},"core":{"role":"delivery","release":"","appetite":"","tags":[],"flags":[],"facets":{}},"relationships":{"dependsOn":[],"typed":[]},"provenance":{"adapter":"todos","locator":"TODO.md"}},"rs":null,"acx":null,"dod":null,"blockers":null,"nextAction":null,"h":"../../TODO.md","w":1.22,"ac":1,"am":0,"ts":1767323045,"q":"Write install docs todo:todo/02-write-install-docs backlog delivery todo-file:TODO.md TODO.md TODO.md ","pg":{"events":[]}}],"orderedStageLayout":false,"stageOrder":[],"journeys":{"plans":[]},"projectDocuments":[],"tagColors":{},"feedback":{},"groups":[{"id":"capability:drawing","kind":"capability","title":"Drawing","parent":"","purpose":"# Capability: Drawing\n","p":"spec/drawing/drawing.md","h":"../../spec/drawing/drawing.md"},{"id":"epic:drawing/tools","kind":"epic","title":"Drawing tools","parent":"capability:drawing","purpose":"# Epic: Drawing tools\n","p":"spec/drawing/epics/tools/tools.md","h":"../../spec/drawing/epics/tools/tools.md"},{"id":"folder:docs","kind":"folder","title":"docs","parent":""},{"id":"folder:docs/design","kind":"folder","title":"docs/design","parent":""},{"id":"ledger:widget-refactor","kind":"ledger","title":"Widget Refactor","parent":""},{"id":"todo-file:TODO.md","kind":"folder","title":"TODO.md","parent":""}],"edges":[[5,6]],"relations":[],"work":[],"workLinks":[],"agentTrails":[],"testReviews":[],"questions":[],"unlistedQuestions":[],"questionAttention":null,"decisions":[],"planning":{"baseTargets":[],"effectiveTargets":[]},"workstreams":{},"caps":{"drawing":{"total":2,"shipped":1},"TODO.md":{"total":2,"shipped":1}},"areas":[],"sourceAreas":[],"now":1767323045,"velocity":{"windowDays":28,"rollingDays":7,"anchor":null,"updatedAt":null,"currentHost":null,"window":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"recent":{"days":0,"shipped":0,"shippedPerDay":0.0,"prs":0,"prsPerDay":0.0,"builds":0,"buildsPerDay":0.0,"leadMedianDays":null,"leadSamples":0},"wip":[],"days":[],"hosts":[],"mergeRef":null,"logPath":"vizzer/velocity-log.jsonl","warnings":[]}};
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon = (name,fill=false) => `<svg class="symbol${fill?' fill':''}" aria-hidden="true"><use href="#sym-${name}"/></svg>`;
 
@@ -2747,6 +2757,162 @@ function renderJourneys(entries){
     </section>`;
 }
 
+// ---- marks that wait for the owner ----
+// A steady glow behind every open question, and now and then a white glint: a
+// circle with sharp, uneven points. Each mark has its own small canvas between
+// the map's two, so a glint never repaints the map and never covers an icon.
+const ATTENTION_REACH=4/3;
+// Points keep a readable length on the smallest icons, whose edge they still hug.
+const glintRadius=mark=>Math.max(8,mark.r),glintBox=mark=>2*(mark.r+2.5*glintRadius(mark));
+const attentionLayer=document.getElementById('attention');
+const attentionMarks=new Map();
+let attentionTimer=0,attentionFrame=0,attentionClip='';
+function attentionMark(host){
+  const root=document.createElement('span'),glow=document.createElement('i'),
+    canvas=document.createElement('canvas');
+  root.className='attentionmark';root.setAttribute('aria-hidden','true');
+  for(const part of [glow,canvas])root.appendChild(part);
+  host.appendChild(root);
+  return {root,glow,canvas,x:NaN,y:NaN,r:0,start:0,until:0,peak:0,points:[],drawn:false,
+    next:performance.now()+400+Math.random()*2600};
+}
+function placeAttention(mark,x,y,r){
+  // Half pixels are below what the eye can follow, and skip most idle frames.
+  const [px,py,size]=[x,y,r].map(value=>Math.round(value*2)/2);
+  if(mark.x!==px||mark.y!==py)mark.root.style.transform=`translate(${px}px,${py}px)`;
+  if(mark.r!==size){
+    mark.r=size;
+    const glow=size*ATTENTION_REACH,box=glintBox(mark);
+    mark.glow.style.cssText=`left:${-glow}px;top:${-glow}px;width:${2*glow}px;height:${2*glow}px;opacity:${mark.glow.style.opacity||.6}`;
+    mark.canvas.style.cssText=`left:${-box/2}px;top:${-box/2}px;width:${box}px;height:${box}px`;
+  }
+  mark.x=px;mark.y=py;
+}
+function dropAttention(key){attentionMarks.get(key)?.root.remove();attentionMarks.delete(key);}
+// Called by every map paint with the stories whose question mark was drawn.
+function syncAttention(indices,bounds){
+  const clip=`inset(${bounds.top}px ${Math.max(0,W-bounds.right)}px ${Math.max(0,H-bounds.bottom)}px ${bounds.left}px)`;
+  if(clip!==attentionClip)attentionLayer.style.clipPath=attentionClip=clip;
+  // A mark off the open map cannot be seen, so it gets no canvas to paint.
+  const wanted=new Set(indices.filter(i=>P[i].x>=bounds.left&&P[i].x<=bounds.right
+    &&P[i].y>=bounds.top&&P[i].y<=bounds.bottom));
+  for(const key of [...attentionMarks.keys()])if(key!=='count'&&!wanted.has(key))dropAttention(key);
+  for(const i of wanted){
+    let mark=attentionMarks.get(i);
+    if(!mark)attentionMarks.set(i,mark=attentionMark(attentionLayer));
+    placeAttention(mark,P[i].x,P[i].y,Math.max(questionGlyphRadius(i),nodeRadius(i)));
+  }
+  scheduleAttention();
+}
+// The question count at the top of the page. Setting its label empties the
+// button, so the mark is put back and measured again each time.
+function syncQuestionCountAttention(open){
+  if(!open){dropAttention('count');return;}
+  let mark=attentionMarks.get('count');
+  if(!mark)attentionMarks.set('count',mark=attentionMark(questionFilter));
+  else if(mark.root.parentNode!==questionFilter)questionFilter.appendChild(mark.root);
+  placeCountAttention(mark);scheduleAttention();
+}
+function placeCountAttention(mark){
+  const label=questionFilter.firstChild;
+  if(!label)return;
+  const range=document.createRange();range.selectNodeContents(label);
+  const text=range.getBoundingClientRect(),box=questionFilter.getBoundingClientRect(),
+    style=getComputedStyle(questionFilter),sign=getComputedStyle(questionFilter,'::before');
+  if(!box.width)return;
+  // The × is generated text, which cannot be measured: it fills the space
+  // between the button's padding and the label.
+  const left=parseFloat(style.paddingLeft)||0,edge=parseFloat(style.borderLeftWidth)||0,
+    gap=(parseFloat(sign.marginRight)||0)+(parseFloat(style.letterSpacing)||0),
+    right=text.left-box.left-edge-gap;
+  placeAttention(mark,(left+right)/2,box.height/2-edge,(parseFloat(sign.fontSize)||13)*.36);
+}
+function startGlint(mark,now){
+  const count=11+Math.floor(Math.random()*6),turn=Math.random()*7;
+  mark.points=Array.from({length:count},(_,k)=>({
+    angle:turn+(k+(Math.random()-.5)*.75)/count*2*Math.PI,
+    // Cubing the noise leaves most points short and a few very long.
+    reach:.22+Math.random()**3*1.75,rate:9+Math.random()*16,phase:Math.random()*7}));
+  mark.start=now;mark.until=now+420+Math.random()*380;mark.peak=.65+Math.random()*.35;
+  mark.next=mark.until+900+Math.random()*3800;
+}
+function glintEnergy(mark,now){
+  if(now>=mark.until)return 0;
+  const u=(now-mark.start)/(mark.until-mark.start);
+  // Snaps on, then dies away, with a fast flicker on top.
+  return mark.peak*(u<.18?u/.18:(1-(u-.18)/.82)**1.7)*(.82+.18*Math.sin(now/23));
+}
+function glintPath(context,mark,scale,energy,size,width,now){
+  const r=mark.r*scale,reach=glintRadius(mark)*scale;
+  context.beginPath();context.arc(0,0,r*1.02,0,7);
+  for(const point of mark.points){
+    const length=r+reach*point.reach*size*energy*(.72+.28*Math.sin(now/1000*point.rate+point.phase)),
+      base=width*(.6+.4*point.reach),
+      at=(angle,distance)=>[Math.cos(point.angle+angle)*distance,Math.sin(point.angle+angle)*distance];
+    // Needles: the sides hug the mark's edge, then turn sharply out to the point.
+    context.moveTo(...at(-base,r));context.quadraticCurveTo(...at(-base*.16,r*1.06),...at(0,length));
+    context.quadraticCurveTo(...at(base*.16,r*1.06),...at(base,r));context.closePath();
+  }
+}
+function paintGlint(mark,now){
+  const energy=glintEnergy(mark,now);
+  if(!energy&&!mark.drawn)return;
+  const scale=devicePixelRatio||1,width=Math.ceil(glintBox(mark)*scale),
+    context=mark.canvas.getContext('2d');
+  // Setting the width also clears the canvas.
+  if(mark.canvas.width!==width)mark.canvas.width=mark.canvas.height=width;
+  else context.clearRect(0,0,width,width);
+  mark.glow.style.opacity=.6+.4*energy;mark.drawn=energy>0;
+  if(!energy)return;
+  const [red,green,blue]=RGB.bg,light=.2126*red+.7152*green+.0722*blue>127;
+  context.save();context.translate(width/2,width/2);context.globalAlpha=Math.min(1,energy*1.3);
+  context.shadowColor=C.owner;context.shadowBlur=glintRadius(mark)*scale*.5;
+  // White cannot show on a light page, so there the points are edged in the question colour.
+  context.fillStyle=light?C.owner:'#fff';glintPath(context,mark,scale,energy,1,.2,now);context.fill();
+  context.shadowColor=context.fillStyle='#fff';
+  glintPath(context,mark,scale,energy,light?.7:1,.13,now);context.fill();
+  if(mark===attentionMarks.get('count')){
+    // The count's × is a thin letter, white in some themes: leave its middle clear.
+    context.shadowBlur=0;context.globalAlpha=1;context.globalCompositeOperation='destination-out';
+    context.beginPath();context.arc(0,0,mark.r*scale,0,7);context.fill();
+  }
+  context.restore();
+}
+const attentionStill=()=>reducedMotion||document.hidden;
+// Off the map only the count at the top is in view.
+const attentionShown=()=>viewBackdrop.hidden
+  ?[attentionMarks.get('count')].filter(Boolean):[...attentionMarks.values()];
+function stepAttention(){
+  attentionTimer=attentionFrame=0;
+  if(attentionStill())return;
+  const now=performance.now();
+  for(const mark of attentionShown()){
+    // A mark that was hidden for a while starts afresh rather than all at once.
+    if(now-mark.next>1000)mark.next=now+Math.random()*3800;
+    if(now>=mark.next)startGlint(mark,now);
+    paintGlint(mark,now);
+  }
+  scheduleAttention();
+}
+// Between glints this sleeps until the next one is due.
+function scheduleAttention(){
+  if(attentionFrame||attentionStill())return;
+  const now=performance.now(),marks=attentionShown();
+  if(!marks.length)return;
+  if(marks.some(mark=>mark.drawn||now<mark.until)){
+    clearTimeout(attentionTimer);attentionTimer=0;
+    attentionFrame=requestAnimationFrame(stepAttention);
+  }else if(!attentionTimer){
+    const due=Math.min(...marks.map(mark=>mark.next))-now;
+    attentionTimer=setTimeout(stepAttention,Math.min(500,Math.max(16,due)));
+  }
+}
+addEventListener('visibilitychange',scheduleAttention);
+// A theme or a late font resizes the count's button and moves its ×.
+if(typeof ResizeObserver==='function')new ResizeObserver(()=>{
+  const mark=attentionMarks.get('count');if(mark)placeCountAttention(mark);
+}).observe(document.getElementById('meterlab'));
+
 // ---- routed interactive views ----
 // Every panel below reads the exact DATA object and shared filter state used by
 // the constellation. Markdown is a deliberate export, never a second UI truth.
@@ -3470,6 +3636,7 @@ function updateVisibleCounts(){
   shippedCount.textContent=`${shipped}/${metricNodes.length} delivery shipped`;
   defectCount.textContent=`${bugGaps} bug gap${bugGaps===1?'':'s'} open`;
   questionFilter.textContent=currentQuestionButtonLabel;
+  syncQuestionCountAttention(questions>0);
   completionCount.textContent=completion.toFixed(0)+'%';
   questionFilter.disabled=questions===0&&!questionOnly;
   const action=questionOnly?'Remove owner-question filter':'Show only stories with explicit owner questions';
@@ -7089,10 +7256,12 @@ function draw(){
   // Owner decisions use one centered, static X on a dedicated top layer.
   // Pulses and offset badges made the signal look like a neighboring Story;
   // letting ordinary nodes paint over the X made its advertised target lie.
+  const waiting=[];
   for(const i of order){
     if(P[i].distant)continue;
     const p=P[i],rr=nodeRadius(i),unresolved=ownerQuestions(i);
     if(!unresolved.length||dimmed(i))continue;
+    if(i!==sel)waiting.push(i); // an open story already has the owner's attention
     ctx.globalAlpha=.95;
     if(indicatorGlyphFits(rr*.72)){
       ctx.strokeStyle=C.owner;ctx.lineWidth=1.5;xPath(p.x,p.y,Math.max(4,rr*.72));ctx.stroke();
@@ -7104,6 +7273,7 @@ function draw(){
       if(unresolved.length>1)drawIndicatorGlyph('•',C.owner,countDot.x,countDot.y,rr*.72,'');
     }
   }
+  syncAttention(waiting,{...bounds,left:paint.left,right:paint.right});
   ctx=nodeCtx;ctx.globalAlpha=1;
   if(C.map?.nameFont)drawNodeNames(lit);
   drawNodePath();

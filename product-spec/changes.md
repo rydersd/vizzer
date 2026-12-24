@@ -30,7 +30,7 @@ history; downstream changes enter here only after comparison.
 | Continuity-ledger phases: long titles bounded, `[~]` read as in-flight, one-line `Now:` parsed | This change | [Story](stories/ledger-phase-titles-and-unconfirmed.md) |
 | Testing plans on owner questions, as a checklist recorded with the answer (from illtool-standalone) | [PR #48](https://github.com/rydersd/vizzer/pull/48) | [Story](stories/intake-question-navigation.md) |
 | Open a review step in the project's app, and check it first, through declared programs (from illtool-standalone) | [PR #49](https://github.com/rydersd/vizzer/pull/49) | [Story](stories/intake-review-launch.md) |
-| Project hub: register project folders, open each one's views from one page, refresh them when sources change | This change | [Story](stories/project-hub.md) |
+| Project hub: register project folders, open each one's views from one page, refresh them when sources change | [PR #119](https://github.com/rydersd/vizzer/pull/119) | [Story](stories/project-hub.md) |
 
 ## Next work
 

@@ -30,6 +30,7 @@ function updateVisibleCounts(){
   shippedCount.textContent=`${shipped}/${metricNodes.length} delivery shipped`;
   defectCount.textContent=`${bugGaps} bug gap${bugGaps===1?'':'s'} open`;
   questionFilter.textContent=currentQuestionButtonLabel;
+  syncQuestionCountAttention(questions>0);
   completionCount.textContent=completion.toFixed(0)+'%';
   questionFilter.disabled=questions===0&&!questionOnly;
   const action=questionOnly?'Remove owner-question filter':'Show only stories with explicit owner questions';
