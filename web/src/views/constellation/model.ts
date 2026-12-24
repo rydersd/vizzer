@@ -163,6 +163,31 @@ export interface WorkRecord {
   updatedAt?: string;
 }
 
+export interface JourneyCheck {
+  name: string;
+  story?: string;
+  node?: number | null;
+  state: "missing" | "unverified" | "pending" | "covered";
+  evidence?: string;
+  verify?: string;
+}
+
+export interface JourneyStep {
+  id: string;
+  action: string;
+  task: string;
+  how?: string;
+  outcome: string;
+  checks: JourneyCheck[];
+}
+
+export interface JourneyPlan {
+  id: string;
+  title: string;
+  goal: string;
+  steps: JourneyStep[];
+}
+
 export interface ConstellationData {
   nodes: Node[];
   groups?: Group[];
@@ -174,6 +199,7 @@ export interface ConstellationData {
   workstreams?: Workstreams;
   sourceAreas?: SourceArea[];
   work?: WorkRecord[];
+  journeys?: { plans?: JourneyPlan[]; error?: string };
 }
 
 export interface ViewEntry {

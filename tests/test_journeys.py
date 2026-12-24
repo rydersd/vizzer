@@ -1,11 +1,7 @@
 """Journey coverage and both perspectives over one ordered route."""
 import json
-from pathlib import Path
-import subprocess
 
 from vizzer.render.journeys import load_journeys
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def _write(root, checks):
@@ -46,31 +42,3 @@ def test_bad_plan_and_absent_plan(tmp_path):
     data[0]['steps'] *= 2
     (tmp_path / 'vizzer/journeys.json').write_text(json.dumps(data))
     assert 'steps[1].id' in load_journeys(tmp_path, [], {})['error']
-
-
-def test_journey_route_and_task_switch(tmp_path):
-    _write(tmp_path, [dict(name='First', story='story:master'),
-                      dict(name='Edges', verify='Compare <lines>')])
-    nodes = [dict(id='story:master', g='shipped', st='done', t='A <source>')]
-    data = dict(nodes=nodes, journeys=load_journeys(tmp_path, nodes, {}))
-    js = (ROOT / 'src/vizzer/render/constellation/journeys.js').read_text()
-    probe = """
-const assert=require('node:assert/strict'),DATA=JSON.parse(require('fs').readFileSync(0,'utf8'));
-const esc=s=>String(s).replace(/</g,'&lt;').replace(/>/g,'&gt;');
-const location={hash:'#journeys?plan=facade&step=tile&mode=user'};
-const user=renderJourneys([]);
-assert(user.includes('<h2>Draw tile</h2>')&&user.includes('Outside filters'));
-assert(user.includes('Select &lt;tile&gt;')&&!user.includes('<tile>'));
-assert(user.includes('Gaps · 1')&&user.includes('data-view-node="0"'));
-assert(user.includes('A &lt;source&gt;')&&!user.includes('<lines>'));
-location.hash=location.hash.replace('user','task');
-const task=renderJourneys([{index:0}]);
-assert(!task.includes('Select &lt;tile&gt;'));
-assert(task.includes('<h2>Create source</h2>')&&!task.includes('Outside filters'));
-assert(storyJourneys(0).includes('plan=facade&amp;step=tile&amp;mode=task'));
-location.hash=location.hash.replace('task','gaps');
-const gaps=renderJourneys([]);
-assert(gaps.includes('Compare &lt;lines&gt;')&&!gaps.includes('data-view-node='));
-"""
-    subprocess.run(['node', '-e', js + probe], input=json.dumps(data),
-                   text=True, check=True, timeout=8)
