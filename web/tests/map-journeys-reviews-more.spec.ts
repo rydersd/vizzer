@@ -60,7 +60,7 @@ test("returning_to_a_review_address_shows_its_row_again", async ({ page }) => {
 
 /** One reviewable row whose agent run, plan and reply speed the test controls. */
 async function openReviewRow(page: Parameters<typeof openDeterministicConstellation>[0]) {
-  const service = { run: "agent-1", fingerprint: "f1", token: "t1", sent: [] as { token: string; body: any }[], hold: null as Promise<void> | null };
+  const service = { run: "agent-1", fingerprint: "f1", token: "t1", sent: [] as { token: string; body: any }[], hold: null as Promise<void> | null, saving: null as Promise<void> | null };
   await openDeterministicConstellation(page, "/map-full.html#reviews", "light");
   const renderId = await page.evaluate(() => RENDER_ID);
   await page.route("**/api/reviews", async (route) => {
@@ -73,9 +73,10 @@ async function openReviewRow(page: Parameters<typeof openDeterministicConstellat
       latest: { agent: { eventId: run, revision: 1, verdict: "pass", actor: { kind: "agent", id: "a" }, recordedAt: "now", stepResults: [], evidence: [] } },
     }] }] } });
   });
-  await page.route("**/api/reviews/runs", (route) => {
+  await page.route("**/api/reviews/runs", async (route) => {
     service.sent.push({ token: route.request().headers()["x-vizzer-csrf"], body: route.request().postDataJSON() });
-    return route.fulfill({ json: { revision: 2 } });
+    if (service.saving) await service.saving;
+    await route.fulfill({ json: { revision: 2 } });
   });
   const load = () => page.evaluate(() => (window as unknown as { loadReviewContext(): Promise<void> }).loadReviewContext());
   await load();
@@ -121,4 +122,28 @@ test("a_slow_old_reply_never_replaces_a_newer_one", async ({ page }) => {
   await form.locator("button").evaluate((button) => (button as HTMLElement).click());
   await expect(form.locator("output")).toHaveText("Recorded as revision 2");
   expect(service.sent[0].token).toBe("new");
+});
+
+test("words_cannot_be_typed_into_a_review_that_is_being_sent", async ({ page }) => {
+  const { service, form } = await openReviewRow(page);
+  let release = () => {};
+  service.saving = new Promise((done) => { release = done; });
+  await form.locator("select").selectOption("pass");
+  await form.locator("button").evaluate((button) => (button as HTMLElement).click());
+  await expect(form.locator("output")).toHaveText("Recording…");
+  await expect(form.locator("textarea")).toBeDisabled();
+  await expect(form.locator("select")).toBeDisabled();
+  release();
+  await expect(form.locator("output")).toHaveText("Recorded as revision 2");
+  await expect(form.locator("textarea")).toBeEnabled();
+});
+
+test("a_recorded_message_belongs_to_the_run_it_was_about", async ({ page }) => {
+  const { service, load, form } = await openReviewRow(page);
+  await form.locator("select").selectOption("pass");
+  await form.locator("button").evaluate((button) => (button as HTMLElement).click());
+  await expect(form.locator("output")).toHaveText("Recorded as revision 2");
+  service.run = "agent-2";
+  await load();
+  await expect(form.locator("output")).toHaveText("");
 });

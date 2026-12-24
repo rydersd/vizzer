@@ -63,7 +63,8 @@ interface ReviewState {
   context: ReviewContext | null;
   error: string;
   drafts: Map<string, ReviewDraft>;
-  receipts: Map<string, string>;
+  /** What happened to a row's review, and the plan and run it was about. */
+  receipts: Map<string, { basis: string; text: string }>;
   sending: Set<string>;
   launches: Map<string, string>;
 }
@@ -120,10 +121,9 @@ export function saveReviewDraft(key: string, draft: ReviewDraft) {
   publish({ ...state, drafts });
 }
 
-export function setReviewReceipt(key: string, receipt: string | undefined) {
+export function setReviewReceipt(key: string, basis: string, text: string) {
   const receipts = new Map(state.receipts);
-  if (receipt === undefined) receipts.delete(key);
-  else receipts.set(key, receipt);
+  receipts.set(key, { basis, text });
   publish({ ...state, receipts });
 }
 
@@ -137,19 +137,19 @@ export function startReviewSend(key: string) {
   return true;
 }
 
-export function finishReviewSend(key: string, receipt: string) {
+export function finishReviewSend(key: string, basis: string, text: string) {
   const receipts = new Map(state.receipts);
-  receipts.set(key, receipt);
+  receipts.set(key, { basis, text });
   const sending = new Set(state.sending);
   sending.delete(key);
   publish({ ...state, receipts, sending });
 }
 
-export function saveReviewReceipt(key: string, receipt: string) {
+export function saveReviewReceipt(key: string, basis: string, text: string) {
   const drafts = new Map(state.drafts);
   drafts.delete(key);
   const receipts = new Map(state.receipts);
-  receipts.set(key, receipt);
+  receipts.set(key, { basis, text });
   const sending = new Set(state.sending);
   sending.delete(key);
   publish({ ...state, drafts, receipts, sending });
