@@ -889,6 +889,22 @@ def test_old_or_missing_data_is_marked_and_never_zero(tmp_path, served, monkeypa
     for key in ("shipped", "total", "inProgress", "blocked", "bugs",
                 "openQuestions", "release", "shippedRecently"):
         assert rows["None"][key] is None, key
+    # The hub's own refresh and the graph file: whichever is later dates the data.
+    read_status = made.watcher.status
+
+    def refreshed(at):
+        monkeypatch.setattr(made.watcher, "status",
+                            lambda project_id: hub_watch.WatchStatus(last_refreshed=at))
+        return {row["name"]: (row["data"], row["ageDays"]) for row in made.payload()["projects"]}
+
+    zoned = datetime.now(timezone(timedelta(hours=14))) - timedelta(days=9)
+    for stale in (days_ago(9).replace("+00:00", "Z"), zoned.isoformat(), "not a time",
+                  "0001-01-01T00:00:00+14:00"):
+        ages = refreshed(stale)
+        assert (ages["Fresh"], ages["Old one"]) == (("fresh", 0), ("old", 9 if "0001" not in stale
+                and stale != "not a time" else 49)), stale
+    assert refreshed(days_ago(0))["Old one"] == ("fresh", 0), "a later refresh still counts"
+    monkeypatch.setattr(made.watcher, "status", read_status)
     # Only current data is added up, and no ledger is not "0 shipped".
     assert summary["inProgress"] == {"value": 1, "projects": 1}
     assert summary["shippedRecently"] == {"value": None, "projects": 0}
@@ -920,10 +936,16 @@ def test_a_malformed_project_leaves_the_others_correct(tmp_path, served):
     bad = figures_project(tmp_path, "Bad files", work("building", "shipped"),
                           config='[progress]\nhistory_path = "vizzer/progress-history.json"\n')
     (bad / "vizzer/progress-history.json").write_text("[1]")
+    far = figures_project(tmp_path, "Far date", work("building", "shipped"),
+                          config='[progress]\nhistory_path = "vizzer/progress-history.json"\n')
+    (far / "vizzer/progress-history.json").write_text(
+        '{"schema": 1, "updatedAt": "0001-01-01T00:00:00+14:00", "items": {}}')
     broken = figures_project(tmp_path, "Bad config", work("building"))
     (broken / "vizzer/vizzer.toml").write_text("not toml")
     rows, _ = rows_of(made)
     assert [rows["Good"][k] for k in ("shipped", "total", "inProgress")] == [1, 2, 1]
+    assert [rows["Far date"][k] for k in ("data", "total", "shipped", "shippedRecently")] \
+        == ["fresh", 2, 1, None]
     assert rows["Torn"]["data"] == "unreadable" and rows["Torn"]["total"] is None
     assert rows["Odd item"]["total"] is None and rows["Odd item"]["openQuestions"] == 0
     assert rows["Bad files"]["shippedRecently"] is None
@@ -1038,6 +1060,13 @@ setTimeout(() => console.log(JSON.stringify({chosen: document.documentElement.at
     assert drawn["chosen"] == "paper" and ["paper", "Paper"] in drawn["offered"]
     assert "local/fonts/Invented Sans/face.woff2" in drawn["css"]
     assert "Unused Serif" not in drawn["css"]
+
+    answers = iter([b"once"])  # the theme thread replaces the files after one lookup
+    real = made.theme_file
+    made.theme_file = lambda name: next(answers, None)
+    assert ask(port, "/local/themes.js") == (200, "once")
+    assert ask(port, "/local/themes.js")[0] == 404
+    made.theme_file = real
 
     theme.write_text(':root[data-theme="paper"]{--ink:#222222}')
     made.scan_themes()
