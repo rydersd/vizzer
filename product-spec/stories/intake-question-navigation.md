@@ -42,3 +42,12 @@ Keyboard navigation and a question edited mid-navigation are not automated.
 - `tests/test_review_plans.py::test_checking_a_plan_item_never_answers_an_owner_question`
 - `tests/test_review_plans.py::test_the_included_cases_are_recorded_with_the_answer_and_its_correction`
 - `tests/test_review_plans.py::test_a_changed_plan_withdraws_the_choice_and_keeps_the_words`
+
+## Note 2026-12-24: browser tests on the React page
+
+The map page is moving to React. Ryder approved naming the browser tests that take over on 2026-12-24 (`question:react-map-replacement-tests`, "Approve all 11 now"). What this Story promises does not change, and the tests above keep their names. The browser tests ran on the page from before the move and on the new one:
+
+- `web/tests/map-panel.spec.ts::questions_are_stepped_through_from_the_header`
+- `web/tests/map-panel.spec.ts::a_draft_answer_survives_other_stories_updates_and_a_reload`
+- `web/tests/map-panel.spec.ts::an_answer_is_chosen_sent_and_shown`
+- `web/tests/map-panel.spec.ts::the_panel_keeps_its_content_for_every_story`
