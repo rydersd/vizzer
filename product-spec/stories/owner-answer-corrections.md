@@ -49,3 +49,10 @@ answer that contains long Markdown.
 - `tests/test_answer_correction.py::test_the_card_corrects_an_answer_and_keeps_an_unsent_draft`
 - `tests/test_decision_journal.py::test_replay_identity_is_question_fingerprint_not_mutable_ledger_position`
 - `tests/test_workstreams.py::test_an_answered_escalation_stays_readable_and_cannot_be_raised_again`
+
+## Note 2026-12-24: browser tests on the React page
+
+The map page is moving to React. Ryder approved naming the browser tests that take over on 2026-12-24 (`question:react-map-replacement-tests`, "Approve all 11 now"). What this Story promises does not change, and the tests above keep their names. The browser tests ran on the page from before the move and on the new one:
+
+- `web/tests/map-panel.spec.ts::an_answer_is_corrected_with_the_shown_revision`
+- `web/tests/map-panel.spec.ts::a_correction_names_the_answer_on_screen`

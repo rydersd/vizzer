@@ -55,3 +55,9 @@ tests run the rendered page in Node and each failed on a real defect before
 its fix. illdraw's spec rendered with `cluster_level = "capability"` gives 12
 clusters and a Platform area. To use it, illdraw needs this engine version
 plus `cluster_level = "capability"` under `[sources.spec_tree]`.
+
+## Note 2026-12-24: browser tests on the React page
+
+The map page is moving to React. Ryder approved naming the browser tests that take over on 2026-12-24 (`question:react-map-replacement-tests`, "Approve all 11 now"). What this Story promises does not change, and the tests above keep their names. The browser tests ran on the page from before the move and on the new one:
+
+- `web/tests/map-rail.spec.ts::the_list_looks_the_same_after_every_step`

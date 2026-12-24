@@ -71,3 +71,9 @@ light and dark ersions of each."
 - The project hub lists families too; its themes follow the computer.
 
 Named test: `tests/test_local_themes.py::test_theme_families_and_light_and_dark_versions`
+
+## Note 2026-12-24: browser tests on the React page
+
+The map page is moving to React. Ryder approved naming the browser tests that take over on 2026-12-24 (`question:react-map-replacement-tests`, "Approve all 11 now"). What this Story promises does not change, and the tests above keep their names. The browser tests ran on the page from before the move and on the new one:
+
+- `web/tests/map-top.spec.ts::themes_text_size_and_the_folded_list_are_remembered`
