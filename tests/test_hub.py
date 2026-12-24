@@ -921,7 +921,7 @@ const make = tag => ({tag, children: [], dataset: {}, attrs: {}, className: "", 
   setAttribute(name, value) { this.attrs[name] = String(value); },
   addEventListener() {}, querySelector() { return null; }, focus() {}});
 const byId = {};
-global.document = {hidden: false, activeElement: null, createElement: make,
+global.document = {hidden: false, activeElement: null, createElement: make, documentElement: make("html"),
   getElementById: id => byId[id] || (byId[id] = make(id)), addEventListener() {}};
 global.CSS = {escape: text => text};
 global.setInterval = () => 0;
@@ -942,7 +942,7 @@ def test_the_page_shows_the_figures_as_text(tmp_path, served):
     payload["projects"][0]["name"] = evil
     page = ask(port, "/")[1]
     assert "innerHTML" not in page and ".style" not in page and "style=" not in page
-    script = page.split("<script", 1)[1].split(">", 1)[1].split("</script>")[0]
+    script = page.rsplit("<script", 1)[1].split(">", 1)[1].split("</script>")[0]
     program = tmp_path / "page.js"
     program.write_text(FAKE_DOM + script + """
 setTimeout(() => {
@@ -962,6 +962,62 @@ setTimeout(() => {
                      "2 of 3 projects have old or no data"):
         assert expected in text, expected
     assert [2, 3, "All items: 2 of 3 shipped, 66%"] in drawn["bars"]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_hub_offers_built_in_and_private_themes(tmp_path, served):
+    made, port = served
+    home = Path(os.environ["VIZZER_HOME"])
+    theme = home / "themes/paper/theme.css"
+    theme.parent.mkdir(parents=True)
+    theme.write_text(':root[data-theme="paper"]{--ink:#111111;--font-text:"Invented Sans"}')
+    for family in ("Invented Sans", "Unused Serif"):
+        (home / "fonts" / family).mkdir(parents=True)
+        (home / "fonts" / family / "face.woff2").write_bytes(b"wOF2 invented")
+        (home / "fonts" / family / "faces.json").write_text(
+            '[{"file": "face.woff2", "weight": "400", "style": "normal"}]')
+    made.scan_themes()
+
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    connection.request("GET", "/local/fonts/Invented%20Sans/face.woff2")
+    response = connection.getresponse()
+    assert (response.status, response.read()) == (200, b"wOF2 invented")
+    assert response.getheader("Cross-Origin-Resource-Policy") == "same-origin"
+    for path in ("/local/fonts/Unused%20Serif/face.woff2", "/local/themes/paper/theme.css",
+                 "/local/fonts/Invented%20Sans/faces.json", "/local/fonts/../hub.json"):
+        assert ask(port, path)[0] == 404, path
+    assert ask(port, "/local/themes.js", headers={"Host": "evil.example"})[0] == 421
+
+    connection.request("GET", "/")
+    response = connection.getresponse()
+    page, policy = response.read().decode(), response.getheader("Content-Security-Policy")
+    assert "font-src 'self'" in policy and "unsafe-inline" not in policy
+    shell = (Path(hub.__file__).parent / "render/constellation/shell.html").read_text()
+    menu = shell.split('<select id="themechoice"', 1)[1].split("</select>")[0]
+    built_in = [part.split('"')[0] for part in menu.split('value="')[1:]]
+    assert built_in and all(f'<option value="{name}">' in page for name in built_in)
+
+    script = page.rsplit("<script", 1)[1].split(">", 1)[1].split("</script>")[0]
+    program = tmp_path / "themes.js"
+    program.write_text(FAKE_DOM + """
+global.window = globalThis;
+document.head = make("head");
+global.localStorage = {getItem: () => "paper", setItem() {}};
+""" + ask(port, "/local/themes.js")[1] + script + """
+setTimeout(() => console.log(JSON.stringify({chosen: document.documentElement.attrs["data-theme"],
+  offered: byId.themechoice.children.map(o => [o.value, o.textContent]),
+  css: document.head.textContent})), 20);
+""")
+    drawn = json.loads(subprocess.run(
+        ["node", str(program), '{"projects": []}'], check=True, capture_output=True,
+        text=True, timeout=30).stdout)
+    assert drawn["chosen"] == "paper" and ["paper", "Paper"] in drawn["offered"]
+    assert "local/fonts/Invented Sans/face.woff2" in drawn["css"]
+    assert "Unused Serif" not in drawn["css"]
+
+    theme.write_text(':root[data-theme="paper"]{--ink:#222222}')
+    made.scan_themes()
+    assert "#222222" in ask(port, "/local/themes.js")[1]
 
 
 @pytest.mark.parametrize("how", ["watch", "open"])
