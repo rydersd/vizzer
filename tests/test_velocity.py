@@ -10,35 +10,12 @@ import pytest
 
 from vizzer import velocity
 from vizzer.config import Config, DEFAULTS, deep_merge
-from vizzer.model import (
-    Graph, Item, OwnerQuestion, OwnerQuestionOption,
-    OwnerQuestionRecommendation,
-)
+from vizzer.model import Graph, Item
 from vizzer.render import render_all
 from vizzer.render.velocity import stage_merge_ledger, velocity_payload, velocity_summary
 
 
 UTC = timezone.utc
-
-
-def _velocity_tab_probe(html: str) -> dict:
-    """Run the emitted Velocity tab, not a Python-side surrogate of it."""
-    from test_render_constellation import _CONSTELLATION_COUNT_DOM_SHIM
-
-    node = shutil.which("node")
-    assert node is not None, "Node is required to execute the rendered constellation"
-    driver = _CONSTELLATION_COUNT_DOM_SHIM.replace(
-        "process.stdout.write(JSON.stringify(out));",
-        "const velocity=ev(`(()=>{switchView('velocity');return {panel:viewPanel.innerHTML,"
-        "wip:DATA.velocity.wip,window:DATA.velocity.window,recent:DATA.velocity.recent};})()`);"
-        "process.stdout.write(JSON.stringify(velocity));",
-    )
-    result = subprocess.run(
-        [node, "-e", driver], input=html, text=True, capture_output=True,
-        timeout=10, check=False,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    return json.loads(result.stdout)
 
 
 def _event(at: str, detail: str) -> dict[str, str]:
@@ -288,21 +265,9 @@ def test_velocity_render_uses_synthetic_persisted_evidence_and_escapes_host_text
     assert "finished-but-uncredited" not in rendered["velocity.md"]
 
 
-def test_velocity_tab_executes_the_exported_wip_and_window_contract(tmp_path, monkeypatch) -> None:
-    graph = Graph(
-        items=[Item(id="story:fixture", title="Fixture", status="ready")],
-        vocab=Config(data=DEFAULTS).vocab,
-        owner_questions=[OwnerQuestion(
-            id="question:velocity", story_id="story:fixture", owner="Fixture",
-            prompt="Can the DOM fixture open the Velocity route?",
-            options=[OwnerQuestionOption(id="yes", label="Yes", tradeoff="Runs the real tab.")],
-            recommendation=OwnerQuestionRecommendation(
-                option_id="yes", rationale="The shared DOM fixture needs one question.",
-            ),
-            falsifier="The generated tab fails to boot.",
-            evidence=["tests/test_velocity.py"],
-        )],
-    )
+def test_the_page_carries_the_same_velocity_figures_as_the_summary(tmp_path) -> None:
+    graph = Graph(items=[Item(id="story:fixture", title="Fixture", status="ready")],
+                  vocab=Config(data=DEFAULTS).vocab)
     graph.progress_history = {"updatedAt": "2026-09-04T12:00:00Z", "items": {
         "story:shipped": {"status": "shipped", "events": [
             _event("2026-09-03T12:00:00Z", "ready \u2192 building"),
@@ -313,21 +278,17 @@ def test_velocity_tab_executes_the_exported_wip_and_window_contract(tmp_path, mo
         ]},
     }}
     cfg = Config(data=deep_merge(DEFAULTS, {"velocity": {"window_days": 4, "rolling_days": 2}}))
-    (tmp_path / "vizzer").mkdir(exist_ok=True)
+    (tmp_path / "vizzer").mkdir()
     (tmp_path / "vizzer/velocity-merges.json").write_text(velocity.merge_ledger_text(
         [velocity.Merge(88, datetime(2026, 9, 4, tzinfo=UTC), True)], "fixture/main"), encoding="utf-8")
 
     summary = velocity_summary(graph, cfg, tmp_path)
     html = render_all(graph, cfg, tmp_path, only={"constellation"})["constellation.html"]
-    tab = _velocity_tab_probe(html)
+    page = json.loads(html.split("const DATA=", 1)[1].split(";\n", 1)[0])["velocity"]
 
-    assert tab["wip"] == summary["wip"] == ["story:wip"]
-    assert tab["window"]["shipped"] == summary["recent_shipped"] == 1
-    assert tab["recent"]["prs"] == summary["recent_prs"] == 1
-    assert "<h1>Velocity</h1>" in tab["panel"]
-    assert ">1</strong><span>in flight now</span>" in tab["panel"]
-    assert "not evidence of completion" in tab["panel"]
-    assert "finished-but-uncredited" not in tab["panel"]
+    assert page["wip"] == summary["wip"] == ["story:wip"]
+    assert page["window"]["shipped"] == summary["recent_shipped"] == 1
+    assert page["recent"]["prs"] == summary["recent_prs"] == 1
 
 
 def test_velocity_summary_memoizes_only_matching_graph_root_and_config(tmp_path, monkeypatch) -> None:

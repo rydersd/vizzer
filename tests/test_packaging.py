@@ -15,7 +15,6 @@ FRONTEND_RESOURCES = {
     "vizzer/render/constellation/views.css",
     "vizzer/render/constellation/boot.js",
     "vizzer/render/constellation/state.js",
-    "vizzer/render/constellation/view_query.js",
     "vizzer/render/constellation/chrome_layout.js",
     "vizzer/render/constellation/filters.js",
     "vizzer/render/constellation/rail_priority.css",
@@ -26,6 +25,7 @@ FRONTEND_RESOURCES = {
     "vizzer/render/constellation/planning.js",
     "vizzer/render/constellation/canvas.js",
     "vizzer/render/constellation/bootstrap.js",
+    "vizzer/render/web/constellation.js",
 }
 DEVELOPER_FLOW_RESOURCES = {
     "vizzer/render/developer_flow_assets/shell.html",
@@ -88,9 +88,8 @@ def test_install_from_pyz(tmp_path):
     assert (project / "vizzer" / "engine" / "vizzer" / "assessment.py").exists()
     assert (project / "vizzer" / "engine" / "vizzer" / "discussion_queue.py").exists()
     assert (project / "vizzer" / "engine" / "vizzer" / "developer_store.py").exists()
-    installed_frontend = project / "vizzer" / "engine" / "vizzer" / "render" / "constellation"
     for relative in FRONTEND_RESOURCES:
-        assert (installed_frontend / Path(relative).name).is_file()
+        assert (project / "vizzer" / "engine" / relative).is_file(), relative
     installed_developer_flow = (
         project / "vizzer" / "engine" / "vizzer" / "render" / "developer_flow_assets"
     )
@@ -134,7 +133,7 @@ def test_install_from_pyz(tmp_path):
                              capture_output=True, text=True)
     assert updated.returncode == 0, updated.stdout + updated.stderr
     for relative in FRONTEND_RESOURCES:
-        assert (installed_frontend / Path(relative).name).is_file()
+        assert (project / "vizzer" / "engine" / relative).is_file(), relative
     assert (project / "vizzer" / "vizzer.toml").read_bytes() == config_before
     for name, content in sidecars.items():
         assert (project / "vizzer" / name).read_text() == content

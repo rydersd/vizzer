@@ -1,0 +1,200 @@
+export interface Assessment {
+  band?: string;
+  uncertainty?: string;
+}
+
+export interface Node {
+  id: string;
+  t: string;
+  st?: string;
+  r?: string;
+  g?: string;
+  pr?: number;
+  ts?: number;
+  role?: string;
+  group?: string;
+  c?: string;
+  rec?: boolean;
+  foundation?: boolean;
+  oq?: unknown[];
+  assess?: Assessment;
+  facets?: { capability?: string[] };
+}
+
+export interface Group {
+  id: string;
+  title: string;
+  kind: string;
+  parent?: string;
+  parentId?: string;
+  p?: boolean;
+  h?: string;
+  summary?: string;
+  foundational?: boolean;
+}
+
+export interface VelocityWindow {
+  days?: number;
+  shipped?: number;
+  shippedPerDay?: number;
+  prs?: number;
+  prsPerDay?: number;
+  leadMedianDays?: number | null;
+  leadSamples?: number;
+  builds?: number;
+  buildsPerDay?: number;
+}
+
+export interface VelocityRecent {
+  days?: number;
+  shippedPerDay?: number;
+  prsPerDay?: number;
+  leadMedianDays?: number | null;
+  leadSamples?: number;
+  buildsPerDay?: number;
+}
+
+export interface VelocityDay {
+  day: string;
+  host?: string;
+  shipped?: number;
+  prs?: number;
+  prsVisible?: number;
+  prsInfra?: number;
+  builds?: number;
+  started?: number;
+  bugOpened?: number;
+  bugClosed?: number;
+  tokensM?: number | null;
+}
+
+export interface VelocityHost {
+  host: string;
+  days?: number;
+  shipped?: number;
+  shippedPerDay?: number;
+  prs?: number;
+  prsPerDay?: number;
+  leadMedianDays?: number | null;
+  leadSamples?: number;
+  tokensM?: number | null;
+}
+
+export interface Velocity {
+  window?: VelocityWindow;
+  recent?: VelocityRecent;
+  wip?: string[];
+  days?: VelocityDay[];
+  hosts?: VelocityHost[];
+  warnings?: string[];
+  anchor?: string;
+  currentHost?: string;
+  mergeRef?: string;
+}
+
+export interface Radar {
+  enabled?: boolean;
+  counts?: Record<string, number>;
+  scannedAt?: string;
+}
+
+export interface Workstream {
+  id: string;
+  title: string;
+  objective?: string;
+  status?: string;
+  total?: number;
+  completed?: number;
+  lead?: string;
+  reviewer?: string;
+  checkpoint?: string;
+  storyIds: string[];
+  dependsOn?: string[];
+  allowedPaths?: string[];
+  sharedPaths?: string[];
+}
+
+export interface WorkstreamSession {
+  workstreamId: string;
+  state?: string;
+  leaseExpiresAt?: string;
+  actor?: string;
+  model?: string;
+  role?: string;
+  branch?: string;
+}
+
+export interface WorkstreamDiscussion {
+  workstreamId: string;
+  kind?: string;
+  author?: string;
+  scope?: string;
+  body?: string;
+  ownerQuestionId?: string;
+}
+
+export interface WorkstreamCollision {
+  kind?: string;
+  workstreams?: string[];
+  values?: string[];
+}
+
+export interface Workstreams {
+  revision?: number;
+  runtimeRevision?: number;
+  workstreams?: Workstream[];
+  sessions?: WorkstreamSession[];
+  discussions?: WorkstreamDiscussion[];
+  collisions?: WorkstreamCollision[];
+}
+
+export interface SourceArea {
+  title: string;
+  role: string;
+}
+
+export interface WorkRecord {
+  n: number;
+  agent?: string;
+  state?: string;
+  total?: number;
+  done?: number;
+  checkpoint?: string;
+  updatedAt?: string;
+}
+
+export interface ConstellationData {
+  nodes: Node[];
+  groups?: Group[];
+  edges?: [number, number][];
+  velocity?: Velocity;
+  radar?: Radar;
+  projectDocuments?: string[];
+  assessment?: { portfolio?: Record<string, string[]> };
+  workstreams?: Workstreams;
+  sourceAreas?: SourceArea[];
+  work?: WorkRecord[];
+}
+
+export interface ViewEntry {
+  node: Node;
+  index: number;
+}
+
+export interface Snapshot {
+  entries: ViewEntry[];
+  data: ConstellationData;
+  rels: string[];
+  glab: Record<string, string>;
+  roleLabels: Record<string, string>;
+  searchActive: boolean;
+  served: boolean;
+  isFoundational(group: Group, nodes: Node[]): boolean;
+}
+
+export interface ViewActions {
+  openNode(index: number): void;
+  filterLifecycle(group: string, pressed: HTMLButtonElement): void;
+  filterQuestions(): void;
+  openGroup(id: string): Promise<boolean>;
+}

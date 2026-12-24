@@ -11,7 +11,7 @@ export const REACT_VIEWS = [
   "dashboard", "velocity", "roadmap", "structure", "features", "completion", "workstreams", "ledgers",
 ] as const;
 
-declare const DATA: { nodes: { t: string }[]; workstreams: { workstreams: { title: string }[] } };
+declare const DATA: { nodes: { t: string; oq?: unknown[] }[]; work: { n: number; agent: string }[]; workstreams: { workstreams: { title: string }[] } };
 declare function switchView(view: string): void;
 declare function renderCurrentView(): void;
 
@@ -49,7 +49,13 @@ test("every_migrated_view_keeps_its_content", async ({ context }) => {
     expect(expected.split("\n").length, `${view} has something to compare`).toBeGreaterThan(12);
     expect.soft(await outline(now), view).toBe(expected);
   }
-  // Every item kind, and then nothing at all.
+  // One release only, then every release but nothing found.
+  for (const page of [before, now]) await page.locator("#chips .seg button").nth(1).evaluate((button) => (button as HTMLElement).click());
+  for (const view of REACT_VIEWS) {
+    await show(before, view);
+    await show(now, view);
+    expect.soft(await outline(now), `${view}, one release off`).toBe(await outline(before));
+  }
   for (const page of [before, now]) await page.locator("#searchinput").fill("no such words anywhere");
   for (const view of REACT_VIEWS) {
     await show(before, view);
@@ -87,6 +93,19 @@ for (const [name, path] of Object.entries(PAGES)) {
       }
     });
 
+    test("a_card_opens_its_story_at_the_top", async ({ page }) => {
+      await page.setViewportSize({ width: 1200, height: 420 });
+      await show(page, "roadmap");
+      const cards = panel(page).locator("[data-view-node]");
+      const open = (at: number) => cards.nth(at).evaluate((element) => (element as HTMLElement).click());
+      const body = page.locator("#dbody");
+      await open(0);
+      await body.evaluate((element) => { element.scrollTop = 60; });
+      expect(await body.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+      await open(1);
+      expect(await body.evaluate((element) => element.scrollTop)).toBe(0);
+    });
+
     test("roadmap_filters_narrow_and_are_kept_in_the_address", async ({ page }) => {
       await page.evaluate(() => { location.hash = "#roadmap"; });
       const cards = panel(page).locator(".viewcard");
@@ -113,6 +132,27 @@ for (const [name, path] of Object.entries(PAGES)) {
       await expect(panel(page).getByLabel("Column")).toHaveValue("R2");
       await expect(panel(page).getByLabel("Order")).toHaveValue("dependency");
       await expect(panel(page).locator(".viewcolumn")).toHaveCount(1);
+    });
+
+    test("roadmap_filters_stay_when_you_leave_and_come_back", async ({ page }) => {
+      await page.evaluate(() => { location.hash = "#roadmap"; });
+      await panel(page).getByLabel("Column").selectOption("R1");
+      await page.evaluate(() => { location.hash = "#features"; });
+      await expect(panel(page).locator("h1")).toHaveText("Features");
+      await page.evaluate(() => { location.hash = "#roadmap"; });
+      await expect(panel(page).getByLabel("Column")).toHaveValue("R1");
+      await expect(panel(page).locator(".viewcolumn")).toHaveCount(1);
+    });
+
+    test("changing_a_filter_keeps_the_view_in_place", async ({ page }) => {
+      await page.evaluate(() => { location.hash = "#roadmap"; });
+      const column = panel(page).getByLabel("Column");
+      await column.focus();
+      await column.selectOption("R1");
+      if (name === "now") await expect(column).toBeFocused(); // the old page rebuilt itself and lost the focus
+      await column.evaluate((select) => { (select as HTMLElement).dataset.same = "yes"; });
+      await page.locator("#searchinput").fill("full");
+      expect(await column.getAttribute("data-same")).toBe(name === "now" ? "yes" : null);
     });
 
     test("completion_figures_filter_the_project", async ({ page }) => {
@@ -171,6 +211,42 @@ for (const [name, path] of Object.entries(PAGES)) {
       await expect(panel(page).locator(".workstreamcard h2").first()).toHaveText("Canvas");
       await page.evaluate(() => { DATA.workstreams.workstreams[0].title = "Canvas, renamed"; renderCurrentView(); });
       await expect(panel(page).locator(".workstreamcard h2").first()).toHaveText("Canvas, renamed");
+    });
+
+    test("a_card_shows_its_story_as_it_is_now", async ({ page }) => {
+      await show(page, "roadmap");
+      const card = panel(page).locator(".viewcard.blocked").first();
+      const index = Number(await card.getAttribute("data-view-node"));
+      // Answers and edits change the story in place and then ask for a redraw.
+      await page.evaluate((at) => { DATA.nodes[at].oq = []; DATA.nodes[at].t = "Renamed story"; renderCurrentView(); }, index);
+      const same = panel(page).locator(`[data-view-node="${index}"]`);
+      await expect(same).toContainText("Renamed story");
+      await expect(same).not.toContainText("answer required");
+      await expect(same).toHaveClass("viewcard");
+    });
+
+    test("each_agent_on_one_story_keeps_its_own_row", async ({ page }) => {
+      const problems: string[] = [];
+      page.on("console", (message) => { if (message.type() === "error") problems.push(message.text()); });
+      await show(page, "ledgers");
+      const owners = panel(page).locator("tbody td:nth-child(2)");
+      expect((await owners.allInnerTexts()).sort()).toEqual(["Queue lead", "Solo", "Waiting agent"]);
+      await page.evaluate(() => {
+        DATA.work = DATA.work.filter((work) => work.agent !== "Solo");
+        DATA.work.find((work) => work.agent === "Queue lead")!.agent = "New lead";
+        renderCurrentView();
+      });
+      expect((await owners.allInnerTexts()).sort()).toEqual(["New lead", "Waiting agent"]);
+      expect(problems.filter((text) => /key/i.test(text))).toEqual([]);
+    });
+
+    test("a_search_opens_a_group_that_was_closed", async ({ page }) => {
+      await show(page, "structure");
+      const group = panel(page).locator("details.depth-0", { hasText: "Colour" }).first();
+      await group.locator("> summary").evaluate((summary) => (summary as HTMLElement).click());
+      await expect(group).not.toHaveAttribute("open");
+      await page.locator("#searchinput").fill("story:full-01");
+      await expect(panel(page).locator(".viewcard")).toBeVisible();
     });
 
     test("views_swap_cleanly_with_the_ones_not_moved_yet", async ({ page }) => {
