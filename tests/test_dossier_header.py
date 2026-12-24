@@ -39,16 +39,17 @@ def test_header_slides_up_to_a_strip_and_back():
 def test_strip_carries_the_title_and_question_stepper():
     out, _ = _run(SETUP + r"""
       dossierIdentity.querySelector=()=>({textContent:'A <long> title'});
+      let sliverModel=null,sliverActions=null;
+      window.VizzerReact.renderRegion=(name,model,actions)=>{if(name==='dossiersliver'){sliverModel=model;sliverActions=actions;}};
       const real=questionNavigatorState;
-      questionNavigatorState=()=>null;fillDossierSliver();out.plain=dossierSliver.innerHTML;
+      questionNavigatorState=()=>null;fillDossierSliver();out.plain=sliverModel;
       questionNavigatorState=()=>({position:0,total:3,previous:null,next:{}});
-      const buttons=['-1','1'].map(step=>({dataset:{sliverStep:step},addEventListener(_,run){this.press=run;}}));
-      dossierSliver.querySelectorAll=()=>buttons;const steps=[];navigateOwnerQuestion=step=>steps.push(step);
-      fillDossierSliver();out.stepper=dossierSliver.innerHTML;buttons.forEach(b=>b.press());out.steps=steps;
+      const steps=[];navigateOwnerQuestion=step=>steps.push(step);
+      fillDossierSliver();out.stepper=sliverModel;sliverActions.step(-1);sliverActions.step(1);out.steps=steps;
     """)
-    assert out["plain"] == '<b title="A &lt;long&gt; title">A &lt;long&gt; title</b>'
-    assert "1 of 3" in out["stepper"]
-    assert 'data-sliver-step="-1" disabled' in out["stepper"]
-    assert 'data-sliver-step="1" >' in out["stepper"]
-    assert out["stepper"].count('tabindex="-1"') == 2  # the header has the reachable pair
+    assert out["plain"] == {"title": "A <long> title", "navigation": None}
+    assert out["stepper"] == {
+        "title": "A <long> title",
+        "navigation": {"position": 0, "total": 3, "previous": None, "next": {}},
+    }
     assert out["steps"] == [-1, 1]

@@ -29,30 +29,11 @@ __VIZZER_FUI_CSS__
 <div id="clusterload" role="status" aria-live="polite" hidden></div>
 <div id="top">
   <div id="title"><b>__TITLE__</b><small>v__ENGINE_VERSION__</small></div>
-  <div id="sidebartype" class="seg typeseg" role="group" aria-label="Sidebar text size">
-    <button type="button" data-sidebar-size="12" aria-label="12 pixel sidebar text">A</button>
-    <button type="button" data-sidebar-size="14" aria-label="14 pixel sidebar text">A</button>
-    <button type="button" data-sidebar-size="16" aria-label="16 pixel sidebar text">A</button>
-  </div>
-  <div id="themepick">
-  <select id="themechoice" aria-label="Theme" title="Theme">
-    <option value="system">System</option>
-    <option value="light">Light</option>
-    <option value="dark">Dark</option>
-    <option value="cyber">Cyber</option>
-    <option value="rez">Rez</option>
-    <option value="orange">Orange</option>
-    <option value="slate">Slate</option>
-  </select>
-  <select id="schemechoice" aria-label="Light or dark" title="Light or dark" hidden>
-    <option value="auto">Auto</option>
-    <option value="light">Light</option>
-    <option value="dark">Dark</option>
-  </select>
-  </div>
+  <div id="sidebartype" class="seg typeseg" role="group" aria-label="Sidebar text size"></div>
+  <div id="themepick"></div>
   <button id="background-open" type="button" aria-expanded="false" aria-controls="background-panel">Background</button>
   <button id="frictiontoggle" type="button" aria-pressed="false" hidden>Friction</button>
-  <button id="restart-service" type="button" hidden>Restart Vizzer</button>
+  <button id="restart-service" type="button" hidden></button>
   <span id="restart-service-status" role="status" aria-live="polite"></span>
   <details id="viewmenu"><summary>Views</summary><div>
     <a href="#constellation" data-view="constellation" aria-current="page">Constellation</a>
@@ -81,35 +62,15 @@ __VIZZER_RADAR_LINK__
     <a href="discussion-queue.md" download>Discussion queue Markdown</a>
     <a href="manifest.json" download>Graph manifest JSON</a>
   </div></details>
-  <div id="meter"><div id="meterbar"><i id="meterfill"></i></div><div id="meterlab"></div></div>
+  <div id="meter"></div>
   <div id="chips"></div>
   <!-- Served-only runner fleet: its own header row under the chips, never
        inside the scrolling meter row (an off-screen alarm is no alarm). -->
   <div id="runners" role="group" aria-label="CI runners" hidden></div>
 </div>
-<section id="background-panel" aria-label="Cluster background" hidden>
-  <header><b>Cluster background</b><button id="background-close" type="button" aria-label="Close background settings">×</button></header>
-  <div id="cyber-optics">
-    <label for="cyber-depth">Depth of field <output id="cyber-depth-value" for="cyber-depth">65%</output></label>
-    <input id="cyber-depth" type="range" min="0" max="100" step="1" value="65" aria-describedby="cyber-depth-hint">
-    <p id="cyber-depth-hint">Select a node or zoom in. Distant nodes blur more. Slide left to turn it off.</p>
-    <label for="cyber-scanlines">Scanlines <input id="cyber-scanlines" type="checkbox" checked></label>
-  </div>
-  <p>Choose a browser-local image behind the constellation. It stays on this device and is saved for this project.</p>
-  <label class="background-picker">Choose image<input id="background-file" type="file" accept="image/png,image/jpeg,image/webp"></label>
-  <label for="background-opacity">Image strength <output id="background-value">25%</output></label>
-  <input id="background-opacity" type="range" min="0" max="50" step="1" value="25" disabled>
-  <button id="background-remove" type="button" disabled>Remove image</button>
-  <p id="background-status" role="status" aria-live="polite">PNG, JPEG or WebP, up to 5 MB.</p>
-</section>
+<section id="background-panel" aria-label="Cluster background" hidden></section>
 <!-- codex-sequence-2026-08-08: local search is native page state; file:// needs no service. -->
-<form id="search" role="search">
-  <label class="sr-only" for="searchinput">Search work items</label>
-  <input id="searchinput" type="search" aria-label="Search work items" aria-controls="cv"
-    aria-describedby="searchcount" placeholder="search stories" autocomplete="off" spellcheck="false">
-  <button id="searchclear" type="button" aria-label="Clear search" disabled><svg class="symbol" aria-hidden="true"><use href="#sym-xmark"/></svg></button>
-  <output id="searchcount" for="searchinput" aria-live="polite"></output>
-</form>
+<form id="search" role="search"></form>
 <div id="rail"></div>
 <aside id="railcollapsed" hidden>
   <button id="showrail" type="button" aria-label="Show list">Show list</button>
@@ -125,21 +86,14 @@ __VIZZER_RADAR_LINK__
 </div>
 <div id="tip" role="tooltip"></div>
 <div id="dependencyperiphery" aria-live="polite" aria-label="Open prerequisite dependencies"></div>
-<button type="button" id="dependencyexit" hidden>Show all nodes ×</button>
+<button type="button" id="dependencyexit" hidden></button>
+<div id="nodemenu" class="railmenu" role="menu" hidden></div>
 <!-- Served-only runner hover card: filled from /api/runners when an
      indicator in #runners is hovered or focused; empty in the file. -->
 <div id="runnercard" role="tooltip" hidden></div>
-<div id="historyisolation" hidden><button id="historyall" type="button"><span id="historyisolatedlabel">Path isolated</span><strong>Show all paths ×</strong></button></div>
-<section id="historydock" __VIZZER_SESSION_HISTORY_HIDDEN__ aria-label="Rolling __VIZZER_HISTORY_DAYS__-day agent history">
-  <header><strong>Snail trails · __VIZZER_HISTORY_DAYS__ days</strong>
-    <label>Provider <select id="historyprovider"><option value="">Claude + Codex</option><option>Claude</option><option>Codex</option></select></label>
-    <label>Session <select id="historysession"><option value="">All sessions</option></select></label>
-    <label class="historylength">Trail length <input id="historylength" type="range" min="1" max="__VIZZER_HISTORY_HOURS__" value="__VIZZER_HISTORY_HOURS__" step="1" aria-label="Trail length in hours"><output id="historylengthvalue" for="historylength">__VIZZER_HISTORY_DAYS__ days</output></label>
-    <button id="historyrefresh" type="button">Refresh</button><button id="historydetails" type="button">Work log</button>
-  </header>
-  <div id="historystatus" role="status">Loading recorded activity…</div>
-  <div id="historylegend" aria-label="Colors by latest recorded session model" title="Latest recorded session model; per-event model switches are not inferred."></div>
-</section>
+<div id="historyisolation" hidden></div>
+<section id="historydock" __VIZZER_SESSION_HISTORY_HIDDEN__ aria-label="Rolling __VIZZER_HISTORY_DAYS__-day agent history"></section>
+<div id="historyreact" hidden></div>
 <div id="viewempty" role="status" aria-live="polite"></div>
 <!-- Open questions repaired or unable to attach to a story stay visible on
      every constellation view instead of disappearing into refresh warnings. -->

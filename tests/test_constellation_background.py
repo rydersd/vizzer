@@ -58,39 +58,39 @@ function createContext(projectId,configured=true){
   get naturalWidth(){return lastBlob?.width||1000}get naturalHeight(){return lastBlob?.height||1000}}
  class MutationObserver{constructor(fn){this.fn=fn}observe(){}}
  const document={getElementById:id=>ids.get(id)};
+ const backgroundPanelState={depth:65,depthLabel:'65%',scanlines:true,opacity:25,hasImage:false,status:'PNG, JPEG or WebP, up to 5 MB.',fileRevision:0};
+ const backgroundPanelActions={};
  const sandbox={DATA:{projectId,projectIdConfigured:configured},location:{pathname:'/projects/'+projectId+'/index.html'},document,window:{indexedDB},URL,Image,MutationObserver,
-   Promise,Number,String,Error,console};sandbox.globalThis=sandbox;
+   backgroundPanelState,backgroundPanelActions,renderBackgroundPanel(){},Promise,Number,String,Error,console};sandbox.globalThis=sandbox;
  vm.runInNewContext(input.script,sandbox);
- return {ids,dbKey};
+ return {ids,dbKey,state:backgroundPanelState,actions:backgroundPanelActions};
 }
 const wait=()=>new Promise(resolve=>setTimeout(resolve,0));
 async function main(){
  const a=createContext('one');await wait();
- const file=a.ids.get('background-file');
- file.files=[{name:'scene.webp',type:'image/webp',size:900000}];file.dispatch('change');await wait();await wait();
+ await a.actions.file({name:'scene.webp',type:'image/webp',size:900000});await wait();await wait();
  const oldSrc=a.ids.get('cluster-background').src;
- file.files=[{name:'bad.gif',type:'image/gif',size:20}];file.dispatch('change');await wait();
- const rejected=a.ids.get('background-status').textContent;
+ await a.actions.file({name:'bad.gif',type:'image/gif',size:20});await wait();
+ const rejected=a.state.status;
  const preserved=a.ids.get('cluster-background').src===oldSrc;
- file.files=[{name:'large.jpg',type:'image/jpeg',size:5*1024*1024+1}];file.dispatch('change');await wait();
- const sizeRejected=a.ids.get('background-status').textContent;
- file.files=[{name:'pixels.png',type:'image/png',size:100,width:6000,height:5000}];file.dispatch('change');await wait();
- const pixelsRejected=a.ids.get('background-status').textContent;
- const slider=a.ids.get('background-opacity');slider.value='40';slider.dispatch('input');slider.dispatch('change');await wait();await wait();
+ await a.actions.file({name:'large.jpg',type:'image/jpeg',size:5*1024*1024+1});await wait();
+ const sizeRejected=a.state.status;
+ await a.actions.file({name:'pixels.png',type:'image/png',size:100,width:6000,height:5000});await wait();
+ const pixelsRejected=a.state.status;
+ a.actions.opacity(40,false);a.actions.opacity(40,true);await wait();await wait();
  const b=createContext('two');await wait();
  const aReload=createContext('one');await wait();
  const isolated=b.ids.get('cluster-background').hidden;
  const restored=aReload.ids.get('cluster-background').hidden===false &&
-   aReload.ids.get('background-opacity').value==='40';
- aReload.ids.get('background-remove').dispatch('click');await wait();await wait();
+   aReload.state.opacity===40;
+ aReload.actions.remove();await wait();await wait();
  const afterRemove=createContext('one');await wait();
  const fallback=createContext('fallback',false);await wait();
- fallback.ids.get('background-file').files=[{name:'temporary.png',type:'image/png',size:30}];
- fallback.ids.get('background-file').dispatch('change');await wait();await wait();
+ await fallback.actions.file({name:'temporary.png',type:'image/png',size:30});await wait();await wait();
  process.stdout.write(JSON.stringify({rejected,preserved,sizeRejected,pixelsRejected,isolated,restored,
    removed:afterRemove.ids.get('cluster-background').hidden,
    fallbackActive:fallback.ids.get('cluster-background').hidden===false,
-   fallbackNote:fallback.ids.get('background-status').textContent,
+   fallbackNote:fallback.state.status,
    fallbackNotStored:!stores.has('project:fallback:/projects/fallback/index.html')}));
 }
 main().catch(error=>{process.stderr.write(String(error.stack||error));process.exitCode=1});

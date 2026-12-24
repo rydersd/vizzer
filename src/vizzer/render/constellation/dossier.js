@@ -39,9 +39,7 @@ function measureDossierHead(){
 function fillDossierSliver(){
   const title=dossierIdentity.querySelector('h2')?.textContent||'',state=questionNavigatorState();
   // Hidden from assistive tech and the tab order: the header above has both.
-  dossierSliver.innerHTML=`<b title="${esc(title)}">${esc(title)}</b>`+(state?`<span><button type="button" tabindex="-1" data-sliver-step="-1" ${state.previous?'':'disabled'}>‹</button>${state.position+1} of ${state.total}<button type="button" tabindex="-1" data-sliver-step="1" ${state.next?'':'disabled'}>›</button></span>`:'');
-  dossierSliver.querySelectorAll('[data-sliver-step]').forEach(button=>
-    button.addEventListener('click',()=>navigateOwnerQuestion(+button.dataset.sliverStep)));
+  window.VizzerReact?.renderRegion?.('dossiersliver',{title,navigation:state},{step:navigateOwnerQuestion});
 }
 if(typeof ResizeObserver==='function'&&dossierHead&&dossierSliver){
   dbody.addEventListener('scroll',foldDossierHead,{passive:true});
@@ -113,6 +111,7 @@ function dismissDossier({focusCanvas=true}={}){
   dossier.classList.remove('open');
   dossier.setAttribute('aria-hidden','true');
   document.documentElement.classList.remove('dossier-open');
+  window.VizzerReact?.renderRegion?.('historypanel',null,{});
   window.VizzerReact?.clearPanel?.();
   if(focusCanvas)cv.focus();
 }

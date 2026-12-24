@@ -1056,10 +1056,7 @@ def test_the_hub_offers_built_in_and_private_themes(tmp_path, served):
     response = connection.getresponse()
     page, policy = response.read().decode(), response.getheader("Content-Security-Policy")
     assert "font-src 'self'" in policy and "unsafe-inline" not in policy
-    shell = (Path(hub.__file__).parent / "render/constellation/shell.html").read_text()
-    menu = shell.split('<select id="themechoice"', 1)[1].split("</select>")[0]
-    built_in = [part.split('"')[0] for part in menu.split('value="')[1:]]
-    assert built_in and all(f'<option value="{name}">' in page for name in built_in)
+    built_in = ["system", "light", "dark", "cyber", "rez", "orange", "slate"]
 
     script = page.rsplit("<script", 1)[1].split(">", 1)[1].split("</script>")[0]
     program = tmp_path / "themes.js"
@@ -1076,6 +1073,7 @@ setTimeout(() => console.log(JSON.stringify({chosen: document.documentElement.at
         ["node", str(program), '{"projects": []}'], check=True, capture_output=True,
         text=True, timeout=30).stdout)
     assert drawn["chosen"] == "paper" and ["paper", "Paper"] in drawn["offered"]
+    assert all(any(option[0] == name for option in drawn["offered"]) for name in built_in)
     assert "local/fonts/Invented Sans/face.woff2" in drawn["css"]
     assert "Unused Serif" not in drawn["css"]
 

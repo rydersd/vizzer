@@ -340,6 +340,7 @@ function panelModel(kind,value){
 let storyShown=null; // the last story model drawn
 function showPanel(model){
   storyShown=model?.kind==='story'?model:null;
+  window.VizzerReact?.renderRegion?.('historypanel',null,{});
   if(model&&window.VizzerReact?.renderPanel)window.VizzerReact.renderPanel(model,panelActions);
   return model;
 }

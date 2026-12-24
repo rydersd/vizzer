@@ -105,7 +105,7 @@ def _stop(server, thread):
     thread.join(timeout=2)
 
 
-def _markup(payload):
+def _model(payload):
     node = shutil.which("node")
     assert node, "Node is required for the constellation page harness"
     source = ("src/vizzer/render/constellation/cluster_load.js")
@@ -115,11 +115,11 @@ const sandbox={console,JSON,Number,Math,String,Date,Set,Map,
   esc:value=>String(value).replace(/[&<>\"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))};
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
-process.stdout.write(sandbox.clusterLoadMarkup(JSON.parse(fs.readFileSync(0,'utf8'))));
+process.stdout.write(JSON.stringify(sandbox.clusterLoadModel(JSON.parse(fs.readFileSync(0,'utf8')))));
 """
     result = subprocess.run([node, "-e", script, source], input=json.dumps(payload),
                             text=True, capture_output=True, check=True, timeout=5)
-    return result.stdout
+    return json.loads(result.stdout)
 
 
 def test_strip_lists_every_cluster_machine(tmp_path, make_repo, feed_server):
@@ -135,9 +135,9 @@ def test_strip_lists_every_cluster_machine(tmp_path, make_repo, feed_server):
     assert status == 200 and body["source"] == "ok", body
     assert [machine["name"] for machine in body["machines"]] == [
         "rezmac", "rezbox", "doombook", "rez4090", "rez23"]
-    markup = _markup(body)
-    for name in ("rezmac", "rezbox", "doombook", "rez4090", "rez23"):
-        assert name in markup
+    model = _model(body)
+    assert [machine["name"] for machine in model["visible"]] == [
+        "rezmac", "rezbox", "doombook", "rez4090", "rez23"]
 
 
 def test_unreported_values_read_unknown_not_zero(tmp_path, make_repo, feed_server):
@@ -152,9 +152,9 @@ def test_unreported_values_read_unknown_not_zero(tmp_path, make_repo, feed_serve
         _status, body = _get(server)
     finally:
         _stop(server, thread)
-    markup = _markup(body)
-    assert markup.count("unknown") >= 3
-    assert "CPU 0%" not in markup and "GPU 0%" not in markup
+    rendered = _model(body)["visible"][0]
+    assert rendered["cpu"] == rendered["gpu"] == "unknown"
+    assert rendered["memory"] == "unknown/unknown"
     machine = body["machines"][0]
     assert machine["cpuPercent"] is None
     assert machine["memory"] == {"usedBytes": None, "totalBytes": None}
@@ -172,8 +172,9 @@ def test_offline_and_stale_machines_are_marked(tmp_path, make_repo, feed_server,
         _status, body = _get(server)
     finally:
         _stop(server, thread)
-    markup = _markup(body)
-    assert "offline" in markup and "stale" in markup
+    rendered = {machine["name"]: machine for machine in _model(body)["visible"]}
+    assert rendered["offline"]["state"] == "offline"
+    assert rendered["stale"]["state"] == "stale"
     stale = next(machine for machine in body["machines"] if machine["name"] == "stale")
     assert stale["cpuPercent"] is None and stale["memory"] is None
 
@@ -188,8 +189,10 @@ def test_missing_source_shows_one_line_and_vizzer_still_works(tmp_path, make_rep
         _stop(server, thread)
     assert status == 200 and body["source"] == "unavailable"
     assert page_status == 200
-    assert ("LocalCluster isn't running — open the LocalCluster app from Applications "
-            "to show machine load.") in _markup(body)
+    assert _model(body)["message"] == (
+        "LocalCluster isn't running — open the LocalCluster app from Applications "
+        "to show machine load."
+    )
 
 
 def test_redirected_source_is_unavailable_and_target_is_never_requested(
@@ -294,9 +297,8 @@ def test_percentages_are_whole_numbers():
     machine = _machine("doombook")
     machine.update({"cpuPercent": 60.2589641434263, "stale": False,
                     "gpus": [{"name": "RTX 4090", "utilizationPercent": 12.55}]})
-    markup = _markup({"source": "ok", "message": None, "machines": [machine]})
-    assert "CPU 60%" in markup and "GPU 13%" in markup
-    assert "60.25" not in markup and "12.55" not in markup
+    rendered = _model({"source": "ok", "message": None, "machines": [machine]})["visible"][0]
+    assert rendered["cpu"] == "60%" and rendered["gpu"] == "13%"
 
 
 def test_strip_renders_without_layout_when_chips_cannot_be_measured():
@@ -305,16 +307,18 @@ def test_strip_renders_without_layout_when_chips_cannot_be_measured():
     assert node, "Node is required for the constellation page harness"
     script = r"""
 const fs=require('fs'),vm=require('vm');
-const host={innerHTML:'',hidden:true,clientWidth:0,querySelectorAll:()=>[],querySelector:()=>null,
+let rendered=null;
+const host={hidden:true,clientWidth:0,querySelectorAll:()=>[],querySelector:()=>null,
   getBoundingClientRect:()=>({height:0,width:0,right:0})};
 const sandbox={console,JSON,Number,Math,String,Date,Set,Map,parseFloat,
+  window:{VizzerReact:{renderRegion:(_name,model)=>{rendered=model}}},
   getComputedStyle:()=>({columnGap:'0px',paddingLeft:'0px',paddingRight:'0px'}),
   document:{getElementById:()=>host,documentElement:{style:{setProperty(){}}}},
   esc:value=>String(value)};
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
 vm.runInContext(`clusterLoadPayload=${process.argv[2]};renderClusterLoad();`,sandbox);
-process.stdout.write(host.innerHTML);
+process.stdout.write(JSON.stringify(rendered));
 """
     payload = json.dumps({"source": "ok", "message": None,
                           "machines": [_machine(name) for name in ("rezmac", "rezbox", "doombook")]})
@@ -322,7 +326,7 @@ process.stdout.write(host.innerHTML);
                             text=True, capture_output=True, timeout=5)
     assert result.returncode == 0, result.stderr
     for name in ("rezmac", "rezbox", "doombook"):
-        assert f"<b>{name}</b>" in result.stdout
+        assert name in result.stdout
     assert "cluster-more" not in result.stdout
 
 

@@ -2,18 +2,56 @@
 const itemNodes = DATA.nodes.filter(n=>!n.foundation);
 const deliveryNodes = itemNodes.filter(n=>(n.role||'delivery')==='delivery');
 const questionStoryN = deliveryNodes.filter(nodeHasOwnerQuestions).length;
-const meterFill=document.getElementById('meterfill'), meterLabel=document.getElementById('meterlab');
-meterLabel.innerHTML = `<span id="shippedcount"></span> · <span id="defectcount" class="defectcount"></span> · <button type="button" id="questionfilter" class="questioncount" aria-pressed="false" aria-controls="cv"></button> · <span id="completioncount"></span>`;
-const shippedCount=document.getElementById('shippedcount');
-const defectCount=document.getElementById('defectcount');
-const completionCount=document.getElementById('completioncount');
-const questionFilter=document.getElementById('questionfilter');
-const searchForm=document.getElementById('search'), searchInput=document.getElementById('searchinput');
-const searchClear=document.getElementById('searchclear'), searchCount=document.getElementById('searchcount');
+const searchForm=document.getElementById('search');
 const viewEmpty=document.getElementById('viewempty');
 const capabilityMeters=new Map();
 let currentQuestionCountLabel='';
 let currentQuestionButtonLabel='';
+let searchText='';
+const drawTopRegion=(name,model,actions={})=>window.VizzerReact?.renderRegion?.(name,model,actions);
+function filterChipsModel(){
+  const orderedRoles=['delivery','coverage','evidence','decision','reference'].filter(role=>availableRoles.includes(role));
+  return {
+    lifecycle:Object.keys(GLAB).map(key=>({key,label:GLAB[key],on:Boolean(filt[key]),dot:key!=='shipped'&&key!=='buggap',title:`Click to toggle ${GLAB[key]}; hold to show only ${GLAB[key]}`})),
+    releases:RELS.map(key=>({key,label:key.replace('R','v'),on:Boolean(rfilt[key]),title:`Click to toggle ${key.replace('R','v')}; hold to show only ${key.replace('R','v')}`})),
+    roles:['all',...orderedRoles].map(key=>({key,label:ROLE_LABELS[key]||key,on:roleFocus===key})),
+    sizes:['time','delivery'].map(key=>({key,label:'size: '+key,on:sizeMode===key})),
+    lenses:[['delivery','Delivery'],['activity','Activity'],['structure','Structure'],['progress','Progress']].map(([key,label])=>({key,label,on:Boolean(lens[key])}))
+  };
+}
+let chipHold={timer:null,kind:'',key:'',held:false,suppress:false};
+function chipState(kind){return kind==='lifecycle'?filt:rfilt;}
+function chipKeys(kind){return kind==='lifecycle'?Object.keys(GLAB):RELS;}
+function clearChipHold(){if(chipHold.timer!==null){clearTimeout(chipHold.timer);chipHold.timer=null;}}
+const filterActions={
+  holdStart(kind,key,target,button){
+    if(button!=null&&button!==0)return;
+    clearChipHold();chipHold={timer:null,kind,key,held:false,suppress:false};
+    chipHold.timer=setTimeout(()=>{chipHold.timer=null;chipHold.held=true;chipHold.suppress=true;
+      const state=chipState(kind);for(const candidate of chipKeys(kind))state[candidate]=candidate===key;
+      renderFilterChips();applyViewState(target);
+    },700);
+  },
+  holdEnd(){clearChipHold();},
+  holdCancel(){clearChipHold();chipHold.held=false;chipHold.suppress=false;},
+  toggle(kind,key,target,event){
+    clearChipHold();
+    if(chipHold.kind===kind&&chipHold.key===key&&(chipHold.held||chipHold.suppress)){
+      event.preventDefault();chipHold.held=false;chipHold.suppress=false;return;
+    }
+    const state=chipState(kind);state[key]=!state[key];renderFilterChips();applyViewState(target);
+  },
+  resetRelease(){for(const key of RELS)rfilt[key]=true;renderFilterChips();applyViewState(document.querySelector('#chips .clearx'));},
+  role(key,target){roleFocus=key;renderFilterChips();applyViewState(target);},
+  size(key){if(sizeMode===key)return;sizeMode=key;renderFilterChips();layout();retarget();},
+  lens(key){lens[key]=!lens[key];renderFilterChips();refreshDossier();}
+};
+function renderFilterChips(){drawTopRegion('chips',filterChipsModel(),filterActions);syncChromeMetrics?.();}
+const searchActions={
+  search(value){searchText=value;updateSearch();},
+  clearSearch(){searchText='';updateSearch();document.getElementById('searchinput')?.focus();}
+};
+const meterActions={toggleQuestions(){setQuestionFilter(!questionOnly);}};
 function updateVisibleCounts(){
   // Delivery health is intentionally scoped to delivery items. Catalog rows,
   // evidence ledgers, decisions, and references are useful context, not stories.
@@ -26,16 +64,13 @@ function updateVisibleCounts(){
   const completion=100*shipped/Math.max(1,metricNodes.length);
   currentQuestionCountLabel=`${questions} open owner question${questions===1?'':'s'} across ${questionStories} stor${questionStories===1?'y':'ies'}`;
   currentQuestionButtonLabel=`${questions} answer${questions===1?'':'s'} required · ${questionStories} blocked stor${questionStories===1?'y':'ies'}`;
-  meterFill.style.width=completion.toFixed(1)+'%';
-  shippedCount.textContent=`${shipped}/${metricNodes.length} delivery shipped`;
-  defectCount.textContent=`${bugGaps} bug gap${bugGaps===1?'':'s'} open`;
-  questionFilter.textContent=currentQuestionButtonLabel;
-  syncQuestionCountAttention(questions>0);
-  completionCount.textContent=completion.toFixed(0)+'%';
-  questionFilter.disabled=questions===0&&!questionOnly;
   const action=questionOnly?'Remove owner-question filter':'Show only stories with explicit owner questions';
-  questionFilter.title=questions===0&&!questionOnly?'No explicit owner questions in the current filters':action;
-  questionFilter.setAttribute('aria-label',questions===0&&!questionOnly?questionFilter.title:`${action}. ${currentQuestionCountLabel}.`);
+  const questionTitle=questions===0&&!questionOnly?'No explicit owner questions in the current filters':action;
+  drawTopRegion('meter',{completion:Number(completion.toFixed(0)),completionPrecise:completion.toFixed(1),
+    shipped:`${shipped}/${metricNodes.length} delivery shipped`,defects:`${bugGaps} bug gap${bugGaps===1?'':'s'} open`,
+    questionLabel:currentQuestionButtonLabel,questionOnly,questionDisabled:questions===0&&!questionOnly,questionTitle,
+    questionAriaLabel:questions===0&&!questionOnly?questionTitle:`${action}. ${currentQuestionCountLabel}.`},meterActions);
+  syncQuestionCountAttention(questions>0);
   for(const [cap,meter] of capabilityMeters){
     const nodes=deliveryNodes.filter(n=>meter.matches(n)&&filt[n.g]&&rfilt[relKey(n)]
       &&(!questionOnly||nodeHasOwnerQuestions(n)));
@@ -58,16 +93,18 @@ function updateViewStatus(){
     visibleQuestionCount+=(node.oq||[]).length;
     if(searchMatches[i])matchingCount++;
   });
-  searchCount.textContent=searchTerms.length
+  const count=searchTerms.length
     ?`${matchingCount} search result${matchingCount===1?'':'s'} within ${visibleCount} visible item${visibleCount===1?'':'s'}`
     :questionOnly
       ?`${visibleQuestionCount} owner question${visibleQuestionCount===1?'':'s'} across ${visibleCount} visible stor${visibleCount===1?'y':'ies'}`
       :`${visibleCount} items`;
   const empty=visibleCount===0;
-  viewEmpty.textContent=empty
+  const emptyText=empty
     ?(questionOnly?'No stories with owner questions match the current filters.':'No items match the current filters.')
     :'';
-  viewEmpty.classList.toggle('show',empty);
+  drawTopRegion('search',{value:searchText,clearDisabled:searchTerms.length===0,count},searchActions);
+  drawTopRegion('viewempty',{text:emptyText});
+  viewEmpty?.classList.toggle('show',empty);
   updateVisibleCounts();
   railAfterViewState();
   renderCurrentView();
@@ -80,130 +117,22 @@ function applyViewState(focusFallback=null){
 }
 function setQuestionFilter(active){
   questionOnly=Boolean(active&&questionStoryN);
-  questionFilter.classList.toggle('on',questionOnly);
-  questionFilter.setAttribute('aria-pressed',String(questionOnly));
-  applyViewState(questionFilter);
+  applyViewState(document.getElementById('questionfilter'));
 }
-questionFilter.addEventListener('click',()=>setQuestionFilter(!questionOnly));
 function updateSearch(){
-  searchTerms=searchInput.value.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
+  searchTerms=searchText.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
   searchMatches=DATA.nodes.map(matchesSearch);
-  searchClear.disabled=searchTerms.length===0;
   updateViewStatus();
 }
-searchForm.addEventListener('submit',event=>event.preventDefault());
-searchInput.addEventListener('input',updateSearch);
-searchClear.addEventListener('click',()=>{ searchInput.value=''; updateSearch(); searchInput.focus(); });
+searchForm?.addEventListener('submit',event=>event.preventDefault());
 addEventListener('keydown',event=>{
   if(event.key==='Escape'&&!event.defaultPrevented&&searchTerms.length&&
       !document.getElementById('dossier').classList.contains('open')){
-    event.preventDefault(); searchInput.value=''; updateSearch(); searchInput.focus();
+    event.preventDefault(); searchText=''; updateSearch(); document.getElementById('searchinput')?.focus();
   }
 });
+renderFilterChips();
 updateSearch();
-const chips = document.getElementById('chips');
-function bindToggleOrSolo(button,key,keys,state,sync){
-  let holdTimer=null,held=false,suppressClick=false;
-  const clearHold=()=>{if(holdTimer!==null){clearTimeout(holdTimer);holdTimer=null;}};
-  button.addEventListener('pointerdown',event=>{
-    if(event.button!=null&&event.button!==0)return;
-    held=false;suppressClick=false;clearHold();
-    holdTimer=setTimeout(()=>{
-      held=true;suppressClick=true;
-      for(const candidate of keys)state[candidate]=candidate===key;
-      sync();applyViewState(button);
-    },700);
-  });
-  button.addEventListener('pointerup',clearHold);
-  button.addEventListener('pointercancel',()=>{clearHold();held=false;suppressClick=false;});
-  button.addEventListener('pointerleave',clearHold);
-  button.addEventListener('click',event=>{
-    clearHold();
-    if(held||suppressClick){event.preventDefault();held=false;suppressClick=false;return;}
-    state[key]=!state[key];sync();applyViewState(button);
-  });
-}
-function syncLifecycle(){
-  for(const group of Object.keys(GLAB)){
-    lifecycleButtons[group].classList.toggle('on',filt[group]);
-    lifecycleButtons[group].setAttribute('aria-pressed',String(filt[group]));
-  }
-}
-for (const g of Object.keys(GLAB)){
-  const b = document.createElement('button'); b.className='chip on'; b.innerHTML=`<i></i>${GLAB[g]}`;
-  b.setAttribute('data-group',g);b.setAttribute('aria-pressed','true');
-  b.title=`Click to toggle ${GLAB[g]}; hold to show only ${GLAB[g]}`;
-  const dot = b.querySelector('i');
-  if (g==='specced'){ dot.style.border = `1.5px solid var(--${g})`; }
-  else if(g!=='shipped'&&g!=='buggap')dot.style.background = `var(--${g})`;
-  lifecycleButtons[g]=b;
-  bindToggleOrSolo(b,g,Object.keys(GLAB),filt,syncLifecycle);
-  chips.appendChild(b);
-}
-// releases: segmented control (v0–v3 map to R0–R3, v? = unset) · click toggles ·
-// press-and-hold ~1s solos that version · × resets to all
-const rsep = document.createElement('span');
-rsep.style.cssText = 'width:1px;align-self:stretch;background:var(--line);margin:0 4px';
-chips.appendChild(rsep);
-const seg = document.createElement('div'); seg.className='seg';
-const segBtns = {};
-function syncSeg(){ for (const r of RELS){segBtns[r].classList.toggle('on', rfilt[r]);segBtns[r].setAttribute('aria-pressed',String(rfilt[r]));} }
-for (const r of RELS){
-  const b = document.createElement('button'); b.className='on';
-  b.textContent = r.replace('R','v');
-  b.setAttribute('aria-pressed','true');
-  b.title=`Click to toggle ${b.textContent}; hold to show only ${b.textContent}`;
-  segBtns[r] = b; seg.appendChild(b);
-  bindToggleOrSolo(b,r,RELS,rfilt,syncSeg);
-}
-chips.appendChild(seg);
-const xb = document.createElement('button'); xb.className='clearx';
-xb.innerHTML = icon('xmark'); xb.title = 'reset version filter'; xb.setAttribute('aria-label','reset version filter');
-xb.onclick = ()=>{ for (const k of RELS) rfilt[k] = true; syncSeg(); applyViewState(xb); };
-chips.appendChild(xb);
-// Item roles keep delivery truth separate from supporting project records.
-chips.appendChild(rsep.cloneNode());
-const roleSeg=document.createElement('div');roleSeg.className='seg';
-roleSeg.setAttribute('role','group');roleSeg.setAttribute('aria-label','Item role');
-const roleButtons={};
-const orderedRoles=['delivery','coverage','evidence','decision','reference'].filter(role=>availableRoles.includes(role));
-for(const role of ['all',...orderedRoles]){
-  const b=document.createElement('button');b.textContent=ROLE_LABELS[role]||role;
-  b.className=roleFocus===role?'on':'';b.setAttribute('aria-pressed',String(roleFocus===role));
-  b.onclick=()=>{roleFocus=role;
-    for(const [key,button] of Object.entries(roleButtons)){
-      button.classList.toggle('on',key===roleFocus);button.setAttribute('aria-pressed',String(key===roleFocus));
-    }
-    applyViewState(b);
-  };
-  roleButtons[role]=b;roleSeg.appendChild(b);
-}
-chips.appendChild(roleSeg);
-// size-mode chips (radio): time concentration vs delivery-size evidence
-chips.appendChild(rsep.cloneNode());
-const sizeChips = {};
-for (const m of ['time','delivery']){
-  const b = document.createElement('button'); b.className = 'chip'+(sizeMode===m?' on':'');
-  b.textContent = 'size: '+m;
-  b.onclick = ()=>{ if (sizeMode===m) return; sizeMode = m;
-    for (const k in sizeChips) sizeChips[k].classList.toggle('on', k===sizeMode);
-    layout(); retarget(); };
-  sizeChips[m] = b; chips.appendChild(b);
-}
-// Switchable lenses. Risk/history/judgment remain future data contracts, not placebo UI.
-chips.appendChild(rsep.cloneNode());
-const lensSeg = document.createElement('div'); lensSeg.className='seg';
-lensSeg.setAttribute('role','group'); lensSeg.setAttribute('aria-label','Graph lenses');
-for (const [key,label] of [['delivery','Delivery'],['activity','Activity'],['structure','Structure'],['progress','Progress']]){
-  const b=document.createElement('button'); b.className='on'; b.textContent=label;
-  b.setAttribute('aria-pressed','true'); b.setAttribute('aria-label',label+' lens');
-  b.onclick=()=>{ lens[key]=!lens[key]; b.classList.toggle('on',lens[key]);
-    b.setAttribute('aria-pressed',String(lens[key]));
-    refreshDossier(); };
-  lensButtons[key]=b;
-  lensSeg.appendChild(b);
-}
-chips.appendChild(lensSeg);
 // ---- rail ----
 const rail = document.getElementById('rail');
 // Rail elements by hierarchy id, so selecting a story on the canvas can open

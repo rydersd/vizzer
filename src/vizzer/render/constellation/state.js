@@ -358,7 +358,6 @@ let capFocus = null, groupFocus = null, sel = -1, hover = -1, questionOnly = fal
 let questionNavFocusId = '';
 let clusterFocus = null, clusterFocusReturnZoom = null;
 const lensButtons = {};
-const lifecycleButtons = {};
 const ROUTE_VIEWS=new Set(['constellation','dashboard','velocity','journeys','roadmap','structure','features','completion','workstreams','reviews','ledgers']);
 const requestedView=()=>{
   const candidate=location.hash.replace(/^#/,'').split('?')[0];

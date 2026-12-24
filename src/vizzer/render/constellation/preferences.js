@@ -1,38 +1,40 @@
 // Theme belongs to the local UI, not to a project or its delivery state.
 const themeStorageKey='vizzer:color-mode';
 const earlierCyberNames=['matrix','cyper'];
-const themeChoice=document.getElementById('themechoice');
 // Themes kept on this computer, never in the project. Absent on most machines.
 const localThemes=(globalThis.VIZZER_LOCAL_THEMES||[]);
-const themeGroups=new Map();
+const builtInThemeOptions=[['system','System'],['light','Light'],['dark','Dark'],['cyber','Cyber'],['rez','Rez'],['orange','Orange'],['slate','Slate']]
+  .map(([value,label])=>({value,label}));
+const themeGroups=new Map(),themeMenuOptions=builtInThemeOptions.slice();
 for(const theme of localThemes){
-  const option=document.createElement('option');option.value=theme.id;option.textContent=theme.label;
-  let menu=themeChoice;
-  if(theme.group){
-    menu=themeGroups.get(theme.group);
-    if(!menu){menu=document.createElement('optgroup');menu.label=theme.group;themeGroups.set(theme.group,menu);themeChoice?.append(menu);}
-  }
-  menu?.append(option);
+  const option={value:theme.id,label:theme.label};
+  if(!theme.group){themeMenuOptions.push(option);continue;}
+  let group=themeGroups.get(theme.group);
+  if(!group){group={label:theme.group,options:[]};themeGroups.set(theme.group,group);themeMenuOptions.push(group);}
+  group.options.push(option);
 }
 // A private theme with both a light and a dark version follows the computer unless told.
-const schemeStorageKey='vizzer:theme-scheme',schemeChoice=document.getElementById('schemechoice');
+const schemeStorageKey='vizzer:theme-scheme';
+let selectedTheme='system',selectedScheme='auto';
+function renderThemeMenus(){window.VizzerReact?.renderRegion?.('themes',{theme:selectedTheme,scheme:selectedScheme,
+  showScheme:Boolean(localThemes.find(theme=>theme.id===selectedTheme)?.schemes),options:themeMenuOptions},themeMenuActions);}
+const themeMenuActions={theme:value=>applyColorMode(value,{persist:true}),scheme:value=>applyThemeScheme(value,{persist:true})};
 function applyThemeScheme(scheme,{persist=false}={}){
   scheme=['light','dark'].includes(scheme)?scheme:'auto';
+  selectedScheme=scheme;
   for(const sheet of document.querySelectorAll?.('style[data-vizzer-scheme]')||[]){
     const own=sheet.dataset.vizzerScheme;
     sheet.media=scheme==='auto'?`(prefers-color-scheme:${own})`:scheme===own?'all':'not all';
   }
-  if(schemeChoice)schemeChoice.value=scheme;
+  renderThemeMenus();
   if(persist){recolor();try{localStorage.setItem(schemeStorageKey,scheme);}catch(_){}}
 }
-schemeChoice?.addEventListener('change',()=>applyThemeScheme(schemeChoice.value,{persist:true}));
 function applyColorMode(mode,{persist=false}={}){
   if(earlierCyberNames.includes(mode))mode='cyber'; // Migrate existing saved preferences.
   mode=['light','dark','cyber','rez','orange','slate','system',...localThemes.map(theme=>theme.id)].includes(mode)?mode:'system';
   if(mode==='system')document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme',mode);
-  if(themeChoice)themeChoice.value=mode;
-  if(schemeChoice)schemeChoice.hidden=!localThemes.find(theme=>theme.id===mode)?.schemes;
+  selectedTheme=mode;renderThemeMenus();
   recolor();
   if(persist){try{localStorage.setItem(themeStorageKey,mode);}catch(_){}}
 }
@@ -40,24 +42,22 @@ let storedScheme='auto';try{storedScheme=localStorage.getItem(schemeStorageKey)|
 applyThemeScheme(storedScheme);
 let storedColorMode='system';try{storedColorMode=localStorage.getItem(themeStorageKey)||'system';}catch(_){}
 applyColorMode(storedColorMode,{persist:earlierCyberNames.includes(storedColorMode)});
-themeChoice?.addEventListener('change',()=>applyColorMode(themeChoice.value,{persist:true}));
 
 // ---- title-bar reading preferences and left-sidebar geometry ----
-const sidebarTypeControl=document.getElementById('sidebartype');
 const sidebarTypeSizes=[12,14,16];
 const sidebarTypeStorageKey=`vizzer:sidebar-type-px:${document.title}`;
+let sidebarTypeSize=12;
+const sidebarTypeActions={size:value=>applySidebarTypeSize(value,{persist:true})};
+function renderSidebarType(){window.VizzerReact?.renderRegion?.('sidebartype',{size:sidebarTypeSize,sizes:sidebarTypeSizes},sidebarTypeActions);}
 function applySidebarTypeSize(value,{persist=false}={}){
   const parsed=Number(value),size=sidebarTypeSizes.includes(parsed)?parsed:12;
+  sidebarTypeSize=size;
   document.documentElement.style.setProperty('--sidebar-type-size',`${size}px`);
-  sidebarTypeControl?.querySelectorAll('[data-sidebar-size]').forEach(button=>{
-    const active=Number(button.dataset.sidebarSize)===size;
-    button.classList.toggle('on',active);button.setAttribute('aria-pressed',String(active));
-  });
+  renderSidebarType();
   if(persist){try{sessionStorage.setItem(sidebarTypeStorageKey,String(size));}catch(_){}}
 }
 let storedSidebarType=null;try{storedSidebarType=sessionStorage.getItem(sidebarTypeStorageKey);}catch(_){}
 applySidebarTypeSize(storedSidebarType);
-sidebarTypeControl?.querySelectorAll('[data-sidebar-size]').forEach(button=>button.onclick=()=>applySidebarTypeSize(button.dataset.sidebarSize,{persist:true}));
 
 const railResize=document.getElementById('railresize'),railElement=document.getElementById('rail'),
   railCollapsedElement=document.getElementById('railcollapsed'),showRail=document.getElementById('showrail'),
@@ -120,15 +120,30 @@ railResize?.addEventListener('keydown',event=>{
 addEventListener('resize',()=>{if(innerWidth>RAIL_COMPACT)applyRailWidth(railWidth);showRailCollapsed();});
 
 // ---- Cyber scanlines: on unless this browser turned them off ----
-const scanlineToggle=document.getElementById('cyber-scanlines'),scanlineKey='vizzer:cyber-scanlines';
-if(scanlineToggle){
-  const showScanlines=()=>{
-    if(scanlineToggle.checked)delete document.documentElement.dataset.scanlines;
+const scanlineKey='vizzer:cyber-scanlines',depthKey='vizzer:cyber-depth';
+let storedDepth=65,storedScanlines=true;
+try{
+  storedScanlines=localStorage.getItem(scanlineKey)!=='off';
+  const savedDepth=localStorage.getItem(depthKey)??localStorage.getItem('vizzer:cyper-depth');
+  if(savedDepth!=null&&/^(?:100|[0-9]{1,2})$/.test(savedDepth))storedDepth=Number(savedDepth);
+}catch(_){}
+const backgroundPanelState={depth:storedDepth,depthLabel:storedDepth?storedDepth+'%':'Off',scanlines:storedScanlines,
+  opacity:25,hasImage:false,status:'PNG, JPEG or WebP, up to 5 MB.',fileRevision:0};
+function renderBackgroundPanel(){window.VizzerReact?.renderRegion?.('background',backgroundPanelState,backgroundPanelActions);}
+const backgroundPanelActions={
+  close:()=>{},file:()=>{},opacity:()=>{},remove:()=>{},
+  scanlines:checked=>{
+    backgroundPanelState.scanlines=Boolean(checked);
+    if(backgroundPanelState.scanlines)delete document.documentElement.dataset.scanlines;
     else document.documentElement.dataset.scanlines='off';
-  };
-  try{scanlineToggle.checked=localStorage.getItem(scanlineKey)!=='off';}catch(_){}
-  showScanlines();
-  scanlineToggle.addEventListener('change',()=>{
-    showScanlines();try{localStorage.setItem(scanlineKey,scanlineToggle.checked?'on':'off');}catch(_){}
-  });
-}
+    try{localStorage.setItem(scanlineKey,backgroundPanelState.scanlines?'on':'off');}catch(_){}
+    renderBackgroundPanel();
+  },
+  depth:(value,persist)=>{
+    if(typeof applyCyberDepth==='function')applyCyberDepth(value,{persist,interact:true});
+    else{backgroundPanelState.depth=Math.max(0,Math.min(100,Math.round(Number(value)||0)));
+      backgroundPanelState.depthLabel=backgroundPanelState.depth?backgroundPanelState.depth+'%':'Off';renderBackgroundPanel();}
+  },
+};
+backgroundPanelActions.scanlines(storedScanlines);
+renderBackgroundPanel();
