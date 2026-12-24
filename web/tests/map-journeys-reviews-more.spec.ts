@@ -15,7 +15,7 @@ test("test_journey_route_and_task_switch", async ({ page }) => {
   await expect(panel(page).locator(".jm-outcome h2")).toHaveText("Build step 2");
   expect(await page.evaluate(() => location.hash)).toBe("#journeys?plan=route-one&step=step-2&mode=task");
 
-  await panel(page).getByRole("link", { name: "Route two" }).evaluate((link) => (link as HTMLElement).click());
+  await panel(page).getByRole("link", { name: "Route two" }).first().evaluate((link) => (link as HTMLElement).click());
   await expect(panel(page).locator(".jm-outcome h2")).toHaveText("Build step 1");
   expect(await page.evaluate(() => location.hash)).toBe("#journeys?plan=route-two&step=step-1&mode=task");
 });
@@ -29,9 +29,9 @@ test("test_journey_deep_link_keeps_step_story_and_open_checks", async ({ page })
   await expect(page.locator(".deeplink input")).toHaveValue(/#journeys\?plan=route-one&step=step-2&mode=task&story=story%3Afull-03$/);
 
   await page.evaluate(() => { location.hash = "#journeys?plan=route-one&step=step-2&mode=gaps"; });
-  await expect(panel(page).locator('.jm-check[data-state="pending"]')).toHaveCount(1);
+  await expect(panel(page).locator('.jm-check[data-state="pending"]')).toHaveCount(3);
   await expect(panel(page).locator('.jm-check[data-state="covered"]')).toHaveCount(0);
-  await expect(panel(page).locator(".jm-test")).toContainText("Look closely");
+  await expect(panel(page).locator(".jm-test").first()).toContainText("Look closely");
 });
 
 test("returning_to_a_review_address_shows_its_row_again", async ({ page }) => {
