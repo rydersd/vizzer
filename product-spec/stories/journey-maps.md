@@ -31,3 +31,11 @@ This view is separate from release readiness gates and changes no story state.
 - `tests/test_journeys.py::test_journey_route_and_task_switch`
 - `tests/test_render_constellation.py::test_journey_deep_link_keeps_step_story_and_open_checks`
 - `web/tests/journeys.spec.ts::journeys_clear_the_queue_and_owner_notice`
+
+## Note 2026-12-24: browser tests on the React page
+
+The map page is moving to React. Ryder approved naming the browser tests that take over on 2026-12-24 (`question:react-map-replacement-tests`, "Approve all 11 now"). What this Story promises does not change, and the tests above keep their names. The browser tests ran on the page from before the move and on the new one:
+
+- `web/tests/map-journeys-reviews-more.spec.ts::test_journey_route_and_task_switch`
+- `web/tests/map-journeys-reviews-more.spec.ts::test_journey_deep_link_keeps_step_story_and_open_checks`
+- `web/tests/map-journeys-reviews.spec.ts::a_journey_is_walked_by_its_links`
