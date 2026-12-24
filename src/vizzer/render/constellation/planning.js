@@ -60,14 +60,13 @@ const BULK_DEFAULT_RATIONALE={promote:'Pushed to the top of the planning order f
   defer:'Deferred from the story list.',release:'Released from backlog from the story list.'};
 const BULK_LABELS={promote:'Push to top',defer:'Defer',release:'Release from backlog'};
 function bulkRationaleText(){return bulkRationaleEdited?bulkRationale:BULK_DEFAULT_RATIONALE[bulkAction];}
-function bulkResultMarkup(){
-  const readOnly=SERVED?'':'<div class="planresult">Read-only file. Run <b>vizzer serve</b> to change the planning order.</div>';
-  if(bulkError)return `${readOnly}<div class="planresult" role="alert">${esc(bulkError)}</div>${bulkApplied?'<button type="button" data-bulk-retry>Retry rank refresh</button>':''}`;
-  if(bulkBusy)return `${readOnly}<div class="planresult" aria-live="polite">${bulkBusy==='apply'?'Applying…':'Analyzing…'}</div>`;
-  const bulk=bulkAnalysis?.bulk;if(!bulk)return readOnly;
+function bulkResultModel(){
+  const bulk=bulkAnalysis?.bulk;
   const title=id=>{const i=nodeById.get(id);return i===undefined?id:DATA.nodes[i].t;};
-  const rejected=bulk.rejected.map(r=>`<li>${esc(title(r.item))}: ${esc(r.reason)}</li>`).join('');
-  return `${readOnly}<div class="planresult" aria-live="polite">eligible ${bulk.counts.eligible} · unchanged ${bulk.counts.unchanged} · rejected ${bulk.counts.rejected}</div>${rejected?`<ul class="planrejected">${rejected}</ul>`:''}`;
+  return{readOnly:!SERVED,error:bulkError,retry:Boolean(bulkApplied),
+    busyText:bulkBusy?(bulkBusy==='apply'?'Applying…':'Analyzing…'):'',
+    summary:bulk?{eligible:bulk.counts.eligible,unchanged:bulk.counts.unchanged,rejected:bulk.counts.rejected}:undefined,
+    rejected:bulk?bulk.rejected.map(entry=>({title:title(entry.item),reason:entry.reason})):[]};
 }
 const bulkHeaders=()=>({'Content-Type':'application/json','X-Vizzer-CSRF':planContext?.csrfToken||''});
 let bulkAnalyzeSeq=0;
@@ -154,52 +153,31 @@ async function finishBulkApply(){
   else{for(const i of applied.ids)bulkSelection.delete(i);}
   renderBulkPopover();draw();scheduleBulkAnalyze();
 }
-// The bar's skeleton is built once; later calls only update counts, button
-// states and the result region, so focus and the rationale caret survive an
-// analysis result arriving.
-function renderBulkPopover(){
-  let host=document.getElementById('bulkplan');
-  if(typeof railSyncChecks==='function')railSyncChecks();
-  const count=bulkActiveIndexes().length;
-  if(!count){if(host){delete host.dataset.built;host.remove();}return;}
-  if(!host){host=document.createElement('section');host.id='bulkplan';host.className='bulkplan';host.setAttribute('role','dialog');host.setAttribute('aria-modal','false');document.body.appendChild(host);}
-  if(!host.dataset.built){
-    host.innerHTML=`<header><strong data-bulk-count></strong><button type="button" data-bulk-close aria-label="Clear bulk selection">Clear</button></header>
-    <div class="planbuttons" role="group" aria-label="Bulk planning action">
-      ${Object.keys(BULK_LABELS).map(action=>`<button type="button" data-bulk-action="${action}">${BULK_LABELS[action]}</button>`).join('')}
-    </div>
-    <label for="bulkreason">Rationale</label><textarea id="bulkreason"></textarea>
-    <div class="bulkactions"><button type="button" class="primary" data-bulk-apply></button></div><div data-bulk-result></div>`;
-    host.dataset.built='1';
-    host.querySelector('[data-bulk-close]')?.addEventListener('click',clearBulkSelection);
-    host.querySelectorAll('[data-bulk-action]').forEach(button=>button.addEventListener('click',()=>{
-      if(bulkBusy)return;
-      bulkAction=button.dataset.bulkAction;resetBulkAnalysis();renderBulkPopover();runBulkAnalyze();
-    }));
-    host.querySelector('#bulkreason')?.addEventListener('input',event=>{bulkRationale=event.currentTarget.value;bulkRationaleEdited=true;});
-    host.querySelector('[data-bulk-apply]')?.addEventListener('click',runBulkApply);
-    host.querySelector('[data-bulk-result]')?.addEventListener('click',event=>{if(event.target?.closest?.('[data-bulk-retry]'))finishBulkApply();});
-  }
+function bulkPlanModel(){
+  const count=bulkActiveIndexes().length;if(!count)return null;
   // Sit above the session history strip, when it is shown, instead of over it.
   const dock=document.getElementById('historydock')?.getBoundingClientRect?.();
-  if(host.style)host.style.bottom=dock?.height?`${Math.round(innerHeight-dock.top+12)}px`:'';
   const noun=count===1?'Story':'Stories';
-  host.setAttribute('aria-label',`${count} selected stories planning actions`);
-  host.setAttribute('aria-busy',String(Boolean(bulkBusy)));
-  const title=host.querySelector('[data-bulk-count]');
-  if(title)title.textContent=bulkOverride?`${count} ${noun} from the menu${bulkSelection.size?` · selection of ${bulkSelection.size} kept`:''}`:`${count} selected ${noun}`;
-  host.querySelectorAll('[data-bulk-action]').forEach(button=>{
-    const on=button.dataset.bulkAction===bulkAction;
-    button.classList.toggle('on',on);button.setAttribute('aria-pressed',String(on));
-    // aria-disabled, not disabled: a disabled button would drop keyboard focus.
-    button.setAttribute('aria-disabled',String(Boolean(bulkBusy)||!SERVED));
-  });
-  const reason=host.querySelector('#bulkreason');
-  if(reason&&document.activeElement!==reason&&reason.value!==bulkRationaleText())reason.value=bulkRationaleText();
-  const apply=host.querySelector('[data-bulk-apply]');
-  if(apply){apply.textContent=`Apply: ${BULK_LABELS[bulkAction]}`;apply.disabled=Boolean(bulkBusy)||!bulkAnalysis?.bulk?.counts?.eligible;}
-  const result=host.querySelector('[data-bulk-result]');
-  if(result)result.innerHTML=bulkResultMarkup();
+  return{ariaLabel:`${count} selected stories planning actions`,busy:Boolean(bulkBusy),
+    bottom:dock?.height?`${Math.round(innerHeight-dock.top+12)}px`:'',
+    title:bulkOverride?`${count} ${noun} from the menu${bulkSelection.size?` · selection of ${bulkSelection.size} kept`:''}`:`${count} selected ${noun}`,
+    actions:Object.entries(BULK_LABELS).map(([id,label])=>({id,label,selected:id===bulkAction,disabled:Boolean(bulkBusy)||!SERVED})),
+    rationale:bulkRationaleText(),applyLabel:`Apply: ${BULK_LABELS[bulkAction]}`,
+    applyDisabled:Boolean(bulkBusy)||!bulkAnalysis?.bulk?.counts?.eligible,...bulkResultModel()};
+}
+const bulkPlanActions={
+  clear:()=>clearBulkSelection(),
+  choose:id=>{if(bulkBusy)return;bulkAction=id;resetBulkAnalysis();renderBulkPopover();runBulkAnalyze();},
+  input:value=>{bulkRationale=value;bulkRationaleEdited=true;drawBulkPlan();},
+  apply:()=>runBulkApply(),
+  retry:()=>finishBulkApply(),
+};
+// React keeps this keyed skeleton mounted while requests update its model, so
+// focus, half-typed rationale and the textarea caret survive every redraw.
+function drawBulkPlan(){window.VizzerReact?.renderRegion('bulk-plan',bulkPlanModel(),bulkPlanActions);}
+function renderBulkPopover(){
+  if(typeof railSyncChecks==='function')railSyncChecks();
+  drawBulkPlan();
 }
 document.addEventListener?.('keydown',event=>{if(event.key==='Escape'&&!event.defaultPrevented&&bulkActiveIndexes().length){event.preventDefault();clearBulkSelection();}});
 // The rail is first built before this file loads; now that the selection exists

@@ -28,13 +28,14 @@ function historyDoubleClick(x,y,node=-1){
  const last=sessionHistory.lastClick,target=last&&Date.now()-last.time<650&&Math.hypot(x-last.x,y-last.y)<12?last.target:historyTrailAtPointer(x,y,node);
  if(!target)return false;historyClearTimeout(sessionHistory.clickTimer);sessionHistory.generation++;historyIsolate(target.session);sessionHistory.lastClick=null;return true;
 }
-function historyRenderDock(){
+function historyRenderDock(problem=''){
  const p=sessionHistory.payload,sessions=historyVisibleSessions(),shown=sessionHistory.session?sessions.filter(s=>s.id===sessionHistory.session):sessions;
  const bySession=new Map(),allowed=new Set(shown.map(s=>s.id));
  if(p)for(const ref of p.references||[]){if(!allowed.has(ref.session)||!historyOpacity(ref.timestamp))continue;const n=nodeById.get(ref.storyId);if(n===undefined)continue;if(!bySession.has(ref.session))bySession.set(ref.session,[]);bySession.get(ref.session).push({...ref,n});}
  sessionHistory.segments=[];sessionHistory.points=[];
  for(const [sid,points] of bySession)points.forEach((point,index)=>{point.step=index;point.head=index===points.length-1;sessionHistory.points.push(point);if(index&&point.eventStoryCount===1&&points[index-1].eventStoryCount===1&&point.timestamp>points[index-1].timestamp)sessionHistory.segments.push({session:sid,a:points[index-1],b:point,event:point.event,timestamp:point.timestamp});});
- if(p)historyStatus=`${shown.length} sessions · ${bySession.size} with Story touches in last ${historySpanLabel(sessionHistory.hours)} · ${p.refreshing?'updating':p.lastScan?'checked '+new Date(p.lastScan).toLocaleTimeString():'indexing'}${p.error?' · '+p.error:''} · old trails fade out · ${sessionHistory.session?'Path isolated · use top banner to exit':'double-click path to isolate'}`;
+ if(problem)historyStatus=problem;
+ else if(p)historyStatus=`${shown.length} sessions · ${bySession.size} with Story touches in last ${historySpanLabel(sessionHistory.hours)} · ${p.refreshing?'updating':p.lastScan?'checked '+new Date(p.lastScan).toLocaleTimeString():'indexing'}${p.error?' · '+p.error:''} · old trails fade out · ${sessionHistory.session?'Path isolated · use top banner to exit':'double-click path to isolate'}`;
  const models=new Map(shown.map(s=>[historyModel(s),s.id]));
  window.VizzerReact?.renderRegion?.('historydock',{title:`Snail trails · ${historySpanLabel(HISTORY_WINDOW_HOURS)}`,provider:sessionHistory.provider,session:sessionHistory.session,
    sessions:sessions.map(s=>({id:s.id,label:`${s.title} · ${historyShortId(s.id)}`})),maxHours:HISTORY_WINDOW_HOURS,hours:sessionHistory.hours,lengthLabel:historySpanLabel(sessionHistory.hours),status:historyStatus,
@@ -45,7 +46,7 @@ function historyRenderDock(){
 async function historyRefresh(){
  if(!SERVED||sessionHistory.busy)return;sessionHistory.busy=true;
  try{const r=await fetch('/api/work-history?summary=1',{cache:'no-store'});if(!r.ok)throw Error('history unavailable '+r.status);sessionHistory.payload=await r.json();historyRenderDock();}
- catch(e){historyStatus=e.message+' · original records remain preserved';historyRenderDock();}finally{sessionHistory.busy=false;}
+ catch(e){historyRenderDock(e.message+' · original records remain preserved');}finally{sessionHistory.busy=false;}
 }
 function historyPoint(p){const n=P[p.n];if(!n)return null;const angle=-1.5+p.step*.85,r=18+(p.step%5)*2;return{x:n.x+Math.cos(angle)*r,y:n.y+Math.sin(angle)*r};}
 function historyCurve(s){const a=historyPoint(s.a),b=historyPoint(s.b);if(!a||!b)return null;const dx=b.x-a.x,dy=b.y-a.y,bend=s.a.n===s.b.n?.6:.12;return{a,b,c:{x:(a.x+b.x)/2-dy*bend,y:(a.y+b.y)/2+dx*bend}};}
@@ -65,7 +66,7 @@ function historyTrailAtPointer(x,y,node=-1){if(node>=0&&Math.hypot(x-P[node].x,y
 function historySidebar(title,body){
  if(sel>=0&&typeof storyDraftDirty==='function'&&storyDraftDirty(sel)){if(!guardNavigationAway(()=>{dismissDossier({focusCanvas:false,skipGuard:true});historySidebar(title,body)}))return false;}
  if(sel>=0&&!dismissDossier({focusCanvas:false}))return false;
- window.VizzerReact?.clearPanel?.();window.VizzerReact?.renderRegion?.('historypanel',{title,window:historySpanLabel(HISTORY_WINDOW_HOURS),body},historyActions);
+ showPanel({kind:'history',key:`history:${body.kind}:${body.session?.id||''}`,title,window:historySpanLabel(HISTORY_WINDOW_HOURS),body},historyActions);
  dossier.classList.add('open');dossier.setAttribute('aria-hidden','false');document.documentElement.classList.add('dossier-open');return true;
 }
 function historySessionModel(s){const span=s.observedSpanSeconds<3600?Math.round(s.observedSpanSeconds/60)+' min':(s.observedSpanSeconds/3600).toFixed(1)+' h';return{provider:s.provider,model:s.model||'model unrecorded',id:s.id,cwd:s.cwd||'Unrecorded',branch:s.branch||'Unrecorded',updates:s.updates,actions:s.actions,span,last:historyDate(s.last)};}
@@ -85,16 +86,16 @@ function historyInsights(text){
 }
 async function historyOpenEvent(id,sid){
  const s=historySession(sid);if(!s)return;const gen=++sessionHistory.generation;
- try{const r=await fetch('/api/work-history/event?id='+encodeURIComponent(id));if(!r.ok)throw Error('Event unavailable');const e=await r.json();if(gen!==sessionHistory.generation)return;sessionHistory.drawer='event';historySidebar(s.title,{kind:'event',date:historyDate(e.timestamp),eventKind:e.kind,insights:{text:historyInsights(e.text).markdown},original:{text:e.text},id:e.id,sourceName:s.sourceName,line:e.line,session:historySessionModel(s)});}
- catch(e){historyStatus=e.message;historyRenderDock();}
+ try{const r=await fetch('/api/work-history/event?id='+encodeURIComponent(id));if(!r.ok)throw Error('Event unavailable');const e=await r.json();if(gen!==sessionHistory.generation)return;sessionHistory.drawer='event';historySidebar(s.title,{kind:'event',date:historyDate(e.timestamp),eventKind:e.kind,insights:renderStoryMarkdown(historyInsights(e.text).markdown),original:renderStoryMarkdown(e.text),id:e.id,sourceName:s.sourceName,line:e.line,session:historySessionModel(s)});}
+ catch(e){historyRenderDock(e.message);}
 }
 async function historyOpenLog(sid,offset=0){
  const s=historySession(sid);if(!s)return;const gen=++sessionHistory.generation;
  try{const query=new URLSearchParams({session:sid,...historyLogFilter,offset:String(offset)}),r=await fetch('/api/work-history/log?'+query);if(!r.ok)throw Error('Log unavailable');const p=await r.json();if(gen!==sessionHistory.generation)return;
    sessionHistory.drawer='log';historyLogSession=sid;historyLogOffset=offset;historyLogNextOffset=p.nextOffset;
    historySidebar(s.title,{kind:'log',session:historySessionModel(s),filters:{...historyLogFilter},filterKey:historyFilterKey,tools:p.tools,
-     summary:`${p.matchingEvents} matching of ${p.totalEvents} records in the last ${historySpanLabel(HISTORY_WINDOW_HOURS)} · showing ${p.eventCount?offset+1:0}–${offset+p.eventCount}, newest page first (chronological within page). Filters do not alter the archive.`,path:p.path,markdown:{text:p.markdown},newer:Boolean(offset),older:p.nextOffset!==null,nextOffset:p.nextOffset});
- }catch(e){historyStatus=e.message;historyRenderDock();}
+     summary:`${p.matchingEvents} matching of ${p.totalEvents} records in the last ${historySpanLabel(HISTORY_WINDOW_HOURS)} · showing ${p.eventCount?offset+1:0}–${offset+p.eventCount}, newest page first (chronological within page). Filters do not alter the archive.`,path:p.path,markdown:renderStoryMarkdown(p.markdown),newer:Boolean(offset),older:p.nextOffset!==null,nextOffset:p.nextOffset});
+ }catch(e){historyRenderDock(e.message);}
 }
 const historyActions={
  provider:value=>{sessionHistory.provider=value;sessionHistory.session='';historyRenderDock();},
@@ -111,5 +112,5 @@ const historyActions={
 historyRenderDock();
 if(historyDock){
  if(SERVED){if(historySetTimeout)historySetTimeout(historyRefresh,0);else historyRefresh();if(typeof globalThis.setInterval==='function')globalThis.setInterval(()=>{if(!document.hidden)historyRefresh();},30000);}
- else{historyStatus='Open the locally served Vizzer to see session history.';historyRenderDock();}
+ else{historyRenderDock('Open the locally served Vizzer to see session history.');}
 }

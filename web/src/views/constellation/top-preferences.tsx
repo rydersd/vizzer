@@ -1,4 +1,18 @@
+import { useEffect, useRef, type InputHTMLAttributes } from "react";
+
 type Actions = Record<string, (...args: any[]) => void>;
+
+/** Follows the hand while it slides and reports once when it is let go. React's own change event fires all along the way. */
+function Slider({ onSlide, onSettle, ...rest }: { onSlide(value: number): void; onSettle(value: number): void } & InputHTMLAttributes<HTMLInputElement>) {
+  const input = useRef<HTMLInputElement>(null), settle = useRef(onSettle);
+  settle.current = onSettle;
+  useEffect(() => {
+    const node = input.current!, letGo = () => settle.current(Number(node.value));
+    node.addEventListener("change", letGo);
+    return () => node.removeEventListener("change", letGo);
+  }, []);
+  return <input ref={input} type="range" onChange={event => onSlide(Number(event.currentTarget.value))} {...rest} />;
+}
 
 export function ThemeMenus({ model, actions }: { model: any; actions: Actions }) {
   return <>
@@ -25,21 +39,23 @@ export function BackgroundPanel({ model, actions }: { model: any; actions: Actio
     <header><b>Cluster background</b><button id="background-close" type="button" aria-label="Close background settings" onClick={actions.close}>×</button></header>
     <div id="cyber-optics">
       <label htmlFor="cyber-depth">Depth of field <output id="cyber-depth-value" htmlFor="cyber-depth">{model.depthLabel}</output></label>
-      <input id="cyber-depth" type="range" min="0" max="100" step="1" value={model.depth}
+      <Slider id="cyber-depth" min="0" max="100" step="1" value={model.depth}
         aria-describedby="cyber-depth-hint" aria-valuetext={model.depthLabel}
-        onInput={event => actions.depth(Number(event.currentTarget.value), false)}
-        onChange={event => actions.depth(Number(event.currentTarget.value), true)} />
+        onSlide={value => actions.depth(value, false)} onSettle={value => actions.depth(value, true)} />
       <p id="cyber-depth-hint">Select a node or zoom in. Distant nodes blur more. Slide left to turn it off.</p>
       <label htmlFor="cyber-scanlines">Scanlines <input id="cyber-scanlines" type="checkbox" checked={model.scanlines}
         onChange={event => actions.scanlines(event.currentTarget.checked)} /></label>
     </div>
     <p>Choose a browser-local image behind the constellation. It stays on this device and is saved for this project.</p>
-    <label className="background-picker">Choose image<input key={model.fileRevision} id="background-file" type="file"
-      accept="image/png,image/jpeg,image/webp" onChange={event => actions.file(event.currentTarget.files?.[0] || null)} /></label>
+    <label className="background-picker">Choose image<input id="background-file" type="file"
+      accept="image/png,image/jpeg,image/webp" onChange={event => {
+        const chosen = event.currentTarget.files?.[0];
+        event.currentTarget.value = ""; // the same file can be chosen again
+        if (chosen) actions.file(chosen);
+      }} /></label>
     <label htmlFor="background-opacity">Image strength <output id="background-value">{model.opacity}%</output></label>
-    <input id="background-opacity" type="range" min="0" max="50" step="1" value={model.opacity} disabled={!model.hasImage}
-      onInput={event => actions.opacity(Number(event.currentTarget.value), false)}
-      onChange={event => actions.opacity(Number(event.currentTarget.value), true)} />
+    <Slider id="background-opacity" min="0" max="50" step="1" value={model.opacity} disabled={!model.hasImage}
+      onSlide={value => actions.opacity(value, false)} onSettle={value => actions.opacity(value, true)} />
     <button id="background-remove" type="button" disabled={!model.hasImage} onClick={actions.remove}>Remove image</button>
     <p id="background-status" role="status" aria-live="polite">{model.status}</p>
   </>;

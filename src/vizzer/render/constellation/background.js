@@ -50,8 +50,6 @@
   }
   backgroundPanelActions.close=()=>toggle(false);
   backgroundPanelActions.file=async selected=>{
-    backgroundPanelState.fileRevision+=1;renderBackgroundPanel();
-    if(!selected)return;
     const attempt=++revision;
     try{
       if(!['image/png','image/jpeg','image/webp'].includes(selected.type))throw new Error('Choose a PNG, JPEG or WebP image.');

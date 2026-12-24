@@ -24,6 +24,7 @@ from vizzer.model import (
     OwnerQuestionOption, OwnerQuestionRecommendation, Relation, owner_question_fingerprint,
 )
 from vizzer.render import render_all
+from vizzer.priority import apply_priorities
 
 STATUSES = ("specced", "ready", "building", "shipped", "bug-gap")
 START = datetime(2026, 12, 1, 9, tzinfo=timezone.utc)
@@ -362,7 +363,104 @@ def panel_map(root: Path) -> tuple[Graph, Config]:
     return graph, cfg
 
 
-FIXTURES = {"map-full.html": full_map, "map-panel.html": panel_map, "constellation.html": large_map}
+def rail_map(root: Path) -> tuple[Graph, Config]:
+    """A compact, served-map fixture for the React rail contract.
+
+    It deliberately has both a configured cluster level and a second authored
+    facet.  The production page has to keep both ways of finding the same work
+    legible; a one-level fixture makes that regression invisible.
+    """
+    cfg = _config("rail fixture")
+    cfg.data["project"]["id"] = "rail-fixture"
+    cfg.data["planning"]["enabled"] = True
+    cfg.data["priority"].update({
+        "enabled": True,
+        "limit": 20,
+        "target_items": ["story:field-03", "story:desk-01"],
+    })
+    cfg.data["sources"]["spec_tree"].update({
+        "levels": ["platform", "capability", "epic"],
+        "cluster_level": "capability",
+    })
+    cfg.data["area"] = [
+        {"id": "platform", "title": "Platform", "facet": "platform",
+         "values": ["desk", "field"]},
+        {"id": "audience", "title": "Audience", "facet": "audience",
+         "values": ["desk", "field"]},
+    ]
+    groups = [
+        Group(id="platform:desk", kind="platform", title="Desk"),
+        Group(id="platform:field", kind="platform", title="Field"),
+        Group(id="capability:desk/notes", kind="capability", title="Notes", parent="platform:desk"),
+        Group(id="capability:field/notes", kind="capability", title="Notes", parent="platform:field"),
+        Group(id="capability:desk/archive", kind="capability", title="Archive", parent="platform:desk"),
+        Group(id="epic:desk/notes/capture", kind="epic", title="Capture", parent="capability:desk/notes"),
+        Group(id="epic:field/notes/capture", kind="epic", title="Capture", parent="capability:field/notes"),
+        Group(id="epic:desk/archive/index", kind="epic", title="Index", parent="capability:desk/archive"),
+        Group(id="foundation:record", kind="foundation", title="Record"),
+    ]
+    stories = [
+        ("story:field-01", "Field note one", "ready", "epic:field/notes/capture", "field"),
+        ("story:field-02", "Field note two", "building", "epic:field/notes/capture", "field"),
+        ("story:field-03", "Field note three", "ready", "epic:field/notes/capture", "field"),
+        ("story:field-04", "Field note four", "shipped", "epic:field/notes/capture", "field"),
+        ("story:desk-01", "Desk note one", "specced", "epic:desk/notes/capture", "desk"),
+        ("story:desk-02", "Desk note two", "bug-gap", "epic:desk/notes/capture", "desk"),
+        ("story:desk-03", "Desk note three", "shipped", "epic:desk/notes/capture", "desk"),
+        ("story:archive-01", "Archive index", "ready", "epic:desk/archive/index", "desk"),
+    ]
+    items = [Item(id=ident, title=title, status=status, group=group,
+                  facets={"platform": ["field" if group.startswith("epic:field") else "desk"],
+                          "audience": [audience]}, one_liner=f"Neutral fixture row: {title}.",
+                  deps=["story:field-01"] if ident == "story:field-03" else [],
+                  source={"adapter": "spec_tree", "path": "spec/stories/field-01.md"}
+                  if ident == "story:field-01" else {})
+             for ident, title, status, group, audience in stories]
+    items.append(Item(id="story:record-guide", title="Record guide", status="ready",
+                      group="foundation:record", facets={"audience": ["desk"]},
+                      one_liner="Neutral foundational fixture row."))
+    graph = Graph(groups=groups, items=items, vocab=cfg.vocab)
+    (root / "vizzer").mkdir(exist_ok=True)
+    (root / "vizzer" / "feedback-ledger.json").write_text(json.dumps({
+        "schema": 1,
+        "entries": [{"id": "notes:rail", "source": "notes", "sourceId": "rail", "captured": "2026-12-21"}],
+        "drafts": [{"item": "notes:rail", "capability": "notes", "verdict": "fits",
+                    "clause": "fixture", "spec": "defect", "reason": "Neutral fixture feedback",
+                    "summary": "Feedback for the rail", "by": "fixture", "drafted": "2026-12-21T12:00:00Z"}],
+        "rulings": [{"item": "notes:rail", "ruling": "accept", "by": "fixture",
+                     "ruled": "2026-12-21T12:00:00Z", "proposal": "fp-1234abcd", "kind": "story"}],
+    }), encoding="utf-8")
+    apply_priorities(graph, cfg, root)
+    return graph, cfg
+
+
+def top_map(root: Path) -> tuple[Graph, Config]:
+    """The panel's project again, with everything the top bar and the boxes around the map can show."""
+    graph, cfg = panel_map(root)
+    cfg.data["project"]["id"] = "top-fixture"
+    cfg.data["session_history"]["enabled"] = True
+    graph.active_work += [
+        ActiveWork(story_id="story:full-07", agent="Lead", task="Ink the <edge>", state="active",
+                   completed=1, total=4, checkpoint="Started", started_at="2026-12-23T11:15:00Z",
+                   updated_at="2026-12-23T11:50:00Z", stale_at="2026-12-23T14:10:00Z", vendor="claude",
+                   model_tier="opus", tests_run=7, tests_passed=6, progress_done=1, progress_total=4,
+                   team_members=[ActiveWorkMember("Lead", "claude", "opus"), ActiveWorkMember("Scout <two>", "codex", "sol"),
+                                 ActiveWorkMember("Bench", "local", "Qwen 3", True)]),
+        ActiveWork(story_id="story:full-05", agent="Second", task="Pick paper", state="active", completed=0, total=1,
+                   started_at="2026-12-23T11:30:00Z", updated_at="2026-12-23T11:45:00Z", stale_at="2026-12-23T14:10:00Z"),
+        ActiveWork(story_id="story:full-02", agent="Next", task="Wait", state="queued", completed=0, total=0,
+                   updated_at="2026-12-23T11:40:00Z", stale_at="2026-12-23T14:10:00Z"),
+    ]
+    return graph, cfg
+
+
+FIXTURES = {
+    "map-full.html": full_map,
+    "map-panel.html": panel_map,
+    "map-rail.html": rail_map,
+    "map-top.html": top_map,
+    "constellation.html": large_map,
+}
 
 
 def main() -> int:

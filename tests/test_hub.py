@@ -967,6 +967,7 @@ def test_a_malformed_project_leaves_the_others_correct(tmp_path, served):
 
 # Enough of a browser to run the page's script and read back what it drew.
 FAKE_DOM = r"""
+global.window = globalThis;
 const make = tag => ({tag, children: [], dataset: {}, attrs: {}, className: "", own: "",
   append(...all) { this.children.push(...all); },
   replaceChildren(...all) { this.children = all; this.own = ""; },

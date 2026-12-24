@@ -1,6 +1,6 @@
 import type { Region } from "./shell";
 import { FilterChips, Meter, Search, ViewEmpty } from "./top-filters";
-import { HistoryDock, HistoryIsolation, HistoryPanel } from "./top-history";
+import { HistoryDock, HistoryIsolation } from "./top-history";
 import { BackgroundPanel, SidebarType, ThemeMenus } from "./top-preferences";
 import { RunnerCard, Runners } from "./top-runners";
 import { ClusterLoad, DossierSliver, NodeMenu, QuestionAttention, TextRegion } from "./top-status";
@@ -21,7 +21,6 @@ export const topRegions: Record<string, Region> = {
   workqueue: { container: "workqueue", Component: WorkQueue },
   historydock: { container: "historydock", Component: HistoryDock },
   historyisolation: { container: "historyisolation", Component: HistoryIsolation },
-  historypanel: { container: "historyreact", Component: HistoryPanel },
   questionattention: { container: "questionattention", Component: QuestionAttention },
   dossiersliver: { container: "dossiersliver", Component: DossierSliver },
   nodemenu: { container: "nodemenu", Component: NodeMenu },

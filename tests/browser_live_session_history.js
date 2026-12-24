@@ -62,7 +62,7 @@ try{
     controlsVisible:[...dock.querySelectorAll('select,input,button')].every(el=>el.getBoundingClientRect().width>0),
     noOverflow:document.documentElement.scrollWidth<=innerWidth};})()`);
   await evaluate(`historyOpenLog(sessionHistory.payload.sessions[0].id)`);
-  await waitFor(()=>evaluate(`document.getElementById('historylogfilters')`),'work log filters');
+  await waitFor(()=>evaluate(`Boolean(document.getElementById('historylogfilters'))`),'work log filters');
   const state=await evaluate(`(()=>{const dock=document.getElementById('historydock'),filters=document.getElementById('historylogfilters');
     return{draws:globalThis.__historyDraws,dockHiddenWithSidebar:getComputedStyle(dock).display==='none',
       noOverflow:document.documentElement.scrollWidth<=innerWidth,

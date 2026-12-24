@@ -22,8 +22,9 @@ DRIVER = r"""
   const fire=(type,x,y,extra={})=>{const event={clientX:x,clientY:y,button:2,ctrlKey:false,pointerId:1,
     prevented:false,preventDefault(){this.prevented=true;},...extra};cv.handlers[type](event);return event;};
   const open=id=>{place();return fire('contextmenu',P[at(id)].x,P[at(id)].y);};
-  const labels=()=>nodeMenu?nodeMenu.buttons.map(b=>b.textContent+(b.disabled?' [off]':'')):null;
-  const click=text=>nodeMenu.buttons.find(b=>b.textContent.startsWith(text)).handlers.click();
+  const menu=()=>window.VizzerReact.regions.nodemenu;
+  const labels=()=>nodeMenu?menu().model.items.map(b=>b.label+(b.disabled?' [off]':'')):null;
+  const click=text=>menu().actions.choose(menu().model.items.findIndex(b=>b.label.startsWith(text)));
 
   place();
   fire('pointerdown',P[at('c')].x,300);fire('pointerup',P[at('c')].x,300);
@@ -106,7 +107,7 @@ def test_map_menu_targets_one_story_and_reveals_its_whole_dependency_chain(tmp_p
     node = shutil.which("node")
     assert node is not None, "Node is required to execute the rendered constellation"
     scripts = re.findall(r"<script>\s*(.*?)</script>", html, flags=re.DOTALL)
-    react_stub = "window.VizzerReact={renderPanel(model,actions){this.model=model;this.actions=actions;},clearPanel(){},renderView(){},clear(){}};"
+    react_stub = "window.VizzerReact={renderPanel(model,actions){this.model=model;this.actions=actions;},clearPanel(){},renderRegion(name,model,actions){(this.regions??={})[name]={model,actions};},renderView(){},clear(){}};"
     run = subprocess.run([node, "-e", ASYNC_RUNNER], input=react_stub + "\n".join(scripts) + DRIVER,
                          text=True, capture_output=True, timeout=60, check=False)
     assert run.returncode == 0, run.stdout + run.stderr

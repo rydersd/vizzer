@@ -25,7 +25,7 @@ export function ClusterLoad({ model }: { model: any }) {
 }
 
 const QuestionRow = memo(function QuestionRow({ item, actions }: { item: any; actions: any }) {
-  if (item.kind === "repaired") return <li><code>{item.id}</code> · {item.problems} <button type="button" onClick={() => actions.open(item.id)}>Open</button></li>;
+  if (item.kind === "repaired") return <li><code>{item.id}</code> · {item.problems} <button type="button" data-attention-open={item.id} onClick={() => actions.open(item.id)}>Open</button></li>;
   return <li><code>{item.id}</code>{item.storyId ? <> · <code>{item.storyId}</code></> : null}<br /><strong>{item.reason}</strong>{item.prompt ? <><br />{item.prompt}</> : null}{item.options ? <><br />options: {item.options}</> : null}</li>;
 });
 
@@ -39,7 +39,7 @@ export function QuestionAttention({ model, actions }: { model: any; actions: any
 
 export function DossierSliver({ model, actions }: { model: any; actions: any }) {
   if (!model) return null;
-  return <><b title={model.title}>{model.title}</b>{model.navigation ? <span><button type="button" tabIndex={-1} disabled={!model.navigation.previous} onClick={() => actions.step(-1)}>‹</button>{model.navigation.position + 1} of {model.navigation.total}<button type="button" tabIndex={-1} disabled={!model.navigation.next} onClick={() => actions.step(1)}>›</button></span> : null}</>;
+  return <><b title={model.title}>{model.title}</b>{model.navigation ? <span><button type="button" data-sliver-step={-1} tabIndex={-1} disabled={!model.navigation.previous} onClick={() => actions.step(-1)}>‹</button>{model.navigation.position + 1} of {model.navigation.total}<button type="button" data-sliver-step={1} tabIndex={-1} disabled={!model.navigation.next} onClick={() => actions.step(1)}>›</button></span> : null}</>;
 }
 
 export function NodeMenu({ model, actions }: { model: any; actions: any }) {

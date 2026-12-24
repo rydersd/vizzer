@@ -1,6 +1,5 @@
 let restartCsrfToken='';
 const restartServiceButton=document.getElementById('restart-service');
-const restartServiceStatus=document.getElementById('restart-service-status');
 function drawRestartStatus(text=''){window.VizzerReact?.renderRegion?.('restart-service-status',{text},{});}
 window.VizzerReact?.renderRegion?.('restart-service',{text:'Restart Vizzer'},{});
 drawRestartStatus();

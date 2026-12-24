@@ -128,7 +128,7 @@ try{
   if(savedDepth!=null&&/^(?:100|[0-9]{1,2})$/.test(savedDepth))storedDepth=Number(savedDepth);
 }catch(_){}
 const backgroundPanelState={depth:storedDepth,depthLabel:storedDepth?storedDepth+'%':'Off',scanlines:storedScanlines,
-  opacity:25,hasImage:false,status:'PNG, JPEG or WebP, up to 5 MB.',fileRevision:0};
+  opacity:25,hasImage:false,status:'PNG, JPEG or WebP, up to 5 MB.'};
 function renderBackgroundPanel(){window.VizzerReact?.renderRegion?.('background',backgroundPanelState,backgroundPanelActions);}
 const backgroundPanelActions={
   close:()=>{},file:()=>{},opacity:()=>{},remove:()=>{},
