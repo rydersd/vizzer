@@ -15,7 +15,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from vizzer.config import Config, DEFAULTS  # noqa: E402
-from vizzer.model import ActiveWork, ActiveWorkMember, Graph, Group, Item  # noqa: E402
+from vizzer.model import (  # noqa: E402
+    ActiveWork, ActiveWorkMember, Graph, Group, Item, OwnerQuestion,
+    OwnerQuestionOption, OwnerQuestionRecommendation,
+)
 from vizzer import radar as radar_engine  # noqa: E402
 from vizzer.release_guide import record_staged  # noqa: E402
 from vizzer.render.radar import render as render_radar, render_legacy as render_radar_legacy  # noqa: E402
@@ -68,26 +71,57 @@ def fixture_config() -> Config:
 
 
 def constellation_fixture() -> Graph:
-    """A 400+ Story graph whose focused Story has two outside prerequisites."""
-    groups = [
-        Group(id="capability:focus", kind="capability", title="Focus"),
-        Group(id="epic:focus", kind="epic", title="Focused epic", parent="capability:focus"),
-        Group(id="capability:outside", kind="capability", title="Outside"),
-        Group(id="epic:outside", kind="epic", title="Outside epic", parent="capability:outside"),
-    ]
+    """Large deterministic synthetic graph for constellation migration baselines.
+
+    The labels deliberately describe no real project.  It retains the focused
+    dependency triangle used by the periphery spec while making the map's
+    normal startup and interactions exercise a migration-sized graph.
+    """
+    groups = []
+    for capability in range(25):
+        cap_id = f"capability:synthetic-{capability:02d}"
+        groups.extend((
+            Group(id=cap_id, kind="capability", title=f"Synthetic capability {capability:02d}"),
+            Group(id=f"epic:synthetic-{capability:02d}", kind="epic",
+                  title=f"Synthetic epic {capability:02d}", parent=cap_id),
+        ))
     items = [
-        Item(id="story:external-root", title="External root", status="ready", group="epic:outside"),
-        Item(id="story:external-mid", title="External prerequisite", status="building",
-             group="epic:outside", deps=["story:external-root"]),
-        Item(id="story:focus-target", title="Focus target", status="ready", group="epic:focus",
+        Item(id="story:external-root", title="Synthetic external root", status="ready",
+             group="epic:synthetic-01"),
+        Item(id="story:external-mid", title="Synthetic external prerequisite", status="building",
+             group="epic:synthetic-01", deps=["story:external-root"]),
+        Item(id="story:focus-target", title="Focus target", status="ready", group="epic:synthetic-00",
              deps=["story:external-mid"]),
     ]
     items.extend(
-        Item(id=f"story:fixture-{index}", title=f"Fixture story {index}", status="ready",
-             group="epic:focus" if index % 2 else "epic:outside")
-        for index in range(400)
+        Item(
+            id=f"story:synthetic-{index:04d}",
+            title=f"Synthetic story {index:04d}",
+            status=("specced", "ready", "building", "shipped", "bug-gap")[index % 5],
+            release=f"R{index % 4}",
+            group=f"epic:synthetic-{index % 25:02d}",
+            deps=([f"story:synthetic-{index - 1:04d}"] if index and index % 3 == 0 else []),
+            one_liner=f"Deterministic synthetic fixture row {index:04d}.",
+        )
+        for index in range(1497)
     )
-    return Graph(groups=groups, items=items, vocab=fixture_config().vocab)
+    questions = [
+        OwnerQuestion(
+            id=f"question:synthetic-{index:02d}",
+            story_id=f"story:synthetic-{index:04d}",
+            owner="Synthetic owner",
+            prompt=f"Choose deterministic synthetic option {index:02d}?",
+            options=[OwnerQuestionOption(id="continue", label="Continue", tradeoff="Stable fixture")],
+            recommendation=OwnerQuestionRecommendation(
+                option_id="continue", rationale="Keep the baseline deterministic.",
+            ),
+            falsifier="The fixture ceases to contain 40 owner questions.",
+            evidence=["web/tests/constellation-perf.spec.ts"],
+        )
+        for index in range(40)
+    ]
+    return Graph(groups=groups, items=items, owner_questions=questions,
+                 vocab=fixture_config().vocab)
 
 
 def release_guide_fixture() -> tuple[Graph, Config]:
@@ -302,11 +336,11 @@ def main() -> int:
         release_legacy = render_release_guide_legacy(release_graph, release_cfg, root)["release-guide.html"]
         release_migrated = render_release_guide(release_graph, release_cfg, root)["release-guide.html"]
 
-        # One constellation page serves the periphery and work-queue specs: the
-        # 403-Story periphery fixture plus the queue Story its feed records point at.
+        # One constellation page serves the periphery, work-queue, and migration
+        # baseline specs: the large synthetic graph plus its queue story.
         queue_graph = constellation_fixture()
         queue_graph.items.append(Item(id="story:queue", title="Queue story", status="ready",
-                                      group="epic:outside"))
+                                      group="epic:synthetic-01"))
         queue_graph.active_work = [
             ActiveWork(
                 story_id="story:queue", agent="Queue lead", task="Render queue",
@@ -375,6 +409,13 @@ def main() -> int:
 
     radar_legacy, radar_migrated = render_radar_fixture()
 
+    # The map page links these beside itself. Without them its start-up error box
+    # can stay on screen, depending on which failed request answers last.
+    third_party = REPO_ROOT / "src" / "vizzer" / "render" / "constellation" / "third-party"
+    for name in ("milkdown.css", "milkdown.js"):
+        (output_dir / name).write_bytes((third_party / name).read_bytes())
+    (output_dir / "local").mkdir(exist_ok=True)
+    (output_dir / "local" / "themes.js").write_text("", encoding="utf-8")
     (legacy_dir / "vision.html").write_text(legacy, encoding="utf-8")
     (output_dir / "vision.html").write_text(migrated, encoding="utf-8")
     (legacy_dir / "feedback.html").write_text(feedback_legacy, encoding="utf-8")

@@ -10,6 +10,8 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 
+import { CONSTELLATION_STATES, MAP_THEMES, captureConstellationState, pixelDifference } from "./constellation-states";
+
 const THEMES = ["dark", "light", "cyber", "orange", "rez", "slate"] as const;
 const VIEWS = {
   vision: "vision",
@@ -87,3 +89,24 @@ for (const [pageName, expectedView] of Object.entries(VIEWS)) {
   });
   });
 }
+
+test.describe("constellation", () => {
+  test("migrated_view_matches_per_theme", async ({ browser }) => {
+    const migratedPath = process.env.VIZZER_MAP_PATH;
+    test.skip(!migratedPath, "The React map does not exist yet; VIZZER_MAP_PATH names it.");
+    test.setTimeout(300_000);
+    expect(migratedPath, "two different pages must be compared").not.toBe("/constellation.html");
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const compare = await context.newPage();
+    for (const theme of MAP_THEMES) for (const state of CONSTELLATION_STATES) {
+      const shots: Buffer[] = [];
+      for (const path of ["/constellation.html", migratedPath!]) {
+        const page = await context.newPage();
+        shots.push(await captureConstellationState(page, state, theme, path));
+        await page.close();
+      }
+      expect.soft(await pixelDifference(compare, shots[0], shots[1]), `constellation/${theme}/${state}`)
+        .toBeLessThanOrEqual(MAX_DIFF_RATIO);
+    }
+  });
+});
