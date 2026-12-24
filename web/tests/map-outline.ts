@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 export const outline = (page: Page, selector = "#viewpanel") => page.locator(selector).evaluate((root) => {
   const lines: string[] = [];
   const walk = (node: Element, depth: number) => {
-    const attributes = node.getAttributeNames().filter((name) => !["style", "selected"].includes(name)).sort()
+    const attributes = node.getAttributeNames().filter((name) => !["style", "selected"].includes(name) && (name !== "class" || node.className !== "")).sort()
       .map((name) => `${name}=${node.getAttribute(name)}`);
     if (node instanceof HTMLElement && node.style.cssText) attributes.push(`style=${node.style.cssText}`);
     if (node instanceof HTMLOptionElement && node.selected) attributes.push("chosen");

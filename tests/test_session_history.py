@@ -335,7 +335,7 @@ const elements=new Map(),element=id=>{if(!elements.has(id))elements.set(id,{inne
 const c={document:{getElementById:element,addEventListener(){},documentElement:{classList:{add(){}}}},SERVED:false,esc:s=>s,setTimeout:()=>1,clearTimeout(){},
  nodeById:new Map([['story:a',0],['story:b',1],['story:c',2]]),P:[{x:0,y:0,on:true},{x:100,y:0,on:true},{x:100,y:100,on:true}],lens:{activity:true},
  C:{trails:['blue','unused','gold']},sel:-1,dbody:element('body'),dossier:element('dossier'),dismissDossier:()=>false,
- VizzerReact:{renderPanel(){},clearPanel(){},renderView(){},clear(){}}};
+ VizzerReact:{renderPanel(){},clearPanel(){},renderRegion(){},renderView(){},clear(){}}};
 c.window=c;
 vm.createContext(c);
 // The window length is substituted into the frontend at render time.

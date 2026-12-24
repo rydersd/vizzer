@@ -168,15 +168,16 @@ function bulkPlanModel(){
 const bulkPlanActions={
   clear:()=>clearBulkSelection(),
   choose:id=>{if(bulkBusy)return;bulkAction=id;resetBulkAnalysis();renderBulkPopover();runBulkAnalyze();},
-  input:value=>{bulkRationale=value;bulkRationaleEdited=true;},
+  input:value=>{bulkRationale=value;bulkRationaleEdited=true;drawBulkPlan();},
   apply:()=>runBulkApply(),
   retry:()=>finishBulkApply(),
 };
 // React keeps this keyed skeleton mounted while requests update its model, so
 // focus, half-typed rationale and the textarea caret survive every redraw.
+function drawBulkPlan(){window.VizzerReact?.renderRegion('bulk-plan',bulkPlanModel(),bulkPlanActions);}
 function renderBulkPopover(){
   if(typeof railSyncChecks==='function')railSyncChecks();
-  window.VizzerReact?.renderRegion('bulk-plan',bulkPlanModel(),bulkPlanActions);
+  drawBulkPlan();
 }
 document.addEventListener?.('keydown',event=>{if(event.key==='Escape'&&!event.defaultPrevented&&bulkActiveIndexes().length){event.preventDefault();clearBulkSelection();}});
 // The rail is first built before this file loads; now that the selection exists

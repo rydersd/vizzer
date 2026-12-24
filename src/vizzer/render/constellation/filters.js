@@ -36,7 +36,6 @@ function updateVisibleCounts(){
   const action=questionOnly?'Remove owner-question filter':'Show only stories with explicit owner questions';
   questionFilter.title=questions===0&&!questionOnly?'No explicit owner questions in the current filters':action;
   questionFilter.setAttribute('aria-label',questions===0&&!questionOnly?questionFilter.title:`${action}. ${currentQuestionCountLabel}.`);
-  updateRailVisibleCounts();
 }
 function updateViewStatus(){
   let visibleCount=0, matchingCount=0, visibleQuestionCount=0;
@@ -227,13 +226,17 @@ function nodeFoundationTier(node){
 function foundationRemaining(nodes=[]){
   return new Set(nodes.filter(node=>!node.foundation&&(node.role||'delivery')==='delivery'&&node.g!=='shipped'&&nodeFoundationTier(node)!==null).map(node=>node.id)).size;
 }
-function groupProgressDetails(nodes=[]){
-  const ids=new Set(nodes.map(node=>node.id));
-  const prerequisites=new Set();
+// Every item that waits on something not shipped yet.
+function unmetPrerequisiteIds(){
+  const waiting=new Set();
   for(const [from,to] of DATA.edges||[]){
     const dependency=DATA.nodes[from],dependent=DATA.nodes[to];
-    if(dependent&&ids.has(dependent.id)&&dependency&&dependency.g!=='shipped')prerequisites.add(dependent.id);
+    if(dependent&&dependency&&dependency.g!=='shipped')waiting.add(dependent.id);
   }
+  return waiting;
+}
+function groupProgressDetails(nodes=[],waiting=unmetPrerequisiteIds()){
+  const prerequisites=new Set(nodes.filter(node=>waiting.has(node.id)).map(node=>node.id));
   const work=nodes.flatMap(node=>(node.aw||[]).map(index=>DATA.work[index]).filter(Boolean));
   const blockedTasks=work.filter(entry=>entry.state==='blocked').length;
   const checkpointDone=work.reduce((sum,entry)=>sum+(Number.isFinite(entry.done)?entry.done:0),0);
@@ -268,9 +271,11 @@ function railMeterStats(nodes){
   const shown=nodes.filter(node=>filt[node.g]&&rfilt[relKey(node)]&&(!questionOnly||nodeHasOwnerQuestions(node)));
   return {nodes:shown,shipped:shown.filter(node=>node.g==='shipped').length,bugs:shown.filter(node=>node.st==='bug-gap').length};
 }
+// Read once per drawing of the list, not once per group.
+let railWaitingIds=new Set();
 function railMeterModel(key,label,nodes,{kind='',foundational=false,rank}={}){
   const stats=railMeterStats(nodes),remaining=foundationRemaining(stats.nodes);
-  const detail=groupProgressDetails(nodes),signals=[];
+  const detail=groupProgressDetails(nodes,railWaitingIds),signals=[];
   if(detail.declaredBlockers)signals.push(`${detail.declaredBlockers} declared blocker${detail.declaredBlockers===1?'':'s'}`);
   if(detail.blockedTasks)signals.push(`${detail.blockedTasks} blocked task${detail.blockedTasks===1?'':'s'}`);
   if(detail.unmetPrerequisites)signals.push(`${detail.unmetPrerequisites} unmet prerequisite${detail.unmetPrerequisites===1?'':'s'}`);
@@ -278,7 +283,7 @@ function railMeterModel(key,label,nodes,{kind='',foundational=false,rank}={}){
   if(detail.checkpointTotal)signals.push(`${detail.checkpointDone}/${detail.checkpointTotal} checkpoints`);
   const aria=`${label}, ${stats.shipped} of ${stats.nodes.length} delivery items shipped, ${stats.bugs} bug gap${stats.bugs===1?'':'s'} open`;
   const model={key,label,kind:structuralKindLabel(kind),foundational,foundationRemaining:remaining,
-    count:`${stats.shipped}/${stats.nodes.length} delivery shipped`,
+    count:`${stats.shipped}/${stats.nodes.length}`,
     shippedWidth:(100*stats.shipped/Math.max(1,stats.nodes.length)).toFixed(1)+'%',
     bugsWidth:(100*stats.bugs/Math.max(1,stats.nodes.length)).toFixed(1)+'%',
     ariaLabel:remaining?`${aria}, ${remaining} unfinished foundational ${remaining===1?'story':'stories'}`:aria,
@@ -286,10 +291,6 @@ function railMeterModel(key,label,nodes,{kind='',foundational=false,rank}={}){
   capabilityMeters.set(key,{label,nodes,foundational,model});
   return model;
 }
-function updateRailVisibleCounts(){
-  if(capabilityMeters.size)renderRail();
-}
-
 const focusExitActions={exit:()=>exitClusterFocus()};
 function focusExitModel(){return{text:clusterFocus?`Exit ${capabilityTitle(clusterFocus)} focus (Esc)`:'',shown:Boolean(clusterFocus)};}
 function syncFocusExitControl(){
@@ -315,17 +316,26 @@ function railStoryModel(node){
     context:railContext?.storyId===node.id,menu:Boolean(railCanPlan()&&railPrio.ready),rank:railPrioHasRanks()?railRankModel(node):undefined};
 }
 let railContext=null;
+// The groups that have a row of their own; a cluster's own group is its heading.
+const railListedGroups=new Set();
+const railRoots=new Map((DATA.groups||[]).filter(group=>!group.parent).map(group=>[capTail(group.id),group]));
+const railClusterGroups=capability=>DATA.clusterLevel
+  ?(DATA.groups||[]).filter(group=>group.kind===DATA.clusterLevel&&groupSlug(group)===capability).sort((a,b)=>a.id.localeCompare(b.id)):[];
+function railRootGroup(capability){
+  if(!DATA.clusterLevel)return railRoots.get(capability);
+  const clusters=railClusterGroups(capability);
+  return clusters.length===1?clusters[0]:null;
+}
+const railRootId=capability=>`root:${railRootGroup(capability)?.id||capability}`;
 let railPlanningAreaModels=[];
 function renderCapabilityModel(){
   const heading=DATA.clusterLevel?clusterLevelHeading(DATA.clusterLevel):(DATA.groups||[]).some(group=>!group.parent&&group.kind==='platform')?'Platforms':'Capabilities';
   const groups=DATA.groups||[];
-  const roots=new Map(groups.filter(group=>!group.parent).map(group=>[capTail(group.id),group]));
   const capOrder=(a,b)=>DATA.caps[b].total-DATA.caps[a].total||a.localeCompare(b);
   const orderedCaps=railCapabilityOrder([...caps].sort(capOrder),capOrder);
   const capabilities=orderedCaps.map((capability,index)=>{
-    const clusterGroups=DATA.clusterLevel?groups.filter(group=>group.kind===DATA.clusterLevel&&groupSlug(group)===capability).sort((a,b)=>a.id.localeCompare(b.id)):[];
-    const root=DATA.clusterLevel?(clusterGroups.length===1?clusterGroups[0]:null):roots.get(capability);
-    const summaryNodes=deliveryNodes.filter(node=>node.c===capability),rootRailId=`root:${root?.id||capability}`;
+    const clusterGroups=railClusterGroups(capability),root=railRootGroup(capability);
+    const summaryNodes=deliveryNodes.filter(node=>node.c===capability),rootRailId=railRootId(capability);
     const clusterTitle=DATA.clusterTitles?.[capability]||root?.title||capability.replace(/-/g,' ')||'Project';
     const feedbackText=feedbackBadgeText(DATA.feedback[capability]);
     const kindOrder={platform:0,capability:1,epic:2,tool:3,subcapability:4,utility:5,assistance:6};
@@ -338,6 +348,7 @@ function renderCapabilityModel(){
       const title=label||structuralTitle(group);
       const matches=node=>nodeBelongsToGroup(node,group.id),nodes=deliveryNodes.filter(matches);
       if(!nodes.length)return null;
+      railListedGroups.add(group.id);
       const childGroups=(childrenByParent.get(group.id)||[]).slice().sort(railGroupCompare(byKindThenTitle));
       const direct=deliveryNodes.filter(node=>node.group===group.id);
       const hasChildren=childGroups.length>0||direct.length>0;
@@ -378,11 +389,8 @@ function nodeHierarchyPath(node){
     if(!group)break;chain.unshift(group);current=group.parent||'';
   }
   const capability=node?.c||'';
-  const topRoot=chain.find(group=>!group.parent)||(DATA.groups||[]).find(group=>!group.parent&&capTail(group.id)===capability)||null;
-  if(!DATA.clusterLevel)return {capability,root:topRoot,groups:chain.filter(group=>group!==topRoot)};
-  const clusters=(DATA.groups||[]).filter(group=>group.kind===DATA.clusterLevel&&groupSlug(group)===capability);
-  const root=clusters.length===1?clusters[0]:null;
-  return {capability,root,groups:chain.filter(group=>group!==topRoot&&group!==root)};
+  const root=chain.find(group=>!group.parent)||(DATA.groups||[]).find(group=>!group.parent&&capTail(group.id)===capability)||null;
+  return {capability,root,groups:chain.filter(group=>group!==root)};
 }
 function clearRailContext(){railContext=null;renderRail();}
 // Selecting a story opens its capability and every ancestor group, marks the
@@ -392,10 +400,10 @@ function revealNodeInRail(node,{scroll=true}={}){
   railContext=null;
   if(!node)return null;
   const path=nodeHierarchyPath(node);
-  const rootId=`root:${path.root?.id||path.capability}`;
+  const rootId=railRootId(path.capability);
   saveRailDisclosure(rootId,true);
   for(const group of path.groups)saveRailDisclosure(`group:${group.id}`,true);
-  const deepest=[...path.groups].reverse()[0]||null;
+  const deepest=[...path.groups].reverse().find(group=>railListedGroups.has(group.id))||null;
   railContext={capability:path.capability,groupId:deepest?.id||null,storyId:node.id||null};
   renderRail();
   const leaf=[...rail.querySelectorAll('.railstory')].find(button=>button.dataset.storyId===node.id);
@@ -408,7 +416,8 @@ function revealNodeInRail(node,{scroll=true}={}){
 }
 function railModel(){
   railPriorityBeforeRender();
-  capabilityMeters.clear();
+  railWaitingIds=unmetPrerequisiteIds();
+  capabilityMeters.clear();railListedGroups.clear();
   const model={planningAreas:railPlanningAreaModels};
   if(hasAreaFacets){
     const values=currentArea()?.values||[];
@@ -416,7 +425,7 @@ function railModel(){
       const matches=n=>nodeAreaValues(n).includes(value);
       const nodes=deliveryNodes.filter(matches);
       const label=value.charAt(0).toUpperCase()+value.slice(1);
-      return{id:value,selected:areaFocus===value,meter:railMeterModel(value,label,nodes)};
+      return{id:value,selected:areaFocus===value,meter:railMeterModel(value,label,nodes,{foundational:foundationalGroup(null,nodes)})};
     })};
     // A configured cluster level turns the levels above it into areas; the
     // cluster hierarchy still follows them rather than being replaced.

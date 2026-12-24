@@ -9,7 +9,7 @@ def test_lost_post_response_reconciles_after_reopening(saved_before_failure):
     setup='const savedBeforeFailure='+str(saved_before_failure).lower()+';'+r'''
     let activePlanningArea='test',areaRequest=0,sel=-1;
     const areaDrafts=new Map(),areaPending=new Map(),areaViews=new Map();
-    const rendered=[],window={VizzerReact:{renderPanel(model,actions){rendered.push({model,actions});},clearPanel(){},renderView(){},clear(){}}};
+    const rendered=[],window={VizzerReact:{renderPanel(model,actions){rendered.push({model,actions});},clearPanel(){},renderRegion(){},renderView(){},clear(){}}};
     const redrawArea=id=>window.VizzerReact.renderPanel({kind:'area',id,draft:areaDrafts.get(id)||'',view:areaViews.get(id)},{submitAreaMessage:panelActions.submitAreaMessage});
     const dossier={classList:{contains(){return true}}};
     const dossierFooter={querySelector:()=>null};

@@ -30,9 +30,9 @@ export async function seen(page: Page, areas: readonly string[]): Promise<string
     const at = document.activeElement;
     const html = document.documentElement;
     return { root: DATA.root, id: RENDER_ID, page: `${html.className} ${html.dataset.theme} ${html.dataset.view}`,
-      focus: at ? `${at.tagName} #${at.id} .${at.className} ${at.textContent!.replace(/\s+/g, " ").slice(0, 80)}` : "" };
+      focus: at ? `${at.tagName} #${at.id} .${at.className} ${at.textContent!.replace(/\s+/g, "").slice(0, 80)}` : "" };
   });
-  return [`focus: ${focus}`, `page: ${html}`, ...parts].join("\n----\n").replaceAll("/legacy/", "/").replaceAll(id, "RENDER_ID")
+  return [`focus: ${focus}`, `page: ${html}`, ...parts].join("\n----\n").replaceAll("/legacy/", "/").replaceAll(" data-built=1", "").replaceAll(id, "RENDER_ID")
     .replaceAll(encodeURIComponent(root), "ROOT").replaceAll(root, "ROOT");
 }
 

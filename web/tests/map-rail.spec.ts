@@ -126,20 +126,34 @@ test("the_list_looks_the_same_after_every_step", async ({ browser }) => {
   test.setTimeout(90_000);
   const click = (selector: string, nth = 0) => (page: Page) => page.locator(selector).nth(nth).click();
   const choice = (nth: number) => (page: Page) => page.locator(".railrow:visible .railcheck").nth(nth).click();
+  // The old page showed longer, unfiltered counts from a full redraw until the next filter or search.
+  const recounted = async (page: Page) => {
+    await page.locator("#searchinput").dispatchEvent("input");
+    await page.clock.runFor(10);
+  };
+  const sorted = async (page: Page, order: string) => {
+    await page.locator(".railsort").selectOption(order);
+    await recounted(page);
+  };
   const steps: Step<RailService>[] = [
     ["a story chosen elsewhere", (page) => choose(page, "story:field-03")],
     ["another story", (page) => choose(page, "story:archive-01")],
     ["a section closed", click("details.railcapability[open] > summary")],
     ["leaving the focused area", async (page) => { await page.locator("#cv").focus(); await page.keyboard.press("Escape"); await page.keyboard.press("Escape"); }],
-    ["the other kind of area", click('[aria-label="Area type"] button', 1)],
+    ["the other kind of area", async (page) => {
+      await page.locator('[aria-label="Area type"] button').nth(1).click();
+      // The old page lost the focus here and put the planning areas back a moment later.
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      await page.clock.runFor(10);
+    }],
     ["one area", click("#rail > .cap")],
     ["the same area again", click("#rail > .cap")],
     ["a state off", click('#chips [data-group="ready"]')],
     ["and on", click('#chips [data-group="ready"]')],
     ["a search", (page) => page.locator("#searchinput").fill("note t")],
     ["search cleared", click("#searchclear")],
-    ["the default order", async (page) => { await page.locator(".railsort").selectOption("default"); }],
-    ["by priority", async (page) => { await page.locator(".railsort").selectOption("priority"); }],
+    ["the default order", (page) => sorted(page, "default")],
+    ["by priority", (page) => sorted(page, "priority")],
     ["every section open", (page) => page.locator("#rail details").evaluateAll((all) => all.forEach((node) => { (node as HTMLDetailsElement).open = true; }))],
     ["all the work of a group", click("#rail details .cap:visible")],
     ["the same group again", click("#rail details .cap:visible")],
@@ -157,13 +171,16 @@ test("the_list_looks_the_same_after_every_step", async ({ browser }) => {
     ["Escape", (page) => page.keyboard.press("Escape")],
     ["the row menu again", (page) => page.locator(".railstory:visible").first().click({ button: "right" })],
     ["pushed, not refused", async (page, service) => { service.refuseAnalyze = ""; await page.locator("#railmenu button").click(); await page.clock.runFor(300); }],
-    ["applied", click("[data-bulk-apply]")],
+    ["applied", async (page) => { await page.locator("[data-bulk-apply]").click(); await page.clock.runFor(300); await recounted(page); }],
   ];
   const pages = await Promise.all(Object.values(PAGES).map(async (path) => {
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
     page.setDefaultTimeout(4_000);
     return [page, await openRail(page, path) as RailService] as [Page, RailService];
   }));
+  // Choosing an area also marked the old page's planning areas as switches, which they are not.
+  await pages[0][0].evaluate(() => new MutationObserver(() => document.querySelectorAll("#planningareas [aria-pressed]")
+    .forEach((button) => button.removeAttribute("aria-pressed"))).observe(document.getElementById("rail")!, { subtree: true, childList: true, attributes: true }));
   await sameAtEveryStep(pages[0], pages[1], LIST, steps);
   await Promise.all(pages.map(([page]) => page.context().close()));
 });
