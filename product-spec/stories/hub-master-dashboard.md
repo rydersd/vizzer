@@ -60,7 +60,7 @@ its graph.
 | --- | --- |
 | Total (M) | Graph items with the `delivery` role (or no role). The dashboard's `phase:` and `todo:` entries are left out, as are reference, decision, coverage and foundation items. Parked items, ideas and unknown statuses stay in: the dashboard's release totals count them. |
 | Shipped (N) | Those whose status is marked `done`. |
-| Release | As the dashboard's Progress section: every item in the release except `phase:` and `todo:`. The target is the first unfinished `[[release]]` that has a target date; otherwise `priority.target_releases`, together. A `priority.target_manifest` gets no bar (see below). |
+| Release | As the dashboard's Progress section: every item in the release except `phase:` and `todo:`. The target is the first unfinished `[[release]]` that has a target date. Otherwise the engine's order of priority targets applies: `priority.target_manifest` (even one that cannot be read), then `target_items`, then `target_milestones`, then `target_releases`. Only `target_releases`, together, gets a bar, and only when none of the other three is set (empty text and lists are not set). |
 | In progress | Status role `active`, as the dashboard's In progress list. |
 | Blocked | The dashboard's "Blocked on decisions": items named by `[[gates]]` and not done. |
 | Open bugs | Status `bug-gap`; unknown where the project has no such status. |

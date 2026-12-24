@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from urllib.parse import quote
 
 from .config import Config, ConfigError, parse_toml_subset
+from .priority import _string_list
 from .velocity import lifecycle_transitions, parse_stamp
 
 FIGURES = ("total", "shipped", "inProgress", "blocked", "bugs", "release", "openQuestions")
@@ -41,6 +42,17 @@ def _vocabulary(graph: dict) -> Config | None:
     return Config({"status": known}) if known and len(known) == len(statuses) else None
 
 
+def _target_releases(priority: dict) -> list[str]:
+    """The releases the engine would target; priority._target_scope ranks them last."""
+    manifest = priority.get("target_manifest")
+    outranked = (isinstance(manifest, str) and manifest  # even one that cannot be read
+                 or _string_list(priority.get("target_items"))
+                 or _string_list(priority.get("target_milestones")))
+    if priority.get("enabled") is not True or outranked:
+        return []
+    return _string_list(priority.get("target_releases"))
+
+
 def _release(planned: list[dict], done: set[str], config: dict) -> dict | None:
     """Progress toward the release the project names as its target, if it names one."""
     order = section(config, "render").get("releases", ["R0", "R1", "R2", "R3"])
@@ -51,9 +63,7 @@ def _release(planned: list[dict], done: set[str], config: dict) -> dict | None:
             item.get("release") == release and item["status"] not in done for item in planned)]
         chosen = (unfinished or dated[-1:])[:1]
     else:
-        priority = section(config, "priority")
-        chosen = priority.get("target_releases") if priority.get("enabled") is True else None
-        chosen = [r for r in chosen if isinstance(r, str)] if isinstance(chosen, list) else []
+        chosen = _target_releases(section(config, "priority"))
     items = [item for item in planned if item.get("release") in chosen]
     if not items:
         return None

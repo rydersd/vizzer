@@ -308,7 +308,7 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
             # Looked up once: the theme thread may replace the files at any moment.
             elif (body := hub.theme_file(unquote(parsed.path[1:]))) is not None:
                 self.send_response(200)
-                self.send_header("Content-Type", "font/woff2" if parsed.path.endswith(".woff2")
+                self.send_header("Content-Type", "font/woff2" if parsed.path.lower().endswith(".woff2")
                                  else "text/javascript; charset=utf-8")
                 self.send_header("Cross-Origin-Resource-Policy", "same-origin")
                 self.send_header("X-Content-Type-Options", "nosniff")
