@@ -24,7 +24,7 @@ function placeAttention(mark,x,y,r){
   if(mark.r!==size){
     mark.r=size;
     const glow=size*ATTENTION_REACH,box=glintBox(mark);
-    mark.glow.style.cssText=`left:${-glow}px;top:${-glow}px;width:${2*glow}px;height:${2*glow}px`;
+    mark.glow.style.cssText=`left:${-glow}px;top:${-glow}px;width:${2*glow}px;height:${2*glow}px;opacity:${mark.glow.style.opacity||.6}`;
     mark.canvas.style.cssText=`left:${-box/2}px;top:${-box/2}px;width:${box}px;height:${box}px`;
   }
   mark.x=px;mark.y=py;
@@ -34,7 +34,9 @@ function dropAttention(key){attentionMarks.get(key)?.root.remove();attentionMark
 function syncAttention(indices,bounds){
   const clip=`inset(${bounds.top}px ${Math.max(0,W-bounds.right)}px ${Math.max(0,H-bounds.bottom)}px ${bounds.left}px)`;
   if(clip!==attentionClip)attentionLayer.style.clipPath=attentionClip=clip;
-  const wanted=new Set(indices);
+  // A mark off the open map cannot be seen, so it gets no canvas to paint.
+  const wanted=new Set(indices.filter(i=>P[i].x>=bounds.left&&P[i].x<=bounds.right
+    &&P[i].y>=bounds.top&&P[i].y<=bounds.bottom));
   for(const key of [...attentionMarks.keys()])if(key!=='count'&&!wanted.has(key))dropAttention(key);
   for(const i of wanted){
     let mark=attentionMarks.get(i);
@@ -128,11 +130,7 @@ function stepAttention(){
   for(const mark of attentionShown()){
     // A mark that was hidden for a while starts afresh rather than all at once.
     if(now-mark.next>1000)mark.next=now+Math.random()*3800;
-    if(now>=mark.next){
-      // A theme or window change can move the count since it was last measured.
-      if(mark===attentionMarks.get('count'))placeCountAttention(mark);
-      startGlint(mark,now);
-    }
+    if(now>=mark.next)startGlint(mark,now);
     paintGlint(mark,now);
   }
   scheduleAttention();
@@ -151,3 +149,7 @@ function scheduleAttention(){
   }
 }
 addEventListener('visibilitychange',scheduleAttention);
+// A theme or a late font resizes the count's button and moves its ×.
+if(typeof ResizeObserver==='function')new ResizeObserver(()=>{
+  const mark=attentionMarks.get('count');if(mark)placeCountAttention(mark);
+}).observe(document.getElementById('meterlab'));

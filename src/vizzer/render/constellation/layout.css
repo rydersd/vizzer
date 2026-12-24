@@ -71,6 +71,8 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
 #meterlab .questioncount{border:1px solid var(--owner-override);border-radius:5px;background:var(--bg2);color:var(--owner-override);font:800 10px/1.2 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;cursor:pointer;box-shadow:0 0 0 1px color-mix(in srgb,var(--owner-override) 24%,transparent)}
 #meterlab .questioncount{position:relative;isolation:isolate}
 #meterlab .questioncount .attentionmark{z-index:-1}
+/* Here the glow lies behind a thin letter of its own colour, so it stays faint. */
+#meterlab .questioncount .attentionmark i{background:radial-gradient(circle closest-side,color-mix(in srgb,var(--owner-override) 40%,transparent) 45%,transparent)}
 #meterlab .questioncount::before{content:'\00d7';display:inline-block;margin-right:5px;font-size:13px;line-height:.7;vertical-align:-1px}
 #meterlab .questioncount.on{color:var(--bg);background:var(--owner-override);text-shadow:none}
 #meterlab .questioncount:disabled{color:var(--mut);border-color:var(--line);box-shadow:none;cursor:default}

@@ -69,6 +69,7 @@ second checks the halo and glint together.
 ## Named tests
 
 - `tests/test_attention_pulse.py::test_every_open_question_twinkles_and_nothing_else_does`
+- `tests/test_attention_pulse.py::test_the_count_mark_sits_on_its_sign_and_survives_a_new_label`
 - `tests/test_attention_pulse.py::test_glow_and_glint_stay_behind_the_icons_and_the_mark_never_changes`
 - `tests/test_attention_pulse.py::test_twinkle_stops_when_answered_or_open_in_the_panel`
 - `tests/test_attention_pulse.py::test_reduced_motion_keeps_a_still_mark`

@@ -89,13 +89,32 @@ def test_every_open_question_twinkles_and_nothing_else_does():
       const focus=depthOfField;depthOfField=()=>{};  // it decides distance itself
       place();P[a].distant=true;draw();out.distant=marked();depthOfField=focus;
       place();P[a].on=false;draw();out.filtered=marked();
+      place();P[a].x=-500;draw();out.offscreen=marked();
       searchTerms=['b'];searchMatches=DATA.nodes.map((_,i)=>i===b);paint();out.searched=marked();
     """)
     assert out["open"] == ["A", "B", "C"]
     assert out["count"] is True
     assert out["lit"] == 4
-    assert out["distant"] == out["filtered"] == ["B", "C"]
+    assert out["distant"] == out["filtered"] == out["offscreen"] == ["B", "C"]
     assert out["searched"] == ["B"]
+
+
+def test_the_count_mark_sits_on_its_sign_and_survives_a_new_label():
+    out, _ = _run(r"""
+      const mark=attentionMarks.get('count'),label={};let added=0;
+      // Padding 8 and border 1, then the sign, a 5 px margin and the label at 24.
+      questionFilter.getBoundingClientRect=()=>({left:100,top:50,width:200,height:20});
+      questionFilter.appendChild=child=>{added++;child.parentNode=questionFilter;};
+      questionFilter.firstChild=label;
+      document.createRange=()=>({selectNodeContents(){},getBoundingClientRect:()=>({left:124})});
+      getComputedStyle=(_,part)=>part?{marginRight:'5px',fontSize:'13px'}:
+        {paddingLeft:'8px',borderLeftWidth:'1px',letterSpacing:'0px'};
+      mark.root.parentNode=null;  // what setting the label does to it
+      updateVisibleCounts();
+      out.added=added;out.same=attentionMarks.get('count')===mark;out.at=[mark.x,mark.y];out.r=mark.r;
+      updateVisibleCounts();out.again=added;
+    """)
+    assert out == {"added": 1, "same": True, "at": [13, 9], "r": 4.5, "again": 1}
 
 
 def test_glow_and_glint_stay_behind_the_icons_and_the_mark_never_changes():
