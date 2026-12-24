@@ -470,6 +470,16 @@ def test_constellation_preserves_group_hierarchy_for_structure_navigation(tmp_pa
     assert "#chips{grid-column:1 / -1;grid-row:3" in html
 
 
+def test_a_foundation_group_marked_foundational_renders(tmp_path):
+    graph = _graph()
+    graph.groups.insert(0, Group(id="foundation:truth", kind="foundation", title="One truth",
+                                 meta={"foundational": True}))
+    data = _data(render_all(graph, Config(data=DEFAULTS), tmp_path,
+                            only={"constellation"})["constellation.html"])
+    assert [g["id"] for g in data["groups"] if g.get("foundational")] == ["foundation:truth"]
+    assert [n["id"] for n in data["nodes"] if n.get("foundation")] == ["foundation:truth"]
+
+
 def test_structure_exposes_group_contracts_and_unreferenced_foundations(tmp_path):
     cfg = Config(data=DEFAULTS)
     graph = Graph(

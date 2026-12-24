@@ -743,10 +743,6 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
         key=lambda group: group.id,
     )
     for group in foundations:
-        if isinstance(group.meta, dict) and (group.meta.get("foundational") is True
-                or any(str(tag).lower() in {"foundation", "foundational"}
-                       for tag in (group.meta.get("tags") if isinstance(group.meta.get("tags"), list) else []))):
-            entry["foundational"] = True
         source = group.meta.get("source", {}) if isinstance(group.meta, dict) else {}
         source_path = source.get("path", "") if isinstance(source, dict) else ""
         summary = group.meta.get("summary", "") if isinstance(group.meta, dict) else ""
