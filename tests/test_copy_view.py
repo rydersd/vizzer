@@ -66,7 +66,7 @@ def test_copy_view_renders_react_bundle_with_escaped_props(tmp_path, make_repo):
     parser = _parse(page)
 
     assert ("html", {"lang": "en", "data-vizzer-view": "copy"}) in parser.tags
-    assert len(parser.scripts) == 2  # the JSON props block and the bundled React view
+    assert len(parser.scripts) == 3  # the text size, the JSON props block and the bundled React view
     props = _props(parser)
     assert props["available"] is True
     assert props["entries"][0]["text"] == authored

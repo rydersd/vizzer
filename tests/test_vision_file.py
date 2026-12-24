@@ -128,7 +128,7 @@ def test_vision_view_renders_read_only(tmp_path, make_repo):
             editable.extend(name for name, _ in attrs if name == "contenteditable")
 
     Tags().feed(page)
-    assert tags.count("script") == 2  # the JSON props block and the bundle
+    assert tags.count("script") == 3  # the text size, the JSON props block and the bundle
     for tag in ("form", "input", "textarea", "button"):
         assert tag not in tags
     assert editable == []

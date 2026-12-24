@@ -248,3 +248,5 @@ The separate story editor is gone; the reader edits the story and saves its file
 editor to compare with, so `map-reader.spec.ts` checks the new one by what it does.
 `read_contract_opens_it_in_the_page` replaces the check that asked the server to open the
 file in another app.
+`parity.spec.ts` no longer compares the reader with the old page, because the reader now has
+an Edit button and one title. Every other screen is still compared.
