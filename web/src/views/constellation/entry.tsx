@@ -8,6 +8,7 @@ import { PanelActionsProvider, PanelBody, PanelFooter, PanelIdentity } from "./p
 import { ConstellationActions } from "./parts";
 import { loadReviewContext } from "./review-store";
 import { ConstellationView } from "./views";
+import { regions } from "./shell";
 import { StoryReader, type StoryReaderActions, type StoryReaderModel } from "./story-reader";
 
 declare global {
@@ -21,6 +22,7 @@ declare global {
       clearStoryReader(): void;
       renderEditor(container: HTMLElement, model: EditorModel, actions: EditorActions): void;
       clearEditor(container: HTMLElement): void;
+      renderRegion(name: string, model: unknown, actions: unknown): void;
     };
     loadReviewContext?: typeof loadReviewContext;
   }
@@ -35,6 +37,7 @@ interface RootEntry {
 const roots = new WeakMap<HTMLElement, RootEntry>();
 const panelRoots = new Map<string, { container: HTMLElement; root: Root }>();
 const editorRoots = new WeakMap<HTMLElement, Root>();
+const regionRoots = new Map<string, { container: HTMLElement; root: Root }>();
 let storyReaderRoot: Root | null = null;
 
 function readerRoot() {
@@ -129,6 +132,20 @@ window.VizzerReact = {
     if (!root) return;
     flushSync(() => root!.unmount());
     editorRoots.delete(container);
+  },
+  // Drawn at once, so a caller can measure or focus what it just asked for.
+  renderRegion(name, model, actions) {
+    const region = regions[name];
+    const container = region && document.getElementById(region.container);
+    if (!container) return;
+    let entry = regionRoots.get(name);
+    if (!entry || entry.container !== container) {
+      container.replaceChildren();
+      entry = { container, root: createRoot(container) };
+      regionRoots.set(name, entry);
+    }
+    const { Component } = region;
+    flushSync(() => entry!.root.render(<Component model={model} actions={actions} />));
   },
 };
 
