@@ -6,6 +6,7 @@ ports, ownership and shutdown are exercised for real.
 import http.client
 import json
 import os
+import shlex
 import shutil
 import signal
 import socket
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -737,6 +739,356 @@ def test_the_page_never_runs_project_text(make_project, served):
     policy = response.getheader("Content-Security-Policy")
     assert "default-src 'none'" in policy and "unsafe-inline" not in policy
     assert response.getheader("X-Frame-Options") == "DENY"
+
+
+# --------------------------------------------------------------- dashboard
+
+
+# A vocabulary unlike the default one: in-flight is a regression, not active.
+DASHBOARD_CONFIG = """[project]
+name = "Mixed"
+
+[sources.spec_tree]
+enabled = true
+glob = "spec/*/epics/*/stories/*.md"
+levels = ["capability", "epic"]
+
+[sources.loose_docs]
+enabled = true
+globs = ["docs/*.md"]
+
+[render]
+releases = ["R0", "R1"]
+
+[priority]
+enabled = true
+target_releases = ["R0"]
+
+[progress]
+history_path = "vizzer/progress-history.json"
+writer_branch = "nobody"
+
+[[gates]]
+item = "story:gated"
+reason = "waiting on the owner"
+""" + "".join(
+    f'\n[[status]]\nname = "{name}"\ndone = {done}\nrole = "{role}"\n'
+    for name, done, role in (
+        ("idea", "false", "ready"), ("specced", "false", "ready"),
+        ("building", "false", "active"), ("in-flight", "false", "regression"),
+        ("bug-gap", "false", "regression"), ("shipped", "true", "done"),
+        ("verified", "true", "done"), ("parked", "false", "hold"),
+        ("unknown", "false", "ready")))
+
+STORIES = {  # id: (status, release)
+    "one": ("shipped", "R0"), "two": ("verified", "R0"), "three": ("building", "R0"),
+    "gated": ("specced", "R0"), "five": ("parked", "R0"), "six": ("in-flight", "R1"),
+    "seven": ("bug-gap", "R1"), "eight": ("implementing", "R1"),
+    "nine": ("building", "R1"), "ten": ("shipped", "R1"), "eleven": ("idea", "R1"),
+}
+
+
+def days_ago(days):
+    return (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+
+
+def ledger(root, updated, *shipped):
+    items = {item: {"events": [{"at": days_ago(days), "kind": "lifecycle",
+                                "detail": "building \u2192 shipped"} for days in ages]}
+             for item, ages in shipped}
+    (root / "vizzer/progress-history.json").write_text(json.dumps(
+        {"schema": 1, "updatedAt": days_ago(updated), "items": items}))
+
+
+def figures_project(tmp_path, name, items=None, age=0, config=""):
+    """A project that is only its configuration and, unless items is None, a graph."""
+    root = tmp_path / name
+    (root / "vizzer").mkdir(parents=True)
+    (root / "vizzer/vizzer.toml").write_text(f'[project]\nname = "{name}"\n' + config)
+    if items is not None:
+        graph = root / "vizzer/vizzer-graph.json"
+        graph.write_text(json.dumps({
+            "items": items,
+            "vocab": {"statuses": [
+                {"name": "building", "done": False, "role": "active"},
+                {"name": "shipped", "done": True, "role": "done"}]}}))
+        then = time.time() - age * 86400
+        os.utime(graph, (then, then))
+    hub_registry.add(root)
+    return root
+
+
+def work(*statuses):
+    return [{"id": f"story:{n}", "status": status, "release": "R0"}
+            for n, status in enumerate(statuses)]
+
+
+def rows_of(made):
+    made.scan_facts()
+    payload = made.payload()
+    return {row["name"]: row for row in payload["projects"]}, payload["summary"]
+
+
+def test_hub_figures_match_the_project_dashboard(tmp_path, served):
+    made, _ = served
+    root = tmp_path / "mixed"
+    stories = root / "spec/draw/epics/tools/stories"
+    stories.mkdir(parents=True)
+    (root / "vizzer").mkdir()
+    (root / "docs").mkdir()
+    (root / "docs/notes.md").write_text("# Notes\n")
+    (root / "vizzer/vizzer.toml").write_text(DASHBOARD_CONFIG)
+    for story, (status, release) in STORIES.items():
+        (stories / f"{story}.md").write_text(
+            f"# Story: {story}\n\n> Status: {status} \u00b7 Release: {release}\n")
+    assert main(["sync", "--root", str(root)]) == 0
+    assert main(["render", "--root", str(root)]) == 0
+    ledger(root, 0, ("story:one", [2]), ("story:ten", [30, 1]))
+    hub_registry.add(root)
+    rows, summary = rows_of(made)
+    row = rows["Mixed"]
+
+    dashboard = (root / "vizzer/views/dashboard.md").read_text()
+
+    def section(title):
+        return dashboard.split(f"\n{title}\n", 1)[1].split("\n## ", 1)[0]
+
+    def listed(title):
+        return sum(line.startswith("- ") for line in section(title).splitlines())
+
+    progress = {line.split()[0]: tuple(map(int, line.split()[-1].split("/")))
+                for line in section("## Progress").splitlines() if line.startswith("R")}
+    assert (row["release"]["label"], row["release"]["shipped"], row["release"]["total"]) \
+        == ("R0", *progress["R0"]) == ("R0", 2, 5)
+    assert row["inProgress"] == listed("## In progress") == 2
+    assert row["blocked"] == listed("## Blocked on decisions") == 1
+    assert row["bugs"] == 1 and "bug-gap" in section("## Regression queue")
+    # Parked, ideas and unknown statuses count; the loose document does not.
+    assert (row["shipped"], row["total"]) == (3, 11)
+    assert row["shippedRecently"] == 1, "an item first shipped a month ago is not new"
+    assert summary["inProgress"] == {"value": 2, "projects": 1}
+
+    # Releases are the target only when the engine would use them: a manifest (even a
+    # broken one), then named items, then milestones, all come first.
+    for above, bar in (('target_manifest = "vizzer/missing.json"', False),
+                       ('target_items = ["story:one"]', False),
+                       ('target_milestones = ["first"]', False),
+                       ('target_manifest = ""\ntarget_items = []\ntarget_milestones = []', True)):
+        (root / "vizzer/vizzer.toml").write_text(DASHBOARD_CONFIG.replace(
+            'target_releases = ["R0"]', 'target_releases = ["R0"]\n' + above))
+        rows, _ = rows_of(made)
+        assert (rows["Mixed"]["release"] is not None) is bar, above
+
+
+def test_old_or_missing_data_is_marked_and_never_zero(tmp_path, served, monkeypatch):
+    made, _ = served
+    figures_project(tmp_path, "Fresh", work("building", "shipped"))
+    old = figures_project(tmp_path, "Old one", work("building"), age=49)
+    ledger(old, 49)
+    figures_project(tmp_path, "None")
+    rows_of(made)
+    assert made.payload()["watchCommand"] is None, "no project has refresh off"
+    hub_registry.set_watch("Old one", False)
+    rows, summary = rows_of(made)
+    assert (rows["Fresh"]["data"], rows["Fresh"]["watch"]) == ("fresh", True)
+    assert (rows["Old one"]["data"], rows["Old one"]["ageDays"]) == ("old", 49)
+    command = made.payload()["watchCommand"]
+    assert command.endswith(" hub watch '<project name>' on")
+    command = command.replace("<project name>", "Old one")
+    assert rows["Old one"]["shippedRecently"] is None
+    assert rows["None"]["data"] == "none"
+    for key in ("shipped", "total", "inProgress", "blocked", "bugs",
+                "openQuestions", "release", "shippedRecently"):
+        assert rows["None"][key] is None, key
+    # The hub's own refresh and the graph file: whichever is later dates the data.
+    read_status = made.watcher.status
+
+    def refreshed(at):
+        monkeypatch.setattr(made.watcher, "status",
+                            lambda project_id: hub_watch.WatchStatus(last_refreshed=at))
+        return {row["name"]: (row["data"], row["ageDays"]) for row in made.payload()["projects"]}
+
+    zoned = datetime.now(timezone(timedelta(hours=14))) - timedelta(days=9)
+    for stale in (days_ago(9).replace("+00:00", "Z"), zoned.isoformat(), "not a time",
+                  "0001-01-01T00:00:00+14:00"):
+        ages = refreshed(stale)
+        assert (ages["Fresh"], ages["Old one"]) == (("fresh", 0), ("old", 9 if "0001" not in stale
+                and stale != "not a time" else 49)), stale
+    assert refreshed(days_ago(0))["Old one"] == ("fresh", 0), "a later refresh still counts"
+    monkeypatch.setattr(made.watcher, "status", read_status)
+    # Only current data is added up, and no ledger is not "0 shipped".
+    assert summary["inProgress"] == {"value": 1, "projects": 1}
+    assert summary["shippedRecently"] == {"value": None, "projects": 0}
+    assert (summary["oldOrNoData"], summary["projects"]) == (2, 3)
+    # Pasted into a shell from anywhere, with no vizzer on PATH, both commands run.
+    bare = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
+    add = made.payload()["addCommand"]
+    assert add.endswith(" hub add <folder>")
+    for pasted in (command, add.replace(" hub add <folder>", " hub list")):
+        done = subprocess.run(pasted, shell=True, cwd=tmp_path, env=bare,
+                              capture_output=True, text=True, timeout=30)
+        assert done.returncode == 0, done.stderr
+    assert {p.name: p.watch for p in hub_registry.load()}["Old one"] is True
+    # Run from an engine folder, as the owner's hub is, the command names that folder.
+    engine = tmp_path / "with space" / "engine"
+    engine.mkdir(parents=True)
+    (engine / "__main__.py").write_text("")
+    monkeypatch.setattr(sys.modules["__main__"], "__file__", str(engine / "__main__.py"),
+                        raising=False)
+    assert shlex.split(hub.command("hub", "list"))[-3:] == [str(engine), "hub", "list"]
+
+
+def test_a_malformed_project_leaves_the_others_correct(tmp_path, served):
+    made, _ = served
+    good = figures_project(tmp_path, "Good", work("building", "shipped"))
+    torn = figures_project(tmp_path, "Torn", work("building"))
+    (torn / "vizzer/vizzer-graph.json").write_text('{"items": [')
+    odd = figures_project(tmp_path, "Odd item", [*work("shipped"), "not an item"])
+    bad = figures_project(tmp_path, "Bad files", work("building", "shipped"),
+                          config='[progress]\nhistory_path = "vizzer/progress-history.json"\n')
+    (bad / "vizzer/progress-history.json").write_text("[1]")
+    far = figures_project(tmp_path, "Far date", work("building", "shipped"),
+                          config='[progress]\nhistory_path = "vizzer/progress-history.json"\n')
+    (far / "vizzer/progress-history.json").write_text(
+        '{"schema": 1, "updatedAt": "0001-01-01T00:00:00+14:00", "items": {}}')
+    broken = figures_project(tmp_path, "Bad config", work("building"))
+    (broken / "vizzer/vizzer.toml").write_text("not toml")
+    rows, _ = rows_of(made)
+    assert [rows["Good"][k] for k in ("shipped", "total", "inProgress")] == [1, 2, 1]
+    assert [rows["Far date"][k] for k in ("data", "total", "shipped", "shippedRecently")] \
+        == ["fresh", 2, 1, None]
+    assert rows["Torn"]["data"] == "unreadable" and rows["Torn"]["total"] is None
+    assert rows["Odd item"]["total"] is None and rows["Odd item"]["openQuestions"] == 0
+    assert rows["Bad files"]["shippedRecently"] is None
+    assert [rows["Bad files"][k] for k in ("shipped", "inProgress")] == [1, 1]
+    assert rows["Bad config"]["blocked"] is None and rows["Bad config"]["inProgress"] == 1
+    assert good.is_dir() and odd.is_dir()
+
+
+# Enough of a browser to run the page's script and read back what it drew.
+FAKE_DOM = r"""
+const make = tag => ({tag, children: [], dataset: {}, attrs: {}, className: "", own: "",
+  append(...all) { this.children.push(...all); },
+  replaceChildren(...all) { this.children = all; this.own = ""; },
+  set textContent(text) { this.own = String(text); this.children = []; },
+  get textContent() { return this.own + this.children.map(c => typeof c === "string" ? c : c.textContent).join(""); },
+  setAttribute(name, value) { this.attrs[name] = String(value); },
+  removeAttribute(name) { delete this.attrs[name]; },
+  addEventListener() {}, querySelector() { return null; }, focus() {}});
+const byId = {};
+global.document = {hidden: false, activeElement: null, createElement: make, documentElement: make("html"),
+  getElementById: id => byId[id] || (byId[id] = make(id)), addEventListener() {}};
+global.CSS = {escape: text => text};
+global.setInterval = () => 0;
+global.fetch = async () => ({ok: true, json: async () => JSON.parse(process.argv[2])});
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_page_shows_the_figures_as_text(tmp_path, served):
+    made, port = served
+    evil = "<img src=x onerror=alert(1)>"
+    figures_project(tmp_path, "Fresh", work("building", "shipped", "shipped"))
+    figures_project(tmp_path, "Old", work("building"), age=49)
+    figures_project(tmp_path, "None")
+    hub_registry.set_watch("Old", False)
+    rows_of(made)
+    payload = made.payload()
+    payload["projects"][0]["name"] = evil
+    page = ask(port, "/")[1]
+    assert "innerHTML" not in page and ".style" not in page and "style=" not in page
+    script = page.rsplit("<script", 1)[1].split(">", 1)[1].split("</script>")[0]
+    program = tmp_path / "page.js"
+    program.write_text(FAKE_DOM + script + """
+setTimeout(() => {
+  const all = node => typeof node === "string" ? [] : [node, ...node.children.flatMap(all)];
+  const nodes = Object.values(byId).flatMap(all);
+  console.log(JSON.stringify({text: Object.values(byId).map(n => n.textContent).join("\\n"),
+    tags: nodes.map(n => n.tag),
+    bars: nodes.filter(n => n.tag === "progress").map(n => [n.value, n.max, n.attrs["aria-label"]])}));
+}, 20);
+""")
+    drawn = json.loads(subprocess.run(["node", str(program), json.dumps(payload)], check=True,
+                                      capture_output=True, text=True, timeout=30).stdout)
+    text = drawn["text"]
+    assert evil in text and "img" not in drawn["tags"]
+    assert text.count("hub watch '<project name>' on") == 1
+    for expected in ("2 of 3 shipped", "66%", "Data from 49 days ago",
+                     "Automatic refresh off", "no work graph",
+                     "Automatic refresh is off for 1 project. To turn it on for one:",
+                     "2 of 3 projects have old or no data"):
+        assert expected in text, expected
+    assert [2, 3, "All items: 2 of 3 shipped, 66%"] in drawn["bars"]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_hub_offers_built_in_and_private_themes(tmp_path, served):
+    made, port = served
+    home = Path(os.environ["VIZZER_HOME"])
+    theme = home / "themes/paper/theme.css"
+    theme.parent.mkdir(parents=True)
+    theme.write_text(':root[data-theme="paper"]{--ink:#111111;--font-text:"Invented Sans"}')
+    for family in ("Invented Sans", "Unused Serif"):
+        (home / "fonts" / family).mkdir(parents=True)
+        (home / "fonts" / family / "face.woff2").write_bytes(b"wOF2 invented")
+        (home / "fonts" / family / "faces.json").write_text(
+            '[{"file": "face.woff2", "weight": "400", "style": "normal"}]')
+    (home / "fonts/Invented Sans/Loud.WOFF2").write_bytes(b"wOF2 loud")
+    (home / "fonts/Invented Sans/faces.json").write_text(json.dumps(
+        [{"file": name, "weight": "400", "style": "normal"}
+         for name in ("face.woff2", "Loud.WOFF2")]))
+    made.scan_themes()
+
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    connection.request("GET", "/local/fonts/Invented%20Sans/face.woff2")
+    response = connection.getresponse()
+    assert (response.status, response.read()) == (200, b"wOF2 invented")
+    assert response.getheader("Cross-Origin-Resource-Policy") == "same-origin"
+    connection.request("GET", "/local/fonts/Invented%20Sans/Loud.WOFF2")
+    response = connection.getresponse()
+    assert (response.read(), response.getheader("Content-Type")) == (b"wOF2 loud", "font/woff2")
+    for path in ("/local/fonts/Unused%20Serif/face.woff2", "/local/themes/paper/theme.css",
+                 "/local/fonts/Invented%20Sans/faces.json", "/local/fonts/../hub.json"):
+        assert ask(port, path)[0] == 404, path
+    assert ask(port, "/local/themes.js", headers={"Host": "evil.example"})[0] == 421
+
+    connection.request("GET", "/")
+    response = connection.getresponse()
+    page, policy = response.read().decode(), response.getheader("Content-Security-Policy")
+    assert "font-src 'self'" in policy and "unsafe-inline" not in policy
+    shell = (Path(hub.__file__).parent / "render/constellation/shell.html").read_text()
+    menu = shell.split('<select id="themechoice"', 1)[1].split("</select>")[0]
+    built_in = [part.split('"')[0] for part in menu.split('value="')[1:]]
+    assert built_in and all(f'<option value="{name}">' in page for name in built_in)
+
+    script = page.rsplit("<script", 1)[1].split(">", 1)[1].split("</script>")[0]
+    program = tmp_path / "themes.js"
+    program.write_text(FAKE_DOM + """
+global.window = globalThis;
+document.head = make("head");
+global.localStorage = {getItem: () => "paper", setItem() {}};
+""" + ask(port, "/local/themes.js")[1] + script + """
+setTimeout(() => console.log(JSON.stringify({chosen: document.documentElement.attrs["data-theme"],
+  offered: byId.themechoice.children.map(o => [o.value, o.textContent]),
+  css: document.head.textContent})), 20);
+""")
+    drawn = json.loads(subprocess.run(
+        ["node", str(program), '{"projects": []}'], check=True, capture_output=True,
+        text=True, timeout=30).stdout)
+    assert drawn["chosen"] == "paper" and ["paper", "Paper"] in drawn["offered"]
+    assert "local/fonts/Invented Sans/face.woff2" in drawn["css"]
+    assert "Unused Serif" not in drawn["css"]
+
+    answers = iter([b"once"])  # the theme thread replaces the files after one lookup
+    real = made.theme_file
+    made.theme_file = lambda name: next(answers, None)
+    assert ask(port, "/local/themes.js") == (200, "once")
+    assert ask(port, "/local/themes.js")[0] == 404
+    made.theme_file = real
+
+    theme.write_text(':root[data-theme="paper"]{--ink:#222222}')
+    made.scan_themes()
+    assert "#222222" in ask(port, "/local/themes.js")[1]
 
 
 @pytest.mark.parametrize("how", ["watch", "open"])
