@@ -110,20 +110,22 @@ function commentPanelOpen(questionId,optionId,draft){
   if(openCommentPanels.has(key))return openCommentPanels.get(key);
   return Boolean(((optionId?draft.comments?.[optionId]:draft.comment)||'').trim());
 }
+function questionStoryModel(q){
+  if(!q.storyId)return{mode:'missing'};
+  return{mode:SERVED?'served':'static',id:q.storyId,slug:String(q.storyId).replace(/^story:/,'')};
+}
 function questionPanelModel(q){
   const draft=testingPlanDraft(q);questionDrafts.set(q.id,draft);
   persistQuestionDrafts();
   const writable=Boolean(SERVED&&questionContext&&!questionError);
   const ready=(draft.kind==='option'&&draft.optionId)||(draft.kind==='freeform'&&draft.text.trim())||draftHasComments(draft);
   const status=!SERVED?'Read-only file · run vizzer serve to answer':questionError||(!questionContext?'Loading answer authority…':questionStatusText(draft));
-  const storyId=q&&q.storyId;
-  const story=!storyId?{mode:'missing'}:!SERVED?{mode:'static',slug:String(storyId).replace(/^story:/,'')}:{mode:'served',id:storyId,slug:String(storyId).replace(/^story:/,'')};
   const openComments=(q.options||[]).flatMap(option=>commentPanelOpen(q.id,option.id,draft)?[option.id]:[]);
   if(commentPanelOpen(q.id,'',draft))openComments.push('');
   return{id:q.id,token:questionToken(q),owner:q.owner,prompt:q.prompt,options:q.options||[],recommendation:q.recommendation,
     recommendationLabel:q.options.find(option=>option.id===q.recommendation.optionId)?.label||q.recommendation.optionId,
     falsifier:q.falsifier,evidence:q.evidence||[],problems:q.problems||[],testingPlan:q.testingPlan||[],draft,writable,
-    ready:Boolean(ready),status,note:questionNotes.get(q.id)||'',openComments,story,pending:questionSubmissionPending};
+    ready:Boolean(ready),status,note:questionNotes.get(q.id)||'',openComments,story:questionStoryModel(q),pending:questionSubmissionPending};
 }
 
 function decisionPanelModel(decision){

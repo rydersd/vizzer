@@ -246,8 +246,10 @@ class InlineReaderFrontend(unittest.TestCase):
     """The question card links to the story; the reader renders it with a back link."""
 
     def test_question_card_markup_names_the_story_link(self):
-        self.assertIn("typeof questionStoryLinkMarkup==='function'?questionStoryLinkMarkup(q):''",
-                      _frontend_text('questions.js'))
+        panel_questions = (Path(__file__).resolve().parents[1]
+                           / 'web/src/views/constellation/panel-questions.tsx').read_text(encoding='utf-8')
+        self.assertIn('data-open-question-story={story.id}', panel_questions)
+        self.assertIn('Read story: {story.slug}', panel_questions)
         reader = _frontend_text('story_reader.js')
         for needle in ('data-open-question-story', '/api/question-story/', 'Back to question'):
             self.assertIn(needle, reader)

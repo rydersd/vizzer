@@ -35,9 +35,10 @@ class Service {
   constructor(private page: Page) {}
 
   async start(): Promise<void> {
+    // Read once: the page cannot be asked while it reloads.
+    const { renderId, questions } = await this.page.evaluate(() => ({ renderId: RENDER_ID, questions: DATA.questions }));
     await this.page.route("**/api/**", async (route) => {
       const request = route.request(), path = decodeURIComponent(new URL(request.url()).pathname);
-      const renderId = await this.page.evaluate(() => RENDER_ID);
       if (request.method() !== "GET") {
         const body = request.postDataJSON();
         this.sent.push({ path, method: request.method(), token: request.headers()["x-vizzer-csrf"], body });
@@ -48,8 +49,7 @@ class Service {
       if (this.missing.has(path)) return route.fulfill({ status: 503, json: { error: "off" } });
       const common = { renderId, csrfToken: "token-1" };
       const replies: Record<string, () => Promise<unknown> | unknown> = {
-        "/api/questions": async () => ({ ...common, revision: this.revision, decisions: this.decisions,
-          questions: await this.page.evaluate(() => DATA.questions) }),
+        "/api/questions": () => ({ ...common, revision: this.revision, decisions: this.decisions, questions }),
         "/api/discussions": () => ({ ...common, queue: { revision: 3, queues: this.queues, requests: [] } }),
         "/api/plan": () => ({ ...common, overlay: { revision: 2, state: { promote: ["story:full-01"], defer: [], order: ["story:full-01"] } } }),
         "/api/area-chat": () => ({ areas: [{ id: "paint", title: "Paint & <ink>", capability: "drawing", groupId: "" }] }),
@@ -178,7 +178,9 @@ test("the_panel_is_drawn_by_react", async ({ page }) => {
   // The page no longer builds the panel as text, and nothing turns text into elements for React.
   const scripts = await page.locator("script:not([src]):not([data-vizzer-react])").allTextContents();
   const source = scripts.join("\n");
-  for (const gone of ["dbody.innerHTML", "dossierIdentity.innerHTML", "dossierFooter.innerHTML", "function questionCard(", "function decisionCard(",
+  // Session history still writes its own page into the panel.
+  expect.soft(source.split("dbody.innerHTML").length - 1, "writes to the panel body").toBe(1);
+  for (const gone of ["dossierIdentity.innerHTML", "dossierFooter.innerHTML", "function questionCard(", "function decisionCard(",
     "function planSection(", "function storySidebarSectionsMarkup(", "function testReviewMarkup(", "function nodeInsightMarkup(",
     "function storyDiscussionActions(", "function bindQuestionControls(", "function bindPlanControls("]) {
     expect.soft(source.includes(gone), `${gone} is gone`).toBe(false);
@@ -252,6 +254,42 @@ for (const [name, path] of Object.entries(PAGES)) {
         { kind: "option", optionId: "continue" },
         { kind: "option", optionId: "wash", optionComments: { ink: "Too <quick>" }, includedCaseIds: ["draws"] }]);
       expect(await page.locator("#dbody").evaluate((node) => node.scrollTop)).toBe(0);
+    });
+
+    test("an_answer_on_its_way_cannot_be_sent_twice", async ({ page }) => {
+      const service = await openPanelPage(page, path);
+      await open(page, "story:full-06");
+      let release = () => {};
+      service.hold = new Promise((done) => { release = done; });
+      await press(page, "[data-question-option]");
+      await press(page, "[data-question-submit]");
+      const submit = page.locator("[data-question-submit]");
+      await expect(submit).toHaveText("Providing…");
+      await expect(submit).toBeDisabled();
+      await expect(page.locator("[data-question-option]").first()).toBeDisabled();
+      // Another story and back: still busy, still one answer.
+      await open(page, "story:full-04");
+      await open(page, "story:full-06");
+      await expect(submit).toBeDisabled();
+      await submit.evaluate((node) => (node as HTMLElement).click());
+      release();
+      await expect(page.locator(".questioncard.answered, form[data-question-id]").first()).toBeVisible();
+      await expect.poll(() => service.sent.length).toBe(1);
+      await page.waitForTimeout(100);
+      expect(service.sent).toHaveLength(1);
+    });
+
+    test("a_closed_panel_counts_its_questions_from_the_start", async ({ page }) => {
+      await openPanelPage(page, path);
+      await open(page, "story:full-03");
+      await page.locator('form[data-question-id="question:synthetic-10"] [data-question-option]').first().focus();
+      const position = page.locator("[data-question-nav-position]");
+      const second = await position.textContent();
+      await press(page, "#close");
+      await page.clock.runFor(100);
+      await expect(page.locator("#questionnavstatus")).toHaveText("");
+      await open(page, "story:full-03");
+      await expect(position).not.toHaveText(second!);
     });
 
     test("a_refused_answer_keeps_the_choice_and_says_why", async ({ page }) => {

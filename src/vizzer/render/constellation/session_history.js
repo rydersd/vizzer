@@ -119,7 +119,7 @@ function historySidebar(title,body){
  if(sel>=0&&!dismissDossier({focusCanvas:false}))return false;
  window.VizzerReact?.clearPanel?.();
  document.getElementById('dossieridentity').innerHTML=`<h2>${esc(title)}</h2><p class="historymeta">Session history · previous ${historySpanLabel(HISTORY_WINDOW_HOURS)}</p>`;
- const historyBody=document.getElementById('dbody');historyBody.innerHTML=body;document.getElementById('dossierfooter').innerHTML='';dossier.classList.add('open');dossier.setAttribute('aria-hidden','false');document.documentElement.classList.add('dossier-open');return true;
+ dbody.innerHTML=body;document.getElementById('dossierfooter').innerHTML='';dossier.classList.add('open');dossier.setAttribute('aria-hidden','false');document.documentElement.classList.add('dossier-open');return true;
 }
 function historySessionMarkup(s){
  const span=s.observedSpanSeconds<3600?Math.round(s.observedSpanSeconds/60)+' min':(s.observedSpanSeconds/3600).toFixed(1)+' h';

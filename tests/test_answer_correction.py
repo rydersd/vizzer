@@ -27,6 +27,8 @@ STORY = "spec/drawing/epics/tools/stories/canvas-core.md"
 LEDGER = "vizzer/question-answers.json"
 QUESTIONS_JS = (Path(__file__).resolve().parents[1]
                 / "src/vizzer/render/constellation/questions.js")
+PANEL_JS = (Path(__file__).resolve().parents[1]
+            / "src/vizzer/render/constellation/panel.js")
 
 
 def _post(connection, headers, verb, fingerprint, revision, option, **extra):
@@ -203,9 +205,7 @@ def test_an_answer_whose_question_left_the_feed_stays_in_the_journal(tmp_path, m
 
 _DRIVER = r"""
 const vm=require('vm');
-const listeners={};
-globalThis.document={getElementById:()=>null,querySelector:()=>null,querySelectorAll:()=>[],
-  addEventListener:(type,fn)=>{(listeners[type]??=[]).push(fn);}};
+globalThis.document={getElementById:()=>null,querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){}};
 globalThis.sessionStorage={getItem:()=>null,setItem(){},removeItem(){}};globalThis.localStorage=globalThis.sessionStorage;
 globalThis.addEventListener=()=>{};globalThis.location={hash:'',search:'',protocol:'http:'};
 globalThis.RENDER_ID='r';globalThis.SERVED=true;globalThis.sel=-1;
@@ -216,30 +216,24 @@ const fp='a'.repeat(64);
 const question={id:'question:route',owner:'owner',prompt:'Pick?',options:[{id:'shared',label:'Shared'},{id:'native',label:'Native'}]};
 globalThis.DATA={questions:[],nodes:[],decisions:[{...question,fingerprint:fp,revision:1,kind:'option',optionId:'shared',answeredBy:'owner'}]};
 vm.runInThisContext(require('fs').readFileSync(process.argv[1],'utf8'));
+vm.runInThisContext(require('fs').readFileSync(process.argv[2],'utf8'));
 const corrected={question,fingerprint:fp,revision:2,kind:'option',optionId:'native',text:null,answeredBy:'owner',
   answeredAt:'2026-01-01',supersedes:1,superseded:[{revision:1,choice:'Shared',answeredAt:'2026-01-01',answeredBy:'owner'}]};
-const out={before:decisionCard(DATA.decisions[0])};
+const out={before:decisionPanelModel(DATA.decisions[0])};
 // A half-written correction survives the card being rebuilt.
-const text={value:'half written',matches:s=>s==='[data-revise-text]'},radio={value:'__freeform',checked:false};
-const card={};
-const details={dataset:{reviseQuestion:question.id,reviseRevision:'1',reviseFingerprint:fp},
-  querySelector:s=>s==='input[type=radio]:checked'?(radio.checked?radio:null):s==='[data-revise-text]'?text
-    :s==='input[value="__freeform"]'?radio:null,
-  closest:s=>s==='.questioncard'?card:null};
-text.closest=()=>details;
-for(const fn of listeners.input)fn({target:text});
-out.draft=decisionCard(DATA.decisions[0]);
+panelActions.updateRevision(question.id,'text','half written');
+out.draft=decisionPanelModel(DATA.decisions[0]);
 (async()=>{
   questionContext={csrfToken:'t',revision:4,questions:[],decisions:[]};
   globalThis.fetch=async(url,init)=>{out.url=url;out.body=JSON.parse(init.body);out.csrf=init.headers['X-Vizzer-CSRF'];
     return {ok:true,json:async()=>({revision:5,decision:corrected})};};
-  await submitRevision(details);
-  out.card=card.outerHTML;out.revision=questionContext.revision;out.data=DATA.decisions[0];
+  await panelActions.submitRevision(question.id,1,fp);
+  out.card=decisionPanelModel(DATA.decisions[0]);out.revision=questionContext.revision;out.data=DATA.decisions[0];
   // A correction recorded in another tab reaches a page that embeds the old answer.
   DATA.decisions[0]={...question,fingerprint:fp,revision:1,kind:'option',optionId:'shared'};
   adoptQuestionAuthority({renderId:'r',csrfToken:'t',revision:5,questions:[],decisions:[corrected]});
-  out.adopted=decisionCard(DATA.decisions[0]);
-  globalThis.SERVED=false;out.staticCard=decisionCard(DATA.decisions[0]);
+  out.adopted=decisionPanelModel(DATA.decisions[0]);
+  globalThis.SERVED=false;out.staticCard=decisionPanelModel(DATA.decisions[0]);
   process.stdout.write(JSON.stringify(out));
 })();
 """
@@ -247,12 +241,12 @@ out.draft=decisionCard(DATA.decisions[0]);
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_the_card_corrects_an_answer_and_keeps_an_unsent_draft():
-    done = subprocess.run(["node", "-e", _DRIVER, str(QUESTIONS_JS)],
+    done = subprocess.run(["node", "-e", _DRIVER, str(QUESTIONS_JS), str(PANEL_JS)],
                           capture_output=True, text=True, timeout=30)
     assert done.returncode == 0, done.stderr
     out = json.loads(done.stdout)
-    assert "revise answer" in out["before"] and "superseded answers" not in out["before"]
-    assert "half written" in out["draft"] and " open>" in out["draft"]
+    assert out["before"]["revise"]["open"] is False and out["before"]["superseded"] == []
+    assert out["draft"]["revise"]["text"] == "half written"
     assert out["url"] == "/api/questions/question%3Aroute/revise"
     assert out["csrf"] == "t"
     assert out["body"] == {
@@ -260,7 +254,8 @@ def test_the_card_corrects_an_answer_and_keeps_an_unsent_draft():
         "answer": {"kind": "freeform", "text": "half written"}}
     assert out["revision"] == 5
     for card in (out["card"], out["adopted"]):
-        assert "accepted option · Native" in card and "· corrected" in card
-        assert "superseded answers · 1" in card and "half written" not in card
+        assert card["chosen"] == "Native" and card["supersedes"] == 1
+        assert len(card["superseded"]) == 1
+        assert card["revise"]["open"] is False and card["revise"]["text"] == ""
     assert out["data"]["revision"] == 2
-    assert "data-revise-submit" not in out["staticCard"]
+    assert out["staticCard"]["revise"] is None

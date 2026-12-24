@@ -313,7 +313,7 @@ forced.matches=true;forced.change();assert.equal(timer,null);
 
 
 def test_node_insights_distinguish_final_input_shared_work_cycles_and_peers():
-    source = (ROOT / 'fui.js').read_text()
+    source = (ROOT / 'panel.js').read_text()
     script = """
 const assert = require('node:assert/strict');
 const DATA={nodes:['Focus','Unfinished <unsafe>','Done','Multiple','Only','Diamond',
@@ -325,47 +325,46 @@ for(const [a,b] of [[1,0],[2,0],[0,3],[1,3],[0,4],[2,4],[3,5],[4,5],[5,0]]){
 }
 const visible=n=>n.c==='local',capabilityTitle=c=>c,ownerQuestions=i=>i===7?[{}]:[];
 const freshWork=w=>w.active;
-const esc=s=>String(s).replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const hasActivityCount=value=>Number.isInteger(value)&&value>=0;
+const downstreamRoutes=root=>{const routes=new Map([[root,root]]),queue=[root];while(queue.length){const current=queue.shift();for(const next of nbr[current].dn)if(!routes.has(next)){routes.set(next,current);queue.push(next);}}return routes;};
+let nodeInspector=null,nodePathPreview=null,linkLabels=[];
 """ + source + """
 const original=JSON.stringify(DATA);
-const markup=nodeInsightMarkup(0);
-assert(markup.includes('Prerequisites shipped · 1 / 3'));
-assert.match(markup,/Unfinished &lt;unsafe&gt;/);
-assert.match(markup,/data-route="0,4"[^]*?Last open prerequisite[^]*?remote · Outside filters/);
-assert.match(markup,/data-route="0,3"[^]*?1 other open input/);
-assert.equal((markup.match(/Last open prerequisite/g)||[]).length,1);
-assert.equal((markup.match(/data-route="0,3,5"/g)||[]).length,1);
-assert.match(markup,/1 indirect unshipped dependent/);
-assert(!markup.includes('Soft relation')&&!markup.includes('<unsafe>'));
+let model=nodeInsightModel(0);
+assert.equal(model.pages.flow[2].text,'Prerequisites shipped · 1 / 3 →');
+assert.equal(model.stories['1'].title,'Unfinished <unsafe>');
+assert.deepEqual(model.pages.impact[0].rows[0].facts.map(f=>f.text),['Last open prerequisite is this story','remote','Outside filters','active']);
+assert.equal(model.pages.impact[1].rows[0].facts[0].text,'1 other open input');
+assert.equal(model.pages.impact[2].title,'Further downstream · unshipped');
+assert.equal(model.pages.impact[2].rows[0].title,'Diamond');
+assert.deepEqual(model.pages.impact[2].rows.map(row=>row.route),[[0,3,5]]);
+assert.deepEqual(model.pages.impact[0].rows[0].route,[0,4]);
+assert(!Object.values(model.stories).some(story=>story.title==='Soft relation'));
 assert.equal(JSON.stringify(DATA),original);
 DATA.nodes[0].g='shipped';
-assert(!nodeInsightMarkup(0).includes('Last open prerequisite'));
-const peers=nodeInsightMarkup(6);
-assert.match(peers,/this group/);
-assert.match(peers,/Question/);
-assert(!peers.includes('prerequisite')&&!peers.includes('Soft relation'));
+assert(!JSON.stringify(nodeInsightModel(0)).includes('Last open prerequisite'));
+const peers=nodeInsightModel(6);
+assert.equal(peers.pages.flow[0].text,'In this group · work, bugs or questions');
+assert.equal(peers.pages.flow[1].rows[0].title,'Question');
+assert.deepEqual(peers.pages.flow[1].rows.map(row=>row.title),['Question']);
 DATA.nodes[6].group=null;
-assert.match(nodeInsightMarkup(6),/data-insight="context"/);
-assert(!nodeInspector.pages.group);
+assert.equal(nodeInsightModel(6).first,'context');
+assert(!nodeInsightModel(6).pages.group);
 DATA.nodes[6].ac='<b>invalid</b>';DATA.nodes[6].am=-1;
-nodeInsightMarkup(6);
-assert(!nodeInspector.pages.activity);
-DATA.nodes[6].am=2;nodeInsightMarkup(6);
-assert.match(nodeInspector.pages.activity(),/2 document mentions/);
-assert(!nodeInspector.pages.activity().includes('invalid'));
-nodeInsightMarkup(0);
-assert.match(nodeInspector.pages.inputs(),/Shipped · 1/);
-assert.match(nodeInspector.pages.impact(),/Further downstream · unshipped · 1/);
-assert(!nodeInspector.pages.impact().includes('Only this input remains'));
+assert(!nodeInsightModel(6).pages.activity);
+DATA.nodes[6].am=2;assert.equal(nodeInsightModel(6).pages.activity[0].counts,'2 document mentions');
+model=nodeInsightModel(0);
+assert.equal(model.pages.inputs[1].title,'Shipped');
+assert(model.pages.impact.some(section=>section.title==='Further downstream · unshipped'));
+assert(!JSON.stringify(model.pages.impact).includes('Only this input remains'));
 DATA.nodes[0].g='active';
 DATA.nodes[0].pg={events:[{at:'2026-12-12',kind:'assign',detail:'<first>'},
   {at:'2026-12-17',kind:'merge',detail:'Later'}]};
-nodeInsightMarkup(0);
-assert.match(nodeInspector.pages.impact(),/Only this input remains · 1/);
-assert(nodeInspector.pages.activity().includes('&lt;first&gt;'));
-assert(nodeInspector.pages.activity().indexOf('Later')<nodeInspector.pages.activity().indexOf('assign'));
-nodeInsightMarkup(7);
-assert.match(nodeInspector.pages.questions(),/data-question-link/);
+model=nodeInsightModel(0);
+assert.equal(model.pages.impact[0].title,'Only this input remains');
+assert.equal(model.pages.activity[0].entries[0].detail,'Later');
+assert.equal(model.pages.activity[0].entries[1].detail,'<first>');
+assert.equal(nodeInsightModel(7).pages.questions[0].questions[0].id,undefined);
 """
     subprocess.run([shutil.which('node'), '-e', script], check=True, timeout=5)
 

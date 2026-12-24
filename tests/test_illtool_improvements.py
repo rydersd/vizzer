@@ -139,12 +139,11 @@ process.stdout.write(JSON.stringify({...opened,leafFound:!!leaf,epicFound:!!epic
 def test_story_dossier_shows_its_location_crumbs(tmp_path):
     state = _run_rail_script(tmp_path, r'''
 ev(`openNode(nodeById.get('story:b'))`);
-const nav=desc(ids.get('dossier')).find(e=>e.classList.contains('dossiercrumbs'));
-process.stdout.write(JSON.stringify({html:ev(`dossierLocationMarkup(DATA.nodes[nodeById.get('story:b')])`),
-  rendered:!!nav}));
+process.stdout.write(JSON.stringify({location:ev(`window.VizzerReact.model.identity.location`)}));
 ''')
-    assert 'data-crumb-group="epic:desktop/canvas/layers"' in state["html"], state
-    assert "1/2 shipped in this" in state["html"], state
+    assert [crumb["id"] for crumb in state["location"]["crumbs"]] == [
+        "platform:desktop", "capability:desktop/canvas", "epic:desktop/canvas/layers"], state
+    assert state["location"]["progress"] == "1/2 shipped in this epic", state
 
 
 def test_story_directly_under_a_top_level_group_reports_that_groups_progress(tmp_path):
@@ -166,25 +165,22 @@ def test_story_directly_under_a_top_level_group_reports_that_groups_progress(tmp
         owner_questions=[question],
     )
     state = _run_rail_script(tmp_path, r"""
-process.stdout.write(JSON.stringify({html:ev(`dossierLocationMarkup(DATA.nodes[nodeById.get('story:b')])`)}));
+ev(`openNode(nodeById.get('story:b'))`);
+process.stdout.write(JSON.stringify({location:ev(`window.VizzerReact.model.identity.location`)}));
 """, graph)
-    assert 'data-crumb-group="capability:canvas"' in state["html"], state
-    assert "1/2 shipped in this" in state["html"], state
+    assert state["location"]["crumbs"][0]["id"] == "capability:canvas", state
+    assert state["location"]["progress"] == "1/2 shipped in this capability", state
 
 
 def test_clicking_a_location_crumb_clears_the_rails_current_story(tmp_path):
-    # The DOM shim does not parse innerHTML, so the crumb is bound on a stub container.
     state = _run_rail_script(tmp_path, r"""
 const leaf=desc(ids.get('rail')).find(e=>e.getAttribute('data-story-id')==='story:b');
 ev(`openNode(nodeById.get('story:b'))`);
 const before=leaf?.getAttribute('aria-current')||null;
-const crumb=document.createElement('button');crumb.dataset.crumbGroup='epic:desktop/canvas/layers';
-const container=document.createElement('div');container.querySelectorAll=()=>[crumb];
-ev(`bindDossierLocation`)(container,ev(`DATA.nodes[nodeById.get('story:b')].c`));
-if(!document.body)document.body=document.createElement('body');  // focus mode mounts its exit control
-crumb.click();
+ev(`window.VizzerReact.actions.openGroup('epic:desktop/canvas/layers','desktop/canvas')`);
 process.stdout.write(JSON.stringify({before,after:leaf?.getAttribute('aria-current')??null,
-  context:!!leaf?.classList.contains('context'),selected:ev(`sel`)}));
+  context:!!leaf?.classList.contains('context'),selected:ev(`sel`),kind:ev(`window.VizzerReact.model.kind`)}));
 """)
     assert state["before"] == "true", state
     assert state["after"] is None and not state["context"] and state["selected"] == -1, state
+    assert state["kind"] == "group", state
