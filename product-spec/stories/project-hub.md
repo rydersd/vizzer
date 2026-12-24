@@ -1,6 +1,6 @@
 # One Vizzer hub that opens every project
 
-> Status: building
+> Status: shipped
 > Deps: [stable-local-startup](stable-local-startup.md), [history-cache-per-project](history-cache-per-project.md)
 > Release: R1
 > Tags: hub, distribution, served, self-hosting
@@ -122,3 +122,12 @@ question in two of them, then restart the hub with a project server still runnin
   saved change by that long plus the wait above.
 - Before building, measure one polling pass over IllTool, the largest project here
   at about 1,000 items, and set the polling interval from it.
+
+## Evidence
+
+- 2026-12-23: PR #119, merged as 5c69dc1. Local CI 7 of 7 on d068208, covering every
+  named test on Python 3.9 to 3.13. The test plan above is still Ryder's to do.
+- One pass over IllTool's sources takes about 0.1 s of CPU, so the hub checks every
+  5 seconds.
+- A refresh running longer than 60 seconds no longer holds up the other projects.
+  Otherwise one refreshes at a time.
