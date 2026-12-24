@@ -69,15 +69,15 @@ function railCompareGroupInfo(a, b) {
 }
 // Computed once per rail render (railPriorityBeforeRender clears the Map), so
 // sort comparators and chips never re-scan the stories.
-function railCachedInfo(key, matches) {
-  if (!railPrio.info.has(key)) railPrio.info.set(key, railGroupRankInfo(deliveryNodes.filter(matches)));
+function railCachedInfo(key, nodes) {
+  if (!railPrio.info.has(key)) railPrio.info.set(key, railGroupRankInfo(nodes()));
   return railPrio.info.get(key);
 }
 function railGroupInfoFor(group) {
-  return railCachedInfo('group:' + group.id, node => nodeBelongsToGroup(node, group.id));
+  return railCachedInfo('group:' + group.id, () => railGroupNodes(group.id));
 }
 function railCapabilityInfo(capability) {
-  return railCachedInfo('capability:' + capability, node => node.c === capability);
+  return railCachedInfo('capability:' + capability, () => deliveryNodes.filter(node => node.c === capability));
 }
 function railPriorityBeforeRender() { railPrio.info.clear(); railPrio.hasRanks = null; }
 // Sibling groups: priority order, the rail's own order on ties.

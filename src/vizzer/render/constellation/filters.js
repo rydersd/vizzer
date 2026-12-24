@@ -245,6 +245,12 @@ function railStoryModel(node){
     context:railContext?.storyId===node.id,menu:Boolean(railCanPlan()&&railPrio.ready),rank:railPrioHasRanks()?railRankModel(node):undefined};
 }
 let railContext=null;
+// Which stories sit under a group never changes while the page is open.
+const railNodesByGroup=new Map();
+function railGroupNodes(id){
+  if(!railNodesByGroup.has(id))railNodesByGroup.set(id,deliveryNodes.filter(node=>nodeBelongsToGroup(node,id)));
+  return railNodesByGroup.get(id);
+}
 // The groups that have a row of their own; a cluster's own group is its heading.
 const railListedGroups=new Set();
 const railRoots=new Map((DATA.groups||[]).filter(group=>!group.parent).map(group=>[capTail(group.id),group]));
@@ -275,7 +281,7 @@ function renderCapabilityModel(){
     // parents, so two `Painting` rows read as `Shared` and `iPad`.
     const renderGroup=(group,depth,label='')=>{
       const title=label||structuralTitle(group);
-      const matches=node=>nodeBelongsToGroup(node,group.id),nodes=deliveryNodes.filter(matches);
+      const nodes=railGroupNodes(group.id);
       if(!nodes.length)return null;
       railListedGroups.add(group.id);
       const childGroups=(childrenByParent.get(group.id)||[]).slice().sort(railGroupCompare(byKindThenTitle));

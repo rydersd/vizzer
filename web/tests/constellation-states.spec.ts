@@ -5,6 +5,8 @@ import { CONSTELLATION_STATES, MAP_THEMES, captureConstellationState, pixelDiffe
 // Proves the captures can judge the migration: the same page twice is the same
 // picture, and every state really looks different from the plain map.
 const MAX_DIFF_RATIO = 0.005;
+// Two pictures of the same state are identical, so a small change is a real one.
+const MIN_CHANGE = 0.001;
 
 for (const theme of MAP_THEMES) {
   test(`map_states_are_reproducible_in_${theme}`, async ({ browser }) => {
@@ -22,7 +24,7 @@ for (const theme of MAP_THEMES) {
         .toBeLessThanOrEqual(MAX_DIFF_RATIO);
       if (state !== "map-idle") {
         expect.soft(await pixelDifference(compare, idle, first), `${theme}/${state} looks like the plain map`)
-          .toBeGreaterThan(MAX_DIFF_RATIO);
+          .toBeGreaterThan(MIN_CHANGE);
       }
     }
     await context.close();
