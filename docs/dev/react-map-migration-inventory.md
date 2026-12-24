@@ -153,3 +153,16 @@ test. The browser tests run on the page from before the move and on the new one.
 | Card click in `test_constellation_exact_target_cards_and_lifecycle_hold_execute` | `a_card_opens_its_story`, `a_card_opens_its_story_at_the_top` |
 | `test_velocity_tab_executes_the_exported_wip_and_window_contract` | `test_the_page_carries_the_same_velocity_figures_as_the_summary`; `every_migrated_view_keeps_its_content` |
 | Text pins on `render*` functions, the foundation branch and the contract button | `migrated_views_are_drawn_by_react`, `every_migrated_view_keeps_its_content`, `read_contract_asks_the_server_and_says_what_happened` |
+
+## Replaced by the second slice
+
+The second slice moved journeys and reviews. The first two rows are named by the
+shipped journey-maps Story, so this slice needs the owner's approval to merge
+(`question:react-map-replacement-tests`). Both keep their names.
+
+| Removed check | Now covered by |
+| --- | --- |
+| `test_journeys.py::test_journey_route_and_task_switch` (named) | `map-journeys-reviews-more.spec.ts::test_journey_route_and_task_switch`; `map-journeys-reviews.spec.ts` content comparison and `a_journey_is_walked_by_its_links` |
+| `test_render_constellation.py::test_journey_deep_link_keeps_step_story_and_open_checks` (named) | `map-journeys-reviews-more.spec.ts`, same name, starting from the address |
+| Text pins on the review form's request | `an_owner_review_is_checked_sent_and_confirmed` |
+| Text pins on `renderReviews` and the owner/agent revision rule | `journeys_and_reviews_are_drawn_by_react`; content comparison of all four review states |
