@@ -10,6 +10,8 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 
+import { CONSTELLATION_STATES, MAP_THEMES, captureConstellationState, pixelDifference } from "./constellation-states";
+
 const THEMES = ["dark", "light", "cyber", "orange", "rez", "slate"] as const;
 const VIEWS = {
   vision: "vision",
@@ -87,3 +89,25 @@ for (const [pageName, expectedView] of Object.entries(VIEWS)) {
   });
   });
 }
+
+// The page before the migration is rendered by the engine at MAP_BASELINE_COMMIT.
+test.describe("constellation", () => {
+  for (const theme of MAP_THEMES) {
+    test(`migrated_view_matches_per_theme (${theme})`, async ({ browser }) => {
+      test.setTimeout(180_000);
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const compare = await context.newPage();
+      for (const state of CONSTELLATION_STATES) {
+        const shots: Buffer[] = [];
+        for (const path of ["/legacy/map-full.html", "/map-full.html"]) {
+          const page = await context.newPage();
+          shots.push(await captureConstellationState(page, state, theme, path));
+          await page.close();
+        }
+        expect.soft(await pixelDifference(compare, shots[0], shots[1]), `constellation/${theme}/${state}`)
+          .toBeLessThanOrEqual(MAX_DIFF_RATIO);
+      }
+      await context.close();
+    });
+  }
+});

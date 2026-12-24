@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -15,7 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from vizzer.config import Config, DEFAULTS  # noqa: E402
-from vizzer.model import ActiveWork, ActiveWorkMember, Graph, Group, Item  # noqa: E402
+from vizzer.model import ActiveWork, Graph, Group, Item  # noqa: E402
 from vizzer import radar as radar_engine  # noqa: E402
 from vizzer.release_guide import record_staged  # noqa: E402
 from vizzer.render.radar import render as render_radar, render_legacy as render_radar_legacy  # noqa: E402
@@ -26,7 +27,6 @@ from vizzer.render.story_map import render_legacy as render_story_map_legacy  # 
 from vizzer.render.agent_ops import render as render_agent_ops, render_legacy as render_agent_ops_legacy  # noqa: E402
 from vizzer.render.developer_flow import render as render_developer_flow  # noqa: E402
 from vizzer.render.developer_flow import render_legacy as render_developer_flow_legacy  # noqa: E402
-from vizzer.render import render_all  # noqa: E402
 from vizzer.render.feedback import render as render_feedback, render_legacy as render_feedback_legacy  # noqa: E402
 from vizzer.render.vision import render, render_legacy  # noqa: E402
 
@@ -67,27 +67,32 @@ def fixture_config() -> Config:
     return Config(data=data)
 
 
-def constellation_fixture() -> Graph:
-    """A 400+ Story graph whose focused Story has two outside prerequisites."""
-    groups = [
-        Group(id="capability:focus", kind="capability", title="Focus"),
-        Group(id="epic:focus", kind="epic", title="Focused epic", parent="capability:focus"),
-        Group(id="capability:outside", kind="capability", title="Outside"),
-        Group(id="epic:outside", kind="epic", title="Outside epic", parent="capability:outside"),
-    ]
-    items = [
-        Item(id="story:external-root", title="External root", status="ready", group="epic:outside"),
-        Item(id="story:external-mid", title="External prerequisite", status="building",
-             group="epic:outside", deps=["story:external-root"]),
-        Item(id="story:focus-target", title="Focus target", status="ready", group="epic:focus",
-             deps=["story:external-mid"]),
-    ]
-    items.extend(
-        Item(id=f"story:fixture-{index}", title=f"Fixture story {index}", status="ready",
-             group="epic:focus" if index % 2 else "epic:outside")
-        for index in range(400)
-    )
-    return Graph(groups=groups, items=items, vocab=fixture_config().vocab)
+# The map page before any of it moved to React (story: react-migration-constellation).
+# Move this forward when the look of the old page is changed on purpose.
+MAP_BASELINE_COMMIT = "39b97df453133f10aa5a7a24ab1aacc6aff15422"
+
+
+def render_map_pages(output_dir: Path) -> None:
+    """Render the same sample projects with today's engine and the baseline one."""
+    def render_with(source: Path, target: Path) -> None:
+        subprocess.run([sys.executable, str(REPO_ROOT / "scripts/map_fixtures.py"), str(target)],
+                       check=True, env={**os.environ, "PYTHONPATH": str(source)})
+
+    render_with(REPO_ROOT / "src", output_dir)
+    with tempfile.TemporaryDirectory(prefix="vizzer-map-baseline-") as temporary:
+        archive = subprocess.run(
+            ["git", "-C", str(REPO_ROOT), "archive", MAP_BASELINE_COMMIT, "src/vizzer"],
+            check=True, stdout=subprocess.PIPE).stdout
+        subprocess.run(["tar", "-x", "-C", temporary], input=archive, check=True)
+        render_with(Path(temporary) / "src", output_dir / "legacy")
+    # The map page links these beside itself. Without them its start-up error box
+    # can stay on screen, depending on which failed request answers last.
+    third_party = REPO_ROOT / "src/vizzer/render/constellation/third-party"
+    for folder in (output_dir, output_dir / "legacy"):
+        for name in ("milkdown.css", "milkdown.js"):
+            (folder / name).write_bytes((third_party / name).read_bytes())
+        (folder / "local").mkdir(exist_ok=True)
+        (folder / "local/themes.js").write_text("", encoding="utf-8")
 
 
 def release_guide_fixture() -> tuple[Graph, Config]:
@@ -302,40 +307,6 @@ def main() -> int:
         release_legacy = render_release_guide_legacy(release_graph, release_cfg, root)["release-guide.html"]
         release_migrated = render_release_guide(release_graph, release_cfg, root)["release-guide.html"]
 
-        # One constellation page serves the periphery and work-queue specs: the
-        # 403-Story periphery fixture plus the queue Story its feed records point at.
-        queue_graph = constellation_fixture()
-        queue_graph.items.append(Item(id="story:queue", title="Queue story", status="ready",
-                                      group="epic:outside"))
-        queue_graph.active_work = [
-            ActiveWork(
-                story_id="story:queue", agent="Queue lead", task="Render queue",
-                state="active", completed=1, total=2,
-                updated_at="2026-12-21T12:10:00Z", stale_at="2026-12-21T14:10:00Z",
-                started_at="2026-12-21T12:00:00Z", vendor="claude", model_tier="opus",
-                tests_run=7, tests_passed=6, progress_done=1, progress_total=2,
-                team_members=[
-                    ActiveWorkMember("Queue lead", "claude", "opus"),
-                    ActiveWorkMember("UI scout", "codex", "sol"),
-                    ActiveWorkMember("Bench", "local", "Qwen 3", True),
-                ],
-            ),
-            ActiveWork(
-                story_id="story:queue", agent="Waiting agent", task="Wait",
-                state="queued", completed=0, total=0,
-                updated_at="2026-12-21T12:10:00Z", stale_at="2026-12-21T14:10:00Z",
-            ),
-            ActiveWork(
-                story_id="story:queue", agent="Solo", task="Review queue",
-                state="active", completed=0, total=1,
-                updated_at="2026-12-21T12:10:00Z", stale_at="2026-12-21T14:10:00Z",
-                started_at="2026-12-21T12:00:00Z", vendor="codex", model_tier="luna",
-            ),
-        ]
-        constellation = render_all(queue_graph, cfg, root, only={"constellation"})[
-            "constellation.html"
-        ]
-
         ledger = root / "ops" / "lanes.jsonl"
         ledger.parent.mkdir()
         records = [
@@ -375,6 +346,7 @@ def main() -> int:
 
     radar_legacy, radar_migrated = render_radar_fixture()
 
+    render_map_pages(output_dir)
     (legacy_dir / "vision.html").write_text(legacy, encoding="utf-8")
     (output_dir / "vision.html").write_text(migrated, encoding="utf-8")
     (legacy_dir / "feedback.html").write_text(feedback_legacy, encoding="utf-8")
@@ -395,7 +367,6 @@ def main() -> int:
     (output_dir / "agent-ops-unavailable.html").write_text(agent_ops_unavailable, encoding="utf-8")
     (legacy_dir / "developer-flow.html").write_text(developer_flow_legacy, encoding="utf-8")
     (output_dir / "developer-flow.html").write_text(developer_flow, encoding="utf-8")
-    (output_dir / "constellation.html").write_text(constellation, encoding="utf-8")
     return 0
 
 

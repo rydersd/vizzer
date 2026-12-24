@@ -6,7 +6,7 @@ import { defineConfig } from "@playwright/test";
 
 const fixtureDir = mkdtempSync(join(tmpdir(), "vizzer-web-fixtures-"));
 const fixtureScript = resolve("../scripts/render_web_fixtures.py");
-const port = 4178;
+const port = Number(process.env.VIZZER_WEB_PORT ?? 4178); // two checkouts can test at once
 
 function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;

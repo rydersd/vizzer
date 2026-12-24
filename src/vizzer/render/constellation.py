@@ -30,12 +30,12 @@ FRONTEND_RESOURCES = (
     ("__VIZZER_TOKENS_CSS__", "tokens.css"),
     ("__VIZZER_LAYOUT_CSS__", "layout.css"),
     ("__VIZZER_VIEWS_CSS__", "views.css"),
+    ("__VIZZER_REACT_JS__", "web/constellation.js"),
     ("__VIZZER_JOURNEYS_CSS__", "journeys.css"),
     ("__VIZZER_JOURNEYS_JS__", "journeys.js"),
     ("__VIZZER_RAIL_PRIORITY_CSS__", "rail_priority.css"),
     ("__VIZZER_NODE_MENU_CSS__", "node_menu.css"),
     ("__VIZZER_BOOT_JS__", "boot.js"),
-    ("__VIZZER_VIEW_QUERY_JS__", "view_query.js"),
     ("__VIZZER_DEPENDENCY_PERIPHERY_JS__", "dependency_periphery.js"),
     ("__VIZZER_STATE_JS__", "state.js"),
     ("__VIZZER_CHROME_LAYOUT_JS__", "chrome_layout.js"),
@@ -95,7 +95,19 @@ def project_identity_is_configured(cfg: Config) -> bool:
 
 def _frontend_text(name: str) -> str:
     """Read one frontend source through importlib resources, including zipapps."""
-    return (files(__package__) / FRONTEND_DIR / name).read_text(encoding="utf-8")
+    path = files(__package__) / (name if name.startswith("web/") else FRONTEND_DIR + "/" + name)
+    return path.read_text(encoding="utf-8")
+
+
+def _script_safe(value: str) -> str:
+    """Keep an inline bundle from closing, or appearing to open, a script element.
+
+    React carries a literal ``<script>`` in a string; only that exact tag is
+    escaped, because a bare ``<script`` can also be a comparison in minified code.
+    """
+    value = re.sub(r"</script", r"<\\/script", value, flags=re.IGNORECASE)
+    value = value.replace("<script>", r"\x3cscript>")
+    return value.replace("<!--", "\\u003c!--")
 
 
 def _template_text(cfg: Config) -> str:
@@ -104,7 +116,11 @@ def _template_text(cfg: Config) -> str:
     missing = [token for token, _ in FRONTEND_RESOURCES if token not in shell]
     if missing:
         raise RuntimeError(f"constellation shell is missing resource slots: {missing}")
-    resources = {token: _frontend_text(name)
+    # The React IIFE travels through a sentinel until the final, one-pass
+    # substitution.  Its minified text (and DATA) are therefore never scanned
+    # for renderer placeholders such as __DATA__.
+    resources = {token: ("@@REACT_BUNDLE@@" if token == "__VIZZER_REACT_JS__"
+                         else _frontend_text(name))
                  for token, name in FRONTEND_RESOURCES}
     composed = re.sub(
         "|".join(re.escape(token) for token in resources),
@@ -743,10 +759,6 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
         key=lambda group: group.id,
     )
     for group in foundations:
-        if isinstance(group.meta, dict) and (group.meta.get("foundational") is True
-                or any(str(tag).lower() in {"foundation", "foundational"}
-                       for tag in (group.meta.get("tags") if isinstance(group.meta.get("tags"), list) else []))):
-            entry["foundational"] = True
         source = group.meta.get("source", {}) if isinstance(group.meta, dict) else {}
         source_path = source.get("path", "") if isinstance(source, dict) else ""
         summary = group.meta.get("summary", "") if isinstance(group.meta, dict) else ""
@@ -1114,7 +1126,11 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     # output be re-scanned by the second: a title containing the literal "__DATA__"
     # smuggled the whole JSON payload into the HTML body, outside the script element,
     # where node titles are not HTML-escaped.
-    substitutions = {"__TITLE__": html.escape(title, quote=True), "__DATA__": payload}
+    substitutions = {
+        "__TITLE__": html.escape(title, quote=True),
+        "__DATA__": payload,
+        "@@REACT_BUNDLE@@": _script_safe(_frontend_text("web/constellation.js")),
+    }
     rendered = re.sub(
         "|".join(re.escape(token) for token in substitutions),
         lambda match: substitutions[match.group(0)],

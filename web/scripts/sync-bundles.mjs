@@ -78,6 +78,7 @@ if (process.env.VIZZER_SKIP_COMMITTED_SYNC !== "1") {
     "developer-flow.css",
     "release-guide.js",
     "release-guide.css",
+    "constellation.js",
     "radar.js",
     "radar.css",
     "story-map.js",

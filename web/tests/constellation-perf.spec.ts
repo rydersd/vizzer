@@ -1,6 +1,9 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+
 import { expect, test } from "@playwright/test";
 
-declare const DATA: { nodes: { t: string }[]; work: unknown[] };
+declare const DATA: { nodes: { t: string; oq?: unknown[] }[]; work: unknown[] };
 declare function openNode(index: number): void;
 
 // Story: product-spec/stories/open-dependency-periphery.md — selection and
@@ -169,3 +172,136 @@ test("cluster_strip_overflows_real_chips_into_more_button", async ({ page }) => 
   expect(fit.rows).toBe(1);
   expect(fit.more).toMatch(/^\+\d$/);
 });
+
+type Measurement = { interaction: string; medianMs: number; maxMs: number; samplesMs: number[] };
+
+// Interactions slower than 60 ms on the hand-written page, measured on a quiet
+// computer. They may not get worse; the React page must bring each one under 60.
+const KNOWN_OVER_BUDGET: Readonly<Record<string, number>> = {};
+const MAP_PATH = process.env.VIZZER_MAP_PATH ?? "/constellation.html";
+const IN_APP_VIEWS = [
+  "dashboard", "velocity", "journeys", "roadmap", "structure", "features",
+  "completion", "workstreams", "reviews", "ledgers",
+] as const;
+
+async function interactionSamples(page: import("@playwright/test").Page, interaction: string): Promise<number[]> {
+  const one = () => page.evaluate(async (kind) => {
+    const rafs = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    // Runs just after the browser has painted a frame.
+    const painted = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+    const click = (element: Element | null) => {
+      if (!element) throw new Error(`missing control for ${kind}`);
+      element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    };
+    const openQuestion = () => {
+      const index = DATA.nodes.findIndex((node: { oq?: unknown[] }) => (node.oq || []).length > 0);
+      if (index < 0) throw new Error("fixture has no owner-question story");
+      openNode(index);
+    };
+    // Preparation is deliberately outside the measured interval.  The interval
+    // begins at the real DOM event dispatch and ends once the result is painted.
+    // Each sample starts from the map.  Otherwise a preceding in-app-view
+    // measurement would turn later canvas interactions into no-ops.
+    // Views too, or the second sample would switch to the view already shown.
+    switchView("constellation");
+    // The address too: a click on the view it already names does nothing.
+    history.replaceState(null, "", "#constellation");
+    if (kind === "question-next" || kind === "panel-resize" || kind === "panel-close") openQuestion();
+    if (kind === "rail-expand") {
+      const details = document.querySelectorAll<HTMLDetailsElement>("details.railcapability")[1];
+      if (!details) throw new Error("fixture needs at least two capabilities");
+      details.open = false;
+    }
+    // An earlier search would leave one story to draw instead of 1,500.
+    const searchBox = document.querySelector<HTMLInputElement>("#searchinput")!;
+    if (searchBox.value) { searchBox.value = ""; searchBox.dispatchEvent(new InputEvent("input", { bubbles: true })); }
+    await rafs();
+    await painted();
+    const started = performance.now();
+    if (kind === "rail-open") click(document.querySelector(".railstory"));
+    else if (kind === "map-open") {
+      const index = DATA.nodes.findIndex((node: { oq?: unknown[] }) => !(node.oq || []).length);
+      const point = P[index]; const canvas = document.querySelector<HTMLCanvasElement>("#cv");
+      if (!point || !canvas) throw new Error("map target is unavailable");
+      canvas.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: point.x, clientY: point.y, pointerId: 91, button: 0 }));
+      canvas.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: point.x, clientY: point.y, pointerId: 91, button: 0 }));
+    } else if (kind === "question-next") click(document.querySelector("[data-question-nav-next]"));
+    else if (kind === "status") click(document.querySelector("button[data-group]"));
+    else if (kind === "release") click(document.querySelector("#chips .seg button"));
+    else if (kind === "search") {
+      const input = document.querySelector<HTMLInputElement>("#searchinput");
+      if (!input) throw new Error("missing search input");
+      input.value = "synthetic story 0042";
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "synthetic story 0042" }));
+    } else if (kind === "rail-expand") click(document.querySelectorAll("details.railcapability")[1].querySelector(":scope > summary"));
+    else if (kind.startsWith("view:")) click(document.querySelector(`#viewmenu [data-view="${kind.slice(5)}"]`));
+    else if (kind === "theme") {
+      const select = document.querySelector<HTMLSelectElement>("#themechoice");
+      if (!select) throw new Error("missing theme selector");
+      select.value = select.value === "dark" ? "light" : "dark";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    } else if (kind === "zoom") document.querySelector("#cv")!.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -100, ctrlKey: true, clientX: innerWidth / 2, clientY: innerHeight / 2 }));
+    else if (kind === "orbit") {
+      const canvas = document.querySelector("#cv")!;
+      canvas.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 700, clientY: 500, pointerId: 92, button: 0 }));
+      canvas.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 740, clientY: 520, pointerId: 92, button: 0 }));
+      canvas.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 740, clientY: 520, pointerId: 92, button: 0 }));
+    } else if (kind === "panel-resize") {
+      const handle = document.querySelector("#dossierresize")!;
+      handle.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 1080, pointerId: 93, button: 0 }));
+      handle.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 1040, pointerId: 93, button: 0 }));
+      handle.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 1040, pointerId: 93, button: 0 }));
+    } else if (kind === "panel-close") click(document.querySelector("#close"));
+    else throw new Error(`unknown interaction ${kind}`);
+    await painted();
+    if (kind.startsWith("view:")) {
+      const shown = () => document.documentElement.dataset.view === kind.slice(5)
+        && document.querySelector("#viewpanel")!.childElementCount > 0;
+      while (!shown()) {
+        if (performance.now() - started > 3_000) throw new Error(`${kind} never opened`);
+        await painted();
+      }
+    }
+    const elapsed = performance.now() - started;
+    const cards = document.querySelectorAll("#viewpanel .viewcard").length;
+    if (/roadmap|structure|features/.test(kind) && cards < 1_000) throw new Error(`${kind} drew only ${cards} cards`);
+    return elapsed;
+  }, interaction);
+  await one(); // warm-up: intentionally excluded from the reported five samples
+  const samples: number[] = [];
+  // Run one at a time: concurrent DOM events would measure interference, not
+  // one user's input-to-paint latency.
+  for (let sample = 0; sample < 5; sample += 1) samples.push(await one());
+  return samples;
+}
+
+test("interactions_within_60ms", async ({ page }) => {
+  await page.goto(MAP_PATH);
+  await expect(page.locator("#cv")).toBeAttached();
+  const interactions = [
+    "rail-open", "map-open", "question-next", "status", "release", "search", "rail-expand",
+    ...IN_APP_VIEWS.map((view) => `view:${view}`), "theme", "zoom", "orbit", "panel-resize", "panel-close",
+  ];
+  const results: Measurement[] = [];
+  for (const interaction of interactions) {
+    const samplesMs = await interactionSamples(page, interaction);
+    const sorted = [...samplesMs].sort((left, right) => left - right);
+    results.push({ interaction, samplesMs, medianMs: sorted[2], maxMs: sorted.at(-1)! });
+  }
+  const outputDir = resolve(dirname(new URL(import.meta.url).pathname), "../test-results");
+  mkdirSync(outputDir, { recursive: true });
+  writeFileSync(resolve(outputDir, "constellation-perf.json"), JSON.stringify({
+    path: MAP_PATH, fixture: "1500 synthetic stories, 25 capabilities, dependencies, 40 owner questions", results,
+  }, null, 2) + "\n");
+  console.log("| interaction | median ms | max ms |");
+  console.log("| --- | ---: | ---: |");
+  for (const row of results) console.log(`| ${row.interaction} | ${row.medianMs.toFixed(2)} | ${row.maxMs.toFixed(2)} |`);
+  for (const row of results) {
+    const known = KNOWN_OVER_BUDGET[row.interaction];
+    expect.soft(row.medianMs, `${row.interaction} median`).toBeLessThanOrEqual(known === undefined ? 60 : known * 1.25);
+  }
+});
+
+declare const P: { x: number; y: number }[];
+declare function openNode(index: number): void;
+declare function switchView(view: string): void;

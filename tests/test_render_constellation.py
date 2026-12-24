@@ -223,11 +223,6 @@ globalThis.pointerStory={hover,cursor:cv.classList.contains('hover-target')};
 P[${exact}].x=600;P[${neighbor}].x=650;updatePointerAt(400,300);
 globalThis.pointerEmpty={hover,cursor:cv.classList.contains('hover-target')};})()`);
 out.pointerPresentation={question:ev(`pointerQuestion`),story:ev(`pointerStory`),empty:ev(`pointerEmpty`)};
-const card=new Element('button');card.dataset={viewNode:String(exact)};
-ids.get('viewpanel').querySelectorAll=selector=>selector==='[data-view-node]'?[card]:[];
-ids.get('dbody').scrollTop=999;ev(`switchView('dashboard')`);card.click();
-out.cardTarget={selected:ev(`sel`),expected:exact,title:ev(`DATA.nodes[sel].t`),
-  open:ids.get('dossier').classList.contains('open'),scrollTop:ids.get('dbody').scrollTop};
 ev(`segBtns.R1.dispatch('pointerdown',{button:0})`);
 setTimeout(()=>{
   out.releaseHold={r0:ev(`rfilt.R0`),r1:ev(`rfilt.R1`),
@@ -459,15 +454,23 @@ def test_constellation_preserves_group_hierarchy_for_structure_navigation(tmp_pa
          "title": "Notes", "parent": ""},
     ]
     assert 'href="#structure" data-view="structure">Hierarchy</a>' in html
-    assert "function renderStructure(entries)" in html
     assert "Facets describe cross-project membership" in html
-    assert "currentView==='structure'?renderStructure(entries)" in html
     assert "let capFocus = null, groupFocus = null" in html
     assert "function renderCapabilityAccordions()" in html
     assert "nodeBelongsToGroup" in html
     assert "grid-template-rows:32px 28px auto" in html
     assert "#meter{grid-column:1 / -1;grid-row:2" in html
     assert "#chips{grid-column:1 / -1;grid-row:3" in html
+
+
+def test_a_foundation_group_marked_foundational_renders(tmp_path):
+    graph = _graph()
+    graph.groups.insert(0, Group(id="foundation:truth", kind="foundation", title="One truth",
+                                 meta={"foundational": True}))
+    data = _data(render_all(graph, Config(data=DEFAULTS), tmp_path,
+                            only={"constellation"})["constellation.html"])
+    assert [g["id"] for g in data["groups"] if g.get("foundational")] == ["foundation:truth"]
+    assert [n["id"] for n in data["nodes"] if n.get("foundation")] == ["foundation:truth"]
 
 
 def test_structure_exposes_group_contracts_and_unreferenced_foundations(tmp_path):
@@ -497,9 +500,7 @@ def test_structure_exposes_group_contracts_and_unreferenced_foundations(tmp_path
 
     assert groups["capability:drawing"]["p"] == "spec/drawing.md"
     assert groups["foundation:geometry"]["summary"] == "One geometry contract."
-    assert "if(group.kind==='foundation')" in html
-    assert 'data-open-group="${esc(group.id)}"' in html
-    assert "fetch('/api/open/'+encodeURIComponent(button.dataset.openGroup)" in html
+    assert "fetch('/api/open/'+encodeURIComponent(id),{method:'POST'})" in html
 
 
 def test_constellation_renders_workstreams_sessions_collisions_and_source_roles(tmp_path):
@@ -544,10 +545,8 @@ def test_constellation_renders_workstreams_sessions_collisions_and_source_roles(
     assert data["workstreams"]["revision"] == 2
     assert data["sourceAreas"][0]["title"] == "Experience Spec"
     assert 'href="#workstreams" data-view="workstreams">Workstreams</a>' in html
-    assert "function renderWorkstreams(entries)" in html
     assert "Coordination warnings" in html
     assert "peer discussion" in html.casefold()
-    assert "currentView==='workstreams'?renderWorkstreams(entries)" in html
 
 
 def test_constellation_serializes_roles_and_facets_and_scopes_delivery_metrics(tmp_path):
@@ -644,7 +643,7 @@ def test_review_view_exposes_agent_evidence_and_independent_owner_form(tmp_path)
                       only={"constellation"})["constellation.html"]
 
     assert 'href="#reviews" data-view="reviews">Reviews</a>' in html
-    assert "currentView==='reviews'?renderReviews()" in html
+    assert "renderJourneys(viewEntries()):renderReviews()" in html
     assert "Agent pass is evidence, not approval." in html
     assert "Your independent validation" in html
     assert "expectedRevision:plan.revision" in html
@@ -800,7 +799,7 @@ def test_constellation_sanitizes_persisted_assessment_before_html(tmp_path):
     assert node["assess"]["immediateUnlock"] == 0
     assert node["assess"]["frontierReach"] == 1_000_000
     assert node["assess"]["parallel"] == "unknown"
-    assert html.count("</script>") == 4  # themes, editor, boot, application
+    assert html.count("</script>") == 5  # themes, editor, boot, React views, application
 
 
 def test_constellation_keeps_file_mode_source_link_relative_and_http_open_by_id(tmp_path):
@@ -883,11 +882,6 @@ def test_constellation_exposes_interactive_views_and_separate_markdown_exports(t
     assert "Every panel below reads the exact DATA object" in html
     assert "const viewEntries=()=>DATA.nodes.map" in html
     assert "!node.foundation&&visible(node)&&searchMatches[index]" in html
-    assert "function renderDashboard(entries)" in html
-    assert "function renderRoadmap(entries)" in html
-    assert "function renderFeatures(entries)" in html
-    assert "function renderCompletion(entries)" in html
-    assert "function renderLedgers(entries)" in html
     assert "addEventListener('hashchange',()=>{switchView(requestedView(),true);openRequestedStory();})" in html
     assert "query.push(`story=${encodeURIComponent(id)}`)" in html
     assert 'data-copy-story-link' in html
@@ -1634,32 +1628,6 @@ def test_constellation_version_filter_executes_dynamic_count_updates(tmp_path):
         "capShipped": "50.0%", "capBugs": "50.0%",
         "capLabel": "All work, 1 of 2 delivery items shipped, 1 bug gap open",
     }
-    assert state["routes"] == {
-        "dashboard": {"cards": 2, "metrics": [], "rows": 0},
-        "roadmap": {"cards": 4, "metrics": [], "rows": 0},
-        "structure": {"cards": 4, "metrics": [], "rows": 0},
-        "features": {"cards": 4, "metrics": [], "rows": 0},
-        "completion": {
-            "cards": 0,
-            "metrics": [2, 1, 0, 0, 1, 0, 0, 0, 1],
-            "rows": 0,
-        },
-        "workstreams": {"cards": 0, "metrics": [], "rows": 0},
-        "ledgers": {"cards": 2, "metrics": [], "rows": 2},
-    }
-    assert state["routesR0"] == {
-        "dashboard": {"cards": 1, "metrics": [], "rows": 0},
-        "roadmap": {"cards": 2, "metrics": [], "rows": 0},
-        "structure": {"cards": 2, "metrics": [], "rows": 0},
-        "features": {"cards": 2, "metrics": [], "rows": 0},
-        "completion": {
-            "cards": 0,
-            "metrics": [1, 1, 0, 0, 0, 0, 0, 0, 1],
-            "rows": 0,
-        },
-        "workstreams": {"cards": 0, "metrics": [], "rows": 0},
-        "ledgers": {"cards": 1, "metrics": [], "rows": 1},
-    }
     assert state["reconcile"] == {
         "view": "roadmap",
         "selectedTitle": "R0 bug",
@@ -1939,10 +1907,6 @@ def test_constellation_exact_target_cards_and_lifecycle_hold_execute(tmp_path):
         "question": {"hover": 1, "cursor": True},
         "story": {"hover": 0, "cursor": True},
         "empty": {"hover": -1, "cursor": False},
-    }
-    assert state["cardTarget"] == {
-        "selected": 1, "expected": 1, "title": "B",
-        "open": True, "scrollTop": 0,
     }
     assert state["lifecycleHold"] == {
         "active": True, "ready": False,
