@@ -868,6 +868,17 @@ def test_hub_figures_match_the_project_dashboard(tmp_path, served):
     assert row["shippedRecently"] == 1, "an item first shipped a month ago is not new"
     assert summary["inProgress"] == {"value": 2, "projects": 1}
 
+    # Releases are the target only when the engine would use them: a manifest (even a
+    # broken one), then named items, then milestones, all come first.
+    for above, bar in (('target_manifest = "vizzer/missing.json"', False),
+                       ('target_items = ["story:one"]', False),
+                       ('target_milestones = ["first"]', False),
+                       ('target_manifest = ""\ntarget_items = []\ntarget_milestones = []', True)):
+        (root / "vizzer/vizzer.toml").write_text(DASHBOARD_CONFIG.replace(
+            'target_releases = ["R0"]', 'target_releases = ["R0"]\n' + above))
+        rows, _ = rows_of(made)
+        assert (rows["Mixed"]["release"] is not None) is bar, above
+
 
 def test_old_or_missing_data_is_marked_and_never_zero(tmp_path, served, monkeypatch):
     made, _ = served
@@ -1022,6 +1033,10 @@ def test_the_hub_offers_built_in_and_private_themes(tmp_path, served):
         (home / "fonts" / family / "face.woff2").write_bytes(b"wOF2 invented")
         (home / "fonts" / family / "faces.json").write_text(
             '[{"file": "face.woff2", "weight": "400", "style": "normal"}]')
+    (home / "fonts/Invented Sans/Loud.WOFF2").write_bytes(b"wOF2 loud")
+    (home / "fonts/Invented Sans/faces.json").write_text(json.dumps(
+        [{"file": name, "weight": "400", "style": "normal"}
+         for name in ("face.woff2", "Loud.WOFF2")]))
     made.scan_themes()
 
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
@@ -1029,6 +1044,9 @@ def test_the_hub_offers_built_in_and_private_themes(tmp_path, served):
     response = connection.getresponse()
     assert (response.status, response.read()) == (200, b"wOF2 invented")
     assert response.getheader("Cross-Origin-Resource-Policy") == "same-origin"
+    connection.request("GET", "/local/fonts/Invented%20Sans/Loud.WOFF2")
+    response = connection.getresponse()
+    assert (response.read(), response.getheader("Content-Type")) == (b"wOF2 loud", "font/woff2")
     for path in ("/local/fonts/Unused%20Serif/face.woff2", "/local/themes/paper/theme.css",
                  "/local/fonts/Invented%20Sans/faces.json", "/local/fonts/../hub.json"):
         assert ask(port, path)[0] == 404, path
