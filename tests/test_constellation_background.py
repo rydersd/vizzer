@@ -58,7 +58,7 @@ function createContext(projectId,configured=true){
   get naturalWidth(){return lastBlob?.width||1000}get naturalHeight(){return lastBlob?.height||1000}}
  class MutationObserver{constructor(fn){this.fn=fn}observe(){}}
  const document={getElementById:id=>ids.get(id)};
- const backgroundPanelState={depth:65,depthLabel:'65%',scanlines:true,opacity:25,hasImage:false,status:'PNG, JPEG or WebP, up to 5 MB.',fileRevision:0};
+ const backgroundPanelState={depth:65,depthLabel:'65%',scanlines:true,opacity:25,hasImage:false,status:'PNG, JPEG or WebP, up to 5 MB.'};
  const backgroundPanelActions={};
  const sandbox={DATA:{projectId,projectIdConfigured:configured},location:{pathname:'/projects/'+projectId+'/index.html'},document,window:{indexedDB},URL,Image,MutationObserver,
    backgroundPanelState,backgroundPanelActions,renderBackgroundPanel(){},Promise,Number,String,Error,console};sandbox.globalThis=sandbox;
