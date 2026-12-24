@@ -147,6 +147,12 @@ function storyCommentPayload({storyId,path,questionId,quote,heading,comment,occu
   if(Number.isInteger(occurrence)&&occurrence>0)payload.occurrence=occurrence;
   return payload;
 }
+// The file is hand-editable, so a damaged entry must still read as text.
+function readableStoryComment(comment){
+  const out={...comment};
+  for(const key of ['id','status','quote','heading','comment'])out[key]=String(comment[key]??'');
+  return out;
+}
 async function refreshStoryComments(state){
   const storyId=state.storyId;
   try{
@@ -154,7 +160,7 @@ async function refreshStoryComments(state){
     const body=await response.json();
     if(!response.ok)throw new Error(body.error||'comments could not be loaded');
     if(storyReaderState!==state||state.storyId!==storyId)return;
-    state.comments=Array.isArray(body.comments)?body.comments.filter(comment=>comment&&typeof comment==='object'):[];state.csrf=body.csrfToken;
+    state.comments=Array.isArray(body.comments)?body.comments.filter(comment=>comment&&typeof comment==='object').map(readableStoryComment):[];state.csrf=body.csrfToken;
     state.commentsError='';drawStoryReader(state);
   }catch(error){
     if(storyReaderState===state&&state.storyId===storyId){state.commentsError=error.message||String(error);drawStoryReader(state);}
@@ -226,7 +232,7 @@ const storyReaderActions={
       path:story.path,questionId:state.questionId,quote:input.quote,heading:input.heading,
       occurrence:input.occurrence,comment:input.comment}));
     if(storyReaderState!==state||state.storyId!==storyId)return;
-    if(result.comment&&typeof result.comment==='object')state.comments=[...state.comments,result.comment];
+    if(result.comment&&typeof result.comment==='object')state.comments=[...state.comments,readableStoryComment(result.comment)];
     drawStoryReader(state);
   },
   deleteComment:async id=>{const state=storyReaderState;if(state)await deleteStoryComment(state,id);},

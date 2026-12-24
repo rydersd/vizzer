@@ -156,6 +156,16 @@ for (const [name, path] of Object.entries(PAGES)) {
       await expect(page.locator("[data-delete-story-comment]")).toHaveCount(1);
     });
 
+    test("a_damaged_comment_leaves_the_story_readable", async ({ page }) => {
+      const state = await openStory(page, path);
+      state.comments = [{ id: "c1", status: {}, quote: {}, heading: ["x"], comment: { a: 1 } }, { id: "c2" }, saved("c3")];
+      await page.locator("[data-open-question-story]").first().focus();
+      await click(page, "[data-open-question-story]");
+      await expect(page.locator(".storycommentitem")).toHaveCount(3);
+      await expect(page.locator(".storyreaderbody")).toContainText("The line is drawn.");
+      await expect(page.locator(".storycommentitem").nth(2)).toContainText("Which <one>?");
+    });
+
     test("chosen_words_get_a_comment", async ({ page }) => {
       const state = await openStory(page, path);
       await openReader(page);
