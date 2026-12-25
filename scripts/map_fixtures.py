@@ -362,7 +362,20 @@ def panel_map(root: Path) -> tuple[Graph, Config]:
     return graph, cfg
 
 
-FIXTURES = {"map-full.html": full_map, "map-panel.html": panel_map, "constellation.html": large_map}
+def top_map(root: Path) -> tuple[Graph, Config]:
+    """Chrome fixture: a stable identity and history dock for the top-bar slice."""
+    graph, cfg = panel_map(root)
+    cfg.data["project"]["id"] = "synthetic-map-top"
+    cfg.data["session_history"]["enabled"] = True
+    return graph, cfg
+
+
+FIXTURES = {
+    "map-full.html": full_map,
+    "map-panel.html": panel_map,
+    "map-top.html": top_map,
+    "constellation.html": large_map,
+}
 
 
 def main() -> int:
