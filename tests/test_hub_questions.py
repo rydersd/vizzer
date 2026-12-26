@@ -1,0 +1,149 @@
+"""The hub's owner-question inventory comes from source files, not a built graph."""
+import json
+from pathlib import Path
+
+from vizzer import hub_questions, hub_registry
+from vizzer.activity import _repair_question_fields
+from vizzer.model import (
+    owner_question_fingerprint,
+    owner_question_from_dict,
+    owner_question_to_dict,
+)
+
+
+def question(question_id, story_id="story:known", **changes):
+    value = {
+        "id": question_id,
+        "storyId": story_id,
+        "owner": "Ryder",
+        "prompt": f"Choose for {question_id}?",
+        "options": [
+            {"id": "first", "label": "First", "tradeoff": "Fast, but narrow."},
+            {"id": "second", "label": "Second", "tradeoff": "Broad, but slower."},
+        ],
+        "recommendation": {"optionId": "first", "rationale": "It is reversible."},
+        "default": "Use First until Ryder answers.",
+        "falsifier": "The narrow path blocks delivery.",
+        "evidence": ["product-spec/stories/known.md"],
+        "raisedAt": "2026-12-25T12:00:00Z",
+    }
+    value.update(changes)
+    return value
+
+
+def parsed(raw):
+    repaired, _ = _repair_question_fields(raw)
+    return owner_question_from_dict(repaired)
+
+
+def answer(raw, revision=1):
+    current = parsed(raw)
+    return {
+        "revision": revision,
+        "questionId": current.id,
+        "question": owner_question_to_dict(current),
+        "fingerprint": owner_question_fingerprint(current),
+        "answeredAt": "2026-12-25T13:00:00Z",
+        "answeredBy": "owner",
+        "kind": "option",
+        "optionId": "first",
+        "text": None,
+    }
+
+
+def make_project(root: Path, questions, answers=(), *, aliases=None):
+    (root / "vizzer").mkdir(parents=True)
+    config = '[project]\nname = "Questions"\n\n[activity]\npath = "vizzer/active-work.json"\n'
+    if aliases is not None:
+        config += '\n[render]\nstory_aliases = "vizzer/story-aliases.json"\n'
+    (root / "vizzer/vizzer.toml").write_text(config)
+    (root / "vizzer/active-work.json").write_text(json.dumps({
+        "schema": 1, "work": [], "questions": questions,
+    }, indent=2) + "\n")
+    (root / "vizzer/question-answers.json").write_text(json.dumps({
+        "schema": 1,
+        "revision": max((entry["revision"] for entry in answers), default=0),
+        "answers": list(answers),
+    }, indent=2) + "\n")
+    (root / "vizzer/vizzer-graph.json").write_text(json.dumps({
+        "items": [{"id": "story:known", "status": "building"}],
+    }))
+    if aliases is not None:
+        (root / "vizzer/story-aliases.json").write_text(json.dumps(aliases))
+    return hub_registry.Project("project-id", "Questions", root)
+
+
+def test_every_open_question_is_listed_with_the_reason_it_was_hidden(tmp_path):
+    open_question = question("question:open")
+    answered = question("question:answered")
+    wrong_options = question("question:wrong-options", options=[
+        {"id": "only", "label": "Only", "tradeoff": "No real choice."},
+    ])
+    wrong_evidence = question("question:wrong-evidence", evidence="not a list")
+    duplicate = dict(open_question, prompt="A duplicate copy?")
+    unknown = question("question:unknown", "story:not-built")
+    historical = question("question:historical", "story:retired")
+    aliases = {
+        "schema": 1,
+        "aliases": {"story:retired": "story:known"},
+        "historical_question_ids": ["question:historical"],
+        "historical_questions": [{
+            "id": "question:historical",
+            "story_id": "story:retired",
+            "canonical_target": "story:known",
+            "status": "historical",
+            "source_reason": "It was set aside without an owner answer.",
+        }],
+    }
+    project = make_project(
+        tmp_path / "project",
+        [open_question, answered, wrong_options, wrong_evidence,
+         duplicate, unknown, historical, {**open_question, "id": []}],
+        [answer(answered)],
+        aliases=aliases,
+    )
+
+    result = hub_questions.QuestionReader(
+        worktrees=lambda root: [root],
+    ).read(project)
+
+    assert not result.error
+    assert [entry["id"] for entry in result.questions].count("question:open") == 2
+    assert "question:answered" not in {entry["id"] for entry in result.questions}
+    reasons = [entry.get("reason", "") for entry in result.questions]
+    for words in ("duplicate id", "2 or 3 options", "evidence must be a list",
+                  "unknown story", "set aside as historical"):
+        assert any(words in reason for reason in reasons), words
+    assert len(result.questions) == 7, "an entry whose id is not text is still listed"
+    assert result.questions[-1]["reason"]
+    shown = result.questions[0]
+    assert shown["project"] == "Questions"
+    assert shown["default"] == "Use First until Ryder answers."
+    assert shown["options"][0]["tradeoff"] == "Fast, but narrow."
+    assert shown["openedAt"] == "2026-12-25T12:00:00Z"
+
+
+def test_a_worktree_only_question_is_listed_once(tmp_path):
+    main = tmp_path / "main"
+    side_one = tmp_path / "side-one"
+    side_two = tmp_path / "side-two"
+    shared = question("question:main")
+    already_answered = question("question:answered")
+    only_side = question("question:side-only")
+    twice = question("question:twice")
+    project = make_project(main, [shared, already_answered], [answer(already_answered)])
+    make_project(side_one, [shared, already_answered, only_side])
+    make_project(side_two, [only_side, twice, {**twice, "prompt": "Another choice?"}])
+
+    result = hub_questions.QuestionReader(
+        worktrees=lambda root: [root, side_one, side_two],
+    ).read(project)
+
+    assert [entry["id"] for entry in result.questions] == [
+        "question:main", "question:side-only", "question:twice", "question:twice",
+    ]
+    assert "duplicate id" in result.questions[3]["reason"]
+    side = result.questions[1]
+    assert side["location"] == "side checkout"
+    assert side["folder"] == str(side_one)
+    assert "in a side checkout" in side["reason"]

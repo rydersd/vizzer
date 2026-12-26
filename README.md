@@ -45,6 +45,8 @@ guessing. The question offers two or three options with trade-offs, a
 recommendation, and what would prove the recommendation wrong. Blocked stories
 are flagged on every view. You step through the queue, pick an answer, and the
 answer becomes a durable, repo-local record that any agent or model can read.
+Use `vizzer ask` to validate and file it; the [agent guide](wiki/guides/owner-questions.md)
+has the complete workflow.
 
 ![Stepping through owner questions and answering one](docs/media/questions.gif)
 
@@ -859,14 +861,22 @@ Register a folder once, then run the hub:
 python3 vizzer/engine hub add ~/code/my-project   # --name, --worktree
 python3 vizzer/engine hub list
 python3 vizzer/engine hub serve --open            # http://127.0.0.1:8470/
+python3 vizzer/engine ask --example               # complete question JSON
+python3 vizzer/engine ask question.json            # file it in registered main
+python3 vizzer/engine ask --check                  # expose anything a graph hid
 ```
 
-The page is a dashboard. A summary line counts open questions, work in progress and
-items shipped in the last 7 days. Each row shows whether the project is running,
+The page starts with every unanswered owner question, grouped by project, including
+malformed, historical and side-checkout-only questions with the reason a project's
+graph hid them. Selecting a question unfolds it; its answer link opens it in that project.
+The project-row and summary question counts are exactly the number listed, even when
+the progress graph is old. The rest of the page is a dashboard: a summary line counts
+work in progress and items shipped in the last 7 days. Each row shows whether the project is running,
 progress (toward its release target first, if it names one), open questions, what is
 in progress, blocked or a bug, what shipped this week and how old the data is. The
 figures follow the project's own views; one that cannot be worked out reads as
-unknown. Data older than 7 days is dimmed and left out of the totals.
+unknown. Progress data older than 7 days is dimmed and left out of progress totals;
+the source-backed question inventory is independent of graph age.
 
 The Theme menu offers the same built-in and private themes as a project's map, and
 the hub remembers the choice. An edited private theme appears after a reload.

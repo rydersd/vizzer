@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from . import __version__, hub_facts, hub_registry, local_themes
+from . import __version__, hub_facts, hub_questions, hub_registry, local_themes
 from .hub_page import _nonce, render_page
 
 
@@ -119,6 +119,7 @@ class Hub:
         self._files = {}  # (root, kind) -> (identity, value); large files are read once
         self._reading = set()  # ids whose facts are being read now
         self._themes = (None, {})  # (signature, served name -> content)
+        self._question_reader = hub_questions.QuestionReader()
 
     def _cached(self, key, identity, read):
         cached = self._files.get(key)
@@ -197,6 +198,12 @@ class Hub:
             fact["missing"] = not project.root.is_dir()
             if not fact["missing"]:
                 fact.update(self._figures(project.root))
+                question_scan = self._question_reader.read(project)
+                fact["questions"] = question_scan.questions
+                fact["questionError"] = question_scan.error
+                # Source ledgers, not the graph projection, own this count.
+                fact["openQuestions"] = (len(question_scan.questions)
+                                         if question_scan.readable else None)
                 shared = getattr(project, "engine", "own") == "shared"
                 fact["engineVersion"] = (f"shared {__version__}" if shared
                                          else _engine_version(project.root))
@@ -225,6 +232,14 @@ class Hub:
             data, age = hub_facts.freshness(
                 fact.get("hasGraph", False), fact.get("readable", False), refreshed, now)
             url = server.url if state == "running" else None
+            questions = []
+            for source_question in fact.get("questions", []):
+                question = dict(source_question)
+                story_id = question.get("canonicalStoryId", question.get("storyId"))
+                question["url"] = (hub_facts.question_url(
+                    url, fact.get("route"), story_id)
+                    if question.get("storyStatus") == "known" else None)
+                questions.append(question)
             rows.append({
                 "id": project.id, "name": project.name, "root": str(project.root),
                 "engineVersion": fact.get("engineVersion"), "state": state,
@@ -234,9 +249,11 @@ class Hub:
                 # Old data must never read as this week's.
                 "shippedRecently": (hub_facts.shipped_recently(fact.get("ledger"), now)
                                     if data == "fresh" else None),
-                "questionUrl": (hub_facts.question_url(
-                    url, fact.get("route"), fact.get("questionStory"))
-                    if fact.get("openQuestions") else None),
+                "questions": questions,
+                "questionError": fact.get("questionError", ""),
+                "questionUrl": next(
+                    (question.get("url") for question in questions if question.get("url")),
+                    None),
                 "lastRefreshed": refreshed,
                 "watch": project.watch, "refreshing": watch.refreshing,
                 "refreshError": watch.error, "refreshErrorAt": watch.error_at,
