@@ -161,12 +161,13 @@ def freshness(graph_exists: bool, readable: bool, refreshed: str | None,
 
 
 def summary(rows: list[dict]) -> dict:
-    """Totals over current data only, with how many projects each one covers."""
+    """Totals with coverage: progress is fresh-only; questions are source-backed."""
     fresh = [row for row in rows if row["data"] == "fresh"]
 
-    def total(key: str) -> dict:
-        known = [row[key] for row in fresh if row[key] is not None]
+    def total(key: str, source: list[dict] = fresh) -> dict:
+        known = [row[key] for row in source if row[key] is not None]
         return {"value": sum(known) if known else None, "projects": len(known)}
 
     return {"projects": len(rows), "oldOrNoData": len(rows) - len(fresh),
-            **{key: total(key) for key in ("openQuestions", "inProgress", "shippedRecently")}}
+            "openQuestions": total("openQuestions", rows),
+            **{key: total(key) for key in ("inProgress", "shippedRecently")}}

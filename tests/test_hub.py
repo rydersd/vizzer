@@ -38,7 +38,12 @@ if a.verb == "refresh":
         (root / "stalled").write_text(str(os.getpid())); time.sleep(60)
     (root / "vizzer/views").mkdir(exist_ok=True)
     (root / "vizzer/views/constellation.html").write_text(str(time.time()))
-    (root / "vizzer/vizzer-graph.json").write_text(json.dumps({"owner_questions": [{"id": "q"}]}))
+    question = {"id":"question:q","storyId":"story:q","owner":"Ryder","prompt":"Choose?",
+      "options":[{"id":"a","label":"A","tradeoff":"A tradeoff"},{"id":"b","label":"B","tradeoff":"B tradeoff"}],
+      "recommendation":{"optionId":"a","rationale":"A reason"},"default":"A",
+      "falsifier":"A fails","evidence":["evidence.md"]}
+    (root / "vizzer/active-work.json").write_text(json.dumps({"schema":1,"work":[],"questions":[question]}))
+    (root / "vizzer/vizzer-graph.json").write_text(json.dumps({"items": [{"id":"story:q","status":"building"}]}))
     sys.exit(0)
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args): pass
@@ -80,6 +85,8 @@ def make_project(tmp_path):
         (root / "vizzer/vizzer.toml").write_text(
             f'[project]\nname = "{name}"\n\n[server]\nport = {port}\n\n'
             '[sources.todos]\nenabled = true\nglobs = ["TODO.md", "notes/*.md"]\n')
+        (root / "vizzer/active-work.json").write_text(
+            '{"schema":1,"work":[],"questions":[]}\n')
         (root / "TODO.md").write_text("- [ ] one\n")
         (root / "notes").mkdir()
         return root
@@ -655,7 +662,7 @@ def test_a_hung_project_does_not_delay_the_list(make_project, served, outside, m
     rows = {r["name"]: r for r in json.loads(body)["projects"]}
     assert rows["Hung"]["state"] == "running" and rows["Gone"]["state"] == "missing"
     assert (rows["Fine"]["engineVersion"], rows["Fine"]["openQuestions"]) == ("1.2.3", 1)
-    assert rows["Fine"]["lastRefreshed"] and rows["Hung"]["openQuestions"] is None
+    assert rows["Fine"]["lastRefreshed"] and rows["Hung"]["openQuestions"] == 0
     assert sorted(times)[4] < 0.06, "the usual request, on a machine that may be busy"
 
 
@@ -695,7 +702,7 @@ def test_a_graph_that_is_not_a_file_never_blocks(make_project, served):
     scan.join(10)
     assert not scan.is_alive()
     rows = {r["name"]: r for r in made.payload()["projects"]}
-    assert (rows["A pipe"]["openQuestions"], rows["B fine"]["openQuestions"]) == (None, 1)
+    assert (rows["A pipe"]["openQuestions"], rows["B fine"]["openQuestions"]) == (0, 1)
 
 
 def test_the_version_is_read_from_both_kinds_of_engine(make_project):
@@ -805,6 +812,8 @@ def figures_project(tmp_path, name, items=None, age=0, config=""):
     root = tmp_path / name
     (root / "vizzer").mkdir(parents=True)
     (root / "vizzer/vizzer.toml").write_text(f'[project]\nname = "{name}"\n' + config)
+    (root / "vizzer/active-work.json").write_text(
+        '{"schema":1,"work":[],"questions":[]}\n')
     if items is not None:
         graph = root / "vizzer/vizzer-graph.json"
         graph.write_text(json.dumps({
@@ -898,8 +907,9 @@ def test_old_or_missing_data_is_marked_and_never_zero(tmp_path, served, monkeypa
     assert rows["Old one"]["shippedRecently"] is None
     assert rows["None"]["data"] == "none"
     for key in ("shipped", "total", "inProgress", "blocked", "bugs",
-                "openQuestions", "release", "shippedRecently"):
+                "release", "shippedRecently"):
         assert rows["None"][key] is None, key
+    assert rows["None"]["openQuestions"] == 0
     # The hub's own refresh and the graph file: whichever is later dates the data.
     read_status = made.watcher.status
 
