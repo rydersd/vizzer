@@ -67,6 +67,8 @@ def _read_candidate(filename: str | None) -> object:
         data = sys.stdin.buffer.read(MAX_QUESTION_BYTES + 1)
     else:
         path = Path(filename)
+        if not path.is_file():
+            raise ValueError(f"not a file: {path}")
         if path.stat().st_size > MAX_QUESTION_BYTES:
             raise ValueError("question file is too large")
         data = path.read_bytes()
@@ -129,15 +131,7 @@ def _array_bounds(text: str) -> tuple[int, int]:
 def _append_preserving_format(source: bytes, question: dict) -> bytes:
     text = source.decode("utf-8")
     # Validate the complete source before doing syntax-aware preservation.
-    def unique(pairs):
-        value = {}
-        for key, item in pairs:
-            if key in value:
-                raise ValueError(f"activity file contains duplicate JSON key: {key}")
-            value[key] = item
-        return value
-
-    document = json.loads(text, object_pairs_hook=unique)
+    document = json.loads(text, object_pairs_hook=hub_questions.unique_keys)
     if not isinstance(document, dict) or not isinstance(document.get("questions"), list):
         raise ValueError("activity file must contain a questions array")
     opening, closing = _array_bounds(text)
@@ -148,7 +142,7 @@ def _append_preserving_format(source: bytes, question: dict) -> bytes:
     closing_line = text[line_start:closing]
     closing_indent = (closing_line if not closing_line.strip() else
                       closing_line[:len(closing_line) - len(closing_line.lstrip())])
-    multiline = newline in body or not body.strip()
+    multiline = newline in (body if body.strip() else text.strip())
     if multiline:
         populated_lines = [line for line in body.splitlines() if line.strip()]
         if populated_lines:

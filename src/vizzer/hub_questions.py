@@ -52,6 +52,16 @@ class _Checkout:
     warnings: list[str]
 
 
+def unique_keys(pairs: list[tuple[str, object]]) -> dict:
+    """JSON object hook: a repeated key would silently drop the first value."""
+    value = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError(f"duplicate JSON key: {key}")
+        value[key] = item
+    return value
+
+
 def _inside(root: Path, raw: object, default: str) -> Path:
     value = raw if isinstance(raw, str) and raw.strip() else default
     relative = Path(value)
@@ -109,6 +119,9 @@ class QuestionReader:
     def _json(self, path: Path) -> object:
         return json.loads(self._bytes(path).decode("utf-8"))
 
+    def _ledger(self, path: Path) -> object:
+        return json.loads(self._bytes(path).decode("utf-8"), object_pairs_hook=unique_keys)
+
     def _config(self, root: Path) -> Config:
         path = root / "vizzer" / "vizzer.toml"
         authored = parse_toml_subset(self._bytes(path).decode("utf-8"))
@@ -153,7 +166,7 @@ class QuestionReader:
         if not path.exists():
             return set(), set(), ""
         try:
-            raw = self._json(path)
+            raw = self._ledger(path)
             if not isinstance(raw, dict) or not isinstance(raw.get("answers"), list):
                 raise ValueError("question answers ledger must contain an answers array")
             # Unknown fields from a newer fork are ignored; known fields retain the
@@ -180,7 +193,7 @@ class QuestionReader:
         cfg = self._config(root)
         activity_path = _inside(root, cfg.get("activity.path", ""),
                                 "vizzer/active-work.json")
-        payload = self._json(activity_path)
+        payload = self._ledger(activity_path)
         if not isinstance(payload, dict) or not isinstance(payload.get("questions", []), list):
             raise ValueError(f"{activity_path} must contain a questions array")
         answers_path = _inside(root, cfg.get("questions.answers_path"),
@@ -200,6 +213,10 @@ class QuestionReader:
                     raise ValueError("items must be an array")
                 item_ids = {item["id"] for item in items
                             if isinstance(item, dict) and isinstance(item.get("id"), str)}
+                crosswalk = cfg.get("render.story_aliases", "")
+                if (isinstance(crosswalk, str) and crosswalk
+                        and not Path(crosswalk).is_absolute() and (root / crosswalk).exists()):
+                    self._bytes(root / crosswalk)  # refuses a pipe or a huge file
                 aliases, historical, _, alias_warnings = load_story_aliases(
                     root, cfg, item_ids,
                 )
@@ -275,12 +292,15 @@ class QuestionReader:
                  suppress_ids: set[str], seen_ids: set[str]) -> list[dict]:
         entries = []
         local_seen: set[str] = set()
+        earlier = set(seen_ids)  # other checkouts' copies; two in this one are both listed
         for raw in checkout.raw_questions:
             question_id = raw.get("id") if isinstance(raw, dict) else ""
+            if not isinstance(question_id, str):
+                question_id = ""
             repaired, fingerprint, invalid = self._reason(raw)
             if fingerprint and (question_id, fingerprint) in checkout.answered:
                 continue
-            if side and question_id and (question_id in suppress_ids or question_id in seen_ids):
+            if side and question_id and (question_id in suppress_ids or question_id in earlier):
                 continue
             reasons = []
             if invalid:
@@ -362,15 +382,16 @@ class QuestionReader:
         except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
             return f"project questions could not be read: {exc}"
         question_id = raw.get("id")
-        used = {entry.get("id") for entry in main.raw_questions if isinstance(entry, dict)}
+        used = {entry["id"] for entry in main.raw_questions
+                if isinstance(entry, dict) and isinstance(entry.get("id"), str)}
         used.update(main.answer_ids)
         for root in self._roots(project.root):
             if root == project.root.resolve():
                 continue
             try:
                 checkout = self._checkout(root)
-                used.update(entry.get("id") for entry in checkout.raw_questions
-                            if isinstance(entry, dict))
+                used.update(entry["id"] for entry in checkout.raw_questions
+                            if isinstance(entry, dict) and isinstance(entry.get("id"), str))
                 used.update(checkout.answer_ids)
             except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
                 continue

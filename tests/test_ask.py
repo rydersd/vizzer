@@ -1,5 +1,6 @@
 """`vizzer ask` validates one question and files it in the registered main tree."""
 import json
+import os
 import subprocess
 
 from vizzer.cli import main
@@ -71,3 +72,11 @@ def test_ask_refuses_what_would_hide_a_question_and_files_the_rest(
         "question:existing", "question:new-choice",
     ]
     assert (side / "vizzer/active-work.json").read_text() == source
+
+    flat = '{"schema":1,"work":[],"questions":[]}'
+    activity.write_text(flat)
+    good_file.write_text(json.dumps({**candidate(), "id": "question:flat"}))
+    assert main(["ask", str(good_file)]) == 0
+    assert "\n" not in activity.read_text(), "a one-line file was reformatted"
+    os.mkfifo(tmp_path / "pipe.json")
+    assert main(["ask", str(tmp_path / "pipe.json")]) == 2

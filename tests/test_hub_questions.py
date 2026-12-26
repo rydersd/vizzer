@@ -98,7 +98,7 @@ def test_every_open_question_is_listed_with_the_reason_it_was_hidden(tmp_path):
     project = make_project(
         tmp_path / "project",
         [open_question, answered, wrong_options, wrong_evidence,
-         duplicate, unknown, historical],
+         duplicate, unknown, historical, {**open_question, "id": []}],
         [answer(answered)],
         aliases=aliases,
     )
@@ -114,6 +114,8 @@ def test_every_open_question_is_listed_with_the_reason_it_was_hidden(tmp_path):
     for words in ("duplicate id", "2 or 3 options", "evidence must be a list",
                   "unknown story", "set aside as historical"):
         assert any(words in reason for reason in reasons), words
+    assert len(result.questions) == 7, "an entry whose id is not text is still listed"
+    assert result.questions[-1]["reason"]
     shown = result.questions[0]
     assert shown["project"] == "Questions"
     assert shown["default"] == "Use First until Ryder answers."
@@ -128,17 +130,19 @@ def test_a_worktree_only_question_is_listed_once(tmp_path):
     shared = question("question:main")
     already_answered = question("question:answered")
     only_side = question("question:side-only")
+    twice = question("question:twice")
     project = make_project(main, [shared, already_answered], [answer(already_answered)])
     make_project(side_one, [shared, already_answered, only_side])
-    make_project(side_two, [only_side])
+    make_project(side_two, [only_side, twice, {**twice, "prompt": "Another choice?"}])
 
     result = hub_questions.QuestionReader(
         worktrees=lambda root: [root, side_one, side_two],
     ).read(project)
 
     assert [entry["id"] for entry in result.questions] == [
-        "question:main", "question:side-only",
+        "question:main", "question:side-only", "question:twice", "question:twice",
     ]
+    assert "duplicate id" in result.questions[3]["reason"]
     side = result.questions[1]
     assert side["location"] == "side checkout"
     assert side["folder"] == str(side_one)

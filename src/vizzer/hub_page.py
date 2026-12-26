@@ -132,13 +132,13 @@ def render_page(csrf_token: str) -> str:
   function field(list, name, value) {{
     list.append(element("dt", name), element("dd", value || "(not provided)"));
   }}
-  function answerControl(project, question) {{
+  function answerControl(project, question, key) {{
     const target = question.url || (project.state === "running" && project.url ? project.url : null);
     const label = "Answer in " + project.name;
     let control;
     if (target) {{ control = element("a", label); control.href = target; }}
     else {{ control = element("button", label); control.type = "button"; control.addEventListener("click", () => open(project, question)); }}
-    control.dataset.focus = project.id + ":" + question.id;
+    control.dataset.focus = key + ":answer";
     return control;
   }}
   function drawQuestions() {{
@@ -149,8 +149,12 @@ def render_page(csrf_token: str) -> str:
       const group = element("li", "", "question-group");
       group.append(element("h2", project.name + " · " + counted(questions.length, "question")));
       if (project.questionError) group.append(element("p", project.questionError, "error"));
+      const repeats = new Map();
       questions.forEach(question => {{
-        const key = project.id + ":" + question.id + ":" + (question.folder || "");
+        const base = project.id + ":" + question.id + ":" + (question.folder || "");
+        const nth = (repeats.get(base) || 0) + 1;
+        repeats.set(base, nth);
+        const key = base + ":" + nth;
         const details = element("details", "", "question");
         // A redraw never closes a question someone is reading.
         details.open = unfolded.has(key);
@@ -171,7 +175,7 @@ def render_page(csrf_token: str) -> str:
         field(values, "Recommended", ((pick && pick.label) || recommendation.optionId || "(not provided)") + (recommendation.rationale ? ": " + recommendation.rationale : ""));
         field(values, "If you don't answer", question.default);
         field(values, "Asked", question.openedAt ? relative(question.openedAt).replace("refreshed ", "") : "time not recorded");
-        details.append(values, answerControl(project, question)); group.append(details);
+        details.append(values, answerControl(project, question, key)); group.append(details);
       }});
       questionGroups.append(group);
     }});
