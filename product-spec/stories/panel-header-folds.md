@@ -27,3 +27,9 @@ could see the rest of the details more at a time."
 
 - `tests/test_dossier_header.py::test_header_slides_up_to_a_strip_and_back`
 - `tests/test_dossier_header.py::test_strip_carries_the_title_and_question_stepper`
+
+## Note 2026-12-27: browser test on the React page
+
+The map page is moving to React. Ryder approved naming the browser test that takes over on 2026-12-27 (`question:panel-header-folds-test`, "agree, yes"). What this Story promises does not change, and the tests above keep their names. The browser test ran on the page from before the move and on the new one:
+
+- `web/tests/map-top.spec.ts::the_panel_header_folds_to_a_strip_that_still_steps`
