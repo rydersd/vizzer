@@ -32,7 +32,8 @@ the project's own older engine, without the shared version's themes, reader or t
   altered, reached through a symlink, outside the project, or part of a loop stops the read
   with a reason. So does a journal over its limits (64 segments, 512 MB).
 - **A failed refresh restores the file byte for byte**, in either form.
-- **Stays a size Git hosts accept.** The file keeps its latest 20 history entries, because
+- **Stays a size Git hosts accept.** Once a file has been sealed,
+  the new one keeps its latest 20 history entries (an unsealed file still keeps 100), because
   each holds the full state. A segment holds up to 1,500 discussions.
 - **A reviewed test packet keeps its author.** Progress on a packet already published is
   accepted only from its first author; others reply instead.

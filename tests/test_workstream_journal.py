@@ -246,6 +246,45 @@ def test_a_retired_story_id_in_a_sealed_segment_still_resolves(journal):
     assert journal.sealed().read_bytes() == before
 
 
+def test_a_file_that_was_never_sealed_keeps_100_history_entries(journal):
+    for index in range(30):
+        journal.post(f"later-{index}")
+    assert json.loads(journal.path.read_bytes())["schema"] == 1
+    assert len(json.loads(journal.path.read_bytes())["history"]) == 33
+
+
+def test_a_packet_keeps_its_author_in_another_workstream_too(journal):
+    state = copy.deepcopy(journal.current()["state"])
+    state["workstreams"].append(lane(id="other"))
+    apply_workstreams(journal.cfg, journal.root, journal.graph, state, actor="author",
+                      expected_revision=journal.current()["revision"], rationale="Second lane")
+    journal.post("proposal", packet()[0])
+    with pytest.raises(WorkstreamError, match="author"):
+        append_discussion(journal.cfg, journal.root, journal.graph, workstream_id="other",
+                          expected_revision=journal.current()["revision"], discussion_id="stolen",
+                          author="reviewer", kind="response", scope="implementation",
+                          body=packet("running")[0])
+
+
+def test_two_retired_stories_that_became_one_do_not_hide_the_workstreams(journal):
+    journal.graph = Graph(items=[Item(id="story:a", title="A"), Item(id="story:b", title="B")])
+    state = copy.deepcopy(journal.current()["state"])
+    state["workstreams"][0]["storyIds"] = ["story:a", "story:b"]
+    apply_workstreams(journal.cfg, journal.root, journal.graph, state, actor="author",
+                      expected_revision=journal.current()["revision"], rationale="Two stories")
+    journal.seal()
+    (journal.root / "aliases.json").write_text(json.dumps(
+        {"schema": 1, "aliases": {"story:a": "story:merged", "story:b": "story:merged"}}))
+    journal.cfg.data["render"]["story_aliases"] = "aliases.json"
+    journal.graph = Graph(items=[Item(id="story:merged", title="Merged")])
+    assert load_workstream_overlay(journal.graph, journal.cfg, journal.root) == []
+    assert journal.graph.workstreams["workstreams"][0]["storyIds"] == ["story:merged"]
+    apply_workstreams(journal.cfg, journal.root, journal.graph, journal.current()["state"], actor="author",
+                      expected_revision=journal.current()["revision"], rationale="Unchanged")
+    written = json.loads(journal.path.read_bytes())
+    assert written["state"]["workstreams"][0]["storyIds"] == ["story:a", "story:b"]
+
+
 def project(tmp_path, make_repo):
     repo = make_repo(tmp_path, "mixed_proj")
     config = repo / "vizzer/vizzer.toml"

@@ -29,7 +29,7 @@ MAX_DISCUSSIONS = 1500
 MAX_JOURNAL_SEGMENTS = 64
 MAX_JOURNAL_BYTES = 512 * 1024 * 1024
 MAX_HISTORY = 20
-_LEGACY_MAX_HISTORY = 100
+_UNSEALED_MAX_HISTORY = 100
 WORKSTREAM_STATUSES = {"planned", "active", "review", "integrating", "blocked", "done"}
 SESSION_STATES = {"active", "paused", "stopped"}
 SESSION_ROLES = {"lead", "reviewer", "observer"}
@@ -306,6 +306,11 @@ def _validate_state(value: object, graph: Graph, *,
     return {"workstreams": streams, "discussions": discussions}
 
 
+def _history_limit(schema: int) -> int:
+    """A file that has never been sealed keeps the longer history it always had."""
+    return _UNSEALED_MAX_HISTORY if schema == 1 else MAX_HISTORY
+
+
 def _validate_overlay(value: object, graph: Graph, *,
                       archived_discussions: list[dict] | None = None) -> dict:
     expected = {"schema", "revision", "updatedAt", "actor", "rationale", "state", "history"}
@@ -318,7 +323,7 @@ def _validate_overlay(value: object, graph: Graph, *,
         raise WorkstreamError("workstream revision must be a non-negative integer")
     state = _validate_state(value.get("state"), graph, archived_discussions=archived_discussions)
     history = value.get("history", [])
-    history_limit = _LEGACY_MAX_HISTORY if value["schema"] == 1 else MAX_HISTORY
+    history_limit = _history_limit(value["schema"])
     if not isinstance(history, list) or len(history) > history_limit:
         raise WorkstreamError(f"workstream history must have at most {history_limit} entries")
     previous = 0
@@ -343,6 +348,14 @@ def _validate_overlay(value: object, graph: Graph, *,
     return {**value, "state": state, "history": history}
 
 
+def _current_story_ids(authored: list, aliases: dict[str, str]) -> list:
+    """Current ids for a lane's authored ones; stories that merged into one count once."""
+    current = [aliases.get(item, item) if isinstance(item, str) else item for item in authored]
+    repeated = any(item in authored[:index] for index, item in enumerate(authored))
+    return current if repeated else [
+        item for index, item in enumerate(current) if item not in current[:index]]
+
+
 def _resolve_story_aliases(value: object, aliases: dict[str, str]) -> object:
     """Project workstream Story references through validated configured aliases."""
     if not aliases or not isinstance(value, dict):
@@ -359,8 +372,7 @@ def _resolve_story_aliases(value: object, aliases: dict[str, str]) -> object:
             continue
         for stream in state["workstreams"]:
             if isinstance(stream, dict) and isinstance(stream.get("storyIds"), list):
-                stream["storyIds"] = [aliases.get(item, item) if isinstance(item, str) else item
-                                      for item in stream["storyIds"]]
+                stream["storyIds"] = _current_story_ids(stream["storyIds"], aliases)
     return projected
 
 
@@ -380,8 +392,7 @@ def _preserve_authored_story_ids(state: object, authored: dict, aliases: dict[st
         raw = raw_by_id.get(stream.get("id"))
         if not isinstance(raw, dict) or not isinstance(raw.get("storyIds"), list):
             continue
-        projected = [aliases.get(item, item) for item in raw["storyIds"]]
-        if stream["storyIds"] == projected:
+        if stream["storyIds"] == _current_story_ids(raw["storyIds"], aliases):
             stream["storyIds"] = copy.deepcopy(raw["storyIds"])
     return result
 
@@ -604,7 +615,7 @@ def apply_workstreams(cfg, root: Path, graph: Graph, state: dict, *,
                     "rationale": rationale, "state": normalized})
     updated = {"schema": authored["schema"], "revision": revision, "updatedAt": timestamp,
                "actor": actor, "rationale": rationale, "state": normalized,
-               "history": history[-MAX_HISTORY:]}
+               "history": history[-_history_limit(authored["schema"]):]}
     if authored["schema"] == 2:
         updated["previous"] = authored["previous"]
     _read_journal(cfg, root, graph, head=updated)
@@ -655,7 +666,7 @@ def append_discussion(cfg, root: Path, graph: Graph, *, expected_revision: int,
     identity = _packet_identity(body)
     if identity is not None:
         for entry in journal:
-            if entry["workstreamId"] == workstream_id and _packet_identity(entry["body"]) == identity:
+            if _packet_identity(entry["body"]) == identity:
                 if _text(author, "discussion author").casefold() != entry["author"].strip().casefold():
                     raise WorkstreamError("reviewed packet progress must retain source author")
                 break
