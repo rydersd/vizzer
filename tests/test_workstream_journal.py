@@ -282,7 +282,8 @@ def test_two_retired_stories_that_became_one_do_not_hide_the_workstreams(journal
     apply_workstreams(journal.cfg, journal.root, journal.graph, journal.current()["state"], actor="author",
                       expected_revision=journal.current()["revision"], rationale="Unchanged")
     written = json.loads(journal.path.read_bytes())
-    assert written["state"]["workstreams"][0]["storyIds"] == ["story:a", "story:b"]
+    assert written["state"]["workstreams"][0]["storyIds"] == ["story:merged"]
+    assert b'"story:a",' in journal.sealed().read_bytes()
 
 
 def project(tmp_path, make_repo):

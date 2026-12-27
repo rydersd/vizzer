@@ -177,14 +177,13 @@ def _ids(value, subject: str, known: set[str] | None = None) -> list[str]:
 
 
 def _validate_state(value: object, graph: Graph, *,
-                    valid_story_ids: set[str] | None = None,
                     archived_discussions: list[dict] | None = None) -> dict:
     if not isinstance(value, dict) or set(value) != {"workstreams", "discussions"}:
         raise WorkstreamError("workstream state needs workstreams and discussions arrays")
     raw_streams = value["workstreams"]
     if not isinstance(raw_streams, list) or len(raw_streams) > MAX_WORKSTREAMS:
         raise WorkstreamError(f"workstreams must be an array of at most {MAX_WORKSTREAMS}")
-    item_ids = set(graph.item_map()) if valid_story_ids is None else valid_story_ids
+    item_ids = set(graph.item_map())
     streams = []
     stream_ids: set[str] = set()
     required = {
@@ -374,27 +373,6 @@ def _resolve_story_aliases(value: object, aliases: dict[str, str]) -> object:
             if isinstance(stream, dict) and isinstance(stream.get("storyIds"), list):
                 stream["storyIds"] = _current_story_ids(stream["storyIds"], aliases)
     return projected
-
-
-def _preserve_authored_story_ids(state: object, authored: dict, aliases: dict[str, str]) -> object:
-    """Keep an unchanged caller projection from rewriting retired authored IDs."""
-    if not isinstance(state, dict) or not isinstance(authored.get("state"), dict):
-        return state
-    result = copy.deepcopy(state)
-    streams = result.get("workstreams")
-    raw_streams = authored["state"].get("workstreams")
-    if not isinstance(streams, list) or not isinstance(raw_streams, list):
-        return result
-    raw_by_id = {stream.get("id"): stream for stream in raw_streams if isinstance(stream, dict)}
-    for stream in streams:
-        if not isinstance(stream, dict) or not isinstance(stream.get("storyIds"), list):
-            continue
-        raw = raw_by_id.get(stream.get("id"))
-        if not isinstance(raw, dict) or not isinstance(raw.get("storyIds"), list):
-            continue
-        if stream["storyIds"] == _current_story_ids(raw["storyIds"], aliases):
-            stream["storyIds"] = copy.deepcopy(raw["storyIds"])
-    return result
 
 
 def _file_identity(path: Path) -> tuple[int, int, int, int, int]:
@@ -596,8 +574,7 @@ def apply_workstreams(cfg, root: Path, graph: Graph, state: dict, *,
     aliases, _, _, _ = load_story_aliases(root, cfg, set(graph.item_map()))
     active = authored["state"]["discussions"]
     archived = journal[:-len(active)] if active else journal
-    authored_state = _preserve_authored_story_ids(state, authored, aliases)
-    normalized = _validate_state(authored_state, graph, valid_story_ids=set(graph.item_map()) | set(aliases),
+    normalized = _validate_state(_resolve_story_aliases(state, aliases), graph,
                                  archived_discussions=archived)
     if authored["schema"] == 2 and normalized["discussions"][:len(active)] != active:
         raise WorkstreamError("sealed journal continuation must preserve existing active discussions")
