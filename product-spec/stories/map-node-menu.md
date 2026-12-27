@@ -254,3 +254,9 @@ If agents overwrite the feed and lose queued items, a separate file is safer.
 
 This event records why the task evolved. It does not silently rewrite earlier requirements; the implementation pass must append how scope, acceptance, dependencies, or follow-up stories changed.
 <!-- vizzer:evolution-answer:8bb8f782f9cd583bc6cd456556af55788c1a0d6b35caca13b8c97685ace66749:end -->
+
+## Note 2026-12-24: browser tests on the React page
+
+The map page is moving to React. Ryder approved naming the browser tests that take over on 2026-12-24 (`question:react-map-replacement-tests`, "Approve all 11 now"). What this Story promises does not change, and the tests above keep their names. The browser tests ran on the page from before the move and on the new one:
+
+- `web/tests/map-top.spec.ts::a_story_on_the_map_has_a_menu`

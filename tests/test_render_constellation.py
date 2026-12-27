@@ -21,18 +21,19 @@ _CONSTELLATION_COUNT_DOM_SHIM = r'''
 const fs=require('fs'),vm=require('vm');
 class ClassList{constructor(e){this.e=e;this.s=new Set()}sync(){this.e._className=[...this.s].join(' ')}add(...x){x.forEach(v=>this.s.add(v));this.sync()}remove(...x){x.forEach(v=>this.s.delete(v));this.sync()}toggle(x,f){const on=f===undefined?!this.s.has(x):!!f;on?this.s.add(x):this.s.delete(x);this.sync();return on}contains(x){return this.s.has(x)}replaceFrom(x){this.s=new Set(String(x).split(/\s+/).filter(Boolean));this.sync()}}
 const ids=new Map(),desc=r=>r.children.flatMap(c=>[c,...desc(c)]);
-class Element{constructor(tag='div',id=''){this.tagName=tag.toUpperCase();this.id=id;this.children=[];this.parent=null;this.listeners={};this.attributes={};this.style={setProperty(k,v){this[k]=v}};this.classList=new ClassList(this);this._className='';this._innerHTML='';this.textContent='';this.value='';this.disabled=false;this.hidden=false;this.capturedPointers=new Set();if(id)ids.set(id,this)}remove(){if(this.parent)this.parent.children=this.parent.children.filter(child=>child!==this);this.parent=null}set className(v){this.classList.replaceFrom(v)}get className(){return this._className}set innerHTML(v){this._innerHTML=String(v);if(this.id==='meterlab'){for(const id of ['shippedcount','defectcount','questionfilter','completioncount'])this.appendChild(new Element(id==='questionfilter'?'button':'span',id));const q=ids.get('questionfilter');q.className='questioncount';q.setAttribute('aria-pressed','false')}if(this._innerHTML.includes('class="caphead"')){const head=new Element('span');head.className='caphead';const count=new Element('span');count.className='capcount';head.appendChild(count);const bar=new Element('span');bar.className='capbar';bar.appendChild(new Element('i'));bar.appendChild(new Element('b'));this.appendChild(head);this.appendChild(bar)}}get innerHTML(){return this._innerHTML}setAttribute(k,v){this.attributes[k]=String(v)}getAttribute(k){return this.attributes[k]??null}removeAttribute(k){delete this.attributes[k]}addEventListener(k,f){(this.listeners[k]??=[]).push(f)}dispatch(k,e={}){if(this.disabled&&(k==='click'||k==='pointerup'))return;e.currentTarget=this;e.target=this;e.preventDefault??=()=>{};(this.listeners[k]||[]).forEach(f=>f(e));if(k==='click'&&this.onclick)this.onclick(e)}click(){this.dispatch('click')}appendChild(e){e.parent=this;this.children.push(e);return e}replaceChildren(...elements){this.children=[];elements.forEach(e=>this.appendChild(e))}cloneNode(){const e=new Element(this.tagName);e.className=this.className;return e}querySelector(s){if(s==='i'){let e=this.children.find(x=>x.tagName==='I');if(!e){e=new Element('i');this.appendChild(e)}return e}if(s==='.capcount')return desc(this).find(e=>e.classList.contains('capcount'))||null;if(s==='.caphead>span')return desc(this).find(e=>e.parent?.classList.contains('caphead')&&e.tagName==='SPAN')||null;if(s==='.capbar i')return desc(this).find(e=>e.parent?.classList.contains('capbar')&&e.tagName==='I')||null;if(s==='.capbar b')return desc(this).find(e=>e.parent?.classList.contains('capbar')&&e.tagName==='B')||null;return null}querySelectorAll(s){return s==='.cap'?desc(this).filter(e=>e.classList.contains('cap')):[]}contains(e){for(let p=e;p;p=p.parent)if(p===this)return true;return false}focus(){document.activeElement=this}getContext(){return ctx}getBoundingClientRect(){return this.id==='dossier'?{left:880,right:1200,top:106,bottom:800,width:320,height:694}:{left:0,right:0,top:0,bottom:0,width:0,height:0}}setPointerCapture(id){this.capturedPointers.add(id)}hasPointerCapture(id){return this.capturedPointers.has(id)}releasePointerCapture(id){this.capturedPointers.delete(id)}}
-for(const id of ['meterfill','meterlab','search','searchinput','searchclear','searchcount','viewempty','viewpanel','viewmenu','exportmenu','chips','rail','dossier','dossierresize','dossieridentity','dbody','dossierfooter','close','attention','tip','dependencyexit','hint','bgcv','cv','cluster-background','background-panel','background-open','background-file','background-opacity','background-remove','background-status','background-value','background-close'])new Element(id==='cv'||id==='bgcv'?'canvas':'div',id);
+class Element{constructor(tag='div',id=''){this.tagName=tag.toUpperCase();this.id=id;this.dataset={};this.children=[];this.parent=null;this.listeners={};this.attributes={};this.style={setProperty(k,v){this[k]=v}};this.classList=new ClassList(this);this._className='';this._innerHTML='';this.textContent='';this.value='';this.disabled=false;this.hidden=false;this.capturedPointers=new Set();if(id)ids.set(id,this)}remove(){if(this.parent)this.parent.children=this.parent.children.filter(child=>child!==this);this.parent=null}set className(v){this.classList.replaceFrom(v)}get className(){return this._className}set innerHTML(v){this._innerHTML=String(v);if(this.id==='meterlab'){for(const id of ['shippedcount','defectcount','questionfilter','completioncount'])this.appendChild(new Element(id==='questionfilter'?'button':'span',id));const q=ids.get('questionfilter');q.className='questioncount';q.setAttribute('aria-pressed','false')}if(this._innerHTML.includes('class="caphead"')){const head=new Element('span');head.className='caphead';const count=new Element('span');count.className='capcount';head.appendChild(count);const bar=new Element('span');bar.className='capbar';bar.appendChild(new Element('i'));bar.appendChild(new Element('b'));this.appendChild(head);this.appendChild(bar)}}get innerHTML(){return this._innerHTML}setAttribute(k,v){this.attributes[k]=String(v)}getAttribute(k){return this.attributes[k]??null}removeAttribute(k){delete this.attributes[k]}addEventListener(k,f){(this.listeners[k]??=[]).push(f)}dispatch(k,e={}){if(this.disabled&&(k==='click'||k==='pointerup'))return;e.currentTarget=this;e.target=this;e.preventDefault??=()=>{};(this.listeners[k]||[]).forEach(f=>f(e));if(k==='click'&&this.onclick)this.onclick(e)}click(){this.dispatch('click')}appendChild(e){e.parent=this;this.children.push(e);return e}replaceChildren(...elements){this.children=[];elements.forEach(e=>this.appendChild(e))}cloneNode(){const e=new Element(this.tagName);e.className=this.className;return e}querySelector(s){if(s==='i'){let e=this.children.find(x=>x.tagName==='I');if(!e){e=new Element('i');this.appendChild(e)}return e}if(s==='.capcount')return desc(this).find(e=>e.classList.contains('capcount'))||null;if(s==='.caphead>span')return desc(this).find(e=>e.parent?.classList.contains('caphead')&&e.tagName==='SPAN')||null;if(s==='.capbar i')return desc(this).find(e=>e.parent?.classList.contains('capbar')&&e.tagName==='I')||null;if(s==='.capbar b')return desc(this).find(e=>e.parent?.classList.contains('capbar')&&e.tagName==='B')||null;return null}querySelectorAll(s){return s==='.cap'?desc(this).filter(e=>e.classList.contains('cap')):[]}contains(e){for(let p=e;p;p=p.parent)if(p===this)return true;return false}focus(){document.activeElement=this}getContext(){return ctx}getBoundingClientRect(){return this.id==='dossier'?{left:880,right:1200,top:106,bottom:800,width:320,height:694}:{left:0,right:0,top:0,bottom:0,width:0,height:0}}setPointerCapture(id){this.capturedPointers.add(id)}hasPointerCapture(id){return this.capturedPointers.has(id)}releasePointerCapture(id){this.capturedPointers.delete(id)}}
+for(const id of ['meterfill','meterlab','shippedcount','defectcount','questionfilter','completioncount','search','searchinput','searchclear','searchcount','viewempty','viewpanel','viewmenu','exportmenu','chips','rail','dossier','dossierresize','dossieridentity','dbody','dossierfooter','close','attention','tip','dependencyexit','hint','bgcv','cv','cluster-background','background-panel','background-open','background-file','background-opacity','background-remove','background-status','background-value','background-close'])new Element(id==='cv'||id==='bgcv'?'canvas':'div',id);
 const document={title:'fixture',documentElement:new Element('html'),activeElement:null,getElementById:id=>ids.get(id)||null,createElement:t=>new Element(t)};
 const ctx=new Proxy({measureText:text=>({width:String(text).length*7}),createLinearGradient:()=>({addColorStop(){}})},{get:(o,k)=>o[k]??(()=>{}),set:(o,k,v)=>(o[k]=v,true)}),windowListeners={};
 class MutationObserver{observe(){}};class Image{};const indexedDB={open(){return {result:{createObjectStore(){}}}}};
-const sandbox={indexedDB,MutationObserver,Image,console,document,location:{protocol:'file:',hash:'',pathname:'/fixture.html'},sessionStorage:{getItem(){return null},setItem(){}},window:null,innerWidth:1200,innerHeight:800,devicePixelRatio:1,performance:{now:()=>0},Date,Math,JSON,Map,Set,Boolean,String,Number,Object,Array,Promise,URL,Error,setTimeout,clearTimeout,addEventListener(k,f){(windowListeners[k]??=[]).push(f)},getComputedStyle(){return{getPropertyValue:()=>'#808080'}},matchMedia(){return{matches:true,addEventListener(){}}},requestAnimationFrame(f){sandbox.nextFrame=f},fetch(){throw new Error('unexpected fetch')}};sandbox.window=sandbox;sandbox.window.VizzerReact={renderPanel(model,actions){this.model=model;this.actions=actions;},clearPanel(){},renderView(){},clear(){}};sandbox.window.__vizzerBoot={ready(){}};sandbox.globalThis=sandbox;
+const regionModels={},regionActions={};
+const sandbox={indexedDB,MutationObserver,Image,console,document,location:{protocol:'file:',hash:'',pathname:'/fixture.html'},sessionStorage:{getItem(){return null},setItem(){}},localStorage:{getItem(){return null},setItem(){}},window:null,innerWidth:1200,innerHeight:800,devicePixelRatio:1,performance:{now:()=>0},Date,Math,JSON,Map,Set,Boolean,String,Number,Object,Array,Promise,URL,Error,setTimeout,clearTimeout,addEventListener(k,f){(windowListeners[k]??=[]).push(f)},getComputedStyle(){return{getPropertyValue:()=>'#808080',columnGap:'0',paddingLeft:'0',paddingRight:'0'}},matchMedia(){return{matches:true,addEventListener(){}}},requestAnimationFrame(f){sandbox.nextFrame=f},fetch(){throw new Error('unexpected fetch')}};sandbox.window=sandbox;sandbox.regionModels=regionModels;sandbox.regionActions=regionActions;sandbox.window.VizzerReact={regions:{},renderRegion(name,model,actions){this.regions[name]={model,actions};regionModels[name]=model;regionActions[name]=actions;if(name==='meter'&&model){ids.get('meterfill').style.width=model.completionPrecise+'%';ids.get('shippedcount').textContent=model.shipped;ids.get('defectcount').textContent=model.defects;ids.get('questionfilter').textContent=model.questionLabel;ids.get('questionfilter').disabled=model.questionDisabled;ids.get('questionfilter').setAttribute('aria-pressed',String(model.questionOnly));ids.get('completioncount').textContent=model.completion+'%';}if(name==='search'&&model){ids.get('searchinput').value=model.value;ids.get('searchcount').textContent=model.count;ids.get('searchclear').disabled=model.clearDisabled;}if(name==='viewempty'&&model)ids.get('viewempty').textContent=model.text;},renderPanel(model,actions){this.model=model;this.actions=actions;},clearPanel(){},renderView(){},clear(){}};sandbox.window.__vizzerBoot={ready(){}};sandbox.globalThis=sandbox;
 const html=fs.readFileSync(0,'utf8'),scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]);if(scripts.length!==2)throw new Error(`expected 2 scripts, got ${scripts.length}`);const cx=vm.createContext(sandbox);vm.runInContext(scripts[1],cx,{filename:'constellation.js',timeout:2000});const ev=s=>vm.runInContext(s,cx,{timeout:1000});
 const dispatchWindow=(kind,event={})=>{event.target??=document.activeElement;event.defaultPrevented??=false;event.preventDefault??=()=>{event.defaultPrevented=true};(windowListeners[kind]||[]).forEach(listener=>listener(event));return event};
-const snapshot=()=>{const cap=desc(ids.get('rail')).find(e=>e.classList.contains('cap'));return{shipped:ids.get('shippedcount').textContent,bugs:ids.get('defectcount').textContent,questions:ids.get('questionfilter').textContent,completion:ids.get('completioncount').textContent,items:ids.get('searchcount').textContent,capCount:cap.querySelector('.capcount').textContent,capShipped:cap.querySelector('.capbar i').style.width,capBugs:cap.querySelector('.capbar b').style.width,capLabel:cap.getAttribute('aria-label')}};
+const snapshot=()=>{const list=sandbox.window.VizzerReact.regions.rail.model,cap=list.areas?.meters[0].meter||list.hierarchy.capabilities[0].all;return{shipped:ids.get('shippedcount').textContent,bugs:ids.get('defectcount').textContent,questions:ids.get('questionfilter').textContent,completion:ids.get('completioncount').textContent,items:ids.get('searchcount').textContent,capCount:cap.count,capShipped:cap.shippedWidth,capBugs:cap.bugsWidth,capLabel:cap.ariaLabel}};
 const panelSnapshot=()=>{const html=ids.get('viewpanel').innerHTML;return{cards:(html.match(/data-view-node=/g)||[]).length,metrics:[...html.matchAll(/<strong>(\d+)<\/strong>/g)].map(match=>+match[1]),rows:(html.match(/<tbody>[\s\S]*?<\/tbody>/)?.[0].match(/<tr>/g)||[]).length}};
 const routeSnapshots=()=>Object.fromEntries(['dashboard','roadmap','structure','features','completion','workstreams','ledgers'].map(view=>{ev(`switchView('${view}')`);return[view,panelSnapshot()]}));
-const out={initial:snapshot(),routes:routeSnapshots()};ev(`segBtns.R1.dispatch('pointerup')`);out.r0=snapshot();out.routesR0=routeSnapshots();ev(`(()=>{switchView('roadmap');searchInput.value='R0 bug';updateSearch();const q=DATA.questions[0];openNode(q.n);rx=.125;ry=.75;zoom=1.4;panX=31;panY=-19;cc={x:2,y:3,z:4};ct={x:5,y:6,z:7};questionContext={revision:0,questions:DATA.questions.slice(),decisions:[]};reconcileAcceptedDecisions([{question:{id:q.id},fingerprint:q.fingerprint,revision:1,answeredAt:'2026-08-10T20:00:00Z',answeredBy:'Ryder',kind:'option',optionId:'a',text:null}],1)})()`);out.reconcile={view:ev(`currentView`),selectedTitle:ev(`DATA.nodes[sel].t`),dossierOpen:ids.get('dossier').classList.contains('open'),dossierHidden:ids.get('dossier').getAttribute('aria-hidden'),search:ev(`searchInput.value`),r1:ev(`rfilt.R1`),camera:ev(`[rx,ry,zoom,panX,panY,cc.x,cc.y,cc.z,ct.x,ct.y,ct.z]`),openQuestions:ev(`(DATA.nodes[sel].oq||[]).length`),decisions:ev(`(DATA.nodes[sel].od||[]).length`)};ev(`switchView('constellation')`);out.constellation={panelHidden:ids.get('viewpanel').hidden,canvasHidden:ids.get('cv').hidden};ev(`(()=>{sel=-1;dossier.classList.remove('open');project();const i=DATA.nodes.findIndex((n,i)=>P[i].on&&visible(n)&&!n.foundation),p=P[i],before=ry;cv.dispatch('pointerdown',{clientX:p.x,clientY:p.y,pointerId:1});cv.dispatch('pointermove',{clientX:p.x+5,clientY:p.y,pointerId:1});cv.dispatch('pointerup',{clientX:p.x+5,clientY:p.y,pointerId:1});globalThis.microJitterCameraStable=ry===before})()`);out.microJitterClick={selected:ev(`sel>=0`),dossierOpen:ids.get('dossier').classList.contains('open'),cameraStable:ev(`microJitterCameraStable`)};ev(`(()=>{sel=-1;dossier.classList.remove('open');project();const i=DATA.nodes.findIndex((n,i)=>P[i].on&&visible(n)&&!n.foundation),p={x:P[i].x,y:P[i].y};cv.dispatch('pointerdown',{clientX:p.x+13,clientY:p.y,pointerId:3});cv.dispatch('pointerup',{clientX:p.x+13,clientY:p.y,pointerId:3})})()`);out.expandedHitTarget={selected:ev(`sel>=0`),dossierOpen:ids.get('dossier').classList.contains('open')};ev(`(()=>{sel=-1;dossier.classList.remove('open');project();const i=DATA.nodes.findIndex((n,i)=>P[i].on&&visible(n)&&!n.foundation),p={x:P[i].x,y:P[i].y};cv.dispatch('pointerdown',{clientX:p.x,clientY:p.y,pointerId:4});cv.dispatch('pointermove',{clientX:p.x+20,clientY:p.y,pointerId:4});cv.dispatch('pointercancel',{clientX:p.x+20,clientY:p.y,pointerId:4})})()`);out.cancelGesture={pointerDown:ev(`pointerDown`),orbiting:ev(`orbiting`),drag:ids.get('cv').classList.contains('drag'),captured:ids.get('cv').hasPointerCapture(4)};ev(`(()=>{sel=-1;dossier.classList.remove('open');project();const i=DATA.nodes.findIndex((n,i)=>P[i].on&&visible(n)&&!n.foundation),p={x:P[i].x,y:P[i].y};cv.dispatch('pointerdown',{clientX:p.x,clientY:p.y,pointerId:2});cv.dispatch('pointermove',{clientX:p.x+20,clientY:p.y,pointerId:2});cv.dispatch('pointerup',{clientX:p.x+20,clientY:p.y,pointerId:2})})()`);out.orbitGesture={selected:ev(`sel>=0`),dossierOpen:ids.get('dossier').classList.contains('open')};process.stdout.write(JSON.stringify(out));
+const out={initial:snapshot(),routes:routeSnapshots()};ev(`filterActions.toggle('release','R1',null,{preventDefault(){}})`);out.r0=snapshot();out.routesR0=routeSnapshots();ev(`(()=>{switchView('roadmap');searchText='R0 bug';updateSearch();const q=DATA.questions[0];openNode(q.n);rx=.125;ry=.75;zoom=1.4;panX=31;panY=-19;cc={x:2,y:3,z:4};ct={x:5,y:6,z:7};questionContext={revision:0,questions:DATA.questions.slice(),decisions:[]};reconcileAcceptedDecisions([{question:{id:q.id},fingerprint:q.fingerprint,revision:1,answeredAt:'2026-08-10T20:00:00Z',answeredBy:'Ryder',kind:'option',optionId:'a',text:null}],1)})()`);out.reconcile={view:ev(`currentView`),selectedTitle:ev(`DATA.nodes[sel].t`),dossierOpen:ids.get('dossier').classList.contains('open'),dossierHidden:ids.get('dossier').getAttribute('aria-hidden'),search:ev(`searchText`),r1:ev(`rfilt.R1`),camera:ev(`[rx,ry,zoom,panX,panY,cc.x,cc.y,cc.z,ct.x,ct.y,ct.z]`),openQuestions:ev(`(DATA.nodes[sel].oq||[]).length`),decisions:ev(`(DATA.nodes[sel].od||[]).length`)};ev(`switchView('constellation')`);out.constellation={panelHidden:ids.get('viewpanel').hidden,canvasHidden:ids.get('cv').hidden};ev(`(()=>{sel=-1;dossier.classList.remove('open');project();const i=DATA.nodes.findIndex((n,i)=>P[i].on&&visible(n)&&!n.foundation),p=P[i],before=ry;cv.dispatch('pointerdown',{clientX:p.x,clientY:p.y,pointerId:1});cv.dispatch('pointermove',{clientX:p.x+5,clientY:p.y,pointerId:1});cv.dispatch('pointerup',{clientX:p.x+5,clientY:p.y,pointerId:1});globalThis.microJitterCameraStable=ry===before})()`);out.microJitterClick={selected:ev(`sel>=0`),dossierOpen:ids.get('dossier').classList.contains('open'),cameraStable:ev(`microJitterCameraStable`)};ev(`(()=>{sel=-1;dossier.classList.remove('open');project();const i=DATA.nodes.findIndex((n,i)=>P[i].on&&visible(n)&&!n.foundation),p={x:P[i].x,y:P[i].y};cv.dispatch('pointerdown',{clientX:p.x+13,clientY:p.y,pointerId:3});cv.dispatch('pointerup',{clientX:p.x+13,clientY:p.y,pointerId:3})})()`);out.expandedHitTarget={selected:ev(`sel>=0`),dossierOpen:ids.get('dossier').classList.contains('open')};ev(`(()=>{sel=-1;dossier.classList.remove('open');project();const i=DATA.nodes.findIndex((n,i)=>P[i].on&&visible(n)&&!n.foundation),p={x:P[i].x,y:P[i].y};cv.dispatch('pointerdown',{clientX:p.x,clientY:p.y,pointerId:4});cv.dispatch('pointermove',{clientX:p.x+20,clientY:p.y,pointerId:4});cv.dispatch('pointercancel',{clientX:p.x+20,clientY:p.y,pointerId:4})})()`);out.cancelGesture={pointerDown:ev(`pointerDown`),orbiting:ev(`orbiting`),drag:ids.get('cv').classList.contains('drag'),captured:ids.get('cv').hasPointerCapture(4)};ev(`(()=>{sel=-1;dossier.classList.remove('open');project();const i=DATA.nodes.findIndex((n,i)=>P[i].on&&visible(n)&&!n.foundation),p={x:P[i].x,y:P[i].y};cv.dispatch('pointerdown',{clientX:p.x,clientY:p.y,pointerId:2});cv.dispatch('pointermove',{clientX:p.x+20,clientY:p.y,pointerId:2});cv.dispatch('pointerup',{clientX:p.x+20,clientY:p.y,pointerId:2})})()`);out.orbitGesture={selected:ev(`sel>=0`),dossierOpen:ids.get('dossier').classList.contains('open')};process.stdout.write(JSON.stringify(out));
 '''
 
 _CONSTELLATION_WORK_NAVIGATION_DOM_SHIM = _CONSTELLATION_COUNT_DOM_SHIM.replace(
@@ -70,11 +71,6 @@ out.workNavigation={
 process.stdout.write(JSON.stringify(out));
 ''',
 )
-
-_CONSTELLATION_COUNT_DOM_SHIM = _CONSTELLATION_COUNT_DOM_SHIM.replace(
-    "segBtns.R1.dispatch('pointerup')", "segBtns.R1.click()",
-)
-
 
 def _panel_model(html: str, action: str):
     """Run the complete page and return the React bridge's observed model/action result."""
@@ -241,16 +237,17 @@ globalThis.pointerStory={hover,cursor:cv.classList.contains('hover-target')};
 P[${exact}].x=600;P[${neighbor}].x=650;updatePointerAt(400,300);
 globalThis.pointerEmpty={hover,cursor:cv.classList.contains('hover-target')};})()`);
 out.pointerPresentation={question:ev(`pointerQuestion`),story:ev(`pointerStory`),empty:ev(`pointerEmpty`)};
-ev(`segBtns.R1.dispatch('pointerdown',{button:0})`);
+ev(`filterActions.holdStart('release','R1',null,0)`);
 setTimeout(()=>{
   out.releaseHold={r0:ev(`rfilt.R0`),r1:ev(`rfilt.R1`),
-    r0Pressed:ev(`segBtns.R0.getAttribute('aria-pressed')`),
-    r1Pressed:ev(`segBtns.R1.getAttribute('aria-pressed')`)};
-  ev(`segBtns.R1.dispatch('pointerup',{button:0});lifecycleButtons.active.dispatch('pointerdown',{button:0})`);
+    r0Pressed:String(ev(`filterChipsModel().releases.find(item=>item.key==='R0').on`)),
+    r1Pressed:String(ev(`filterChipsModel().releases.find(item=>item.key==='R1').on`))};
+  ev(`filterActions.holdEnd();filterActions.holdStart('lifecycle','active',null,0)`);
   setTimeout(()=>{
     out.lifecycleHold={active:ev(`filt.active`),ready:ev(`filt.ready`),
-      activePressed:ev(`lifecycleButtons.active.getAttribute('aria-pressed')`),
-      readyPressed:ev(`lifecycleButtons.ready.getAttribute('aria-pressed')`)};
+      activePressed:String(ev(`filterChipsModel().lifecycle.find(item=>item.key==='active').on`)),
+      readyPressed:String(ev(`filterChipsModel().lifecycle.find(item=>item.key==='ready').on`))};
+    ev(`filterActions.holdEnd()`);
     process.stdout.write(JSON.stringify(out));
   },725);
 },725);
@@ -427,11 +424,12 @@ def test_snail_trails_dock_spans_fourteen_days_from_one_constant(tmp_path):
     from vizzer import session_history
     cfg = Config(data=deep_merge(DEFAULTS, {"session_history": {"enabled": True}}))
     html = render_all(_graph(), cfg, tmp_path, only={"constellation"})["constellation.html"]
+    model = _panel_model(html, "regionModels.historydock")
     assert (session_history.WINDOW_DAYS, session_history.WINDOW_HOURS) == (14, 336)
-    assert "Snail trails · 14 days" in html
+    assert model["title"] == "Snail trails · 14 days"
+    assert model["maxHours"] == model["hours"] == 336
+    assert model["lengthLabel"] == "14 days"
     assert 'aria-label="Rolling 14-day agent history"' in html
-    assert 'min="1" max="336" value="336" step="1"' in html
-    assert 'for="historylength">14 days</output>' in html
     assert "const HISTORY_WINDOW_HOURS=336;" in html
     for stale in ("3 days", "three-day", "max=\"72\"", "Math.min(72,", "72-hour"):
         assert stale not in html, stale
@@ -474,7 +472,6 @@ def test_constellation_preserves_group_hierarchy_for_structure_navigation(tmp_pa
     assert 'href="#structure" data-view="structure">Hierarchy</a>' in html
     assert "Facets describe cross-project membership" in html
     assert "let capFocus = null, groupFocus = null" in html
-    assert "function renderCapabilityAccordions()" in html
     assert "nodeBelongsToGroup" in html
     assert "grid-template-rows:32px 28px auto" in html
     assert "#meter{grid-column:1 / -1;grid-row:2" in html
@@ -644,10 +641,9 @@ def test_title_bar_controls_sidebar_reading_size_and_left_rail_width(tmp_path):
     title = html.index('<div id="title">')
     type_control = html.index('<div id="sidebartype"')
     view_menu = html.index('<details id="viewmenu">')
+    type_model = _panel_model(html, "regionModels.sidebartype")
     assert title < type_control < view_menu
-    assert [f'data-sidebar-size="{size}"' in html for size in (12, 14, 16)] == [
-        True, True, True,
-    ]
+    assert type_model == {"sizes": [12, 14, 16], "size": 12}
     assert "--sidebar-type-size',`${size}px`" in html
     assert ".chip,.pill,#top button:not([data-sidebar-size]){font-size:11px}" in html
     assert '<button id="railresize" type="button" role="separator"' in html
@@ -864,17 +860,19 @@ def test_constellation_uses_configured_lifecycle_roles(tmp_path):
 
     html = render_all(graph, cfg, tmp_path, only={"constellation"})["constellation.html"]
     groups = {node["s"]: node["g"] for node in _data(html)["nodes"]}
+    meter = _panel_model(html, "regionModels.meter")
 
     assert groups == {"a": "active", "b": "buggap", "c": "buggap", "d": "shipped"}
     assert "'in-flight':'active'" not in html
     assert "const metricNodes=deliveryNodes.filter" in html
     assert "const bugGaps=metricNodes.filter(n=>n.st==='bug-gap').length" in html
-    assert "defectCount.textContent=`${bugGaps} bug gap${bugGaps===1?'':'s'} open`" in html
+    assert meter["defects"] == "1 bug gap open"
     assert '#meterlab .defectcount{color:var(--buggap)}' in html
     assert "const questions=metricNodes.reduce((total,n)=>total+(n.oq||[]).length,0)" in html
     assert "currentQuestionCountLabel=`${questions} open owner question${questions===1?'':'s'} across ${questionStories}" in html
     assert "currentQuestionButtonLabel=`${questions} answer${questions===1?'':'s'} required" in html
-    assert 'id="questionfilter" class="questioncount" aria-pressed="false"' in html
+    assert meter["questionOnly"] is False
+    assert meter["questionDisabled"] is True
     assert '#meterlab .questioncount:focus-visible' in html
 
 
@@ -1319,7 +1317,7 @@ def test_constellation_lenses_are_accessible_and_reduced_motion_is_semantic(tmp_
                       only={"constellation"})["constellation.html"]
 
     assert "['progress','Progress']" in html
-    assert "aria-pressed" in html and "aria-label','Graph lenses" in html
+    assert [item["on"] for item in _panel_model(html, "regionModels.chips")["lenses"]] == [True] * 4
     assert "prefers-reduced-motion: reduce" in html
     assert "const reducedMotion" in html
     assert "const pulse=reducedMotion?.78" in html
@@ -1472,30 +1470,26 @@ def test_constellation_question_count_filters_explicit_records_independently_of_
     assert "const nodeHasOwnerQuestions = n => (n.oq||[]).length>0" in html
     assert "(!questionOnly || nodeHasOwnerQuestions(n))" in html
     assert "const all = k===0 || (!questionOnly && !capFocus" in html
-    assert "questionFilter.disabled=questions===0&&!questionOnly" in html
+    assert "questionDisabled:questions===0&&!questionOnly" in html
     assert "const questionStories=metricNodes.filter(nodeHasOwnerQuestions).length" in html
-    assert "questionFilter.setAttribute('aria-pressed',String(questionOnly))" in html
+    assert "questionOnly,questionDisabled" in html
     assert "not optional Activity-lens decoration" in html
     assert "const ownerQuestions = i =>\n  (DATA.nodes[i].oq||[])" in html
     assert "if(questionOnly&&!lens.activity)" not in html
     assert "if(key==='activity'&&!lens[key]&&questionOnly)setQuestionFilter(false)" not in html
-    assert "lensButtons[key]=b" in html
     assert "if(sel>=0&&!visible(DATA.nodes[sel]))" not in html
     assert "function applyViewState(focusFallback=null)" in html
     assert "refreshDossier();" in html
     assert "visibleQuestionCount+=(node.oq||[]).length" in html
     assert "No stories with owner questions match the current filters." in html
     assert "questionOnly?'Remove owner-question filter'" in html
-    assert "bindToggleOrSolo(b,g,Object.keys(GLAB),filt,syncLifecycle)" in html
-    assert "for(const candidate of keys)state[candidate]=candidate===key" in html
-    assert "bindToggleOrSolo(b,r,RELS,rfilt,syncSeg)" in html
+    assert "filterActions={" in html
+    assert "holdStart(kind,key,target,button)" in html
     assert "const alreadySelected=capFocus===capability&&groupFocus===groupId" in html
-    assert "button=>selectHierarchy(button,capability)" in html
     assert "tip.style.display='none'" in html and "cv.classList.remove('hover-target')" in html
     assert "let currentQuestionCountLabel=''" in html
     assert "`${action}. ${currentQuestionCountLabel}.`" in html
     assert "const metricNodes=deliveryNodes.filter" in html
-    assert "const nodes=deliveryNodes.filter(n=>meter.matches(n)" in html
     assert "capabilityMeters.set(key" in html
     assert 'id="dossier" aria-hidden="true"' in html
     assert "dossier.setAttribute('aria-hidden','false')" in html
@@ -1511,19 +1505,15 @@ def test_constellation_question_count_filters_explicit_records_independently_of_
 def test_constellation_filters_recompute_global_and_capability_counts(tmp_path):
     html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
                       only={"constellation"})["constellation.html"]
+    meter = _panel_model(html, "regionModels.meter")
 
     assert "const metricNodes=deliveryNodes.filter" in html
-    assert "shippedCount.textContent=`${shipped}/${metricNodes.length} delivery shipped`" in html
-    assert "defectCount.textContent=`${bugGaps} bug gap${bugGaps===1?'':'s'} open`" in html
-    assert "completionCount.textContent=completion.toFixed(0)+'%'" in html
-    assert "const nodes=deliveryNodes.filter(n=>meter.matches(n)" in html
-    assert "meter.count.textContent=`${capShipped}/${nodes.length}`" in html
-    assert "meter.shipped.style.width=(100*capShipped/Math.max(1,nodes.length))" in html
-    assert "meter.bugs.style.width=(100*capBugs/Math.max(1,nodes.length))" in html
-    assert "const d=document.createElement('button')" in html
-    assert "d.setAttribute('aria-pressed','false')" in html
-    assert "meter.element.setAttribute('aria-label'" in html
-    assert "bindToggleOrSolo(b,r,RELS,rfilt,syncSeg)" in html
+    assert meter["shipped"] == "1/2 delivery shipped"
+    assert meter["defects"] == "0 bug gaps open"
+    assert meter["completion"] == 50
+    everything = _panel_model(html, "regionModels.rail")["hierarchy"]["capabilities"][0]["all"]
+    assert everything["count"] == "1/2"
+    assert (everything["shippedWidth"], everything["bugsWidth"]) == ("50.0%", "0.0%")
     assert "updateVisibleCounts();" in html
 
 
@@ -2209,8 +2199,10 @@ def test_constellation_search_is_accessible_local_and_topology_preserving(tmp_pa
     html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
                       only={"constellation"})["constellation.html"]
 
-    assert 'role="search"' in html and 'aria-label="Search work items"' in html
-    assert 'aria-live="polite"' in html and 'aria-label="Clear search"' in html
+    assert 'role="search"' in html
+    # On screen: web/tests/map-top.spec.ts::search_counts_clears_and_says_when_nothing_is_left
+    search = _panel_model(html, "regionModels.search")
+    assert (search["value"], search["clearDisabled"]) == ("", True)
     assert "event.key==='Escape'" in html
     assert "!document.getElementById('dossier').classList.contains('open')" in html
     assert "toLocaleLowerCase" in html and "split(/\\s+/)" in html

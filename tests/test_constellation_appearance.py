@@ -105,23 +105,22 @@ def test_named_themes_are_complete_and_keep_problems_outside_the_ramp():
 
 
 def test_theme_choice_persists_and_system_removes_override():
-    options = re.findall(r'<option value="([^"]+)"', (ROOT/'shell.html').read_text()
-                         .split('<select id="themechoice"', 1)[1].split('</select>', 1)[0])
-    assert options == ['system', 'light', 'dark', 'cyber', 'rez', 'orange', 'slate']
     source = (ROOT/'preferences.js').read_text().split('// ---- title-bar',1)[0]
     script = '''
-const assert=require('assert');const attrs={},store={};let change;
-const select={value:'',addEventListener(k,f){if(k==='change')change=f;}};
-const document={documentElement:{setAttribute(k,v){attrs[k]=v},removeAttribute(k){delete attrs[k]}},getElementById(){return select}};
+const assert=require('assert');const attrs={},store={},regions={};
+const document={documentElement:{setAttribute(k,v){attrs[k]=v},removeAttribute(k){delete attrs[k]}},querySelectorAll(){return []}};
 const localStorage={getItem:k=>store[k],setItem(k,v){store[k]=v}};let recolors=0;const recolor=()=>recolors++;
+const window={VizzerReact:{renderRegion(name,model,actions){regions[name]={model,actions}}}};
 ''' + source + '''
-const pick=mode=>{select.value=mode;change();};
-assert.equal(select.value,'system');
-for(const mode of ''' + json.dumps(options[1:]) + '''){
+const options=regions.themes.model.options.map(option=>option.value);
+assert.deepEqual(options,['system','light','dark','cyber','rez','orange','slate']);
+const pick=mode=>regions.themes.actions.theme(mode);
+assert.equal(regions.themes.model.theme,'system');
+for(const mode of options.slice(1)){
   pick(mode);assert.equal(attrs['data-theme'],mode);assert.equal(store['vizzer:color-mode'],mode);}
 pick('system');assert.equal(attrs['data-theme'],undefined);assert.equal(store['vizzer:color-mode'],'system');
 assert.equal(recolors,8);
-applyColorMode('retired-theme');assert.equal(attrs['data-theme'],undefined);assert.equal(select.value,'system');
+applyColorMode('retired-theme');assert.equal(attrs['data-theme'],undefined);assert.equal(regions.themes.model.theme,'system');
 '''
     subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
                    text=True, check=True, timeout=5)
@@ -129,27 +128,28 @@ applyColorMode('retired-theme');assert.equal(attrs['data-theme'],undefined);asse
 
 def test_earlier_cyber_names_keep_the_saved_theme_and_depth():
     theme_source = (ROOT/'preferences.js').read_text().split('// ---- title-bar', 1)[0]
+    optics_source = '// ---- Cyber scanlines' + (ROOT/'preferences.js').read_text().split('// ---- Cyber scanlines', 1)[1]
     canvas = (ROOT/'canvas.js').read_text()
-    depth_source = canvas[canvas.index('const depthControl='):canvas.index('let depthCluster=')]
+    depth_source = canvas[canvas.index('let cyberDepth='):canvas.index('let depthCluster=')]
     script = '''
 const assert=require('assert');
 function boot(store){
-  const attrs={},controls={};
-  const control=id=>controls[id]??={value:id==='cyber-depth'?'65':'',on:{},setAttribute(){},addEventListener(k,f){this.on[k]=f;}};
-  const document={documentElement:{setAttribute(k,v){attrs[k]=v},removeAttribute(k){delete attrs[k]}},getElementById:control};
+  const attrs={},dataset={},regions={};
+  const document={documentElement:{dataset,setAttribute(k,v){attrs[k]=v},removeAttribute(k){delete attrs[k]}},querySelectorAll(){return []}};
   const localStorage={getItem:k=>store[k]??null,setItem(k,v){store[k]=String(v)}};
   const recolor=()=>{},markInteraction=()=>{};
-''' + theme_source + depth_source + '''
-  return {theme:attrs['data-theme'],depth:cyberDepth,control:controls['cyber-depth']};
+  const window={VizzerReact:{renderRegion(name,model,actions){regions[name]={model,actions}}}};
+''' + theme_source + optics_source + depth_source + '''
+  return {theme:attrs['data-theme'],depth:()=>cyberDepth,pick:value=>regions.background.actions.depth(value,true)};
 }
 for(const old of ['matrix','cyper']){
   const store={'vizzer:color-mode':old,'vizzer:cyper-depth':'20'};
   const page=boot(store);
   assert.equal(page.theme,'cyber');assert.equal(store['vizzer:color-mode'],'cyber');
-  assert.equal(page.depth,.2);
+  assert.equal(page.depth(),.2);
   // A later choice wins over the value saved under the old name.
-  page.control.value='0';page.control.on.input();page.control.on.change();
-  assert.equal(boot(store).depth,0);
+  page.pick(0);
+  assert.equal(boot(store).depth(),0);
 }
 '''
     subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
@@ -233,16 +233,20 @@ process.stdout.write(JSON.stringify({before,filtered}));
 
 def test_foundation_chip_uses_authored_membership_and_handles_parent_cycles():
     source=(ROOT/'filters.js').read_text()
-    functions=source[source.index('function foundationalGroup'):source.index('function registerMeter')]
+    functions=source[source.index('function foundationalGroup'):source.index('const focusExitActions')]
     script="""
 const DATA={groups:[{id:'root',kind:'foundation'},{id:'epic',parent:'root'},
-{id:'cycle',parent:'cycle'}]};
-const esc=value=>String(value);const structuralKindLabel=value=>value;
+{id:'cycle',parent:'cycle'}],edges:[],nodes:[],work:[]};
+const structuralKindLabel=value=>value,capabilityMeters=new Map();
+const filt={ready:true},rfilt={R1:true},relKey=()=> 'R1';
+const questionOnly=false,nodeHasOwnerQuestions=()=>false;
 """+functions+"""
+const tagged={id:'tagged',g:'ready',role:'delivery',tags:['foundational']};
+const ordinary={id:'ordinary',g:'ready',role:'delivery',tags:['unrelated']};
 const results=[foundationalGroup(DATA.groups[1]),foundationalGroup(DATA.groups[2]),
-foundationalGroup(null,[{tags:['foundational']}]),foundationalGroup(null,[{tags:['unrelated']}]),
-meterMarkup('Epic',4,1,0,'epic',true).includes('aria-label="Foundational"'),
-meterMarkup('Other',4,1,0,'epic',false).includes('foundationchip')];
+foundationalGroup(null,[tagged]),foundationalGroup(null,[ordinary]),
+railMeterModel('epic','Epic',[tagged],{kind:'epic',foundational:true}).foundational,
+railMeterModel('other','Other',[ordinary],{kind:'epic'}).foundational];
 console.log(JSON.stringify(results));
 """
     result=subprocess.run([shutil.which('node'),'-e',script],capture_output=True,text=True,check=True)
@@ -568,19 +572,19 @@ def test_cyber_scanlines_switch_off_and_stay_off():
     script = '''
 const assert=require('assert');
 function boot(store,broken=false){
-  const dataset={},toggle={checked:true,addEventListener(k,f){if(k==='change')this.change=f;}};
-  const document={documentElement:{dataset},getElementById:id=>id==='cyber-scanlines'?toggle:null};
+  const dataset={},regions={},document={documentElement:{dataset}};
   const localStorage={getItem(k){if(broken)throw Error('blocked');return store[k]??null;},
     setItem(k,v){if(broken)throw Error('blocked');store[k]=String(v);}};
+  const window={VizzerReact:{renderRegion(name,model,actions){regions[name]={model,actions}}}};
   // ''' + source + '''
-  return {dataset,pick(on){toggle.checked=on;toggle.change();},toggle};
+  return {dataset,pick(on){regions.background.actions.scanlines(on);},checked:()=>regions.background.model.scanlines};
 }
 const store={};let page=boot(store);
-assert.equal(page.toggle.checked,true);assert.equal(page.dataset.scanlines,undefined);
+assert.equal(page.checked(),true);assert.equal(page.dataset.scanlines,undefined);
 page.pick(false);assert.equal(page.dataset.scanlines,'off');
-page=boot(store);assert.equal(page.toggle.checked,false);assert.equal(page.dataset.scanlines,'off');
+page=boot(store);assert.equal(page.checked(),false);assert.equal(page.dataset.scanlines,'off');
 page.pick(true);assert.equal(page.dataset.scanlines,undefined);
-assert.equal(boot(store).toggle.checked,true);
+assert.equal(boot(store).checked(),true);
 page=boot({},true);page.pick(false);assert.equal(page.dataset.scanlines,'off');  // storage blocked
 '''
     subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
@@ -588,5 +592,5 @@ page=boot({},true);page.pick(false);assert.equal(page.dataset.scanlines,'off'); 
     css = (ROOT/'fui.css').read_text()
     off = ':root[data-theme="cyber"][data-scanlines="off"] body::'
     assert off+'before,' in css and off+'after{display:none}' in css
-    optics = (ROOT/'shell.html').read_text().split('<div id="cyber-optics">', 1)[1].split('</div>', 1)[0]
-    assert 'id="cyber-scanlines" type="checkbox" checked' in optics
+    component = (ROOT.parents[3]/'web/src/views/constellation/top-preferences.tsx').read_text()
+    assert 'id="cyber-scanlines"' in component and 'checked={model.scanlines}' in component

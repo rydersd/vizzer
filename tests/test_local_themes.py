@@ -165,20 +165,22 @@ def test_theme_families_and_light_and_dark_versions(tmp_path):
 
     preferences = (SOURCES / 'preferences.js').read_text().split('// ---- title-bar', 1)[0]
     program = '''
-const node=tag=>({tag,children:[],dataset:{},append(...c){this.children.push(...c);},addEventListener(_,run){this.change=run;}});
-const head=node('head'),byId={themechoice:node('select'),schemechoice:node('select')},store={'vizzer:color-mode':'paper-warm'};
+const node=tag=>({tag,children:[],dataset:{},append(...c){this.children.push(...c);}});
+const head=node('head'),store={'vizzer:color-mode':'paper-warm'},regions={};
 const attrs={};globalThis.window=globalThis;let recoloured=0;const recolor=()=>{recoloured++;};
-globalThis.document={head,createElement:node,getElementById:id=>byId[id],
+globalThis.VizzerReact={renderRegion(name,model,actions){regions[name]={model,actions}}};
+globalThis.document={head,createElement:node,
   querySelectorAll:()=>head.children.filter(s=>s.dataset.vizzerScheme),
   documentElement:{setAttribute(k,v){attrs[k]=v},removeAttribute(k){delete attrs[k]}}};
 Object.defineProperty(globalThis,'localStorage',{value:{getItem:k=>store[k],setItem(k,v){store[k]=v}}});
 ''' + _script(themes, {}).decode() + preferences + '''
 const media=()=>document.querySelectorAll().map(s=>s.dataset.vizzerScheme+' '+s.media);
-const out={menu:byId.themechoice.children.map(c=>c.tag==='optgroup'?[c.label,...c.children.map(o=>o.value)]:c.value),
-  hidden:byId.schemechoice.hidden,auto:media()};
-byId.schemechoice.value='dark';const seen=recoloured;byId.schemechoice.change();
+const localOptions=regions.themes.model.options.slice(7);
+const out={menu:localOptions.map(c=>c.options?[c.label,...c.options.map(o=>o.value)]:c.value),
+  hidden:!regions.themes.model.showScheme,auto:media()};
+const seen=recoloured;regions.themes.actions.scheme('dark');
 out.dark=media();out.saved=store['vizzer:theme-scheme'];out.recoloured=recoloured>seen;
-byId.themechoice.value='paper';byId.themechoice.change();out.single=byId.schemechoice.hidden;
+regions.themes.actions.theme('paper');out.single=!regions.themes.model.showScheme;
 console.log(JSON.stringify(out));'''
     done = subprocess.run([shutil.which('node'), '-e', program], capture_output=True, text=True, timeout=10)
     assert done.returncode == 0, done.stderr
@@ -195,14 +197,13 @@ def test_theme_menu_offers_private_themes_and_survives_their_absence():
     source = (SOURCES / 'preferences.js').read_text().split('// ---- title-bar', 1)[0]
     script = '''
 const assert=require('assert');const run=(themes,stored)=>{
-  const attrs={},store={'vizzer:color-mode':stored},options=[];
-  const select={value:'',addEventListener(){},append(o){options.push(o);}};
-  const document={createElement:()=>({}),getElementById:()=>select,
-    documentElement:{setAttribute(k,v){attrs[k]=v},removeAttribute(k){delete attrs[k]}}};
+  const attrs={},store={'vizzer:color-mode':stored},regions={};
+  const document={querySelectorAll:()=>[],documentElement:{setAttribute(k,v){attrs[k]=v},removeAttribute(k){delete attrs[k]}}};
   const localStorage={getItem:k=>store[k],setItem(k,v){store[k]=v}};const recolor=()=>{};
+  const window={VizzerReact:{renderRegion(name,model,actions){regions[name]={model,actions}}}};
   globalThis.VIZZER_LOCAL_THEMES=themes;
 ''' + source + '''
-  return {theme:attrs['data-theme'],options:options.map(o=>[o.value,o.textContent]),value:select.value};
+  return {theme:attrs['data-theme'],options:regions.themes.model.options.slice(7).map(o=>[o.value,o.label]),value:regions.themes.model.theme};
 };
 assert.deepEqual(run([{id:'studio',label:'Studio'}],'studio'),
   {theme:'studio',options:[['studio','Studio']],value:'studio'});

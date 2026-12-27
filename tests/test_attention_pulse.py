@@ -102,6 +102,7 @@ def test_every_open_question_twinkles_and_nothing_else_does():
 def test_the_count_mark_sits_on_its_sign_and_survives_a_new_label():
     out, _ = _run(r"""
       const mark=attentionMarks.get('count'),label={};let added=0;
+      const questionFilter=document.getElementById('questionfilter');
       // Padding 8 and border 1, then the sign, a 5 px margin and the label at 24.
       questionFilter.getBoundingClientRect=()=>({left:100,top:50,width:200,height:20});
       questionFilter.appendChild=child=>{added++;child.parentNode=questionFilter;};

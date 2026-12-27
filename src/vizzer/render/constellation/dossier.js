@@ -39,9 +39,7 @@ function measureDossierHead(){
 function fillDossierSliver(){
   const title=dossierIdentity.querySelector('h2')?.textContent||'',state=questionNavigatorState();
   // Hidden from assistive tech and the tab order: the header above has both.
-  dossierSliver.innerHTML=`<b title="${esc(title)}">${esc(title)}</b>`+(state?`<span><button type="button" tabindex="-1" data-sliver-step="-1" ${state.previous?'':'disabled'}>‹</button>${state.position+1} of ${state.total}<button type="button" tabindex="-1" data-sliver-step="1" ${state.next?'':'disabled'}>›</button></span>`:'');
-  dossierSliver.querySelectorAll('[data-sliver-step]').forEach(button=>
-    button.addEventListener('click',()=>navigateOwnerQuestion(+button.dataset.sliverStep)));
+  window.VizzerReact?.renderRegion?.('dossiersliver',{title,navigation:state},{step:navigateOwnerQuestion});
 }
 if(typeof ResizeObserver==='function'&&dossierHead&&dossierSliver){
   dbody.addEventListener('scroll',foldDossierHead,{passive:true});
@@ -210,14 +208,8 @@ async function loadPlanningAreas(){
   }catch(_){}
 }
 function renderPlanningAreaLinks(){
-  document.getElementById('planningareas')?.remove();
-  if(!planningAreas.length)return;
-  const section=document.createElement('section');section.id='planningareas';
-  section.innerHTML='<h2 class="railhead">Planning areas</h2>';
-  planningAreas.forEach(area=>{
-    const button=document.createElement('button');button.type='button';button.className='cap';
-    button.textContent=area.title;button.onclick=()=>openPlanningArea(area.id);section.appendChild(button);
-  });rail.appendChild(section);
+  railPlanningAreaModels=planningAreas.map(area=>({id:area.id,title:area.title}));
+  renderRail();
 }
 async function openPlanningArea(id){
   const ticket=++areaRequest;activePlanningArea=id;sel=-1;clearDependencyFocus({restoreCamera:true});clearDependencyPeriphery({restoreCamera:true});

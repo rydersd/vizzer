@@ -183,15 +183,16 @@ function renderQuestionAttention(){
   const summary=DATA.questionAttention;
   const repaired=(DATA.questions||[]).filter(question=>question.problems?.length);
   const unlisted=DATA.unlistedQuestions||[];
-  if(!summary){panel.hidden=true;panel.innerHTML='';return;}
-  const shown=repaired.map(question=>`<li><code>${esc(question.id)}</code> · ${esc(question.problems.join(', '))} <button type="button" data-attention-open="${esc(question.id)}">Open</button></li>`).join('');
-  const missing=unlisted.map(entry=>`<li><code>${esc(entry.id||'—')}</code>${entry.storyId?` · <code>${esc(entry.storyId)}</code>`:''}<br><strong>${esc(entry.reason||'reason not provided')}</strong>${entry.prompt?`<br>${esc(entry.prompt)}`:''}${entry.options?.length?`<br>options: ${entry.options.map(option=>esc(option.label||option.id||'—')).join('; ')}`:''}</li>`).join('');
-  panel.innerHTML=`<summary>${esc(summary)}</summary><ul>${shown}${missing}</ul>`;
-  panel.hidden=false;
-  panel.querySelectorAll('[data-attention-open]').forEach(button=>button.addEventListener('click',()=>{
-    const question=(DATA.questions||[]).find(value=>value.id===button.dataset.attentionOpen);
+  if(!summary){panel.hidden=true;window.VizzerReact?.renderRegion?.('questionattention',null,{});return;}
+  const items=[
+    ...repaired.map(question=>({key:`repaired:${question.id}`,kind:'repaired',id:question.id,problems:question.problems.join(', ')})),
+    ...unlisted.map((entry,index)=>({key:`missing:${entry.id||index}`,kind:'missing',id:entry.id||'—',storyId:entry.storyId||'',reason:entry.reason||'reason not provided',prompt:entry.prompt||'',options:entry.options?.length?entry.options.map(option=>option.label||option.id||'—').join('; '):''}))
+  ];
+  window.VizzerReact?.renderRegion?.('questionattention',{summary,items},{open(id){
+    const question=(DATA.questions||[]).find(value=>value.id===id);
     if(question&&typeof showOwnerQuestion==='function')showOwnerQuestion({n:question.n,id:question.id});
-  }));
+  }});
+  panel.hidden=false;
 }
 // An unsent correction survives the dossier rebuild a background authority
 // re-read causes; it is dropped once the correction is recorded.

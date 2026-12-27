@@ -45,3 +45,9 @@ History graphs, alerts, and per-process breakdowns.
 
 - Proposed 2026-12-21 from the owner's request above; awaiting confirmation.
 - 2026-12-21: approved by Ryder in chat ("LocalCluster feed"): LocalCluster serves its per-machine metrics on a localhost-only JSON endpoint; vizzer reads that and never measures machines itself.
+
+## Note 2026-12-24: browser tests on the React page
+
+The map page is moving to React. Ryder approved naming the browser tests that take over on 2026-12-24 (`question:react-map-replacement-tests`, "Approve all 11 now"). What this Story promises does not change, and the tests above keep their names. The browser tests ran on the page from before the move and on the new one:
+
+- `web/tests/map-top.spec.ts::machine_load_shows_what_fits_and_folds_the_rest`

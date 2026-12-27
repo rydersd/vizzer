@@ -139,9 +139,12 @@ def test_merged_cluster_rail_lists_each_platform_and_its_stories(tmp_path):
     html = render_all(graph, cfg, tmp_path, only={"constellation"})["constellation.html"]
     prefix = _CONSTELLATION_COUNT_DOM_SHIM.split("const dispatchWindow=", 1)[0]
     driver = prefix + (
-        "const headings=desc(ids.get('rail')).filter(e=>e.className==='railhead').map(e=>e.textContent);"
-        "process.stdout.write(JSON.stringify({headings,...ev(`(()=>({"
-        "groups:[...railGroupRows.keys()].sort(),stories:[...railStoryButtons.keys()].sort()}))()`)}));"
+        "process.stdout.write(JSON.stringify(ev(`(()=>{const model=railModel();"
+        "const groups=[],stories=[];const walk=children=>{for(const child of children){"
+        "if(Object.prototype.hasOwnProperty.call(child,'children')){groups.push(child.id);walk(child.children);}"
+        "else stories.push(child.id);}};for(const capability of model.hierarchy.capabilities)walk(capability.children);"
+        "const headings=[...(model.areas?['Areas']:[]),model.hierarchy.heading];"
+        "return {headings,groups:groups.sort(),stories:stories.sort()};})()`)));"
     )
     run = subprocess.run([node, "-e", driver], input=html, text=True,
                          capture_output=True, timeout=10, check=False)

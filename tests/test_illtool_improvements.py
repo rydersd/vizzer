@@ -116,24 +116,25 @@ def _run_rail_script(tmp_path, script: str, graph: Graph | None = None) -> dict:
 
 def test_selecting_a_story_reveals_and_marks_its_rail_leaf_and_dismiss_clears_it(tmp_path):
     state = _run_rail_script(tmp_path, r'''
-const rail=ids.get('rail');
-const leaf=desc(rail).find(e=>e.getAttribute('data-story-id')==='story:b');
-const epic=desc(rail).find(e=>e.classList.contains('railgroup')&&desc(e).includes(leaf));
-const scrolled=[];
-if(leaf)leaf.scrollIntoView=()=>scrolled.push('leaf');
-if(epic)epic.open=false;
+const list=()=>sandbox.window.VizzerReact.regions.rail.model;
+const row=(id,children=list().hierarchy.capabilities,parent=null)=>{for(const child of children){
+  if(child.id===id)return {child,parent};
+  const found=child.children&&row(id,child.children,child);if(found)return found;}return null;};
+const scrolled=[],leafButton=new Element('button');
+leafButton.dataset={storyId:'story:b'};leafButton.scrollIntoView=()=>scrolled.push('leaf');
+ids.get('rail').querySelectorAll=selector=>selector==='.railstory'?[leafButton]:[];
+ev(`saveRailDisclosure('group:epic:desktop/canvas/layers',false);renderRail()`);
+const closed=row('story:b')?.parent?.open;
 ev(`openNode(nodeById.get('story:b'))`);
-const opened={epicOpen:!!epic?.open,leafContext:leaf?.classList.contains('context'),
-  leafCurrent:leaf?.getAttribute('aria-current')||null,scrolled:scrolled.slice(),
-  crumbs:desc(ids.get('dossier')).filter(e=>e.classList.contains('crumb')).map(e=>e.textContent)};
+const opened={closed,epic:row('story:b')?.parent?.id,epicOpen:row('story:b')?.parent?.open,
+  leafContext:row('story:b')?.child.context,scrolled:scrolled.slice()};
 ev(`dismissDossier({focusCanvas:false})`);
-process.stdout.write(JSON.stringify({...opened,leafFound:!!leaf,epicFound:!!epic,
-  clearedContext:!leaf?.classList.contains('context'),clearedCurrent:leaf?.getAttribute('aria-current')??null}));
+process.stdout.write(JSON.stringify({...opened,contextAfter:row('story:b')?.child.context}));
 ''')
-    assert state["leafFound"] and state["epicFound"], state
-    assert state["epicOpen"] and state["leafContext"] and state["leafCurrent"] == "true", state
+    assert state["epic"] == "epic:desktop/canvas/layers" and state["closed"] is False, state
+    assert state["epicOpen"] and state["leafContext"], state
     assert state["scrolled"] == ["leaf"], state
-    assert state["clearedContext"] and state["clearedCurrent"] is None, state
+    assert state["contextAfter"] is False, state
 
 
 def test_story_dossier_shows_its_location_crumbs(tmp_path):
@@ -174,13 +175,15 @@ process.stdout.write(JSON.stringify({location:ev(`window.VizzerReact.model.ident
 
 def test_clicking_a_location_crumb_clears_the_rails_current_story(tmp_path):
     state = _run_rail_script(tmp_path, r"""
-const leaf=desc(ids.get('rail')).find(e=>e.getAttribute('data-story-id')==='story:b');
+const list=()=>sandbox.window.VizzerReact.regions.rail.model;
+const row=(id,children=list().hierarchy.capabilities,parent=null)=>{for(const child of children){
+  if(child.id===id)return {child,parent};
+  const found=child.children&&row(id,child.children,child);if(found)return found;}return null;};
 ev(`openNode(nodeById.get('story:b'))`);
-const before=leaf?.getAttribute('aria-current')||null;
+const before=row('story:b')?.child.context;
 ev(`window.VizzerReact.actions.openGroup('epic:desktop/canvas/layers','desktop/canvas')`);
-process.stdout.write(JSON.stringify({before,after:leaf?.getAttribute('aria-current')??null,
-  context:!!leaf?.classList.contains('context'),selected:ev(`sel`),kind:ev(`window.VizzerReact.model.kind`)}));
+process.stdout.write(JSON.stringify({before,after:row('story:b')?.child.context,selected:ev(`sel`),kind:ev(`window.VizzerReact.model.kind`)}));
 """)
-    assert state["before"] == "true", state
-    assert state["after"] is None and not state["context"] and state["selected"] == -1, state
+    assert state["before"] is True, state
+    assert state["after"] is False and state["selected"] == -1, state
     assert state["kind"] == "group", state

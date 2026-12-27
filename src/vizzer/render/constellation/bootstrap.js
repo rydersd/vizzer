@@ -1,25 +1,27 @@
 let restartCsrfToken='';
 const restartServiceButton=document.getElementById('restart-service');
-const restartServiceStatus=document.getElementById('restart-service-status');
+function drawRestartStatus(text=''){window.VizzerReact?.renderRegion?.('restart-service-status',{text},{});}
+window.VizzerReact?.renderRegion?.('restart-service',{text:'Restart Vizzer'},{});
+drawRestartStatus();
 function offerServerRestart(body){
   if(body?.csrfToken&&body?.renderId&&body.renderId!==RENDER_ID){
     restartCsrfToken=body.csrfToken;
     if(restartServiceButton)restartServiceButton.hidden=false;
-    if(restartServiceStatus)restartServiceStatus.textContent='This page and server use different Vizzer builds.';
+    drawRestartStatus('This page and server use different Vizzer builds.');
   }
 }
 restartServiceButton?.addEventListener('click',async()=>{
   if(!restartCsrfToken)return;
   restartServiceButton.disabled=true;
-  if(restartServiceStatus)restartServiceStatus.textContent='Checking the project service…';
+  drawRestartStatus('Checking the project service…');
   try{
     const response=await fetch('/api/server/restart',{method:'POST',headers:{'X-Vizzer-CSRF':restartCsrfToken}});
     const body=await response.json();
     if(!response.ok)throw new Error(body.error||'Could not restart Vizzer.');
-    if(restartServiceStatus)restartServiceStatus.textContent=`Restarting ${body.service||'this project service'}…`;
+    drawRestartStatus(`Restarting ${body.service||'this project service'}…`);
     setTimeout(()=>location.reload(),1500);
   }catch(error){
-    if(restartServiceStatus)restartServiceStatus.textContent=error.message||String(error);
+    drawRestartStatus(error.message||String(error));
     restartServiceButton.disabled=false;
   }
 });

@@ -14,9 +14,8 @@ function reactSnapshot(){
 }
 function reactActions(){
   return {openNode:index=>openNode(index),filterLifecycle:(selected,pressed)=>{
-    for(const group of Object.keys(filt)){
-      filt[group]=group===selected;lifecycleButtons[group]?.classList.toggle('on',filt[group]);
-    }
+    for(const group of Object.keys(filt))filt[group]=group===selected;
+    renderFilterChips();
     applyViewState(pressed);
   },filterQuestions:()=>setQuestionFilter(true),openGroup:async id=>{
     try{return (await fetch('/api/open/'+encodeURIComponent(id),{method:'POST'})).ok;}catch(_){return false;}

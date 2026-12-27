@@ -203,10 +203,10 @@ try{
     scroll:dbody.scrollTop,route:currentView,drafts:DATA.questions.map(q=>questionDrafts.get(q.id)),
     before:globalThis.__staleBefore};})()`);
   const submitRect=await evaluate(`(()=>{
-    rx=.125;ry=.75;zoom=1.4;panX=31;panY=-19;searchInput.value='A';updateSearch();rfilt.R1=false;
+    rx=.125;ry=.75;zoom=1.4;panX=31;panY=-19;searchText='A';updateSearch();rfilt.R1=false;
     dbody.scrollTop=80;
     globalThis.__failureBefore={selected:sel,scroll:dbody.scrollTop,route:currentView,
-      search:searchInput.value,r1:rfilt.R1,camera:[rx,ry,zoom,panX,panY],
+      search:searchText,r1:rfilt.R1,camera:[rx,ry,zoom,panX,panY],
       drafts:DATA.questions.map(q=>questionDrafts.get(q.id))};
     globalThis.__answerFetchCalls=0;
     globalThis.fetch=async(url,options)=>{
@@ -230,7 +230,7 @@ try{
     error:document.querySelector('[data-question-queue] span').textContent,
     retryAvailable:!button.disabled,buttonText:button.textContent,
     dossierOpen:dossier.classList.contains('open'),selected:sel,scroll:dbody.scrollTop,route:currentView,
-    search:searchInput.value,r1:rfilt.R1,camera:[rx,ry,zoom,panX,panY],
+    search:searchText,r1:rfilt.R1,camera:[rx,ry,zoom,panX,panY],
     drafts:DATA.questions.map(q=>questionDrafts.get(q.id)),before:globalThis.__failureBefore,
     submitted:{calls:globalThis.__answerFetchCalls,revision:globalThis.__submittedAnswers.expectedRevision,
       ids:globalThis.__submittedAnswers.answers.map(a=>a.questionId),
@@ -257,7 +257,7 @@ try{
   await waitFor(()=>evaluate(`document.querySelectorAll('.questioncard.answered').length===2`),'successful answer retry');
   state.successfulRetry=await evaluate(`({calls:globalThis.__answerFetchCalls,
     dossierOpen:dossier.classList.contains('open'),selected:sel,scroll:dbody.scrollTop,route:currentView,
-    search:searchInput.value,r1:rfilt.R1,camera:[rx,ry,zoom,panX,panY],
+    search:searchText,r1:rfilt.R1,camera:[rx,ry,zoom,panX,panY],
     drafts:DATA.questions.map(q=>questionDrafts.get(q.id)),openQuestions:(DATA.nodes[sel].oq||[]).length,
     decisions:(DATA.nodes[sel].od||[]).length,answeredCards:document.querySelectorAll('.questioncard.answered').length,
     queueGone:!document.querySelector('[data-question-queue]'),metadataVisible:Boolean(document.querySelector('.kv')),

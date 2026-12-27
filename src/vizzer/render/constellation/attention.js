@@ -49,12 +49,16 @@ function syncAttention(indices,bounds){
 // button, so the mark is put back and measured again each time.
 function syncQuestionCountAttention(open){
   if(!open){dropAttention('count');return;}
+  const questionFilter=document.getElementById('questionfilter');
+  if(!questionFilter)return;
   let mark=attentionMarks.get('count');
   if(!mark)attentionMarks.set('count',mark=attentionMark(questionFilter));
   else if(mark.root.parentNode!==questionFilter)questionFilter.appendChild(mark.root);
   placeCountAttention(mark);scheduleAttention();
 }
 function placeCountAttention(mark){
+  const questionFilter=document.getElementById('questionfilter');
+  if(!questionFilter)return;
   const label=questionFilter.firstChild;
   if(!label)return;
   const range=document.createRange();range.selectNodeContents(label);
@@ -152,4 +156,4 @@ addEventListener('visibilitychange',scheduleAttention);
 // A theme or a late font resizes the count's button and moves its ×.
 if(typeof ResizeObserver==='function')new ResizeObserver(()=>{
   const mark=attentionMarks.get('count');if(mark)placeCountAttention(mark);
-}).observe(document.getElementById('meterlab'));
+}).observe(document.getElementById('meter'));

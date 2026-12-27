@@ -72,7 +72,16 @@ export interface AreaPanelModel {
   status?: string;
 }
 
-export type PanelModel = StoryPanelModel | GroupPanelModel | AreaPanelModel;
+/** The recorded work of one session, or the list of sessions. */
+export interface HistoryPanelModel {
+  kind: "history";
+  key: string;
+  title: string;
+  window: string;
+  body: any;
+}
+
+export type PanelModel = StoryPanelModel | GroupPanelModel | AreaPanelModel | HistoryPanelModel;
 
 export interface PanelActions {
   [name: string]: (...args: any[]) => any;

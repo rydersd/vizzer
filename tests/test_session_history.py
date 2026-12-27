@@ -286,6 +286,7 @@ const noop=()=>{};
 const c={document:{getElementById:element,addEventListener(){},documentElement:{classList:{add(){}}}},SERVED:false,esc:s=>s,setTimeout:()=>1,clearTimeout(){},
  nodeById:new Map(),P:[],lens:{activity:true},C:{trails:[]},sel:-1,dbody:element('body'),dossier:element('dossier'),dismissDossier:()=>false,
  ctx:{save:noop,restore:noop,setLineDash:noop,beginPath:noop,moveTo:noop,quadraticCurveTo:noop,stroke:noop,arc:noop,fill:noop,fillText:noop}};
+c.window=c;
 vm.createContext(c);
 vm.runInContext(fs.readFileSync(process.argv[1],'utf8').replace(/__VIZZER_HISTORY_HOURS__/g,process.argv[2]),c);
 // Many sessions and points, as 14 days of history produces.
@@ -332,10 +333,12 @@ assert.equal(vm.runInContext(`hitSessionHistory(${mid.x},${mid.y}).session`,c),'
         script=r'''
 const vm=require('vm'),fs=require('fs'),assert=require('assert');
 const elements=new Map(),element=id=>{if(!elements.has(id))elements.set(id,{innerHTML:'',value:'',textContent:'',classList:{add(){},toggle(){}},setAttribute(){},addEventListener(){}});return elements.get(id)};
+const regions={};
 const c={document:{getElementById:element,addEventListener(){},documentElement:{classList:{add(){}}}},SERVED:false,esc:s=>s,setTimeout:()=>1,clearTimeout(){},
  nodeById:new Map([['story:a',0],['story:b',1],['story:c',2]]),P:[{x:0,y:0,on:true},{x:100,y:0,on:true},{x:100,y:100,on:true}],lens:{activity:true},
- C:{trails:['blue','unused','gold']},sel:-1,dbody:element('body'),dossier:element('dossier'),dismissDossier:()=>false,
- VizzerReact:{renderPanel(){},clearPanel(){},renderView(){},clear(){}}};
+ C:{trails:['blue','unused','gold']},sel:-1,dbody:element('body'),dossier:element('dossier'),dismissDossier:()=>false,panel:null,showPanel(model,actions){c.panel={model,actions}},renderStoryMarkdown:text=>text,
+ VizzerReact:{renderRegion(name,model,actions){regions[name]={model,actions}},renderPanel(){},clearPanel(){},renderView(){},clear(){}}};
+c.regions=regions;
 c.window=c;
 vm.createContext(c);
 // The window length is substituted into the frontend at render time.
@@ -356,8 +359,8 @@ assert.equal(vm.runInContext('historySpanLabel(sessionHistory.hours)',c),'14 day
 assert.equal(vm.runInContext('historySpanLabel(36)',c),'36 h');
 assert.equal(vm.runInContext('historyAgoLabel(36)',c),'36 hours ago');
 assert.equal(vm.runInContext('historyAgoLabel(60)',c),'2.5 days ago');
-assert.equal(element('historylengthvalue').textContent,'14 days');
-assert.ok(element('historystatus').textContent.includes('last 14 days'));
+assert.equal(regions.historydock.model.lengthLabel,'14 days');
+assert.ok(regions.historydock.model.status.includes('last 14 days'));
 assert.equal(vm.runInContext('hitSessionHistory(58.25,-8.15).event',c),'e2');
 assert.equal(vm.runInContext('hitSessionHistory(102.25,35.85).event',c),'e4');
 vm.runInContext('historyQueueClick(hitSessionHistory(58.25,-8.15),58.25,-8.15)',c);
@@ -365,20 +368,20 @@ assert.equal(vm.runInContext('historyDoubleClick(58.25,-8.15)',c),true);
 assert.equal(vm.runInContext('sessionHistory.session',c),'c');
 assert.equal(vm.runInContext('hitSessionHistory(102.25,35.85)',c),null);
 assert.equal(element('historyisolation').hidden,false);
-assert.ok(element('historyisolatedlabel').textContent.includes('Path isolated'));
-element('historyall').onclick();
+assert.ok(regions.historyisolation.model.label.includes('Path isolated'));
+regions.historyisolation.actions.exit();
 assert.equal(element('historyisolation').hidden,true);
 assert.equal(vm.runInContext('sessionHistory.hours',c),HOURS);
 assert.equal(vm.runInContext('typeof historyEscape',c),'undefined');
 assert.equal(vm.runInContext('hitSessionHistory(102.25,35.85).event',c),'e4');
-element('historylength').oninput({target:{value:'1'}});
+regions.historydock.actions.hours(1);
 assert.equal(vm.runInContext('sessionHistory.points.length',c),0);
 assert.equal(vm.runInContext('hitSessionHistory(58.25,-8.15)',c),null);
-element('historylength').oninput({target:{value:String(HOURS)}});
+regions.historydock.actions.hours(HOURS);
 // The slider never reaches past the window, and a bad value falls back to it.
-element('historylength').oninput({target:{value:String(HOURS*3)}});
+regions.historydock.actions.hours(HOURS*3);
 assert.equal(vm.runInContext('sessionHistory.hours',c),HOURS);
-element('historylength').oninput({target:{value:'x'}});
+regions.historydock.actions.hours('x');
 assert.equal(vm.runInContext('sessionHistory.hours',c),HOURS);
 assert.equal(vm.runInContext('hitSessionHistory(58.25,-8.15).event',c),'e2');
 vm.runInContext("sessionHistory.provider='Claude';historyRenderDock()",c);
@@ -386,14 +389,14 @@ assert.equal(vm.runInContext('hitSessionHistory(58.25,-8.15)',c),null);
 assert.equal(vm.runInContext('hitSessionHistory(102.25,35.85).event',c),'e4');
 vm.runInContext('P[2].on=false',c);assert.equal(vm.runInContext('hitSessionHistory(102.25,35.85).event',c),'e4');
 vm.runInContext('P[2]=null',c);assert.equal(vm.runInContext('hitSessionHistory(102.25,35.85)',c),null);
-c.sel=1;element('body').innerHTML='UNSAVED ANSWER';
-assert.equal(vm.runInContext("historySidebar('history','overwrite')",c),false);
-assert.equal(element('body').innerHTML,'UNSAVED ANSWER');
+c.sel=1;
+assert.equal(vm.runInContext("historySidebar('history',{kind:'list',sessions:[]})",c),false);
+assert.equal(c.panel,null);
 // Parking a draft must replay the exact requested history navigation.
 c.storyDraftDirty=()=>true;c.guardNavigationAway=fn=>{c.pendingNavigation=fn;return false};
-c.dismissDossier=()=>{c.sel=-1;return true};c.sel=1;element('body').innerHTML='DRAFT';
-assert.equal(vm.runInContext("historySidebar('history','LOG')",c),false);assert.equal(element('body').innerHTML,'DRAFT');
-c.pendingNavigation();assert.equal(element('body').innerHTML,'LOG');
+c.dismissDossier=()=>{c.sel=-1;return true};c.sel=1;
+assert.equal(vm.runInContext("historySidebar('history',{kind:'list',sessions:[]})",c),false);assert.equal(c.panel,null);
+c.pendingNavigation();assert.equal(c.panel.model.body.kind,'list');
 vm.runInContext("sessionHistory.provider='';sessionHistory.payload.references[1].event='e1';sessionHistory.payload.references[0].eventStoryCount=2;sessionHistory.payload.references[1].eventStoryCount=2;historyRenderDock()",c);
 assert.equal(vm.runInContext("sessionHistory.segments.some(s=>s.session==='c')",c),false);
 assert.equal(vm.runInContext("sessionHistory.points.filter(p=>p.session==='c').length",c),2);
@@ -426,13 +429,13 @@ assert.ok(!vm.runInContext("renderStoryMarkdown(historyInsights('The task failed
  c.URLSearchParams=URLSearchParams;
  c.fetch=async()=>({ok:true,json:async()=>({events:[],nextOffset:null,total:0,tools:['exec'],matchingEvents:0,totalEvents:10,eventCount:0,path:'local.md',markdown:'# Log'})});
  await vm.runInContext("historyOpenSession('c')",c);
- assert.ok(element('body').innerHTML.indexOf('Work progress filters')<element('body').innerHTML.indexOf('Recorded worktree'));
- assert.equal(element('historykind').value,'progress');
+ assert.equal(c.panel.model.body.kind,'session');
+ assert.equal(c.panel.model.body.activity,'progress');
  vm.runInContext("historyLogFilter.tool='@exec';historyLogFilter.q='needle'",c);
  await vm.runInContext("historyOpenLog('c')",c);
- assert.ok(element('body').innerHTML.includes('class="historyfilterbar" aria-label="Work log filters"'));
- assert.equal(element('historylogtool').value,'@exec');
- assert.ok(element('body').innerHTML.includes('value="needle"'));
+ assert.equal(c.panel.model.body.kind,'log');
+ assert.equal(c.panel.model.body.filters.tool,'@exec');
+ assert.equal(c.panel.model.body.filters.q,'needle');
 })().catch(e=>{console.error(e);process.exitCode=1});
 '''
         result=subprocess.run(['node','-e',script,str(frontend),str(frontend.parent/'markdown.js'),str(h.WINDOW_HOURS)],capture_output=True,text=True,timeout=10)
