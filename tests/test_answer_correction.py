@@ -22,13 +22,12 @@ from vizzer.cli import _read_graph, main
 from vizzer.config import Config
 from vizzer.decision_journal import _correction_is_recorded
 from vizzer.question_answers import QuestionAnswerError, prepare_answers, read_answers
+from constellation_scripts import script_file
 
 STORY = "spec/drawing/epics/tools/stories/canvas-core.md"
 LEDGER = "vizzer/question-answers.json"
-QUESTIONS_JS = (Path(__file__).resolve().parents[1]
-                / "src/vizzer/render/constellation/questions.js")
-PANEL_JS = (Path(__file__).resolve().parents[1]
-            / "src/vizzer/render/constellation/panel.js")
+QUESTIONS_JS = script_file("questions.js")
+PANEL_JS = script_file("panel.js")
 
 
 def _post(connection, headers, verb, fingerprint, revision, option, **extra):

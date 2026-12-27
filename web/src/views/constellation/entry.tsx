@@ -6,6 +6,7 @@ import { Editor, type EditorActions, type EditorModel } from "./editor";
 import type { PanelActions, PanelModel } from "./panel-model";
 import { PanelActionsProvider, PanelBody, PanelFooter, PanelIdentity } from "./panel";
 import { ConstellationActions } from "./parts";
+import { MapStage } from "./map-stage";
 import { loadReviewContext } from "./review-store";
 import { ConstellationView } from "./views";
 import { regions } from "./shell";
@@ -150,3 +151,6 @@ window.VizzerReact = {
 };
 
 window.loadReviewContext = loadReviewContext;
+
+// The engine's bundle runs next and draws on these layers, so they are there before it starts.
+flushSync(() => createRoot(document.getElementById("vizzer-react-stage")!).render(<MapStage />));

@@ -10,6 +10,7 @@ import pytest
 from vizzer.cli import main
 from vizzer.local_themes import (LocalThemeError, install_fonts, installed_fonts,
                                  installed_themes, publish)
+from constellation_scripts import map_script
 
 ROOT = Path(__file__).parents[1]
 SOURCES = ROOT / 'src/vizzer/render/constellation'
@@ -163,7 +164,7 @@ def test_theme_families_and_light_and_dark_versions(tmp_path):
     assert warnings == ["theme paper-warm skipped: paper/warm repeats another theme's name"]
     shutil.rmtree(old)
 
-    preferences = (SOURCES / 'preferences.js').read_text().split('// ---- title-bar', 1)[0]
+    preferences = map_script('preferences.js').split('// ---- title-bar', 1)[0]
     program = '''
 const node=tag=>({tag,children:[],dataset:{},append(...c){this.children.push(...c);}});
 const head=node('head'),store={'vizzer:color-mode':'paper-warm'},regions={};
@@ -194,7 +195,7 @@ def test_theme_menu_offers_private_themes_and_survives_their_absence():
     shell = (SOURCES / 'shell.html').read_text()
     # The boot bundle reports any later load error as a failed start.
     assert shell.index('src="local/themes.js"') < shell.index('__VIZZER_BOOT_BUNDLE_JS__')
-    source = (SOURCES / 'preferences.js').read_text().split('// ---- title-bar', 1)[0]
+    source = map_script('preferences.js').split('// ---- title-bar', 1)[0]
     script = '''
 const assert=require('assert');const run=(themes,stored)=>{
   const attrs={},store={'vizzer:color-mode':stored},regions={};

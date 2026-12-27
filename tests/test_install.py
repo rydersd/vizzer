@@ -13,10 +13,10 @@ def test_install_vendors_and_registers(tmp_path, make_repo):
     (repo / "vizzer" / "vizzer.toml").unlink()
     assert main(["install", str(repo)]) == 0
     assert (repo / "vizzer" / "engine" / "vizzer" / "model.py").exists()
-    frontend = repo / "vizzer" / "engine" / "vizzer" / "render" / "constellation"
-    assert (frontend / "shell.html").is_file()
-    assert (frontend / "state.js").is_file()
-    assert (frontend / "canvas.js").is_file()
+    frontend = repo / "vizzer" / "engine" / "vizzer" / "render"
+    assert (frontend / "constellation" / "shell.html").is_file()
+    assert (frontend / "web" / "constellation-engine.js").is_file()
+    assert (frontend / "web" / "hub-appearance.js").is_file()
     assert not (repo / "vizzer" / "engine" / "vizzer" / ".DS_Store").exists()
     assert (repo / "vizzer" / "VERSION").read_text().strip() == vizzer.__version__
     assert (repo / "vizzer" / "RENDER_ID").read_text().strip() == vizzer.render_id(repo)

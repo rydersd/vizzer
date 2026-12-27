@@ -17,6 +17,7 @@ from unittest.mock import patch
 from vizzer import story_files
 from vizzer.story_files import resolve_story_file, story_payload
 from vizzer.render.constellation import _frontend_text
+from constellation_scripts import map_script
 
 
 class Cfg:
@@ -252,11 +253,11 @@ class InlineReaderFrontend(unittest.TestCase):
         self.assertIn('Read story: {story.slug}', panel_questions)
         panel_bundle = _frontend_text('web/constellation.js')
         self.assertIn('data-open-question-story', panel_bundle)
-        reader = _frontend_text('story_reader.js')
+        reader = map_script('story_reader.js')
         for needle in ('data-open-question-story', '/api/question-story/', 'renderStoryReader'):
             self.assertIn(needle, reader)
         self.assertIn('Back to question', reader)
-        self.assertIn('__VIZZER_STORY_READER_JS__', _frontend_text('shell.html'))
+        self.assertIn('/api/question-story/', _frontend_text('web/constellation-engine.js'))
 
     def test_reader_renders_front_matter_headings_and_back(self):
         node = subprocess.run(['node', str(Path(__file__).with_name('question_story_reader.cjs'))],

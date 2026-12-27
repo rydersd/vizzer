@@ -12,6 +12,7 @@ from vizzer.priority import apply_priorities
 from vizzer.render import render_all
 
 from test_rail_priority import ASYNC_RUNNER
+from constellation_scripts import readable_page
 
 DRIVER = r"""
 ;globalThis.__testPromise=(async function(){
@@ -106,7 +107,7 @@ def test_map_menu_targets_one_story_and_reveals_its_whole_dependency_chain(tmp_p
     html = render_all(graph, cfg, tmp_path, only={"constellation"})["constellation.html"]
     node = shutil.which("node")
     assert node is not None, "Node is required to execute the rendered constellation"
-    scripts = re.findall(r"<script>\s*(.*?)</script>", html, flags=re.DOTALL)
+    scripts = re.findall(r"<script>\s*(.*?)</script>", readable_page(html), flags=re.DOTALL)
     react_stub = "window.VizzerReact={renderPanel(model,actions){this.model=model;this.actions=actions;},clearPanel(){},renderRegion(name,model,actions){(this.regions??={})[name]={model,actions};},renderView(){},clear(){}};"
     run = subprocess.run([node, "-e", ASYNC_RUNNER], input=react_stub + "\n".join(scripts) + DRIVER,
                          text=True, capture_output=True, timeout=60, check=False)

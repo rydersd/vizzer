@@ -19,6 +19,7 @@ import pytest
 from test_question_navigation import _RUNNER, _graph
 from vizzer.config import Config, DEFAULTS
 from vizzer.render import render_all
+from constellation_scripts import readable_page
 
 RUNNER = _RUNNER.replace("getContext: () => canvasContext", """getContext() {
       return this.context || (this.context = new Proxy({calls: []}, {
@@ -75,7 +76,7 @@ def _run(scenario, reduced=False):
     with tempfile.TemporaryDirectory() as root:
         html = render_all(_graph(), Config(data=DEFAULTS), Path(root),
                           only={"constellation"})["constellation.html"]
-    source = "\n".join(re.findall(r"<script>\s*(.*?)</script>", html, flags=re.DOTALL))
+    source = "\n".join(re.findall(r"<script>\s*(.*?)</script>", readable_page(html), flags=re.DOTALL))
     proc = subprocess.run([shutil.which("node") or "node", "-e", runner],
                           input=source + DRIVER.replace("SCENARIO", scenario),
                           text=True, capture_output=True, timeout=60)
@@ -127,7 +128,9 @@ def test_glow_and_glint_stay_behind_the_icons_and_the_mark_never_changes():
       out.edge=nodeRadius(a);out.glow=parseFloat(/width:([\d.]+)px/.exec(mark.glow.style.cssText)[1])/2;
       out.points=mark.points.length;out.length=mark.until-mark.start;out.rest=mark.next-mark.until;
     """)
-    assert html.index('id="bgcv"') < html.index('id="attention"') < html.index('id="cv"')
+    layers = (Path(__file__).parents[1] / "web/src/views/constellation/map-stage.tsx").read_text(encoding="utf-8")
+    assert layers.index('id="bgcv"') < layers.index('id="attention"') < layers.index('id="cv"')
+    assert html.count('id="vizzer-react-stage"') == 1
     assert re.search(r"#attention\{[^}]*pointer-events:none", html)
     assert out["glint"] > 0
     assert out["before"] == out["during"]

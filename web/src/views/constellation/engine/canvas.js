@@ -1,3 +1,27 @@
+import { frictionMarkedIds } from "./friction.js";
+import {
+  C, R, RGB, actionableQuestion, activeNode, ageDays, canvasVisible, capFocus, capReach, caps, cc,
+  clusterFocus, clusterSpread, clusterSpreadTarget, clusterTier, contrastNodeColor, ct, dependencyFocus,
+  dependencyPeriphery, drawsHollowCircle, esc, focusBackground, freshWork, groupFocus, hover, icon,
+  inDependencyFocus, lens, mapFont, mixA, nbr, nodeColor, nodeProgress, outsideCluster, ownerCourse,
+  ownerCourseText, ownerQuestions, progressEvents, progressOpacity, progressText, puntImpactLinks, puntedBy,
+  reducedMotion, relNbr, rgbCss, rgbOf, searchMatches, searchTerms, sel, setCc, setCt, setHover, sizeMode,
+  spreadPos, stall, stepClusterSpread, versionChannelName, versionOpacity, visible,
+} from "./state.js";
+import { backgroundPanelState, depthKey, railWidth, renderBackgroundPanel } from "./preferences.js";
+import { syncAttention } from "./attention.js";
+import { railPrio } from "./rail_priority.js";
+import { bulkSelection } from "./planning.js";
+import { dismissDossier, dossier, openNode } from "./dossier.js";
+import {
+  drawSessionHistory, historyDate, historyDoubleClick, historyQueueClick, historySession,
+  historyTrailAtPointer, hitSessionHistory,
+} from "./session_history.js";
+import {
+  linkLabels, nodeFlowMarkup, nodeInspector, nodePathPreview, overlapGlares, positionNodeTip,
+  syncPanelFlares,
+} from "./fui.js";
+
 // ---- 3d render ----
 const bgcv=document.getElementById('bgcv'), bgctx=bgcv.getContext('2d');
 const cv=document.getElementById('cv'), nodeCtx=cv.getContext('2d');
@@ -1125,7 +1149,7 @@ function turnMap(yaw,pitch){
     return {x:pivot.x-(x*cy2-back*sy2),y:pivot.y-(y*cx2+depth*sx2),z:pivot.z-(x*sy2+back*cy2)};
   };
   // The point the camera is easing toward swings too, so a glide under way still ends.
-  cc=swing(cc);ct=turnedCentre=swing(ct);
+  setCc(swing(cc));setCt(turnedCentre=swing(ct));
 }
 let pointerDown=false, orbiting=false, downTarget=-1, lx=0, ly=0, downX=0, downY=0,
   pointerActive=false, pointerX=0, pointerY=0;
@@ -1230,8 +1254,8 @@ function updatePointerState(x,y){
   // The static X and node paint are interaction. Animated rings are attention
   // only on pointer-transparent bgcv and must never steal a nearby Story.
   // Generous invisible halos remain the final fallback for tiny nodes.
-  hover=questionCenterBest>=0?questionCenterBest:
-    (questionGlyphBest>=0?questionGlyphBest:(paintBest>=0?paintBest:best));
+  setHover(questionCenterBest>=0?questionCenterBest:
+    (questionGlyphBest>=0?questionGlyphBest:(paintBest>=0?paintBest:best)));
 }
 let downHistoryTarget=null,presentedHover=-1;
 function presentPointerState(x,y){
@@ -1264,7 +1288,7 @@ function presentPointerState(x,y){
 }
 function updatePointerAt(x,y){updatePointerState(x,y);presentPointerState(x,y);}
 function clearPointerState(){
-  pointerActive=false;hover=-1;presentedHover=-1;P.forEach(p=>{p.near=0;});
+  pointerActive=false;setHover(-1);presentedHover=-1;P.forEach(p=>{p.near=0;});
   const tip=document.getElementById('tip');if(tip)tip.style.display='none';
   cv.classList.remove('hover-target');
 }
@@ -1333,7 +1357,7 @@ function zoomPickedNode(i,{magnify=true}={}){
   // If the first flight is still in progress, retain its destination scale.
   const target=magnify?Math.min(8,Math.max(DATA.nodes[i].group?3.8:2.6,zoom*1.7)):(nodeFlight?.target??zoom);
   const point=spreadPos(DATA.nodes[i]);
-  ct={x:point.x,y:point.y,z:point.z};
+  setCt({x:point.x,y:point.y,z:point.z});
   nodeFlight={i,start,target,at:performance.now(),
     x:(bounds.left+bounds.right)/2-(W/2+40),y:(bounds.top+bounds.bottom)/2-H/2};
   clearPointerState();stepNodeFlight(nodeFlight.at);
@@ -1353,8 +1377,8 @@ function stepNodeFlight(now){
 function leaveNodeZoom(){
   lastNodePick=null;nodeFlight=null;
   if(zoomReturn&&zoomReturn.cluster===clusterFocus){
-    ({zoom,panX,panY,ct}=zoomReturn);
-    if(reducedMotion)cc={...ct};
+    zoom=zoomReturn.zoom;panX=zoomReturn.panX;panY=zoomReturn.panY;setCt(zoomReturn.ct);
+    if(reducedMotion)setCc({...ct});
   }
   zoomReturn=null;
 }
@@ -1363,7 +1387,7 @@ cv.addEventListener('pointerdown',e=>{
   if(e.button>0)return;
   const advertisedTarget=advertisedNodeAt(e.clientX,e.clientY);
   updatePointerState(e.clientX,e.clientY);const geometricTarget=hover;
-  if(advertisedTarget>=0)hover=advertisedTarget;
+  if(advertisedTarget>=0)setHover(advertisedTarget);
   presentPointerState(e.clientX,e.clientY);
   pointerDown=true;orbiting=false;downTarget=advertisedTarget>=0?advertisedTarget:hover;
   downHistoryTarget=typeof historyTrailAtPointer==='function'
@@ -1449,3 +1473,15 @@ cv.addEventListener('wheel',e=>{ e.preventDefault();
   }
   project();updatePointerAt(e.clientX,e.clientY);
 },{passive:false});
+
+// Other files change these through a setter: an imported variable is read-only.
+function setZoom(value){return zoom=value;}
+function setPanX(value){return panX=value;}
+function setPanY(value){return panY=value;}
+
+export {
+  H, P, W, advertisedNodeAt, applyCyberDepth, cancelCanvasPress, canvasInteractionBounds, capabilityTitle,
+  clearPointerState, ctx, cv, draw, frame, hullLabelFont, leaveNodeZoom, markInteraction, nodeRadius, panX,
+  panY, questionGlyphRadius, restZoom, rx, ry, setPanX, setPanY, setZoom, syncDependencyPeriphery,
+  updatePointerState, zoom, zoomPickedNode, zoomReturn,
+};

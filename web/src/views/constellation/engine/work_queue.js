@@ -1,3 +1,5 @@
+import { openNode } from "./dossier.js";
+
 // ---- global active-work queue ----
 const workQueue=document.getElementById('workqueue');
 const workQueueVendorLabels={claude:'Claude',codex:'Codex'};
@@ -47,3 +49,5 @@ async function refreshWorkQueueFeed(){
   }catch(_){}
 }
 if(typeof setInterval==='function')setInterval(()=>{renderWorkQueue();refreshWorkQueueFeed();},60000);
+
+export { renderWorkQueue };

@@ -17,6 +17,7 @@ import pytest
 from vizzer.config import Config, DEFAULTS, deep_merge
 from vizzer.model import Graph, Group, Item
 from vizzer.render import render_all
+from constellation_scripts import script_file
 
 
 ROOT = Path(__file__).parents[1]
@@ -118,4 +119,4 @@ assert(targets.at(-1).x>colour,{unstaged:targets.at(-1).x,colour});
 assert.equal(sandbox.orderedStageLayoutTargets(nodes,stages,false),null);
 '''
     subprocess.run(["node", "-e", script,
-                    str(ROOT / "src/vizzer/render/constellation/state.js")], check=True)
+                    str(script_file("state.js"))], check=True)

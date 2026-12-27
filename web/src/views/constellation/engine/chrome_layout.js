@@ -1,3 +1,5 @@
+import "./state.js"; // runs first
+
 // Keep fixed search and rail chrome below the title bar even when controls wrap.
 const CHROME_SEARCH_GAP=12;
 const CHROME_RAIL_GAP=10;
@@ -20,3 +22,5 @@ function syncChromeMetrics(){
   root?.style?.setProperty('--rail-top',`${metrics.railTop}px`);
   return metrics;
 }
+
+export { syncChromeMetrics };

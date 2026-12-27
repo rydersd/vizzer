@@ -80,6 +80,8 @@ if (process.env.VIZZER_SKIP_COMMITTED_SYNC !== "1") {
     "release-guide.css",
     "constellation.js",
     "constellation-boot.js",
+    "constellation-engine.js",
+    "hub-appearance.js",
     "radar.js",
     "radar.css",
     "story-map.js",

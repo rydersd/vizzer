@@ -1,3 +1,19 @@
+import "./planning.js"; // runs first
+import {
+  ROUTE_VIEWS, clearDependencyFocus, clearDependencyPeriphery, clusterFocus, currentView, dependencyFocus,
+  dependencyPeriphery, openDependencyPeriphery, openGroupDependencyPeriphery, questionTargetsStory, sel,
+  setSel,
+} from "./state.js";
+import { clearRailContext, renderRail, revealNodeInRail, setRailPlanningAreaModels } from "./filters.js";
+import {
+  discussionContext, openCommentPanels, preflightDiscussionAuthority, questionEditor,
+} from "./questions.js";
+import {
+  announceOwnerQuestion, leaveOwnerQuestions, navigateOwnerQuestion, questionNavigatorState,
+} from "./question_navigation.js";
+import { cv, leaveNodeZoom, zoomPickedNode, zoomReturn } from "./canvas.js";
+import { applyAreaData, areaViews, drawPanel, scheduleAreaPoll } from "./panel.js";
+
 // ---- dossier ----
 function storyDeepLink(id){
   const raw=location.hash.replace(/^#/,'');
@@ -103,7 +119,7 @@ addEventListener('resize',()=>{
 });
 function dismissDossier({focusCanvas=true}={}){
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
-  leaveNodeZoom();sel=-1;clearDependencyFocus({restoreCamera:true});clearDependencyPeriphery({restoreCamera:true});
+  leaveNodeZoom();setSel(-1);clearDependencyFocus({restoreCamera:true});clearDependencyPeriphery({restoreCamera:true});
   if(typeof clearRailContext==='function')clearRailContext();
   // A closed panel has no counted question: reopening starts at the top.
   leaveOwnerQuestions();
@@ -168,7 +184,7 @@ function openNode(i,{inPlace=false}={}){
   const previousScroll=inPlace&&sel===i?dbody.scrollTop:0;
   const previousScrollExtent=inPlace&&sel===i?(dbody.scrollHeight||0):0;
   if(changingStory&&typeof openCommentPanels!=='undefined')openCommentPanels.clear();
-  sel = i; const n = DATA.nodes[i];
+  setSel(i); const n = DATA.nodes[i];
   if(!inPlace&&!dependencyFocus)openDependencyPeriphery([i],{groupId:n.group||'',capability:n.c||''});
   if(!inPlace&&typeof revealNodeInRail==='function')revealNodeInRail(n);
   dbody.querySelector('[data-scroll-preserver]')?.remove();
@@ -208,11 +224,11 @@ async function loadPlanningAreas(){
   }catch(_){}
 }
 function renderPlanningAreaLinks(){
-  railPlanningAreaModels=planningAreas.map(area=>({id:area.id,title:area.title}));
+  setRailPlanningAreaModels(planningAreas.map(area=>({id:area.id,title:area.title})));
   renderRail();
 }
 async function openPlanningArea(id){
-  const ticket=++areaRequest;activePlanningArea=id;sel=-1;clearDependencyFocus({restoreCamera:true});clearDependencyPeriphery({restoreCamera:true});
+  const ticket=++areaRequest;activePlanningArea=id;setSel(-1);clearDependencyFocus({restoreCamera:true});clearDependencyPeriphery({restoreCamera:true});
   if(typeof leaveOwnerQuestions==='function')leaveOwnerQuestions();
   areaViews.delete(id);drawPanel('area',id);
   dossier.classList.add('open');dossier.setAttribute('aria-hidden','false');document.documentElement.classList.add('dossier-open');
@@ -231,8 +247,15 @@ if(SERVED)setTimeout(loadPlanningAreas,0);
 function openHierarchyDetails(groupId){
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
   const group=(DATA.groups||[]).find(candidate=>candidate.id===groupId);if(!group)return;
-  activePlanningArea=null;areaRequest++;sel=-1;clearDependencyFocus();clearDependencyPeriphery();
+  activePlanningArea=null;areaRequest++;setSel(-1);clearDependencyFocus();clearDependencyPeriphery();
   if(typeof leaveOwnerQuestions==='function')leaveOwnerQuestions();
   openGroupDependencyPeriphery(groupId);drawPanel('group',groupId);
   dossier.classList.add('open');dossier.setAttribute('aria-hidden','false');document.documentElement.classList.add('dossier-open');
 }
+
+export {
+  activePlanningArea, activeTestDesignRequest, applyDossierWidth, areaDrafts, areaPending, areaRequest,
+  dbody, dismissDossier, dossier, dossierFooter, dossierIdentity, nodeTestReviews, openHierarchyDetails,
+  openNode, openPlanningArea, planningAreaFor, queueTestDesignRequest, refreshDossier, storyDeepLink,
+  storyNeedsTestReview,
+};

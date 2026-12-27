@@ -1,3 +1,6 @@
+import "./runners.js"; // runs first
+import { syncChromeMetrics } from "./chrome_layout.js";
+
 // LocalCluster is display-only: poll its local cache, never start or schedule work.
 let clusterLoadPayload=null,clusterLoadTimer=null;
 const CLUSTER_LOAD_POLL_MS=5000;
@@ -23,3 +26,8 @@ function renderClusterLoad(){const host=document.getElementById('clusterload');i
 async function refreshClusterLoad(){if(document.hidden||typeof SERVED!=='undefined'&&!SERVED)return;try{const response=await fetch('/api/cluster-load',{headers:{accept:'application/json'}});clusterLoadPayload=await response.json()}catch(_error){clusterLoadPayload={source:'unavailable',machines:[]}}renderClusterLoad();}
 // visibilitychange bubbles from document to window, so the strip listens on window like its resize handler.
 function startClusterLoad(){if(typeof SERVED!=='undefined'&&!SERVED)return;refreshClusterLoad();clusterLoadTimer=setInterval(refreshClusterLoad,CLUSTER_LOAD_POLL_MS);addEventListener('resize',renderClusterLoad);addEventListener('visibilitychange',()=>{if(!document.hidden)refreshClusterLoad()});}
+
+// Other files change these through a setter: an imported variable is read-only.
+function setClusterLoadPayload(value){return clusterLoadPayload=value;}
+
+export { refreshClusterLoad, renderClusterLoad, setClusterLoadPayload, startClusterLoad };

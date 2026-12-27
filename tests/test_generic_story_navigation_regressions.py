@@ -26,6 +26,7 @@ from vizzer.model import (
 from vizzer.render import render_all
 from vizzer.startup import service_label_for_root
 from vizzer.render.constellation import engine_badge_text, project_identity
+from constellation_scripts import readable_page
 
 
 def _payload(html: str) -> dict:
@@ -77,7 +78,7 @@ def test_nested_platform_capability_epic_and_legacy_capability_share_generic_con
     assert ".railgroupbody{display:grid;gap:1px;padding:1px 0 3px 8px}" in html
     assert ".capcount{min-width:0" in html and "overflow-wrap:anywhere" in html
     assert "vizzer.rail.expanded." in html and "sessionStorage.setItem" in html
-    assert "catch(_){}" in html
+    assert "catch(_){}" in readable_page(html)
     second_path = tmp_path / "different-render-root"
     second_path.mkdir()
     second_html = render_all(graph, Config(data=DEFAULTS), second_path,
@@ -150,7 +151,7 @@ process.stdout.write(JSON.stringify({nestedGroups:nested.length,leafTitle:leaf?.
     )
     node = shutil.which("node")
     assert node is not None, "Node is required for recursive rail interaction regression"
-    completed = subprocess.run([node, "-e", shim], input=html, text=True,
+    completed = subprocess.run([node, "-e", shim], input=readable_page(html), text=True,
                                capture_output=True, timeout=10)
     assert completed.returncode == 0, completed.stderr
     state = json.loads(completed.stdout)
@@ -173,7 +174,7 @@ def test_rail_disclosure_persistence_is_project_scoped_and_storage_failures_are_
     graph = Graph(vocab=Config(data=DEFAULTS).vocab)
     html = render_all(graph, Config(data=DEFAULTS), tmp_path,
                       only={"constellation"})["constellation.html"]
-    scripts = re.findall(r"<script>([\s\S]*?)</script>", html)
+    scripts = re.findall(r"<script>([\s\S]*?)</script>", readable_page(html))
     script = next((candidate for candidate in scripts if "railDisclosureKey" in candidate), "")
     source = re.search(r"const railStorageScope=[\s\S]*?(?=const capTail=)", script)
     assert source

@@ -1,3 +1,6 @@
+import "./cluster_load.js"; // runs first
+import { markInteraction } from "./canvas.js";
+
 // Friction evidence is opt-in presentation state: it never changes the graph.
 function frictionMarks(data,on){
   if(!on||!data||!data.friction||!Array.isArray(data.friction.patterns))return [];
@@ -22,3 +25,5 @@ if(typeof document!=='undefined'){
     if(typeof markInteraction==='function')markInteraction();
   });
 }
+
+export { frictionMarkedIds };

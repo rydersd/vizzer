@@ -20,7 +20,7 @@ def _theming() -> tuple[str, str, str]:
     def read(name: str) -> str:
         return (_FRONTEND / name).read_text(encoding="utf-8")
 
-    preference = read("preferences.js").split("// ---- title-bar", 1)[0]
+    preference = (_FRONTEND.parent / "web" / "hub-appearance.js").read_text(encoding="utf-8")
     # A private theme that leaves a dashboard colour out would inherit the default
     # palette's, unreadable on its own background. Its own ink stands in; any
     # value the theme does set comes later and wins.
@@ -47,7 +47,6 @@ def render_page(csrf_token: str) -> str:
 <script nonce="{nonce}" src="local/themes.js"></script>
 <script nonce="{nonce}">
 (() => {{
-  const recolor = () => {{}};  // the shared preference code repaints a map; this page has none
   const themeChoice = document.getElementById("themechoice");
   let themeAction = () => {{}};
   window.VizzerReact = {{renderRegion(name, model, actions) {{

@@ -1,3 +1,10 @@
+import "./questions.js"; // runs first
+import { ACCEPTED_PLAN, nodeById, ownerDeferred, ownerOrdered, ownerPromoted, sel } from "./state.js";
+import { railAfterViewState, railPrio, railRerender, railSyncChecks } from "./rail_priority.js";
+import { renderRail } from "./filters.js";
+import { refreshDossier } from "./dossier.js";
+import { draw } from "./canvas.js";
+
 let planContext=null, planDraft=null, planAnalysis=null, planError='', planRationale='';
 const bulkSelection=new Set();
 let bulkAnalysis=null,bulkAction='promote',bulkError='';
@@ -183,3 +190,16 @@ document.addEventListener?.('keydown',event=>{if(event.key==='Escape'&&!event.de
 // The rail is first built before this file loads; now that the selection exists
 // it can mark filtered rows and prune hidden stories from the selection.
 railPrio.ready=true;railAfterViewState();
+
+// Other files change these through a setter: an imported variable is read-only.
+function setPlanAnalysis(value){return planAnalysis=value;}
+function setPlanRationale(value){return planRationale=value;}
+function setPlanError(value){return planError=value;}
+function setPlanContext(value){return planContext=value;}
+function setPlanDraft(value){return planDraft=value;}
+
+export {
+  addBulkSelection, bulkSelection, planAnalysis, planContext, planDraft, planError, planRationale,
+  pruneBulkSelection, setPlanAnalysis, setPlanContext, setPlanDraft, setPlanError, setPlanRationale,
+  startBulkPush, toggleBulkSelection,
+};

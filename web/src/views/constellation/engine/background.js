@@ -1,3 +1,6 @@
+import "./session_history.js"; // runs first
+import { backgroundPanelActions, backgroundPanelState, renderBackgroundPanel } from "./preferences.js";
+
 // Browser-local images are keyed by project identity and never enter the graph.
 // IndexedDB keeps binary images out of localStorage and out of project files.
 (function(){

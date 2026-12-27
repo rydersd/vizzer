@@ -1,3 +1,10 @@
+import "./views.js"; // runs first
+import { ACCEPTED_PLAN, nodeById, searchMatches, visible } from "./state.js";
+import { deliveryNodes, rail, railGroupNodes, renderRail } from "./filters.js";
+import {
+  addBulkSelection, bulkSelection, pruneBulkSelection, startBulkPush, toggleBulkSelection,
+} from "./planning.js";
+
 // ---- left rail: priority, multi-select and right-click promote ----
 //
 // This file owns NO planning state. Ranks are the engine's (node.pr, from the
@@ -198,3 +205,10 @@ addEventListener('keydown', event => {
   if (!railMenu || !(event.key === 'Escape' || event.key === 'Tab')) return;
   event.preventDefault(); event.stopImmediatePropagation(); closeRailMenu(true);
 }, true);
+
+export {
+  RAIL_EPIC_RANK_RULE, openRailMenu, railAfterViewState, railCanPlan, railCapabilityInfo,
+  railCapabilityOrder, railCheckStory, railGroupCompare, railGroupInfoFor, railMenuTargets, railPrio,
+  railPrioHasRanks, railPriorityBeforeRender, railRankInfo, railRerender, railSortMode, railSortStories,
+  railStoryPasses, railSyncChecks, railVisibleRowIds, railWhyRank,
+};

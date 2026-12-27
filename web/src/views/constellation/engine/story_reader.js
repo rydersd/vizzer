@@ -1,3 +1,6 @@
+import { mdInline, mdLinkResolver, renderStoryMarkdown, setMdLinkResolver } from "./markdown.js";
+import { sizeQuestionInput } from "./questions.js";
+
 // ---- the one place a story is read and edited ----
 // Owner directive 2026-11-21: "when a question is about a new story, allow it to
 // open that md file and display it inline with a back to the question view" /
@@ -60,15 +63,15 @@ function storyReaderContent(markdown,fallbackTitle){
   const{fields,body}=splitStoryFrontMatter(markdown);
   const previous=mdLinkResolver;
   // Relative links to sibling stories open in this reader; others stay inert.
-  mdLinkResolver=url=>{
+  setMdLinkResolver(url=>{
     const target=url.split('#')[0];
     const m=target.match(/(?:^|\/)([A-Za-z0-9][A-Za-z0-9._-]*)\.md$/);
     return m&&!/^[a-z]+:/i.test(target)?'story:'+m[1]:null;
-  };
+  });
   try{
     return{title:storyTitle(body,fallbackTitle),fields:fields.map(([key,value])=>({key,valueHtml:mdInline(value)})),
       bodyHtml:renderStoryMarkdown(body)};
-  }finally{mdLinkResolver=previous;}
+  }finally{setMdLinkResolver(previous);}
 }
 
 
@@ -358,3 +361,5 @@ if(typeof MutationObserver==='function'&&typeof document!=='undefined'&&document
   });
   observer.observe(document.body,{childList:true,subtree:true});
 }
+
+export { openStoryReader };

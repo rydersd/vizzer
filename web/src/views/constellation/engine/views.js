@@ -1,3 +1,12 @@
+import "./attention.js"; // runs first
+import {
+  GLAB, RELS, ROLE_LABELS, ROUTE_VIEWS, currentView, filt, nodeById, requestedView, requestedViewParams,
+  searchMatches, searchTerms, setCurrentView, visible,
+} from "./state.js";
+import { openStoryReader } from "./story_reader.js";
+import { applyViewState, foundationalGroup, renderFilterChips, setQuestionFilter } from "./filters.js";
+import { openNode } from "./dossier.js";
+
 // ---- routed interactive views ----
 // Every panel below reads the exact DATA object; React receives that object directly.
 const viewPanel=document.getElementById('viewpanel');
@@ -31,7 +40,7 @@ function renderCurrentView(){
   else viewPanel.textContent='';
 }
 function switchView(view,focus=false){
-  currentView=ROUTE_VIEWS.has(view)?view:'constellation';
+  setCurrentView(ROUTE_VIEWS.has(view)?view:'constellation');
   document.documentElement.setAttribute('data-view',currentView);
   viewBackdrop.hidden=currentView!=='constellation';
   viewCanvas.hidden=currentView!=='constellation';
@@ -53,3 +62,5 @@ function openRequestedStory(){
   openNode(index);return true;
 }
 addEventListener('hashchange',()=>{switchView(requestedView(),true);openRequestedStory();});
+
+export { openRequestedStory, renderCurrentView, switchView, viewBackdrop };

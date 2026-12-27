@@ -1,3 +1,43 @@
+import {
+  downstreamRoutes, hasActivityCount, linkLabels, nodeInspector, setLinkLabels, setNodeInspector,
+  setNodePathPreview,
+} from "./fui.js";
+import {
+  ACCEPTED_PLAN, REPO, ROLE_LABELS, dependencyFocus, enterClusterFocus, freshWork, historicalQuestions, lens,
+  nbr, nodeBelongsToGroup, nodeById, ownerCourseText, ownerDecisions, ownerImpactText, ownerQuestions,
+  progressOpacity, progressText, questionNavFocusId, questionTargetsStory, relKey, relNbr, sel,
+  setQuestionNavFocusId, versionChannelName, versionOpacity, visible,
+} from "./state.js";
+import { renderStoryMarkdown } from "./markdown.js";
+import { openStoryReader } from "./story_reader.js";
+import {
+  clearRailContext, deliveryNodes, foundationRemaining, groupProgressDetails, nodeHierarchyPath,
+  structuralKindLabel, structuralTitle,
+} from "./filters.js";
+import {
+  defaultDiscussionProvider, discussionContext, discussionError, discussionMessages, discussionQueuePosition,
+  draftAnswer, draftHasComments, keepRevisionDraft, openCommentPanels, openQuestionEditor,
+  persistQuestionDrafts, preflightDiscussionAuthority, questionContext, questionDrafts, questionEditor,
+  questionError, questionNotes, questionStatusText, questionSubmissionError, questionSubmissionPending,
+  questionToken, reconcileAcceptedDecisions, recordQuestionAnswers, reviseDrafts, revisionSource,
+  setQuestionSubmissionError, setQuestionSubmissionPending, sizeQuestionInput, submitRevision,
+  testingPlanDraft, viewsBehindNote,
+} from "./questions.js";
+import {
+  planAnalysis, planContext, planDraft, planError, planRationale, setPlanAnalysis, setPlanError,
+  setPlanRationale,
+} from "./planning.js";
+import {
+  activePlanningArea, activeTestDesignRequest, areaDrafts, areaPending, areaRequest, dbody, dismissDossier,
+  dossier, dossierFooter, nodeTestReviews, openHierarchyDetails, openNode, queueTestDesignRequest,
+  storyDeepLink, storyNeedsTestReview,
+} from "./dossier.js";
+import { workNavigationIndexes } from "./work_navigation.js";
+import {
+  announceOwnerQuestion, focusOwnerQuestionCard, navigateOwnerQuestion, questionNavigatorState,
+} from "./question_navigation.js";
+import { capabilityTitle } from "./canvas.js";
+
 // ---- plain panel models and the React action bridge ----
 // Rules and durable state stay in the page scripts. This file only presents
 // those values as plain data and gives React stable functions that call them.
@@ -24,8 +64,8 @@ function activityModel(n,records,events){
   return{type:'activity',counts,entries:entries.map(entry=>({...entry,date:(entry.at||'').slice(0,10)}))};
 }
 function nodeInsightModel(root){
-  if(nodeInspector?.root!==root)nodePathPreview=null;
-  linkLabels=[];
+  if(nodeInspector?.root!==root)setNodePathPreview(null);
+  setLinkLabels([]);
   const nodes=DATA.nodes,n=nodes[root],open=i=>nodes[i].g!=='shipped';
   const inputs=[...new Set(nbr[root].up)],outputs=[...new Set(nbr[root].dn)];
   const pending=inputs.filter(open),children=outputs.filter(open),parents=downstreamRoutes(root);
@@ -97,10 +137,10 @@ function nodeInsightModel(root){
   if(records.length||events.length||n.ts||hasActivityCount(n.ac)||hasActivityCount(n.am)){pages.activity=[activityModel(n,records,events)];tabs.push({key:'activity',title:'Activity'});}
   if(!flow.length||tabs.length===1){pages.context=[{type:'facts',facts:storyFactsModel(n)}];tabs.push({key:'context',title:'Details'});}
   const first=pages.flow?'flow':pages.context?'context':Object.keys(pages)[0];
-  nodeInspector={root,inspect:(i,route)=>{
+  setNodeInspector({root,inspect:(i,route)=>{
     const inspected=row(i,route[0]===root?'out':'in');inspected.route=route;
     window.dispatchEvent(new CustomEvent('vizzer-panel-inspect',{detail:inspected}));
-  }};
+  }});
   return{root,pages,tabs,first,stories};
 }
 
@@ -360,7 +400,7 @@ function redrawStory(){
   if(sel>=0)showPanel(panelStoryModel(sel,storyShown?.index===sel?storyShown.insight:undefined));
 }
 function mutateQuestion(id,change){
-  questionSubmissionError='';const draft=mutableQuestionDraft(id);change(draft);persistQuestionDrafts();redrawStory();
+  setQuestionSubmissionError('');const draft=mutableQuestionDraft(id);change(draft);persistQuestionDrafts();redrawStory();
 }
 async function enqueueDiscussion(storyId,provider){
   const n=DATA.nodes.find(node=>node.id===storyId);if(!n||!discussionContext)return;
@@ -405,7 +445,7 @@ const panelActions={
   navigateQuestion:step=>navigateOwnerQuestion(step),
   focusQuestion:id=>{
     if(questionNavFocusId===id)return;
-    questionNavFocusId=id;redrawStory();announceOwnerQuestion();
+    setQuestionNavFocusId(id);redrawStory();announceOwnerQuestion();
   },
   scrollQuestion:id=>{
     const form=[...dbody.querySelectorAll('form[data-question-id]')].find(value=>value.dataset.questionId===id);
@@ -451,12 +491,12 @@ const panelActions={
     const answers=questions.map(q=>{const draft=mutableQuestionDraft(q.id);return{questionId:q.id,expectedFingerprint:q.fingerprint,answer:draftAnswer(q,draft)};});
     const ready=draft=>(draft.kind==='option'&&Boolean(draft.optionId))||(draft.kind==='freeform'&&Boolean(draft.text.trim()))||draftHasComments(draft);
     if(questions.some(q=>!ready(mutableQuestionDraft(q.id))))return;
-    questionSubmissionError='';questionSubmissionPending=true;questionSubmissionStatus='Checking current Vizzer and question authority…';redrawStory();
+    setQuestionSubmissionError('');setQuestionSubmissionPending(true);questionSubmissionStatus='Checking current Vizzer and question authority…';redrawStory();
     try{
       const accepted=await recordQuestionAnswers(forms,answers,{onStatus:text=>{questionSubmissionStatus=text;redrawStory();}});
-      questionSubmissionPending=false;questionSubmissionStatus='';reconcileAcceptedDecisions(accepted.decisions,accepted.revision,{showFromTop:true,notes:accepted.notes});
+      setQuestionSubmissionPending(false);questionSubmissionStatus='';reconcileAcceptedDecisions(accepted.decisions,accepted.revision,{showFromTop:true,notes:accepted.notes});
     }catch(error){
-      questionSubmissionPending=false;questionSubmissionStatus='';questionSubmissionError=error.message||String(error);redrawStory();
+      setQuestionSubmissionPending(false);questionSubmissionStatus='';setQuestionSubmissionError(error.message||String(error));redrawStory();
       dossierFooter.querySelector('[data-question-queue] button')?.focus();
     }
   },
@@ -467,20 +507,20 @@ const panelActions={
     if(!planContext||!planDraft)return;
     const values=planDraft[field],index=values.indexOf(id);if(index>=0)values.splice(index,1);else values.push(id);
     const opposite=field==='promote'?'defer':'promote',other=planDraft[opposite].indexOf(id);if(other>=0)planDraft[opposite].splice(other,1);
-    planAnalysis=null;redrawStory();
+    setPlanAnalysis(null);redrawStory();
   },
   takePlanFirst:id=>{
     if(!planContext||!planDraft)return;
     if(!(ACCEPTED_PLAN.baseTargets||[]).includes(id)&&!planDraft.promote.includes(id))planDraft.promote.push(id);
     planDraft.defer=planDraft.defer.filter(value=>value!==id);planDraft.order=planDraft.order.filter(value=>value!==id);planDraft.order.unshift(id);
-    planAnalysis=null;redrawStory();
+    setPlanAnalysis(null);redrawStory();
   },
-  updatePlanRationale:value=>{planRationale=value;redrawStory();},
+  updatePlanRationale:value=>{setPlanRationale(value);redrawStory();},
   analyzePlan:async()=>{
     if(!planContext||!planDraft||planPanelPending)return;planPanelPending='analyze';redrawStory();
     try{const response=await fetch('/api/plan/analyze',{method:'POST',headers:{'Content-Type':'application/json','X-Vizzer-CSRF':planContext.csrfToken},body:JSON.stringify({state:planDraft})});
-      const body=await response.json();if(!response.ok)throw new Error(body.error||'analysis failed');planAnalysis=body.analysis;
-    }catch(error){planError=error.message||String(error);}finally{planPanelPending='';redrawStory();}
+      const body=await response.json();if(!response.ok)throw new Error(body.error||'analysis failed');setPlanAnalysis(body.analysis);
+    }catch(error){setPlanError(error.message||String(error));}finally{planPanelPending='';redrawStory();}
   },
   applyPlan:async()=>{
     if(!planContext||!planDraft||planPanelPending)return;
@@ -488,9 +528,9 @@ const panelActions={
     planPanelPending='apply';redrawStory();
     try{const response=await fetch('/api/plan/apply',{method:'POST',headers:{'Content-Type':'application/json','X-Vizzer-CSRF':planContext.csrfToken},body:JSON.stringify({state:planDraft,expectedRevision:planContext.overlay.revision,rationale})});
       const body=await response.json();if(!response.ok)throw new Error(body.error||'course apply failed');location.reload();
-    }catch(error){planError=error.message||String(error);planPanelPending='';redrawStory();}
+    }catch(error){setPlanError(error.message||String(error));planPanelPending='';redrawStory();}
   },
-  setNodePathPreview:route=>{nodePathPreview=route;},
+  setNodePathPreview:route=>{setNodePathPreview(route);},
   dismissPanel:focusCanvas=>dismissDossier({focusCanvas}),
   copyStoryLink:async value=>{
     try{await navigator.clipboard.writeText(value);return'Copied';}
@@ -520,4 +560,8 @@ const panelActions={
     }catch(error){view=areaViews.get(id)||view;view.status=error.message+' · Your draft is retained.';}
     finally{view.busy=false;redrawArea(id);}
   },
+};
+
+export {
+  applyAreaData, areaViews, drawPanel, revisionPending, revisionStatuses, scheduleAreaPoll, showPanel,
 };

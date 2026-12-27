@@ -2,11 +2,11 @@
 const assert=require('assert'),fs=require('fs'),path=require('path'),vm=require('vm');
 const [caseName,root]=process.argv.slice(2);
 if(!caseName||!root)throw new Error('usage: node tests/dependency_periphery_harness.js CASE REPOSITORY_ROOT');
-const read=relative=>fs.readFileSync(path.join(root,relative),'utf8');
+const {source}=require('./constellation_node_loader.cjs');
 
 function loadHelper(){
   const context={globalThis:{}};context.globalThis=context;
-  vm.runInNewContext(read('src/vizzer/render/constellation/dependency_periphery.js'),context);
+  vm.runInNewContext(source('dependency_periphery.js'),context);
   return context.collectOpenDependencyPeriphery;
 }
 function runHelper(){
@@ -21,11 +21,11 @@ function runHelper(){
 }
 
 function stateSlice(){
-  const source=read('src/vizzer/render/constellation/state.js');
-  const start=source.indexOf('let dependencyFocus=null;');
-  const end=source.indexOf('// Centre the map on these stories',start);
+  const text=source('state.js');
+  const start=text.indexOf('let dependencyFocus=null;');
+  const end=text.indexOf('// Centre the map on these stories',start);
   assert(start>=0&&end>start,'dependency state slice is unavailable');
-  return source.slice(start,end)+'\nglobalThis.peripheryState=()=>dependencyPeriphery;';
+  return text.slice(start,end)+'\nglobalThis.peripheryState=()=>dependencyPeriphery;';
 }
 
 function runEscape(){
@@ -40,6 +40,7 @@ function runEscape(){
     addEventListener:(type,listener)=>listeners.push({type,listener}),
   };
   sandbox.globalThis=sandbox;
+  for(const name of ['zoom','panX','panY'])sandbox['set'+name[0].toUpperCase()+name.slice(1)]=value=>sandbox[name]=value;
   vm.runInNewContext(stateSlice(),sandbox);
   assert.equal(sandbox.openCapabilityDependencyPeriphery('cap'),true);
   assert(sandbox.peripheryState(),'capability selection must create periphery state');
@@ -71,25 +72,25 @@ class Element{
   }
 }
 function canvasSlice(){
-  const source=read('src/vizzer/render/constellation/canvas.js');
-  const start=source.indexOf('function positionDependencyPeriphery(bounds){');
-  const end=source.indexOf('// Derived, cached, concave capability regions.',start);
+  const text=source('canvas.js');
+  const start=text.indexOf('function positionDependencyPeriphery(bounds){');
+  const end=text.indexOf('// Derived, cached, concave capability regions.',start);
   assert(start>=0&&end>start,'periphery canvas slice is unavailable');
-  return source.slice(start,end)+'\nglobalThis.syncPeriphery=syncDependencyPeriphery;globalThis.positionPeriphery=positionDependencyPeriphery;globalThis.buttons=peripheryButtons;';
+  return text.slice(start,end)+'\nglobalThis.syncPeriphery=syncDependencyPeriphery;globalThis.positionPeriphery=positionDependencyPeriphery;globalThis.buttons=peripheryButtons;';
 }
 function runFilteredVisibility(node,periphery){
-  const source=read('src/vizzer/render/constellation/state.js');
-  const start=source.indexOf('const passesSharedFilters = n =>');
-  const sharedEnd=source.indexOf('const passesHierarchyFocus=',start);
-  const canvasStart=source.indexOf('const canvasVisible=',sharedEnd);
-  const canvasEnd=source.indexOf('\n',canvasStart);
+  const text=source('state.js');
+  const start=text.indexOf('const passesSharedFilters = n =>');
+  const sharedEnd=text.indexOf('const passesHierarchyFocus=',start);
+  const canvasStart=text.indexOf('const canvasVisible=',sharedEnd);
+  const canvasEnd=text.indexOf('\n',canvasStart);
   assert(start>=0&&sharedEnd>start&&canvasStart>=0&&canvasEnd>canvasStart,
     'filter visibility slice is unavailable');
   const sandbox={filt:{specced:false},rfilt:{dependency:true},relKey:()=> 'dependency',
     roleFocus:'all',passesAreaFilters:()=>true,questionOnly:false,nodeHasOwnerQuestions:()=>false,
     nodeById:new Map([[node.id,0]]),inDependencyFocus:index=>periphery.indices.has(index)};
   sandbox.globalThis=sandbox;
-  vm.runInNewContext(source.slice(start,sharedEnd)+source.slice(canvasStart,canvasEnd)+
+  vm.runInNewContext(text.slice(start,sharedEnd)+text.slice(canvasStart,canvasEnd)+
     '\nglobalThis.passesSharedFilters=passesSharedFilters;globalThis.canvasVisible=canvasVisible;',sandbox);
   assert.equal(sandbox.passesSharedFilters(node),false,'the lifecycle filter must hide the prerequisite first');
   return sandbox.canvasVisible(node);

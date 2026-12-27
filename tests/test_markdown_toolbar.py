@@ -14,6 +14,7 @@ import pytest
 from vizzer.config import Config, DEFAULTS
 from vizzer.model import Graph, Group, Item, OwnerQuestion, OwnerQuestionOption, OwnerQuestionRecommendation
 from vizzer.render import render_all
+from constellation_scripts import readable_page
 
 
 _ORDER = [
@@ -106,7 +107,7 @@ def toolbar_smoke(tmp_path_factory):
     script = Path(__file__).with_name("browser_markdown_toolbar_smoke.js")
     try:
         completed = subprocess.run([shutil.which("node") or "node", str(script), chrome, str(asset_dir), str(record)],
-                                   input=html, text=True, capture_output=True, timeout=60)
+                                   input=readable_page(html), text=True, capture_output=True, timeout=60)
     except subprocess.TimeoutExpired:
         _terminate_owned_browser(record)
         raise

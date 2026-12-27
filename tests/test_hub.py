@@ -1008,7 +1008,7 @@ def test_the_page_shows_the_figures_as_text(tmp_path, served):
     payload["projects"][0]["name"] = evil
     page = ask(port, "/")[1]
     # The reader's text size is the one style set from the script.
-    plain = page.replace("document.documentElement.style?.setProperty('--type-scale'", "")
+    plain = page.replace("document.documentElement.style?.setProperty(`--type-scale`", "")
     assert plain != page
     assert "innerHTML" not in page and ".style" not in plain and "style=" not in page
     script = page.rsplit("<script", 1)[1].split(">", 1)[1].split("</script>")[0]

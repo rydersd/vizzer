@@ -1,3 +1,16 @@
+import {
+  P, advertisedNodeAt, cancelCanvasPress, canvasInteractionBounds, clearPointerState, cv, panX, panY,
+  updatePointerState, zoom,
+} from "./canvas.js";
+import {
+  clearDependencyFocus, clearDependencyPeriphery, clusterFocus, ct, dependencyClosure, dependencyFocus,
+  dependencyPeriphery, exitClusterFocus, frameNodeIndices, hierarchyGroups, hover, nodeBelongsToGroup, sel,
+  setDependencyFocus,
+} from "./state.js";
+import { railCanPlan, railMenuTargets, railPrio } from "./rail_priority.js";
+import { startBulkPush } from "./planning.js";
+import { dbody, openNode, refreshDossier } from "./dossier.js";
+
 // ---- right click / context-menu key on a map node ----
 //
 // Every action uses the page's own navigation, camera and bulk-planning
@@ -25,8 +38,8 @@ function navigateFromNodeMenu(i,after){
 function showDependencyChain(i){
   const indices=dependencyClosure(i),previous=dependencyFocus;
   // Set before the story opens, so its panel lists the same chain as the map.
-  clearDependencyPeriphery({restoreCamera:true});dependencyFocus={root:i,indices,camera:null};
-  if(openNode(i)!==true){dependencyFocus=previous;return;}
+  clearDependencyPeriphery({restoreCamera:true});setDependencyFocus({root:i,indices,camera:null});
+  if(openNode(i)!==true){setDependencyFocus(previous);return;}
   if(clusterFocus!==null)exitClusterFocus();
   // A second chain still goes back to the framing before the first.
   dependencyFocus.camera=previous?.camera??{ct:{...ct},zoom,panX,panY};
@@ -112,3 +125,5 @@ function onNodeMenuKey(event){
   }
 }
 addEventListener('keydown',onNodeMenuKey,true);
+
+export { dependencyExit, syncDependencyExit };

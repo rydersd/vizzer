@@ -1,7 +1,6 @@
 // Runs the real questions.js attention panel and card against a stub DOM.
-const fs=require('fs'),path=require('path'),vm=require('vm');
-const dir=path.join(__dirname,'..','src','vizzer','render','constellation');
-const read=n=>fs.readFileSync(path.join(dir,n),'utf8');
+const vm=require('vm');
+const read=require('./constellation_node_loader.cjs').source;
 const panel={hidden:true};
 let attentionModel=null;
 const sandbox={SERVED:false,console,location:{origin:'test://vizzer'},

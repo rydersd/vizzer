@@ -1,3 +1,7 @@
+import "./work_navigation.js"; // runs first
+import { ownerQuestions, questionNavFocusId, sel, setQuestionNavFocusId } from "./state.js";
+import { dbody, dossierIdentity, openNode, refreshDossier } from "./dossier.js";
+
 // ---- Previous | "N of M" | Next across open owner questions ----
 // Owner directive 2026-09-26: "when i start answering
 // questions, and there are more than one. at the top of the panel i should
@@ -40,7 +44,7 @@ function navigateOwnerQuestion(step){
 // Drafts live in questionDrafts, which openNode never clears, so a chosen
 // option is still selected when a step comes back to its card.
 function showOwnerQuestion(target){
-  questionNavFocusId=target.id;
+  setQuestionNavFocusId(target.id);
   if(target.n!==sel)openNode(target.n);else refreshDossier();
   [...dbody.querySelectorAll('form[data-question-id]')].find(form=>form.dataset.questionId===target.id)
     ?.scrollIntoView?.({block:'start'});
@@ -48,7 +52,7 @@ function showOwnerQuestion(target){
 // The panel stops showing a Story (closed, or taken over by planning or a
 // hierarchy node): forget the counted question and clear the announcement.
 function leaveOwnerQuestions(){
-  questionNavFocusId='';announceOwnerQuestion();
+  setQuestionNavFocusId('');announceOwnerQuestion();
 }
 // The header is rebuilt on every render, and a live region rendered with its
 // text already in place is not announced. The shell's persistent status node
@@ -76,3 +80,8 @@ function nextOpenQuestionAfter(before){
   const pick=later||earlier;
   return pick?open.get(pick.id):null;
 }
+
+export {
+  announceOwnerQuestion, focusOwnerQuestionCard, leaveOwnerQuestions, navigateOwnerQuestion,
+  nextOpenQuestionAfter, questionNavigatorState, showOwnerQuestion,
+};

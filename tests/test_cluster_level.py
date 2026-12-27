@@ -6,6 +6,7 @@ from vizzer.cli import _refresh
 from vizzer.config import Config, DEFAULTS, deep_merge
 from vizzer.model import Graph
 from vizzer.render import render_all
+from constellation_scripts import readable_page
 
 
 def _data(html):
@@ -115,7 +116,7 @@ def test_merged_cluster_layout_keeps_same_named_epics_apart(tmp_path):
         "const apart=anchors.length===2&&Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])>1;"
         "return {finite,anchors,apart};})()`)));"
     )
-    run = subprocess.run([node, "-e", driver], input=html, text=True,
+    run = subprocess.run([node, "-e", driver], input=readable_page(html), text=True,
                          capture_output=True, timeout=10, check=False)
     assert run.returncode == 0, run.stdout + run.stderr
     result = json.loads(run.stdout)
@@ -146,7 +147,7 @@ def test_merged_cluster_rail_lists_each_platform_and_its_stories(tmp_path):
         "const headings=[...(model.areas?['Areas']:[]),model.hierarchy.heading];"
         "return {headings,groups:groups.sort(),stories:stories.sort()};})()`)));"
     )
-    run = subprocess.run([node, "-e", driver], input=html, text=True,
+    run = subprocess.run([node, "-e", driver], input=readable_page(html), text=True,
                          capture_output=True, timeout=10, check=False)
     assert run.returncode == 0, run.stdout + run.stderr
     result = json.loads(run.stdout)

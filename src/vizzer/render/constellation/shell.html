@@ -23,9 +23,7 @@ __VIZZER_FUI_CSS__
 </svg>
 <img id="cluster-background" alt="" hidden>
 <div id="fui-field" data-title="__TITLE__" aria-hidden="true"></div>
-<canvas id="bgcv" aria-hidden="true"></canvas>
-<div id="attention" aria-hidden="true"></div>
-<canvas id="cv" role="application" tabindex="0" aria-label="Interactive Vizzer story constellation"></canvas>
+<div id="vizzer-react-stage"></div>
 <div id="clusterload" role="status" aria-live="polite" hidden></div>
 <div id="top">
   <div id="title"><b>__TITLE__</b><small>v__ENGINE_VERSION__</small></div>
@@ -103,7 +101,7 @@ __VIZZER_RADAR_LINK__
 <div id="vizzer-react-bulk-plan" hidden></div>
 <div id="vizzer-react-focus-exit" hidden></div>
 <script src="milkdown.js"></script>
-<!-- This prebuilt bundle deliberately precedes the application bundle. -->
+<!-- The start-up check, React's drawing code, the project's data, then the engine that uses them. -->
 <script>
 __VIZZER_BOOT_BUNDLE_JS__
 </script>
@@ -111,31 +109,11 @@ __VIZZER_BOOT_BUNDLE_JS__
 __VIZZER_REACT_JS__
 </script>
 <script>
-__VIZZER_DEPENDENCY_PERIPHERY_JS__
-__VIZZER_STATE_JS__
-__VIZZER_CHROME_LAYOUT_JS__
-__VIZZER_PREFERENCES_JS__
-__VIZZER_MARKDOWN_JS__
-__VIZZER_STORY_READER_JS__
-__VIZZER_JOURNEYS_JS__
-__VIZZER_ATTENTION_JS__
-__VIZZER_VIEWS_JS__
-__VIZZER_RAIL_PRIORITY_JS__
-__VIZZER_FILTERS_JS__
-__VIZZER_QUESTIONS_JS__
-__VIZZER_PLANNING_JS__
-__VIZZER_DOSSIER_JS__
-__VIZZER_WORK_QUEUE_JS__
-__VIZZER_WORK_NAVIGATION_JS__
-__VIZZER_QUESTION_NAVIGATION_JS__
-__VIZZER_RUNNERS_JS__
-__VIZZER_CLUSTER_LOAD_JS__
-__VIZZER_FRICTION_JS__
-__VIZZER_CANVAS_JS__
-__VIZZER_NODE_MENU_JS__
-__VIZZER_SESSION_HISTORY_JS__
-__VIZZER_BACKGROUND_JS__
-__VIZZER_FUI_JS__
-__VIZZER_PANEL_JS__
-__VIZZER_BOOTSTRAP_JS__
+const DATA=__DATA__;
+// The local app opener exists only behind loopback HTTP. An archived page sets this to false.
+const SERVED = location.protocol === 'http:';
+const HISTORY_WINDOW_HOURS=__VIZZER_HISTORY_HOURS__;
+</script>
+<script data-vizzer-engine>
+__VIZZER_ENGINE_JS__
 </script>

@@ -1,3 +1,7 @@
+import "./background.js"; // runs first
+import { C, esc, freshWork, mediaQuery, nbr, ownerQuestions } from "./state.js";
+import { P, W, nodeRadius } from "./canvas.js";
+
 // Direct dependency flow for a node. All quantities come from hard edges;
 // soft relations and current graph visibility cannot change the result.
 function nodeFlowMarkup(index){
@@ -198,3 +202,14 @@ function downstreamRoutes(root){
 let nodePathPreview=null,linkLabels=[];
 const hasActivityCount=value=>Number.isSafeInteger(value)&&value>0;
 let nodeInspector=null;
+
+// Other files change these through a setter: an imported variable is read-only.
+function setNodePathPreview(value){return nodePathPreview=value;}
+function setLinkLabels(value){return linkLabels=value;}
+function setNodeInspector(value){return nodeInspector=value;}
+
+export {
+  downstreamRoutes, hasActivityCount, linkLabels, nodeFlowMarkup, nodeInspector, nodePathPreview,
+  overlapGlares, positionNodeTip, setLinkLabels, setNodeInspector, setNodePathPreview, startCyberGlitches,
+  syncPanelFlares,
+};

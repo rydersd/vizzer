@@ -1,7 +1,6 @@
 // React renders comment controls; this checks the model and the request payload.
-const fs=require('fs'),path=require('path'),vm=require('vm');
-const dir=path.join(__dirname,'..','src','vizzer','render','constellation');
-const read=n=>fs.readFileSync(path.join(dir,n),'utf8'),store={};
+const vm=require('vm');
+const read=require('./constellation_node_loader.cjs').source,store={};
 const q={id:'question:q',n:0,storyId:'story:a',owner:'Ryder',prompt:'Where?',options:[{id:'paths',label:'Paths'},{id:'subs',label:'Subdomains'}],recommendation:{optionId:'paths'},falsifier:'f',evidence:[],fingerprint:'0'.repeat(64)};
 const sandbox={SERVED:true,console,questionContext:{csrfToken:'t'},location:{origin:'test://vizzer'},localStorage:{getItem:k=>store[k]||null,setItem:(k,v)=>store[k]=v},document:{getElementById:()=>null},DATA:{root:'test',nodes:[{id:'story:a',t:'A',oq:[0]}],questions:[q],decisions:[]}};
 sandbox.window=sandbox;vm.createContext(sandbox);

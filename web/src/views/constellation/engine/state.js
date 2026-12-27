@@ -1,11 +1,18 @@
-const DATA=__DATA__;
+import { collectOpenDependencyPeriphery } from "./dependency_periphery.js";
+import { syncFocusExitControl } from "./filters.js";
+import { dossier } from "./dossier.js";
+import {
+  H, W, canvasInteractionBounds, clearPointerState, panX, panY, setPanX, setPanY, setZoom,
+  syncDependencyPeriphery, zoom,
+} from "./canvas.js";
+import { dependencyExit, syncDependencyExit } from "./node_menu.js";
+
+// DATA, SERVED and HISTORY_WINDOW_HOURS come from the script the page writes just before this bundle.
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon = (name,fill=false) => `<svg class="symbol${fill?' fill':''}" aria-hidden="true"><use href="#sym-${name}"/></svg>`;
 
 const REPO = DATA.repo || '';
 const RENDER_ID=DATA.renderId||'';
-// codex-sequence-2026-08-08: the local app opener exists only behind loopback HTTP.
-const SERVED = location.protocol === 'http:';
 const ACCEPTED_PLAN=DATA.planning||{};
 // codex-sequence-2026-08-08: node groups are derived from configured roles in Python.
 const GLAB = {shipped:'done', active:'active', ready:'ready', buggap:'regression', specced:'specced', faint:'backlog/idea', parked:'parked', foundation:'foundation'};
@@ -488,7 +495,7 @@ function enterClusterFocus(capability){
   const centroid=clusterCentroid(capability);if(!centroid)return false;
   if(clusterFocus===null)clusterFocusReturnZoom=zoom;
   clusterFocus=capability;ct=centroid;beginClusterSpread(capability,centroid);
-  zoom=Math.min(3.4,Math.max(1.25,190/Math.max(48,capExtent[capability]||48)));
+  setZoom(Math.min(3.4,Math.max(1.25,190/Math.max(48,capExtent[capability]||48))));
   if(reducedMotion)cc={...ct};
   if(typeof clearPointerState==='function')clearPointerState();
   if(typeof syncFocusExitControl==='function')syncFocusExitControl();return true;
@@ -496,7 +503,7 @@ function enterClusterFocus(capability){
 function exitClusterFocus(){
   if(clusterFocus===null)return false;
   clusterFocus=null;endClusterSpread();
-  if(clusterFocusReturnZoom!==null){zoom=clusterFocusReturnZoom;clusterFocusReturnZoom=null;}
+  if(clusterFocusReturnZoom!==null){setZoom(clusterFocusReturnZoom);clusterFocusReturnZoom=null;}
   retarget();if(reducedMotion)cc={...ct};
   if(typeof clearPointerState==='function')clearPointerState();
   if(typeof syncFocusExitControl==='function')syncFocusExitControl();return true;
@@ -528,7 +535,7 @@ function clearDependencyFocus({restoreCamera=false}={}){
   if(!dependencyFocus)return false;
   const {camera}=dependencyFocus;dependencyFocus=null;dependencyExit.hidden=true;
   // A cluster opened since then owns the camera.
-  if(restoreCamera&&camera&&clusterFocus===null){({ct,zoom,panX,panY}=camera);if(reducedMotion)cc={...ct};}
+  if(restoreCamera&&camera&&clusterFocus===null){ct=camera.ct;setZoom(camera.zoom);setPanX(camera.panX);setPanY(camera.panY);if(reducedMotion)cc={...ct};}
   if(typeof syncDependencyExit==='function')syncDependencyExit();
   clearPointerState();return true;
 }
@@ -537,7 +544,7 @@ function clearDependencyPeriphery({restoreCamera=false}={}){
   const {camera}=dependencyPeriphery;dependencyPeriphery=null;
   if(typeof syncDependencyExit==='function')syncDependencyExit();
   if(typeof syncDependencyPeriphery==='function')syncDependencyPeriphery();
-  if(restoreCamera&&camera&&clusterFocus===null){({ct,zoom,panX,panY}=camera);if(reducedMotion)cc={...ct};}
+  if(restoreCamera&&camera&&clusterFocus===null){ct=camera.ct;setZoom(camera.zoom);setPanX(camera.panX);setPanY(camera.panY);if(reducedMotion)cc={...ct};}
   clearPointerState();return true;
 }
 function openDependencyPeriphery(roots,{groupId='',capability=''}={}){
@@ -577,10 +584,10 @@ function frameNodeIndices(indices,{minZoom=1.25,maxZoom=3.4}={}){
   ct={x:mean('x'),y:mean('y'),z:mean('z')};
   const radius=points.reduce((largest,point)=>
     Math.max(largest,Math.hypot(point.x-ct.x,point.y-ct.y,point.z-ct.z)),48);
-  zoom=Math.min(maxZoom,Math.max(minZoom,190/radius));
+  setZoom(Math.min(maxZoom,Math.max(minZoom,190/radius)));
   const bounds=canvasInteractionBounds();
   if(bounds.right>bounds.left){
-    panX=(bounds.left+bounds.right)/2-(W/2+40);panY=(bounds.top+bounds.bottom)/2-H/2;
+    setPanX((bounds.left+bounds.right)/2-(W/2+40));setPanY((bounds.top+bounds.bottom)/2-H/2);
   }
   if(reducedMotion)cc={...ct};
   clearPointerState();return true;
@@ -699,3 +706,41 @@ function contrastNodeColor(rgb,target=4.5){
 }
 const canvasVisible=n=>passesSharedFilters(n)||inDependencyFocus(nodeById.get(n.id));
 const outsideCluster=n=>Boolean(capFocus||groupFocus)&&!passesHierarchyFocus(n)&&!inDependencyFocus(nodeById.get(n.id));
+
+// Other files change these through a setter: an imported variable is read-only.
+function setCurrentView(value){return currentView=value;}
+function setRoleFocus(value){return roleFocus=value;}
+function setSizeMode(value){return sizeMode=value;}
+function setQuestionOnly(value){return questionOnly=value;}
+function setSearchTerms(value){return searchTerms=value;}
+function setSearchMatches(value){return searchMatches=value;}
+function setCapFocus(value){return capFocus=value;}
+function setGroupFocus(value){return groupFocus=value;}
+function setAreaMode(value){return areaMode=value;}
+function setAreaFocus(value){return areaFocus=value;}
+function setSel(value){return sel=value;}
+function setQuestionNavFocusId(value){return questionNavFocusId=value;}
+function setCc(value){return cc=value;}
+function setCt(value){return ct=value;}
+function setHover(value){return hover=value;}
+function setDependencyFocus(value){return dependencyFocus=value;}
+
+export {
+  ACCEPTED_PLAN, C, GLAB, R, RELS, RENDER_ID, REPO, RGB, ROLE_LABELS, ROUTE_VIEWS, actionableQuestion,
+  activeNode, ageDays, areaDefinitions, areaFocus, areaMode, availableRoles, canvasVisible, capFocus,
+  capReach, caps, cc, clearDependencyFocus, clearDependencyPeriphery, clusterFocus, clusterSpread,
+  clusterSpreadTarget, clusterTier, contrastNodeColor, ct, currentArea, currentView, dependencyClosure,
+  dependencyFocus, dependencyPeriphery, drawsHollowCircle, enterClusterFocus, esc, exitClusterFocus, filt,
+  focusBackground, frameNodeIndices, freshWork, groupFocus, hasAreaFacets, hierarchyGroups,
+  historicalQuestions, hover, icon, inDependencyFocus, layout, lens, mapFont, matchesSearch, mediaQuery,
+  mixA, nbr, nodeAreaValues, nodeBelongsToGroup, nodeById, nodeColor, nodeHasOwnerQuestions, nodeProgress,
+  openCapabilityDependencyPeriphery, openDependencyPeriphery, openGroupDependencyPeriphery, outsideCluster,
+  ownerCourse, ownerCourseText, ownerDecisions, ownerDeferred, ownerImpactText, ownerOrdered, ownerPromoted,
+  ownerQuestions, passesAreaFilters, passesHierarchyFocus, progressEvents, progressOpacity, progressText,
+  puntImpactLinks, puntedBy, questionNavFocusId, questionOnly, questionTargetsStory, recolor, reducedMotion,
+  relKey, relNbr, requestedView, requestedViewParams, retarget, rfilt, rgbCss, rgbOf, roleFocus,
+  searchMatches, searchTerms, sel, setAreaFocus, setAreaMode, setCapFocus, setCc, setCt, setCurrentView,
+  setDependencyFocus, setGroupFocus, setHover, setQuestionNavFocusId, setQuestionOnly, setRoleFocus,
+  setSearchMatches, setSearchTerms, setSel, setSizeMode, sizeMode, spreadPos, stall, stepClusterSpread,
+  versionChannelName, versionOpacity, visible,
+};

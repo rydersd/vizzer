@@ -1,3 +1,7 @@
+import "./work_queue.js"; // runs first
+import { freshWork, sel } from "./state.js";
+import { dossier, openNode } from "./dossier.js";
+
 // ---- keyboard traversal over authoritative activity records ----
 // DATA.work is serialized for deterministic artifacts, not presentation order.
 // Derive both lanes from timestamps and deduplicate by Story before navigating.
@@ -37,3 +41,5 @@ addEventListener('keydown',event=>{
       arrowKeyOwnedByControl(event.target))return;
   if(navigateWorkLane(route[0],route[1]))event.preventDefault();
 });
+
+export { workNavigationIndexes };

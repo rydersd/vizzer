@@ -1,3 +1,28 @@
+import {
+  RAIL_EPIC_RANK_RULE, openRailMenu, railAfterViewState, railCanPlan, railCapabilityInfo,
+  railCapabilityOrder, railCheckStory, railGroupCompare, railGroupInfoFor, railPrio, railPrioHasRanks,
+  railPriorityBeforeRender, railRankInfo, railRerender, railSortMode, railSortStories, railStoryPasses,
+  railVisibleRowIds, railWhyRank,
+} from "./rail_priority.js";
+import {
+  GLAB, RELS, ROLE_LABELS, areaDefinitions, areaFocus, areaMode, availableRoles, capFocus, caps,
+  clusterFocus, currentArea, currentView, enterClusterFocus, exitClusterFocus, filt, groupFocus,
+  hasAreaFacets, hierarchyGroups, layout, lens, matchesSearch, nodeAreaValues, nodeBelongsToGroup, nodeById,
+  nodeHasOwnerQuestions, openCapabilityDependencyPeriphery, passesAreaFilters, passesHierarchyFocus,
+  questionOnly, reducedMotion, relKey, retarget, rfilt, roleFocus, searchMatches, searchTerms, setAreaFocus,
+  setAreaMode, setCapFocus, setGroupFocus, setQuestionOnly, setRoleFocus, setSearchMatches, setSearchTerms,
+  setSizeMode, sizeMode, visible,
+} from "./state.js";
+import { syncChromeMetrics } from "./chrome_layout.js";
+import { syncQuestionCountAttention } from "./attention.js";
+import { renderCurrentView, switchView } from "./views.js";
+import { questionEditor } from "./questions.js";
+import { addBulkSelection, bulkSelection } from "./planning.js";
+import {
+  openHierarchyDetails, openNode, openPlanningArea, planningAreaFor, refreshDossier,
+} from "./dossier.js";
+import { capabilityTitle, clearPointerState } from "./canvas.js";
+
 // ---- top bar ----
 const itemNodes = DATA.nodes.filter(n=>!n.foundation);
 const deliveryNodes = itemNodes.filter(n=>(n.role||'delivery')==='delivery');
@@ -42,8 +67,8 @@ const filterActions={
     const state=chipState(kind);state[key]=!state[key];renderFilterChips();applyViewState(target);
   },
   resetRelease(){for(const key of RELS)rfilt[key]=true;renderFilterChips();applyViewState(document.querySelector('#chips .clearx'));},
-  role(key,target){roleFocus=key;renderFilterChips();applyViewState(target);},
-  size(key){if(sizeMode===key)return;sizeMode=key;renderFilterChips();layout();retarget();},
+  role(key,target){setRoleFocus(key);renderFilterChips();applyViewState(target);},
+  size(key){if(sizeMode===key)return;setSizeMode(key);renderFilterChips();layout();retarget();},
   lens(key){lens[key]=!lens[key];renderFilterChips();refreshDossier();}
 };
 function renderFilterChips(){drawTopRegion('chips',filterChipsModel(),filterActions);syncChromeMetrics?.();}
@@ -103,12 +128,12 @@ function applyViewState(focusFallback=null){
   refreshDossier();
 }
 function setQuestionFilter(active){
-  questionOnly=Boolean(active&&questionStoryN);
+  setQuestionOnly(Boolean(active&&questionStoryN));
   applyViewState(document.getElementById('questionfilter'));
 }
 function updateSearch(){
-  searchTerms=searchText.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
-  searchMatches=DATA.nodes.map(matchesSearch);
+  setSearchTerms(searchText.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean));
+  setSearchMatches(DATA.nodes.map(matchesSearch));
   updateViewStatus();
 }
 searchForm?.addEventListener('submit',event=>event.preventDefault());
@@ -188,8 +213,8 @@ function feedbackBadgeText(entry){
 function selectHierarchy(capability,groupId=null){
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
   const alreadySelected=capFocus===capability&&groupFocus===groupId;
-  capFocus=alreadySelected?null:capability;
-  groupFocus=alreadySelected?null:groupId;
+  setCapFocus(alreadySelected?null:capability);
+  setGroupFocus(alreadySelected?null:groupId);
   applyViewState();
   const area=planningAreaFor(capability,groupId);
   if(area)openPlanningArea(area.id);
@@ -373,8 +398,8 @@ function railModel(){
 const railActions={
   sort:value=>{railPrio.sort=value;railRerender();rail.querySelector('.railsort')?.focus?.();},
   selectAll:()=>addBulkSelection(railVisibleRowIds().map(id=>nodeById.get(id))),
-  chooseAreaMode:id=>{if(areaMode===id)return;areaMode=id;areaFocus=null;applyViewState();},
-  chooseArea:id=>{areaFocus=areaFocus===id?null:id;applyViewState();},
+  chooseAreaMode:id=>{if(areaMode===id)return;setAreaMode(id);setAreaFocus(null);applyViewState();},
+  chooseArea:id=>{setAreaFocus(areaFocus===id?null:id);applyViewState();},
   chooseHierarchy:(capability,groupId)=>selectHierarchy(capability,groupId||null),
   openCapability:(capability,groupId)=>{
     if(typeof questionEditor!=='undefined'&&questionEditor)return false;
@@ -399,3 +424,13 @@ function renderRail(){
 renderRail();
 updateViewStatus();
 switchView(currentView);
+
+// Other files change these through a setter: an imported variable is read-only.
+function setRailPlanningAreaModels(value){return railPlanningAreaModels=value;}
+
+export {
+  applyViewState, clearRailContext, deliveryNodes, foundationRemaining, foundationalGroup,
+  groupProgressDetails, nodeHierarchyPath, rail, railGroupNodes, renderFilterChips, renderRail,
+  revealNodeInRail, setQuestionFilter, setRailPlanningAreaModels, structuralKindLabel, structuralTitle,
+  syncFocusExitControl, updateViewStatus,
+};

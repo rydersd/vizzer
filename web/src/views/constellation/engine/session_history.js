@@ -1,5 +1,11 @@
+import "./node_menu.js"; // runs first
+import { lens, nodeById, sel } from "./state.js";
+import { renderStoryMarkdown } from "./markdown.js";
+import { dismissDossier, dossier } from "./dossier.js";
+import { P, ctx, nodeRadius } from "./canvas.js";
+import { showPanel } from "./panel.js";
+
 // Rolling session history is fetched separately; it never enlarges DATA or participates in Story writes.
-const HISTORY_WINDOW_HOURS=__VIZZER_HISTORY_HOURS__;
 const sessionHistory={payload:null,provider:'',session:'',hours:HISTORY_WINDOW_HOURS,segments:[],points:[],busy:false,drawer:null,offset:null,events:[],hour:null,kind:'progress',generation:0,clickTimer:null,lastClick:null};
 const historyDock=document.getElementById('historydock'),historyLogFilter={kind:'',tool:'',q:''};
 let historyLogSession='',historyLogOffset=0,historyLogNextOffset=null,historyFilterKey=0,historyStatus='Loading recorded activity…';
@@ -114,3 +120,8 @@ if(historyDock){
  if(SERVED){if(historySetTimeout)historySetTimeout(historyRefresh,0);else historyRefresh();if(typeof globalThis.setInterval==='function')globalThis.setInterval(()=>{if(!document.hidden)historyRefresh();},30000);}
  else{historyRenderDock('Open the locally served Vizzer to see session history.');}
 }
+
+export {
+  drawSessionHistory, historyDate, historyDoubleClick, historyQueueClick, historySession,
+  historyTrailAtPointer, hitSessionHistory,
+};

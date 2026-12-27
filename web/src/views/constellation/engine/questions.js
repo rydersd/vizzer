@@ -1,3 +1,11 @@
+import { updateViewStatus } from "./filters.js";
+import { RENDER_ID, ownerQuestions, sel } from "./state.js";
+import { dossier, openNode, refreshDossier } from "./dossier.js";
+import {
+  focusOwnerQuestionCard, nextOpenQuestionAfter, questionNavigatorState, showOwnerQuestion,
+} from "./question_navigation.js";
+import { revisionPending, revisionStatuses } from "./panel.js";
+
 // The editor lives outside the replaceable dossier DOM so polling cannot steal its caret.
 let questionEditor=null;
 function sizeQuestionInput(text){
@@ -502,3 +510,21 @@ function reconcileAcceptedDecisions(decisions,revision,{showFromTop=false,notes=
     if(!focusOwnerQuestionCard(ownerQuestions(sel)[0]?.id))document.getElementById('close')?.focus?.();
   }else refreshDossier();
 }
+
+// Other files change these through a setter: an imported variable is read-only.
+function setQuestionSubmissionError(value){return questionSubmissionError=value;}
+function setQuestionSubmissionPending(value){return questionSubmissionPending=value;}
+function setQuestionError(value){return questionError=value;}
+function setDiscussionContext(value){return discussionContext=value;}
+function setDiscussionError(value){return discussionError=value;}
+
+export {
+  adoptQuestionAuthority, defaultDiscussionProvider, discussionContext, discussionError, discussionMessages,
+  discussionQueuePosition, draftAnswer, draftHasComments, keepRevisionDraft, openCommentPanels,
+  openQuestionEditor, persistQuestionDrafts, preflightDiscussionAuthority, questionContext, questionDrafts,
+  questionEditor, questionError, questionNotes, questionStatusText, questionSubmissionError,
+  questionSubmissionPending, questionToken, reconcileAcceptedDecisions, recordQuestionAnswers,
+  renderQuestionAttention, reviseDrafts, revisionSource, setDiscussionContext, setDiscussionError,
+  setQuestionError, setQuestionSubmissionError, setQuestionSubmissionPending, sizeQuestionInput,
+  submitRevision, testingPlanDraft, viewsBehindNote,
+};

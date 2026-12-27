@@ -15,6 +15,7 @@ from vizzer.model import (
     OwnerQuestionRecommendation, Relation,
 )
 from vizzer.render import render_all
+from constellation_scripts import readable_page
 
 
 _CONSTELLATION_COUNT_DOM_SHIM = r'''
@@ -83,7 +84,7 @@ def _panel_model(html: str, action: str):
         ".catch(error=>{console.error(error);process.exit(1)});"
     )
     completed = subprocess.run(
-        [node, "-e", harness + "\n" + runner], input=html,
+        [node, "-e", harness + "\n" + runner], input=readable_page(html),
         text=True, capture_output=True, timeout=5,
     )
     assert completed.returncode == 0, completed.stderr
@@ -407,7 +408,7 @@ def _search_ids(data, query):
 def test_constellation_injects_data(tmp_path):
     cfg = Config(data=deep_merge(DEFAULTS, {"project": {"name": "demo"},
                                             "render": {"recommended": ["story:b"]}}))
-    html = render_all(_graph(), cfg, tmp_path, only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(_graph(), cfg, tmp_path, only={"constellation"})["constellation.html"])
     assert "__DATA__" not in html and "__TITLE__" not in html and "demo" in html
     d = _data(html)
     assert len(d["nodes"]) == 2 and d["edges"] == [[0, 1]]
@@ -455,9 +456,9 @@ def test_constellation_preserves_group_hierarchy_for_structure_navigation(tmp_pa
         ],
     )
 
-    html = render_all(graph, cfg, tmp_path, only={"constellation"})[
+    html = readable_page(render_all(graph, cfg, tmp_path, only={"constellation"})[
         "constellation.html"
-    ]
+    ])
     data = _data(html)
 
     assert data["nodes"][1]["group"] == "epic:notes/library/search"
@@ -507,9 +508,9 @@ def test_structure_exposes_group_contracts_and_unreferenced_foundations(tmp_path
                     group="capability:drawing")],
     )
 
-    html = render_all(graph, cfg, tmp_path, only={"constellation"})[
+    html = readable_page(render_all(graph, cfg, tmp_path, only={"constellation"})[
         "constellation.html"
-    ]
+    ])
     data = _data(html)
     groups = {group["id"]: group for group in data["groups"]}
 
@@ -592,9 +593,9 @@ def test_constellation_serializes_roles_and_facets_and_scopes_delivery_metrics(t
         ), falsifier="Counterexample", evidence=["story.md"],
     )])
 
-    html = render_all(graph, cfg, tmp_path, only={"constellation"})[
+    html = readable_page(render_all(graph, cfg, tmp_path, only={"constellation"})[
         "constellation.html"
-    ]
+    ])
     data = _data(html)
     by_id = {node["id"]: node for node in data["nodes"]}
 
@@ -621,8 +622,8 @@ def test_constellation_serializes_roles_and_facets_and_scopes_delivery_metrics(t
 
 
 def test_constellation_uses_only_bundled_local_editor_assets(tmp_path):
-    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
 
     references=re.findall(r'<(?:script|link)\b[^>]+(?:src|href)="([^"]+)"',html,re.I)
     # Private themes load from this computer's local/ folder, absent by default.
@@ -635,8 +636,8 @@ def test_constellation_uses_only_bundled_local_editor_assets(tmp_path):
 
 
 def test_title_bar_controls_sidebar_reading_size_and_left_rail_width(tmp_path):
-    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
 
     title = html.index('<div id="title">')
     type_control = html.index('<div id="sidebartype"')
@@ -706,8 +707,8 @@ def test_constellation_serializes_assessment_and_uses_assessed_size(tmp_path):
                       "questions": ["story:b"], "unknown_size": []},
     }
 
-    html = render_all(graph, Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(graph, Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
     data = _data(html)
     node = next(value for value in data["nodes"] if value["id"] == "story:b")
 
@@ -811,12 +812,12 @@ def test_constellation_sanitizes_persisted_assessment_before_html(tmp_path):
     assert node["assess"]["immediateUnlock"] == 0
     assert node["assess"]["frontierReach"] == 1_000_000
     assert node["assess"]["parallel"] == "unknown"
-    assert html.count("</script>") == 5  # themes, editor, boot, React views, application
+    assert html.count("</script>") == 6  # themes, editor, boot, React views, data, engine
 
 
 def test_constellation_keeps_file_mode_source_link_relative_and_http_open_by_id(tmp_path):
     cfg = Config(data=Config(data=DEFAULTS).data)
-    html = render_all(_graph(), cfg, tmp_path, only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(_graph(), cfg, tmp_path, only={"constellation"})["constellation.html"])
     data = _data(html)
 
     assert data["nodes"][0]["h"] == "../../s/a.md"
@@ -859,7 +860,7 @@ def test_constellation_uses_configured_lifecycle_roles(tmp_path):
         Item(id="story:d", title="D", status="verified"),
     ])
 
-    html = render_all(graph, cfg, tmp_path, only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(graph, cfg, tmp_path, only={"constellation"})["constellation.html"])
     groups = {node["s"]: node["g"] for node in _data(html)["nodes"]}
     meter = _panel_model(html, "regionModels.meter")
 
@@ -878,8 +879,8 @@ def test_constellation_uses_configured_lifecycle_roles(tmp_path):
 
 
 def test_constellation_exposes_interactive_views_and_separate_markdown_exports(tmp_path):
-    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
 
     assert '<details id="viewmenu"><summary>Views</summary>' in html
     for route in ("constellation", "dashboard", "journeys", "roadmap", "features",
@@ -1025,9 +1026,9 @@ def test_constellation_draws_foundation_group_targets_as_nonblocking_relations(t
                                   target="foundation:coordinate-truth",
                               )])])
 
-    html = render_all(graph, cfg, tmp_path, only={"constellation"})[
+    html = readable_page(render_all(graph, cfg, tmp_path, only={"constellation"})[
         "constellation.html"
-    ]
+    ])
     data = _data(html)
 
     assert data["edges"] == []
@@ -1061,8 +1062,8 @@ def test_constellation_activity_lens_pulses_only_explicit_fresh_work_links(tmp_p
         ),
     ]
 
-    html = render_all(graph, Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(graph, Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
     data = _data(html)
 
     assert data["nodes"][0]["aw"] == [0]
@@ -1077,9 +1078,9 @@ def test_constellation_activity_lens_pulses_only_explicit_fresh_work_links(tmp_p
 
 
 def test_constellation_measures_top_chrome_before_positioning_search_and_rail(tmp_path):
-    html = render_all(
+    html = readable_page(render_all(
         _graph(), Config(data=DEFAULTS), tmp_path, only={"constellation"},
-    )["constellation.html"]
+    )["constellation.html"])
 
     assert "function chromeMetrics(topBottom,searchHeight)" in html
     assert "top.getBoundingClientRect().bottom" in html
@@ -1101,7 +1102,7 @@ def test_constellation_work_keyboard_navigation_executes_recency_and_focus_contr
     node = shutil.which("node")
     assert node is not None, "Node is required to execute constellation JavaScript tests"
     completed = subprocess.run(
-        [node, "-e", _CONSTELLATION_WORK_NAVIGATION_DOM_SHIM], input=html,
+        [node, "-e", _CONSTELLATION_WORK_NAVIGATION_DOM_SHIM], input=readable_page(html),
         text=True, capture_output=True, timeout=10,
     )
     assert completed.returncode == 0, completed.stderr
@@ -1143,6 +1144,7 @@ def test_constellation_work_keyboard_navigation_physical_browser_smoke(tmp_path)
     ) if candidate and Path(candidate).is_file()), None)
     if chrome is None:
         pytest.skip("Chrome is required for physical work-navigation acceptance")
+    outputs["constellation.html"] = readable_page(outputs["constellation.html"])
     for name, contents in outputs.items():
         (tmp_path / name).write_text(contents, encoding="utf-8")
     script = Path(__file__).with_name("browser_work_navigation_smoke.js")
@@ -1184,9 +1186,9 @@ def test_constellation_agent_trails_follow_only_recent_explicit_checkpoints(tmp_
     )]
     cfg = Config(data=deep_merge(DEFAULTS, {"activity": {"trail_rounds": 3}}))
 
-    html = render_all(graph, cfg, tmp_path, only={"constellation"})[
+    html = readable_page(render_all(graph, cfg, tmp_path, only={"constellation"})[
         "constellation.html"
-    ]
+    ])
     data = _data(html)
 
     assert data["agentTrails"] == [{
@@ -1203,8 +1205,8 @@ def test_constellation_agent_trails_follow_only_recent_explicit_checkpoints(tmp_
 
 
 def test_constellation_uses_lightweight_outline_glyphs_and_strong_activity_pulse(tmp_path):
-    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
 
     assert "if(n.g==='shipped')trianglePath(p.x,p.y,rr)" in html
     assert "else if(n.g==='buggap')xPath(p.x,p.y,rr*.7)" in html
@@ -1214,8 +1216,8 @@ def test_constellation_uses_lightweight_outline_glyphs_and_strong_activity_pulse
 
 
 def test_constellation_excludes_interactive_chrome_from_canvas_targets(tmp_path):
-    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
 
     assert "function canvasInteractionBounds()" in html
     assert "const left=compact?0:railWidth;" in html
@@ -1257,8 +1259,8 @@ def test_constellation_only_shows_explicit_researched_owner_questions(tmp_path):
         evidence=["wiki/product-spec/close-target.md:42"],
     )]
 
-    html = render_all(graph, Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(graph, Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
     data = _data(html)
 
     assert data["work"][0]["state"] == "blocked"
@@ -1314,8 +1316,8 @@ def test_owner_question_text_cannot_escape_script_or_dossier_html(tmp_path):
 
 
 def test_constellation_lenses_are_accessible_and_reduced_motion_is_semantic(tmp_path):
-    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
 
     assert "['progress','Progress']" in html
     assert [item["on"] for item in _panel_model(html, "regionModels.chips")["lenses"]] == [True] * 4
@@ -1326,8 +1328,8 @@ def test_constellation_lenses_are_accessible_and_reduced_motion_is_semantic(tmp_
 
 
 def test_constellation_declares_utf8_uses_vector_icons_and_supports_command_pan(tmp_path):
-    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
 
     assert html.startswith('<meta charset="utf-8">')
     assert 'id="sym-xmark"' in html
@@ -1355,8 +1357,8 @@ def test_constellation_renders_semantic_progress_trails_and_capped_stall_markers
                   "source": "story lifecycle header", "afterDays": 14,
                   "maxDays": 90},
     }
-    html = render_all(graph, Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(graph, Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
     data = _data(html)
     assert data["nodes"][0]["pg"]["events"][0]["kind"] == "lifecycle"
     assert data["nodes"][0]["pg"]["stall"]["maxDays"] == 90
@@ -1386,8 +1388,8 @@ def test_constellation_owner_questions_use_one_static_centered_blocker_x(tmp_pat
         falsifier="A counterexample",
         evidence=["s/a.md"],
     )]
-    html = render_all(graph, Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(graph, Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
 
     assert "Owner decisions use one centered, static X" in html
     assert "xPath(p.x,p.y,Math.max(4,rr*.72));ctx.stroke()" in html
@@ -1411,8 +1413,8 @@ def test_constellation_pulses_only_actionable_owner_questions(tmp_path):
         recommendation=OwnerQuestionRecommendation(option_id="a", rationale="Because"),
         falsifier="A counterexample", evidence=["s/a.md"],
     )]
-    html = render_all(graph, Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(graph, Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
 
     assert "const questionStopsWork = i =>" in html
     assert "DATA.work[wi]?.state==='blocked'" in html
@@ -1426,7 +1428,7 @@ def test_constellation_pulses_only_actionable_owner_questions(tmp_path):
     assert "const nodePaintRadius = i =>" in html
     assert "function questionGlyphPaintDistance(i,x,y)" in html
     assert "glyphPaintDistance<=2.5" in html
-    assert "hover=questionCenterBest>=0?questionCenterBest:" in html
+    assert "setHover(questionCenterBest>=0?questionCenterBest:" in html
     assert "(questionGlyphBest>=0?questionGlyphBest:(paintBest>=0?paintBest:best))" in html
     assert ".62+.12*activeWave" in html and ".82+.16*activeWave" in html
 
@@ -1440,8 +1442,8 @@ def test_constellation_question_blocker_is_explicit_and_actionable(tmp_path):
         recommendation=OwnerQuestionRecommendation(option_id="a", rationale="Because"),
         falsifier="A counterexample", evidence=["s/a.md"],
     )]
-    html = render_all(graph, Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(graph, Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
 
     model = _panel_model(html, "openNode(0);window.VizzerReact.model.blocker")
     react = Path("web/src/views/constellation/panel-story.tsx").read_text()
@@ -1463,8 +1465,8 @@ def test_constellation_question_count_filters_explicit_records_independently_of_
         falsifier="A counterexample",
         evidence=["s/a.md"],
     )]
-    html = render_all(graph, Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(graph, Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
 
     assert "let areaFocus=null" in html
     assert "let capFocus = null, groupFocus = null, sel = -1, hover = -1, questionOnly = false" in html
@@ -1500,12 +1502,13 @@ def test_constellation_question_count_filters_explicit_records_independently_of_
     )
     assert "event.preventDefault();dismissDossier()" in html
     assert "document.documentElement.classList.add('dossier-open')" in html
-    assert 'id="cv" role="application" tabindex="0"' in html
+    layers = (Path(__file__).parents[1] / "web/src/views/constellation/map-stage.tsx").read_text(encoding="utf-8")
+    assert 'id="cv" role="application" tabIndex={0}' in layers
 
 
 def test_constellation_filters_recompute_global_and_capability_counts(tmp_path):
-    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
     meter = _panel_model(html, "regionModels.meter")
 
     assert "const metricNodes=deliveryNodes.filter" in html
@@ -1565,7 +1568,7 @@ def test_constellation_version_filter_executes_dynamic_count_updates(tmp_path):
     node = shutil.which("node")
     assert node is not None, "Node is required to execute constellation JavaScript tests"
     completed = subprocess.run(
-        [node, "-e", _CONSTELLATION_COUNT_DOM_SHIM], input=html,
+        [node, "-e", _CONSTELLATION_COUNT_DOM_SHIM], input=readable_page(html),
         text=True, capture_output=True, timeout=10,
     )
     assert completed.returncode == 0, completed.stderr
@@ -1655,8 +1658,8 @@ def test_constellation_physical_option_click_keeps_dossier_open_and_enables_answ
     cfg = Config(data=deep_merge(DEFAULTS, {
         "render": {"recommended": ["story:a", "story:b"]},
     }))
-    html = render_all(graph, cfg, tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(graph, cfg, tmp_path,
+                      only={"constellation"})["constellation.html"])
     chrome = next((candidate for candidate in (
         shutil.which("google-chrome"), shutil.which("chromium"),
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -1781,7 +1784,7 @@ def test_constellation_exact_target_cards_and_lifecycle_hold_execute(tmp_path):
     node = shutil.which("node")
     assert node is not None, "Node is required to execute constellation JavaScript tests"
     completed = subprocess.run(
-        [node, "-e", _CONSTELLATION_INTERACTION_DOM_SHIM], input=html,
+        [node, "-e", _CONSTELLATION_INTERACTION_DOM_SHIM], input=readable_page(html),
         text=True, capture_output=True, timeout=10,
     )
     assert completed.returncode == 0, completed.stderr
@@ -1839,8 +1842,8 @@ def test_constellation_exact_target_cards_and_lifecycle_hold_execute(tmp_path):
 def test_constellation_dossier_pins_identity_and_compact_summary_above_scroll_body(tmp_path):
     graph = _graph()
     graph.items[0].one_liner = "A concise story summary that remains visible while evidence scrolls."
-    html = render_all(graph, Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(graph, Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
     data = _data(html)
 
     assert data["nodes"][0]["summary"] == graph.items[0].one_liner
@@ -1882,7 +1885,7 @@ def _run_handle_dom(html, action, storage=None, width=1200):
     completed = subprocess.run(
         [node, "-e", harness + "\nconst out={};\n" + action
          + "\nout.storage=Object.fromEntries(storage);process.stdout.write(JSON.stringify(out));"],
-        input=html, text=True, capture_output=True, timeout=5,
+        input=readable_page(html), text=True, capture_output=True, timeout=5,
     )
     assert completed.returncode == 0, completed.stderr
     return json.loads(completed.stdout)
@@ -1997,8 +2000,8 @@ Object.assign(out,{now:handle.getAttribute('aria-valuenow'),width:document.docum
 
 
 def test_constellation_separates_progress_version_opacity_and_has_proximity_hit_states(tmp_path):
-    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
 
     # Fill progress and version ring are independently decodable and each
     # clamps to the owner-requested 50–100% range.
@@ -2026,15 +2029,16 @@ def test_constellation_separates_progress_version_opacity_and_has_proximity_hit_
 
 
 def test_constellation_routed_views_own_vertical_scroll_and_do_not_leave_canvas_event_shields(tmp_path):
-    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
 
     assert "#viewpanel{position:fixed" in html
     assert "bottom:0;z-index:3;min-height:0;overflow-x:auto;overflow-y:scroll" in html
     assert "overscroll-behavior:contain;touch-action:pan-x pan-y;scrollbar-gutter:stable" in html
     assert "#viewpanel[hidden]{display:none;pointer-events:none}" in html
     assert "#bgcv[hidden],#cv[hidden]{display:none;pointer-events:none}" in html
-    assert '<canvas id="bgcv" aria-hidden="true"></canvas>' in html
+    layers = (Path(__file__).parents[1] / "web/src/views/constellation/map-stage.tsx").read_text(encoding="utf-8")
+    assert '<canvas id="bgcv" aria-hidden="true" />' in layers
     assert "#bgcv{pointer-events:none}" in html
     assert "#bgcv,#cv{position:fixed;inset:0;width:100vw;height:100vh}" in html
     assert "viewBackdrop.hidden=currentView!=='constellation'" in html
@@ -2058,8 +2062,8 @@ def test_constellation_marks_owner_overrides_and_traces_punt_effects_on_real_edg
         "base_targets": ["story:b"],
         "effective_targets": ["story:a"],
     }
-    html = render_all(graph, Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(graph, Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
     data = _data(html)
 
     assert data["planning"]["author"] == "owner"
@@ -2081,8 +2085,8 @@ def test_constellation_marks_owner_overrides_and_traces_punt_effects_on_real_edg
 
 def test_constellation_boot_failure_is_visible_and_older_webkit_is_supported(tmp_path):
     """codex-sequence-2026-08-08: standalone HTML must not fail as a blank page."""
-    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
 
     assert 'id="boot" role="status"' in html
     assert "Vizzer could not start." in html
@@ -2198,8 +2202,8 @@ def test_constellation_search_indexes_every_authored_item_field_and_live_work(tm
 
 def test_constellation_search_is_accessible_local_and_topology_preserving(tmp_path):
     """codex-sequence-2026-08-08: search must work in a file:// constellation."""
-    html = render_all(_graph(), Config(data=DEFAULTS), tmp_path,
-                      only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(_graph(), Config(data=DEFAULTS), tmp_path,
+                      only={"constellation"})["constellation.html"])
 
     assert 'role="search"' in html
     # On screen: web/tests/map-top.spec.ts::search_counts_clears_and_says_when_nothing_is_left
@@ -2250,7 +2254,7 @@ def _indicator_snapshots(html):
     node = shutil.which("node")
     assert node is not None, "Node is required to execute constellation JavaScript tests"
     completed = subprocess.run(
-        [node, "-e", _CONSTELLATION_INDICATOR_DOM_SHIM], input=html,
+        [node, "-e", _CONSTELLATION_INDICATOR_DOM_SHIM], input=readable_page(html),
         text=True, capture_output=True, timeout=10,
     )
     assert completed.returncode == 0, completed.stderr

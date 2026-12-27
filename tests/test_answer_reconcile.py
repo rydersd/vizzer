@@ -32,11 +32,10 @@ from vizzer.model import owner_question_fingerprint
 from vizzer.question_answers import (
     append_answer, current_questions_and_decisions, read_answers,
 )
+from constellation_scripts import script_file
 
-QUESTIONS_JS = (Path(__file__).resolve().parents[1]
-                / "src/vizzer/render/constellation/questions.js")
-PANEL_JS = (Path(__file__).resolve().parents[1]
-            / "src/vizzer/render/constellation/panel.js")
+QUESTIONS_JS = script_file("questions.js")
+PANEL_JS = script_file("panel.js")
 
 _DRIVER = r"""
 const vm=require('vm');

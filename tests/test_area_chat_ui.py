@@ -1,10 +1,11 @@
 import pytest
+from constellation_scripts import map_script
 
 @pytest.mark.parametrize("saved_before_failure", [True, False])
 def test_lost_post_response_reconciles_after_reopening(saved_before_failure):
     from pathlib import Path
     import subprocess
-    source=Path('src/vizzer/render/constellation/panel.js').read_text()
+    source=map_script('panel.js')
     source=source[source.index('function applyAreaData'):]
     setup='const savedBeforeFailure='+str(saved_before_failure).lower()+';'+r'''
     let activePlanningArea='test',areaRequest=0,sel=-1;

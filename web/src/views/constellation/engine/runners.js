@@ -1,3 +1,6 @@
+import "./question_navigation.js"; // runs first
+import { syncChromeMetrics } from "./chrome_layout.js";
+
 // ---- served-only runner fleet indicators ----
 let runnerContext=null,runnerModelShown='',runnerCardName='',runnerCardAnchor=null,runnerHideTimer=null,runnerLoadingTimer=null;
 const RUNNER_LOADING_REPOLL_MS=3000,RUNNER_CARD_HIDE_DELAY_MS=150;
@@ -81,3 +84,5 @@ async function refreshRunnerStatus(){
     return true;
   }catch(_error){applyRunnerStatus({available:false,error:'Runner status unavailable'});return false;}
 }
+
+export { refreshRunnerStatus };

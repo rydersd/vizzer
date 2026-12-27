@@ -1,7 +1,6 @@
 // Runs the real markdown.js + story_reader.js against a stub DOM-free harness.
-const fs=require('fs'),path=require('path'),vm=require('vm');
-const dir=path.join(__dirname,'..','src','vizzer','render','constellation');
-const read=n=>fs.readFileSync(path.join(dir,n),'utf8');
+const vm=require('vm');
+const read=require('./constellation_node_loader.cjs').source;
 const sandbox={SERVED:true,console};
 sandbox.window=sandbox;sandbox.document={};sandbox.VizzerReact={renderStoryReader:model=>{sandbox.lastModel=model;},clearStoryReader(){}};
 vm.createContext(sandbox);

@@ -1,3 +1,8 @@
+import "./story_reader.js"; // runs first
+import { C, RGB, reducedMotion } from "./state.js";
+import { viewBackdrop } from "./views.js";
+import { H, P, W, nodeRadius, questionGlyphRadius } from "./canvas.js";
+
 // ---- marks that wait for the owner ----
 // A steady glow behind every open question, and now and then a white glint: a
 // circle with sharp, uneven points. Each mark has its own small canvas between
@@ -157,3 +162,5 @@ addEventListener('visibilitychange',scheduleAttention);
 if(typeof ResizeObserver==='function')new ResizeObserver(()=>{
   const mark=attentionMarks.get('count');if(mark)placeCountAttention(mark);
 }).observe(document.getElementById('meter'));
+
+export { syncAttention, syncQuestionCountAttention };

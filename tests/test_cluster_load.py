@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from vizzer.cli import _make_serve_server, _read_graph, main
+from constellation_scripts import script_file
 
 
 NOW = 1_800_000_000_000
@@ -108,7 +109,7 @@ def _stop(server, thread):
 def _model(payload):
     node = shutil.which("node")
     assert node, "Node is required for the constellation page harness"
-    source = ("src/vizzer/render/constellation/cluster_load.js")
+    source = str(script_file("cluster_load.js"))
     script = """
 const fs=require('fs'),vm=require('vm');
 const sandbox={console,JSON,Number,Math,String,Date,Set,Map,
@@ -247,7 +248,7 @@ def test_nonliteral_loopback_source_is_unavailable(tmp_path, make_repo, feed_url
 def test_strip_stays_one_line_and_overflows_to_more_button():
     node = shutil.which("node")
     assert node, "Node is required for the constellation page harness"
-    source = "src/vizzer/render/constellation/cluster_load.js"
+    source = str(script_file("cluster_load.js"))
     script = """
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const sandbox={console,JSON,Number,Math,String,Date,Set,Map};vm.createContext(sandbox);
@@ -322,7 +323,7 @@ process.stdout.write(JSON.stringify(rendered));
 """
     payload = json.dumps({"source": "ok", "message": None,
                           "machines": [_machine(name) for name in ("rezmac", "rezbox", "doombook")]})
-    result = subprocess.run([node, "-e", script, "src/vizzer/render/constellation/cluster_load.js", payload],
+    result = subprocess.run([node, "-e", script, str(script_file("cluster_load.js")), payload],
                             text=True, capture_output=True, timeout=5)
     assert result.returncode == 0, result.stderr
     for name in ("rezmac", "rezbox", "doombook"):

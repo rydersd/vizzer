@@ -253,16 +253,38 @@ an Edit button and one title. Every other screen is still compared.
 
 ## The fifth slice: the map's own scripts
 
-The drawing code and the rules behind the panels move to TypeScript one script at a time.
-Two things hold them to today's behaviour:
+The drawing code and the rules behind the panels were 27 scripts pasted into the page one
+after another, sharing every name. They are now modules, and the page holds only its data.
+
+| Part of the page | Source | Bundle |
+| --- | --- | --- |
+| Start-up check, runs first | `web/src/views/constellation/boot.ts` | `constellation-boot.js` |
+| React: views, panel, lists, menus and the canvas elements (`map-stage.tsx`) | `web/src/views/constellation/entry.tsx` | `constellation.js` |
+| The project's data | written by `render/constellation.py` | none: `DATA`, `SERVED`, `HISTORY_WINDOW_HOURS` |
+| The engine: drawing, input, filters, panel rules | `web/src/views/constellation/engine/` | `constellation-engine.js` |
+
+How the engine's modules fit together:
+
+- They run in the order the old scripts did. Each imports the one before it first, back to
+  `dependency_periphery.js`; everything else a module needs from a later one is used only
+  inside functions.
+- A variable is changed only in the file that owns it. Other files call its setter
+  (`setSel`, `setZoom`), at the end of the owning file.
+- `appearance.js` (theme and text size) stands alone, because the hub page uses it too,
+  through `web/src/views/hub/appearance.ts` and `hub-appearance.js`.
+- React draws the canvas elements once and never again; the engine draws on them.
+
+What holds this to the old behaviour:
 
 - `web/tests/map-canvas.spec.ts` records every canvas call on the page from before the move
   and on the new one, through hover, click, orbit, zoom, pan, the story menu and touch, and
   compares them call by call. `parity.spec.ts` compares screenshots in all six built-in themes.
-- Tests that run a script in Node ask for it by its old name
-  (`tests/constellation_node_loader.cjs`, `tests/constellation_scripts.py`). When a script
-  moves, its entry in that list changes and the tests stay as they are.
+- Those tests run the shipped bundle. They reach the engine by name through
+  `VizzerTestDriver.scope`, set at the end of `engine/bootstrap.js`.
+- Tests that run the engine in Node, or need more of its names, replace the bundle with the
+  modules it was built from: `readable_page` and `map_script` in `tests/constellation_scripts.py`.
 
-| Moved | Now | Checked by |
-| --- | --- | --- |
-| `boot.js` | `web/src/views/constellation/boot.ts`, a bundle of its own that loads first | `test_a_script_is_plain_javascript_before_and_after_it_moves`; `test_constellation_boot_failure_is_visible_and_older_webkit_is_supported` |
+Three scripts in `tests/` are run by hand against a served page and use engine names the
+shipped page no longer exposes: `browser_live_constellation_matrix.js`,
+`browser_live_work_navigation.js` and `browser_live_illtool_smoke.js`. They need a page
+passed through `readable_page` first.

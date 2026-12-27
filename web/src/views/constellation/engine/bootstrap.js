@@ -1,3 +1,24 @@
+import "./panel.js"; // runs first
+import { C, RENDER_ID, currentView, hover, sel } from "./state.js";
+import { syncChromeMetrics } from "./chrome_layout.js";
+import { openStoryReader } from "./story_reader.js";
+import { openRequestedStory, renderCurrentView, switchView } from "./views.js";
+import {
+  adoptQuestionAuthority, renderQuestionAttention, setDiscussionContext, setDiscussionError,
+  setQuestionError,
+} from "./questions.js";
+import { planContext, setPlanContext, setPlanDraft, setPlanError } from "./planning.js";
+import {
+  applyDossierWidth, openHierarchyDetails, openNode, openPlanningArea, refreshDossier,
+} from "./dossier.js";
+import { renderWorkQueue } from "./work_queue.js";
+import { refreshRunnerStatus } from "./runners.js";
+import {
+  refreshClusterLoad, renderClusterLoad, setClusterLoadPayload, startClusterLoad,
+} from "./cluster_load.js";
+import { P, frame, hullLabelFont, panX, panY, restZoom, rx, ry, setZoom, zoom } from "./canvas.js";
+import { startCyberGlitches } from "./fui.js";
+
 let restartCsrfToken='';
 const restartServiceButton=document.getElementById('restart-service');
 function drawRestartStatus(text=''){window.VizzerReact?.renderRegion?.('restart-service-status',{text},{});}
@@ -29,28 +50,28 @@ if(SERVED){
   fetch('/api/plan').then(async response=>{
     const body=await response.json();offerServerRestart(body);
     if(!response.ok){
-      if(response.status===404){planError='Planning controls are disabled for this project.';refreshDossier();return;}
+      if(response.status===404){setPlanError('Planning controls are disabled for this project.');refreshDossier();return;}
       throw new Error(body.error||'planning unavailable');
     }
-    planContext=body;
+    setPlanContext(body);
     if(planContext.renderId!==RENDER_ID)throw new Error(`Vizzer server is out of date (${planContext.renderId||'unknown'} vs ${RENDER_ID}). Restart vizzer serve.`);
-    planDraft=JSON.parse(JSON.stringify(planContext.overlay.state));
+    setPlanDraft(JSON.parse(JSON.stringify(planContext.overlay.state)));
     refreshDossier();
-  }).catch(error=>{ planError=error.message||String(error); refreshDossier(); });
+  }).catch(error=>{ setPlanError(error.message||String(error)); refreshDossier(); });
   fetch('/api/questions').then(async response=>{
     const body=await response.json();
     offerServerRestart(body);
     if(!response.ok)throw new Error(body.error||'question answers unavailable');
     if(body.renderId!==RENDER_ID)throw new Error(`Vizzer server is out of date (${body.renderId||'unknown'} vs ${RENDER_ID}). Restart vizzer serve before answering.`);
     adoptQuestionAuthority(body);
-  }).catch(error=>{questionError=error.message||String(error);refreshDossier();});
+  }).catch(error=>{setQuestionError(error.message||String(error));refreshDossier();});
   fetch('/api/discussions').then(async response=>{
     const body=await response.json();
     offerServerRestart(body);
     if(!response.ok)throw new Error(body.error||'discussion queue unavailable');
     if(body.renderId!==RENDER_ID)throw new Error(`Vizzer server is out of date (${body.renderId||'unknown'} vs ${RENDER_ID}). Restart vizzer serve before queuing discussion.`);
-    discussionContext=body;discussionError='';refreshDossier();
-  }).catch(error=>{discussionError=error.message||String(error);refreshDossier();});
+    setDiscussionContext(body);setDiscussionError('');refreshDossier();
+  }).catch(error=>{setDiscussionError(error.message||String(error));refreshDossier();});
   fetch('/api/workstreams').then(async response=>{
     if(response.status===404)return null;
     const body=await response.json();
@@ -77,7 +98,7 @@ if(typeof ResizeObserver==='function'){
   if(notice)chromeObserver.observe(notice);
 }
 // Fit once before deep-link navigation; never override a later owner zoom.
-zoom=restZoom();
+setZoom(restZoom());
 renderQuestionAttention();
 openRequestedStory();
 frame();
@@ -94,7 +115,14 @@ globalThis.VizzerTestDriver={
   switchView:view=>switchView(view),
   setWork:work=>{DATA.work=work;},
   renderWorkQueue:()=>renderWorkQueue(),
-  setClusterLoad:payload=>{clusterLoadPayload=payload;},
+  setClusterLoad:payload=>{setClusterLoadPayload(payload);},
   renderClusterLoad:()=>renderClusterLoad(),
   refreshClusterLoad:()=>refreshClusterLoad(),
+  // What the browser tests read and call by name, as it is right now.
+  scope:{
+    openNode,switchView,renderCurrentView,renderWorkQueue,renderQuestionAttention,refreshDossier,
+    openStoryReader,openPlanningArea,openHierarchyDetails,hullLabelFont,applyDossierWidth,RENDER_ID,P,
+    get C(){return C;},get sel(){return sel;},get hover(){return hover;},get zoom(){return zoom;},
+    get rx(){return rx;},get ry(){return ry;},get panX(){return panX;},get panY(){return panY;},
+  },
 };

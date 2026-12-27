@@ -1,3 +1,6 @@
+import "./preferences.js"; // runs first
+import { esc } from "./state.js";
+
 // Dependency-free, XSS-safe Markdown subset for authored story content.
 // Optional hook (story_reader.js): maps a relative link target to a story id so
 // the reader can open it; null keeps the inert-text default.
@@ -111,3 +114,8 @@ function renderStoryMarkdown(text){
   }
   return out.join('');
 }
+
+// Other files change these through a setter: an imported variable is read-only.
+function setMdLinkResolver(value){return mdLinkResolver=value;}
+
+export { mdInline, mdLinkResolver, renderStoryMarkdown, setMdLinkResolver };

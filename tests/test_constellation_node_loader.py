@@ -3,15 +3,12 @@ import json
 from pathlib import Path
 import subprocess
 
-from constellation_scripts import LOADER, script
+from constellation_scripts import LOADER, map_script
 
-ROOT = Path(__file__).resolve().parents[1]
+ENGINE = Path(__file__).resolve().parents[1] / "web/src/views/constellation/engine"
 
 
-def test_a_script_is_plain_javascript_before_and_after_it_moves():
-    state = ROOT / "src/vizzer/render/constellation/state.js"
-    if state.exists():
-        assert script("state.js") == state.read_text(encoding="utf-8")
+def test_a_module_loads_as_plain_javascript():
     program = """
 const loader=require(process.argv[1]),vm=require('node:vm'),events={};
 const box={hidden:true,className:'',textContent:''};
@@ -30,12 +27,29 @@ console.log(JSON.stringify([failed,box.hidden,Object.keys(events).sort()]));
     assert ready is True and events == ["error", "unhandledrejection"]
 
 
-def test_moved_scripts_leave_no_old_copy_and_no_types():
-    moved = json.loads(subprocess.run(
-        ["node", "-p", "JSON.stringify(require(process.argv[1]).MOVED)", str(LOADER)],
-        capture_output=True, text=True, timeout=30, check=True).stdout)
-    assert moved
-    for name in moved:
-        assert not (ROOT / "src/vizzer/render/constellation" / name).exists(), name
-        text = script(name)
-        assert "import " not in text.split("\n", 1)[0] and "\nexport " not in text, name
+def test_every_module_is_on_the_page_once_and_in_order():
+    program = """
+const loader=require(process.argv[1]),fs=require('node:fs');
+console.log(JSON.stringify([loader.order(),fs.readdirSync(process.argv[2])]));
+"""
+    done = subprocess.run(["node", "-e", program, str(LOADER), str(ENGINE)],
+                          capture_output=True, text=True, timeout=30, check=True)
+    order, files = json.loads(done.stdout)
+    # The theme and text-size module is shared with the hub page, so it runs when it is called.
+    assert sorted([*order, "appearance.js"]) == sorted(files) and len(set(order)) == len(order)
+    assert "import " not in (ENGINE / "appearance.js").read_text(encoding="utf-8")
+    page = map_script("--page")
+    assert "\nimport " not in page and "\nexport " not in page
+    assert page.index("function collectOpenDependencyPeriphery") < page.index("globalThis.VizzerTestDriver")
+
+
+def test_a_module_alone_changes_the_test_s_own_variable():
+    program = """
+const loader=require(process.argv[1]),vm=require('node:vm');
+const context=vm.createContext({});vm.runInContext('let sel=4;',context);
+const source=loader.source('dossier.js'),setter=source.split('\\n').find(line=>line.includes('globalThis.setSel='));
+vm.runInContext(setter+'setSel(-1);',context);
+console.log(vm.runInContext('sel',context));
+"""
+    done = subprocess.run(["node", "-e", program, str(LOADER)], capture_output=True, text=True, timeout=30)
+    assert (done.returncode, done.stdout.strip()) == (0, "-1"), done.stderr
