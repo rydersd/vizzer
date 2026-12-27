@@ -14,7 +14,7 @@ __VIZZER_STORY_READER_CSS__
 __VIZZER_FUI_CSS__
 </style>
 <!-- Private themes from this computer (local_themes.py). The file is absent
-     without them, and it loads before boot.js starts treating errors as fatal. -->
+     without them, and it loads before the boot bundle starts treating errors as fatal. -->
 <script src="local/themes.js"></script>
 <svg class="symbol-defs" aria-hidden="true">
   <symbol id="sym-xmark" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9m0-9-9 9"/></symbol>
@@ -103,8 +103,9 @@ __VIZZER_RADAR_LINK__
 <div id="vizzer-react-bulk-plan" hidden></div>
 <div id="vizzer-react-focus-exit" hidden></div>
 <script src="milkdown.js"></script>
+<!-- This prebuilt bundle deliberately precedes the application bundle. -->
 <script>
-__VIZZER_BOOT_JS__
+__VIZZER_BOOT_BUNDLE_JS__
 </script>
 <script data-vizzer-react>
 __VIZZER_REACT_JS__

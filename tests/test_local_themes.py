@@ -192,8 +192,8 @@ console.log(JSON.stringify(out));'''
 
 def test_theme_menu_offers_private_themes_and_survives_their_absence():
     shell = (SOURCES / 'shell.html').read_text()
-    # boot.js reports any later load error as a failed start.
-    assert shell.index('src="local/themes.js"') < shell.index('__VIZZER_BOOT_JS__')
+    # The boot bundle reports any later load error as a failed start.
+    assert shell.index('src="local/themes.js"') < shell.index('__VIZZER_BOOT_BUNDLE_JS__')
     source = (SOURCES / 'preferences.js').read_text().split('// ---- title-bar', 1)[0]
     script = '''
 const assert=require('assert');const run=(themes,stored)=>{

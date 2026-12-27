@@ -250,3 +250,19 @@ editor to compare with, so `map-reader.spec.ts` checks the new one by what it do
 file in another app.
 `parity.spec.ts` no longer compares the reader with the old page, because the reader now has
 an Edit button and one title. Every other screen is still compared.
+
+## The fifth slice: the map's own scripts
+
+The drawing code and the rules behind the panels move to TypeScript one script at a time.
+Two things hold them to today's behaviour:
+
+- `web/tests/map-canvas.spec.ts` records every canvas call on the page from before the move
+  and on the new one, through hover, click, orbit, zoom, pan, the story menu and touch, and
+  compares them call by call. `parity.spec.ts` compares screenshots in all six built-in themes.
+- Tests that run a script in Node ask for it by its old name
+  (`tests/constellation_node_loader.cjs`, `tests/constellation_scripts.py`). When a script
+  moves, its entry in that list changes and the tests stay as they are.
+
+| Moved | Now | Checked by |
+| --- | --- | --- |
+| `boot.js` | `web/src/views/constellation/boot.ts`, a bundle of its own that loads first | `test_a_script_is_plain_javascript_before_and_after_it_moves`; `test_constellation_boot_failure_is_visible_and_older_webkit_is_supported` |

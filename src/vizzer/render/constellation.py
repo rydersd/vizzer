@@ -31,12 +31,12 @@ FRONTEND_RESOURCES = (
     ("__VIZZER_TOKENS_CSS__", "tokens.css"),
     ("__VIZZER_LAYOUT_CSS__", "layout.css"),
     ("__VIZZER_VIEWS_CSS__", "views.css"),
+    ("__VIZZER_BOOT_BUNDLE_JS__", "web/constellation-boot.js"),
     ("__VIZZER_REACT_JS__", "web/constellation.js"),
     ("__VIZZER_JOURNEYS_CSS__", "journeys.css"),
     ("__VIZZER_JOURNEYS_JS__", "journeys.js"),
     ("__VIZZER_RAIL_PRIORITY_CSS__", "rail_priority.css"),
     ("__VIZZER_NODE_MENU_CSS__", "node_menu.css"),
-    ("__VIZZER_BOOT_JS__", "boot.js"),
     ("__VIZZER_DEPENDENCY_PERIPHERY_JS__", "dependency_periphery.js"),
     ("__VIZZER_STATE_JS__", "state.js"),
     ("__VIZZER_CHROME_LAYOUT_JS__", "chrome_layout.js"),
@@ -120,6 +120,7 @@ def _template_text(cfg: Config) -> str:
     # substitution.  Its minified text (and DATA) are therefore never scanned
     # for renderer placeholders such as __DATA__.
     resources = {token: ("@@REACT_BUNDLE@@" if token == "__VIZZER_REACT_JS__"
+                         else "@@BOOT_BUNDLE@@" if token == "__VIZZER_BOOT_BUNDLE_JS__"
                          else _frontend_text(name))
                  for token, name in FRONTEND_RESOURCES}
     composed = re.sub(
@@ -1129,6 +1130,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     substitutions = {
         "__TITLE__": html.escape(title, quote=True),
         "__DATA__": payload,
+        "@@BOOT_BUNDLE@@": _script_safe(_frontend_text("web/constellation-boot.js")),
         "@@REACT_BUNDLE@@": _script_safe(_frontend_text("web/constellation.js")),
     }
     rendered = re.sub(

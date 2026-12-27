@@ -3,8 +3,17 @@ import { dirname, resolve } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-declare const DATA: { nodes: { t: string; oq?: unknown[] }[]; work: unknown[] };
-declare function openNode(index: number): void;
+type ConstellationDriver = {
+  data(): { nodes: { t: string; oq?: unknown[] }[]; work: unknown[] };
+  point(index: number): { x: number; y: number } | null;
+  open(index: number): void;
+  switchView(view: string): void;
+  setWork(work: unknown[]): void;
+  renderWorkQueue(): void;
+  setClusterLoad(payload: unknown): void;
+  renderClusterLoad(): void;
+  refreshClusterLoad(): Promise<void>;
+};
 
 // Story: product-spec/stories/open-dependency-periphery.md — selection and
 // pull-in stay inside the 60 ms interaction budget on a large project
@@ -15,11 +24,12 @@ test("dependency_pull_within_60ms", async ({ page }) => {
   await expect(page.locator("#dependencyperiphery")).toBeAttached();
 
   const elapsed = await page.evaluate(async () => {
-    const index = DATA.nodes.findIndex((node) => node.t === "Focus target");
+    const driver = window.VizzerTestDriver;
+    const index = driver.data().nodes.findIndex((node) => node.t === "Focus target");
     if (index < 0) throw new Error("fixture lacks the Focus target story");
     const layer = document.querySelector("#dependencyperiphery")!;
     const started = performance.now();
-    openNode(index);
+    driver.open(index);
     await new Promise<void>((resolve) => {
       const check = () => {
         if (layer.querySelector("[data-periphery-node]")) resolve();
@@ -36,18 +46,17 @@ test("dependency_pull_within_60ms", async ({ page }) => {
   await expect(page.locator("#dependencyperiphery [data-periphery-reason]")).toHaveCount(2);
 });
 
-declare function renderWorkQueue(): void;
-
 test("work_queue_within_60ms", async ({ page }) => {
   await page.goto("/constellation.html");
   const elapsed = await page.evaluate(async () => {
-    DATA.work = Array.from({ length: 50 }, (_, index) => ({
+    const driver = window.VizzerTestDriver;
+    driver.setWork(Array.from({ length: 50 }, (_, index) => ({
       n: 0, agent: `Agent ${index}`, task: `Task ${index}`, state: "active",
       done: 0, total: 1, updatedAt: "2026-12-21T12:10:00Z",
       staleAt: "2026-12-21T14:10:00Z", startedAt: "2026-12-21T12:00:00Z",
-    }));
+    })));
     const started = performance.now();
-    renderWorkQueue();
+    driver.renderWorkQueue();
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     return performance.now() - started;
@@ -55,10 +64,6 @@ test("work_queue_within_60ms", async ({ page }) => {
   await expect(page.locator("#workqueue .workqueue-row")).toHaveCount(50);
   expect(elapsed).toBeLessThan(60);
 });
-
-declare function renderClusterLoad(): void;
-declare function refreshClusterLoad(): Promise<void>;
-declare let clusterLoadPayload: unknown;
 
 const clusterPayload = (label = "machine") => ({
   source: "ok", message: null, machines: Array.from({ length: 5 }, (_, index) => ({
@@ -72,9 +77,10 @@ test("cluster_strip_refresh_within_60ms", async ({ page }) => {
   await page.route("**/api/cluster-load", route => route.fulfill({ json: clusterPayload() }));
   await page.goto("/constellation.html");
   const elapsed = await page.evaluate(async () => {
+    const driver = window.VizzerTestDriver;
     const strip = document.querySelector("#clusterload")!;
     const started = performance.now();
-    await refreshClusterLoad();
+    await driver.refreshClusterLoad();
     await new Promise<void>((resolve) => {
       const check = () => strip.querySelectorAll(".cluster-machine").length === 5
         ? resolve() : requestAnimationFrame(check);
@@ -121,7 +127,7 @@ test("cluster_strip_never_overlaps_chrome", async ({ page }) => {
     await page.goto("/constellation.html");
     await expect(page.locator("#clusterload .cluster-machine")).toHaveCount(5);
     const bounds = await page.evaluate(() => {
-      openNode(0);
+      window.VizzerTestDriver.open(0);
       const rect = (selector: string) => {
         const element = document.querySelector(selector);
         if (!element) throw new Error(`missing ${selector}`);
@@ -157,11 +163,12 @@ test("cluster_strip_overflows_real_chips_into_more_button", async ({ page }) => 
   await page.setViewportSize({ width: 760, height: 500 });
   await page.goto("/constellation.html");
   const fit = await page.evaluate(() => {
-    clusterLoadPayload = { source: "ok", message: null, machines: ["rezmac", "rezbox", "doombook", "rez4090", "rez23"].map((name) => ({
+    const driver = window.VizzerTestDriver;
+    driver.setClusterLoad({ source: "ok", message: null, machines: ["rezmac", "rezbox", "doombook", "rez4090", "rez23"].map((name) => ({
       name, online: true, stale: false, cpuPercent: 42.3,
       memory: { usedBytes: 41_000_000_000, totalBytes: 68_700_000_000 }, gpus: [],
-    })) };
-    renderClusterLoad();
+    })) });
+    driver.renderClusterLoad();
     const strip = document.querySelector("#clusterload")!;
     const right = strip.getBoundingClientRect().right;
     const chips = [...strip.querySelectorAll(":scope > .cluster-machine, :scope > details > summary")];
@@ -186,6 +193,8 @@ const IN_APP_VIEWS = [
 
 async function interactionSamples(page: import("@playwright/test").Page, interaction: string): Promise<number[]> {
   const one = () => page.evaluate(async (kind) => {
+    const driver = window.VizzerTestDriver;
+    const data = driver.data();
     const rafs = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     // Runs just after the browser has painted a frame.
     const painted = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
@@ -194,16 +203,16 @@ async function interactionSamples(page: import("@playwright/test").Page, interac
       element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     };
     const openQuestion = () => {
-      const index = DATA.nodes.findIndex((node: { oq?: unknown[] }) => (node.oq || []).length > 0);
+      const index = data.nodes.findIndex((node) => (node.oq || []).length > 0);
       if (index < 0) throw new Error("fixture has no owner-question story");
-      openNode(index);
+      driver.open(index);
     };
     // Preparation is deliberately outside the measured interval.  The interval
     // begins at the real DOM event dispatch and ends once the result is painted.
     // Each sample starts from the map.  Otherwise a preceding in-app-view
     // measurement would turn later canvas interactions into no-ops.
     // Views too, or the second sample would switch to the view already shown.
-    switchView("constellation");
+    driver.switchView("constellation");
     // The address too: a click on the view it already names does nothing.
     history.replaceState(null, "", "#constellation");
     if (kind === "question-next" || kind === "panel-resize" || kind === "panel-close") openQuestion();
@@ -220,8 +229,8 @@ async function interactionSamples(page: import("@playwright/test").Page, interac
     const started = performance.now();
     if (kind === "rail-open") click(document.querySelector(".railstory"));
     else if (kind === "map-open") {
-      const index = DATA.nodes.findIndex((node: { oq?: unknown[] }) => !(node.oq || []).length);
-      const point = P[index]; const canvas = document.querySelector<HTMLCanvasElement>("#cv");
+      const index = data.nodes.findIndex((node) => !(node.oq || []).length);
+      const point = driver.point(index); const canvas = document.querySelector<HTMLCanvasElement>("#cv");
       if (!point || !canvas) throw new Error("map target is unavailable");
       canvas.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: point.x, clientY: point.y, pointerId: 91, button: 0 }));
       canvas.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: point.x, clientY: point.y, pointerId: 91, button: 0 }));
@@ -302,6 +311,6 @@ test("interactions_within_60ms", async ({ page }) => {
   }
 });
 
-declare const P: { x: number; y: number }[];
-declare function openNode(index: number): void;
-declare function switchView(view: string): void;
+declare global {
+  interface Window { VizzerTestDriver: ConstellationDriver; }
+}

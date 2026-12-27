@@ -12,6 +12,7 @@ const viewEntries = {
   "developer-flow": fileURLToPath(new URL("./src/views/developer-flow/entry.tsx", import.meta.url)),
   "release-guide": fileURLToPath(new URL("./src/views/release-guide/entry.tsx", import.meta.url)),
   constellation: fileURLToPath(new URL("./src/views/constellation/entry.tsx", import.meta.url)),
+  "constellation-boot": fileURLToPath(new URL("./src/views/constellation/boot.ts", import.meta.url)),
   radar: fileURLToPath(new URL("./src/views/radar/entry.tsx", import.meta.url)),
   "story-map": fileURLToPath(new URL("./src/views/story-map/entry.tsx", import.meta.url)),
   vision: fileURLToPath(new URL("./src/views/vision/entry.tsx", import.meta.url)),
@@ -52,8 +53,8 @@ export default defineConfig({
     rollupOptions: {
       input,
       output: {
-        format: requestedView === "constellation" ? "iife" : "es",
-        inlineDynamicImports: requestedView === "constellation",
+        format: requestedView === "constellation" || requestedView === "constellation-boot" ? "iife" : "es",
+        inlineDynamicImports: requestedView === "constellation" || requestedView === "constellation-boot",
         entryFileNames: "[name].js",
         chunkFileNames: "chunks/[name].js",
         assetFileNames: "[name][extname]",

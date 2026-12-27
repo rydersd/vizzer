@@ -83,3 +83,18 @@ openRequestedStory();
 frame();
 window.__vizzerBoot.ready();
 startCyberGlitches();
+
+// A deliberately small black-box seam for the performance contract.  Keep
+// benchmark setup out of the page's mutable globals so the renderer/controller
+// split can replace the implementation without rewriting its measurements.
+globalThis.VizzerTestDriver={
+  data:()=>DATA,
+  point:index=>P[index]?{x:P[index].x,y:P[index].y}:null,
+  open:index=>openNode(index),
+  switchView:view=>switchView(view),
+  setWork:work=>{DATA.work=work;},
+  renderWorkQueue:()=>renderWorkQueue(),
+  setClusterLoad:payload=>{clusterLoadPayload=payload;},
+  renderClusterLoad:()=>renderClusterLoad(),
+  refreshClusterLoad:()=>refreshClusterLoad(),
+};

@@ -13,7 +13,6 @@ FRONTEND_RESOURCES = {
     "vizzer/render/constellation/tokens.css",
     "vizzer/render/constellation/layout.css",
     "vizzer/render/constellation/views.css",
-    "vizzer/render/constellation/boot.js",
     "vizzer/render/constellation/state.js",
     "vizzer/render/constellation/chrome_layout.js",
     "vizzer/render/constellation/filters.js",
@@ -26,6 +25,7 @@ FRONTEND_RESOURCES = {
     "vizzer/render/constellation/canvas.js",
     "vizzer/render/constellation/bootstrap.js",
     "vizzer/render/web/constellation.js",
+    "vizzer/render/web/constellation-boot.js",
 }
 DEVELOPER_FLOW_RESOURCES = {
     "vizzer/render/developer_flow_assets/shell.html",

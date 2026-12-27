@@ -2085,8 +2085,9 @@ def test_constellation_boot_failure_is_visible_and_older_webkit_is_supported(tmp
                       only={"constellation"})["constellation.html"]
 
     assert 'id="boot" role="status"' in html
-    assert "addEventListener('error',function(event)" in html
     assert "Vizzer could not start." in html
+    assert "__vizzerBoot" in html
+    assert html.index("Vizzer could not start.") < html.index("window.__vizzerBoot.ready();")
     assert "typeof colorSchemeQuery.addEventListener==='function'" in html
     assert "typeof colorSchemeQuery.addListener==='function'" in html
     assert "window.__vizzerBoot.ready();" in html
