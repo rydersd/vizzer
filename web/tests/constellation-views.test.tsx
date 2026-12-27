@@ -31,6 +31,7 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
     entries: nodes.map((node, index) => ({ node, index })),
     data: { nodes, groups: [{ id: "cap", title: "Capability", kind: "capability" }], edges: [] },
     rels: ["R1", "R2"],
+    relLabels: { R1: "v1", R2: "v2" },
     glab: { specced: "Specced", building: "Building", shipped: "Shipped" },
     roleLabels: { delivery: "Delivery" },
     searchActive: false,
@@ -158,6 +159,14 @@ test("roadmap keeps its stored choice across a view render", () => {
   expect(html).not.toContain('data-roadmap-column="R2"');
 });
 
+test("roadmap lanes keep the project's own release names", () => {
+  setRoadmapQuery({ release: "", capability: "", order: "default" });
+  const html = page("roadmap", snapshot({ rels: ["Release 1", "R?"], relLabels: { "Release 1": "Release 1", "R?": "v?" } }));
+  expect(html).toContain("<h2>Release 1 · 0</h2>");
+  expect(html).toContain('<option value="Release 1">Release 1</option>');
+  expect(html).toContain("<h2>v? · 3</h2>");
+});
+
 test("an empty release is displayed as unversioned", () => {
   setRoadmapQuery({ release: "", capability: "", order: "default" });
   const unversioned = { ...nodes[0], r: "" };
@@ -165,6 +174,7 @@ test("an empty release is displayed as unversioned", () => {
     entries: [{ node: unversioned, index: 0 }],
     data: { nodes: [unversioned], groups: [], edges: [] },
     rels: ["R?"],
+    relLabels: { "R?": "v?" },
   }));
   expect(html).toContain("unversioned");
 });

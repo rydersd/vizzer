@@ -71,3 +71,10 @@ def test_detail_identity_changes_with_authored_sections(tmp_path):
     story.write_text("## Definition of done\n- Revised check.\n", encoding="utf-8")
     _provide, identify = object_detail_providers(tmp_path)
     assert identify(item) != before
+
+
+def test_a_recorded_answer_is_not_part_of_the_section_above_it():
+    marker = "<!-- vizzer:evolution-answer:" + "a" * 64 + ":begin -->"
+    sections = canonical_story_sections(
+        f"## Next action\n\nWrite the test.\n\n{marker}\n## Evolution event\n\nAnswered.\n")
+    assert sections == {"nextAction": "Write the test."}

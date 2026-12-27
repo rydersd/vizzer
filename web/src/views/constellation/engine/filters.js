@@ -5,7 +5,7 @@ import {
   railVisibleRowIds, railWhyRank,
 } from "./rail_priority.js";
 import {
-  GLAB, RELS, ROLE_LABELS, areaDefinitions, areaFocus, areaMode, availableRoles, capFocus, caps,
+  GLAB, RELS, releaseLabel, ROLE_LABELS, areaDefinitions, areaFocus, areaMode, availableRoles, capFocus, caps,
   clusterFocus, currentArea, currentView, enterClusterFocus, exitClusterFocus, filt, groupFocus,
   hasAreaFacets, hierarchyGroups, layout, lens, matchesSearch, nodeAreaValues, nodeBelongsToGroup, nodeById,
   nodeHasOwnerQuestions, openCapabilityDependencyPeriphery, passesAreaFilters, passesHierarchyFocus,
@@ -38,7 +38,7 @@ function filterChipsModel(){
   const orderedRoles=['delivery','coverage','evidence','decision','reference'].filter(role=>availableRoles.includes(role));
   return {
     lifecycle:Object.keys(GLAB).map(key=>({key,label:GLAB[key],on:Boolean(filt[key]),dot:key!=='shipped'&&key!=='buggap',title:`Click to toggle ${GLAB[key]}; hold to show only ${GLAB[key]}`})),
-    releases:RELS.map(key=>({key,label:key.replace('R','v'),on:Boolean(rfilt[key]),title:`Click to toggle ${key.replace('R','v')}; hold to show only ${key.replace('R','v')}`})),
+    releases:RELS.map(key=>({key,label:releaseLabel(key),on:Boolean(rfilt[key]),title:`Click to toggle ${releaseLabel(key)}; hold to show only ${releaseLabel(key)}`})),
     roles:['all',...orderedRoles].map(key=>({key,label:ROLE_LABELS[key]||key,on:roleFocus===key})),
     sizes:['time','delivery'].map(key=>({key,label:'size: '+key,on:sizeMode===key})),
     lenses:[['delivery','Delivery'],['activity','Activity'],['structure','Structure'],['progress','Progress']].map(([key,label])=>({key,label,on:Boolean(lens[key])}))

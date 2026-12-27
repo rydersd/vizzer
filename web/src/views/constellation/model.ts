@@ -211,6 +211,7 @@ export interface Snapshot {
   entries: ViewEntry[];
   data: ConstellationData;
   rels: string[];
+  relLabels: Record<string, string>;
   glab: Record<string, string>;
   roleLabels: Record<string, string>;
   searchActive: boolean;

@@ -2006,7 +2006,7 @@ def test_constellation_separates_progress_version_opacity_and_has_proximity_hit_
     # Fill progress and version ring are independently decodable and each
     # clamps to the owner-requested 50–100% range.
     assert "const progressOpacity = n => .5+.5*(LIFECYCLE_PROGRESS[n.st]??0)" in html
-    assert "const VERSION_OPACITY={R0:1,R1:.83,R2:.67,R3:.5,'R?':.5}" in html
+    assert "const VERSION_OPACITY=" in html  # its values: test_release_lanes.py
     assert "ctx.globalAlpha = progressOpacity(n)*focusAlpha" in html
     assert "ctx.globalAlpha=versionOpacity(n)*focusAlpha" in html
     assert "% fill progress" in html and "versionChannelName(n)" in html

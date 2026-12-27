@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 from .. import __version__, process_render_id, process_render_id_reason
 from ..activity import question_attention_summary, unlisted_questions
-from ..config import Config
+from ..config import DEFAULTS, Config
 from ..model import Graph, owner_question_fingerprint
 from ..session_history import WINDOW_DAYS as HISTORY_WINDOW_DAYS, WINDOW_HOURS as HISTORY_WINDOW_HOURS
 from ..story_sidebar import object_detail_provider
@@ -1054,6 +1054,9 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     friction_patterns = _friction_patterns(cfg, root)
     if friction_patterns:
         data["friction"] = {"patterns": friction_patterns}
+    releases = cfg.get("render.releases", [])
+    if releases and releases != DEFAULTS["render"]["releases"]:
+        data["releases"] = [str(release) for release in releases]
     if cluster_level:
         data["clusterTitles"] = cluster_titles
         data["clusterLevel"] = cluster_level
