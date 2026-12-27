@@ -43,7 +43,7 @@ async function refreshWorkQueueFeed(){
   if(!SERVED||document.hidden)return;
   try{
     const response=await fetch(location.pathname,{cache:'no-store'});if(!response.ok)return;
-    const source=await response.text(),match=source.match(/const DATA=(\{[\s\S]*?\});\nconst esc =/);if(!match)return;
+    const source=await response.text(),match=source.match(/^const DATA=(\{.*\});$/m);if(!match)return;
     const next=JSON.parse(match[1]),work=Array.isArray(next.work)?next.work:[];
     if(JSON.stringify(work)!==JSON.stringify(DATA.work)){DATA.work=work;renderWorkQueue();}
   }catch(_){}

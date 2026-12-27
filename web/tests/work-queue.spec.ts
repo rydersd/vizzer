@@ -47,3 +47,21 @@ test("queue_pins_to_open_detail_panel", async ({ page }) => {
   await page.locator("#close").click();
   await expect(page.locator("html")).not.toHaveClass(/dossier-open/);
 });
+
+test("queue_follows_the_served_page_without_a_reload", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/constellation.html");
+  await expect(page.locator("#workqueue")).toContainText("Solo");
+  await page.route("**/constellation.html", async (route) => {
+    const response = await route.fetch();
+    const text = (await response.text()).replace(/^const DATA=(\{.*\});$/m, (_line, json) => {
+      const data = JSON.parse(json);
+      data.work.find((work: { agent: string }) => work.agent.includes("Solo")).agent = "Newcomer";
+      return `const DATA=${JSON.stringify(data).replaceAll("</", "<\\/")};`;
+    });
+    await route.fulfill({ response, body: text });
+  });
+  await page.clock.runFor(60_000);
+  await expect(page.locator("#workqueue")).toContainText("Newcomer");
+  await expect(page.locator("#workqueue")).not.toContainText("Solo");
+});
