@@ -376,7 +376,7 @@ def _resolve_story_aliases(value: object, aliases: dict[str, str]) -> object:
 
 
 def _file_identity(path: Path) -> tuple[int, int, int, int, int]:
-    stat = path.stat(follow_symlinks=False)
+    stat = path.lstat()
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
