@@ -2981,6 +2981,11 @@ def _hub(args: argparse.Namespace) -> int:
     return 0
 
 
+def _ask(args: argparse.Namespace) -> int:
+    from .ask import run
+    return run(args)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="vizzer")
     subparsers = parser.add_subparsers(dest="command")
@@ -3011,6 +3016,15 @@ def _parser() -> argparse.ArgumentParser:
     hub_serve.add_argument("--port", type=int, default=8470)
     hub_serve.add_argument("--open", dest="open_browser", action="store_true")
     hub_serve.set_defaults(handler=_hub)
+
+    ask_parser = subparsers.add_parser(
+        "ask", help="validate and file an owner question in the registered main checkout")
+    ask_parser.add_argument("file", nargs="?", help="question JSON file, or - for stdin")
+    ask_parser.add_argument("--project", help="registered project name, id, or checkout")
+    ask_parser.add_argument("--example", action="store_true", help="print a complete example")
+    ask_parser.add_argument("--check", action="store_true",
+                            help="report questions the current graph would hide")
+    ask_parser.set_defaults(handler=_ask)
 
     radar = subparsers.add_parser("radar", help="compare registered local Vizzer engines without modifying them")
     radar_commands = radar.add_subparsers(dest="radar_action", required=True)

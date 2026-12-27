@@ -68,6 +68,8 @@ its graph.
 | Shipped in 7 days | Items whose first recorded move to `shipped`, in the progress-history ledger, is within 7 days (the velocity view's rule). Unknown without a ledger updated within 7 days. |
 | Age | The graph file's age, or the last refresh the hub ran if later. |
 
+Ryder, 2026-12-26: the open-question count is the number actually listed from each project's source question and answer files, across every registered project whose files can be read; graph freshness does not hide a question from the total.
+
 ## Not included
 
 - Refreshing, sorting or filtering from the dashboard.
