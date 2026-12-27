@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import html
-import hashlib
 import json
 import re
 from importlib.resources import files
@@ -16,6 +15,9 @@ from ..model import Graph, owner_question_fingerprint
 from ..session_history import WINDOW_DAYS as HISTORY_WINDOW_DAYS, WINDOW_HOURS as HISTORY_WINDOW_HOURS
 from ..story_sidebar import object_detail_provider
 from ..story_aliases import load_story_aliases
+from ..review_packet import (
+    PACKET_CANONICAL_LABELS, PACKET_FINGERPRINT_LABELS, packet_field, packet_fingerprint,
+)
 from .common import priority_items, source_link_prefix
 from .journeys import load_journeys
 from .velocity import velocity_payload, velocity_summary
@@ -420,28 +422,10 @@ def _test_review_packets(workstreams: object, node_indexes: dict[str, int]) -> l
         if isinstance(stream, dict) and isinstance(stream.get("id"), str)
         and isinstance(stream.get("storyIds"), list)
     }
-    def field(body: str, label: str, default: str = "") -> str:
-        match = re.search(rf"(?:^|\n){re.escape(label)}:[ \t]*([^\r\n]+)", body,
-                          flags=re.IGNORECASE)
-        return match.group(1).strip() if match else default
-
     ordered = sorted(
         (entry for entry in discussions if isinstance(entry, dict)),
         key=lambda entry: (str(entry.get("createdAt", "")), str(entry.get("id", ""))),
     )
-    fingerprint_labels = (
-        "Proposal ID", "Story", "Test Risk", "Goal",
-        "Selectors", "Bounds", "Evidence", "Defect", "Challenge", "Opportunity",
-        "Source boundary", "Falsifiers", "Environment", "Executor",
-    )
-    canonical_labels = (*fingerprint_labels, "State", "Outcome", "Phase", "Elapsed")
-
-    def packet_fingerprint(body: str) -> str:
-        canonical = {label: field(body, label) for label in fingerprint_labels}
-        return hashlib.sha256(json.dumps(
-            canonical, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-        ).encode("utf-8")).hexdigest()
-
     proposal_keys: dict[str, tuple[str, str, str]] = {}
     for discussion in ordered:
         body = discussion.get("body")
@@ -449,7 +433,7 @@ def _test_review_packets(workstreams: object, node_indexes: dict[str, int]) -> l
             r"\A\s*TEST REVIEW PACKET(?:\s|\n|$)", body, flags=re.IGNORECASE
         ):
             proposal_keys[str(discussion.get("id", ""))] = (
-                field(body, "Proposal ID"), field(body, "Story"), packet_fingerprint(body)
+                packet_field(body, "Proposal ID"), packet_field(body, "Story"), packet_fingerprint(body)
             )
 
     verdicts: dict[tuple[str, str, str], list[dict]] = {}
@@ -459,11 +443,11 @@ def _test_review_packets(workstreams: object, node_indexes: dict[str, int]) -> l
             r"\A\s*TEST REVIEW VERDICT(?:\s|\n|$)", body, flags=re.IGNORECASE
         ):
             continue
-        proposal = field(body, "Proposal ID")
-        story_id = field(body, "Story")
-        fingerprint = field(body, "Packet fingerprint").lower()
-        reviewer_session = field(body, "Reviewer session")
-        verdict = field(body, "Verdict").upper()
+        proposal = packet_field(body, "Proposal ID")
+        story_id = packet_field(body, "Story")
+        fingerprint = packet_field(body, "Packet fingerprint").lower()
+        reviewer_session = packet_field(body, "Reviewer session")
+        verdict = packet_field(body, "Verdict").upper()
         required = ("Proposal ID", "Story", "Packet fingerprint", "Reviewer session", "Verdict")
         unique = all(len(re.findall(
             rf"(?:^|\n){re.escape(label)}:[ \t]*[^\r\n]+", body, flags=re.IGNORECASE
@@ -489,14 +473,14 @@ def _test_review_packets(workstreams: object, node_indexes: dict[str, int]) -> l
             continue
         workstream_id = discussion.get("workstreamId")
         story_ids = stories_by_stream.get(workstream_id, [])
-        proposal = field(body, "Proposal ID")
-        story_id = field(body, "Story")
-        supplied_fingerprint = field(body, "Packet fingerprint").lower()
+        proposal = packet_field(body, "Proposal ID")
+        story_id = packet_field(body, "Story")
+        supplied_fingerprint = packet_field(body, "Packet fingerprint").lower()
         computed_fingerprint = packet_fingerprint(body)
         identity_valid = bool(
             proposal and story_id and story_id in story_ids
             and supplied_fingerprint == computed_fingerprint
-            and all(field(body, label) for label in fingerprint_labels)
+            and all(packet_field(body, label) for label in PACKET_FINGERPRINT_LABELS)
         )
         # A malformed packet in a single-Story lane is still visible as
         # invalid evidence. Multi-Story packets must name their target; guessing
@@ -508,17 +492,17 @@ def _test_review_packets(workstreams: object, node_indexes: dict[str, int]) -> l
         node_index = node_indexes.get(story_id)
         if node_index is None:
             continue
-        required_labels = (*canonical_labels, "Packet fingerprint")
+        required_labels = (*PACKET_CANONICAL_LABELS, "Packet fingerprint")
         duplicate_field = any(len(re.findall(
             rf"(?:^|\n){re.escape(label)}:[ \t]*[^\r\n]+", body, flags=re.IGNORECASE
         )) != 1 for label in required_labels)
-        risk_value = field(body, "Test Risk").upper()
+        risk_value = packet_field(body, "Test Risk").upper()
         risk_valid = risk_value in {"A", "B", "C"}
         risk = risk_value if risk_valid else "C"
-        design_state = field(body, "State", "under-review").lower()
-        outcome = field(body, "Outcome", "pending").lower()
+        design_state = packet_field(body, "State", "under-review").lower()
+        outcome = packet_field(body, "Outcome", "pending").lower()
         proposal_author = str(discussion.get("author", "")).strip().casefold()
-        executor_identity = field(body, "Executor").strip().casefold()
+        executor_identity = packet_field(body, "Executor").strip().casefold()
         matching_verdicts = [value for value in verdicts.get(
             (proposal, story_id, computed_fingerprint), []
         ) if proposal_author and executor_identity and value["reviewer"].strip().casefold()
@@ -554,24 +538,24 @@ def _test_review_packets(workstreams: object, node_indexes: dict[str, int]) -> l
                 "state": effective_state,
                 "designState": design_state,
                 "outcome": outcome,
-                "snag": field(body, "Snag")[:1000],
-                "goal": field(body, "Goal"),
-                "selectors": field(body, "Selectors"),
-                "bounds": field(body, "Bounds"),
-                "evidence": field(body, "Evidence"),
-                "defect": field(body, "Defect"),
-                "challenge": field(body, "Challenge"),
-                "opportunity": field(body, "Opportunity"),
+                "snag": packet_field(body, "Snag")[:1000],
+                "goal": packet_field(body, "Goal"),
+                "selectors": packet_field(body, "Selectors"),
+                "bounds": packet_field(body, "Bounds"),
+                "evidence": packet_field(body, "Evidence"),
+                "defect": packet_field(body, "Defect"),
+                "challenge": packet_field(body, "Challenge"),
+                "opportunity": packet_field(body, "Opportunity"),
                 "author": str(discussion.get("author", ""))[:300],
                 "reviewer": review["reviewer"] if review else "",
                 "reviewerSession": review["reviewerSession"] if review else "",
                 "reviewedAt": review["reviewedAt"] if review else "",
-                "executor": field(body, "Executor"),
-                "sourceBoundary": field(body, "Source boundary"),
-                "falsifiers": field(body, "Falsifiers"),
-                "environment": field(body, "Environment"),
-                "phase": field(body, "Phase"),
-                "elapsed": field(body, "Elapsed"),
+                "executor": packet_field(body, "Executor"),
+                "sourceBoundary": packet_field(body, "Source boundary"),
+                "falsifiers": packet_field(body, "Falsifiers"),
+                "environment": packet_field(body, "Environment"),
+                "phase": packet_field(body, "Phase"),
+                "elapsed": packet_field(body, "Elapsed"),
                 "createdAt": str(discussion.get("createdAt", ""))[:40],
                 "body": body[:20000],
                 "bodyTruncated": len(body) > 20000,

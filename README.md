@@ -340,7 +340,7 @@ The one file you edit. Keys and defaults:
 | `progress.stall_max_days` | `90` | Marker-growth cap for long stalls. |
 | `progress.backfill_days` | `7` | One-time exact-header Git lookback when history is introduced. |
 | `workstreams.enabled` | `false` | Enable versioned workstream intent plus machine-local leased sessions. |
-| `workstreams.definitions_path` | `"vizzer/workstreams.json"` | Repo-local, reviewed workstream definitions, path scopes, discussions, and audit revisions. |
+| `workstreams.definitions_path` | `"vizzer/workstreams.json"` | Repo-local reviewed workstream definitions and the current discussion segment. Older sealed segments live beside it in `vizzer/workstream-journal/`. |
 | `workstreams.runtime_path` | `".vizzer/runtime/sessions.json"` | Machine-local live session leases; generated views never expose absolute worktree paths. |
 | `workstreams.lease_minutes` | `30` | Time without heartbeat before a session becomes stale and stops claiming work. |
 | `session_history.enabled` | `false` | Opt in to a machine-local rolling 14-day Claude/Codex public-activity index, snail trails, and filtered work logs. |
@@ -615,13 +615,18 @@ Workstreams make a Claude session, a Codex session, a local model, and a human
 planner coordinate through one provider-neutral contract. Durable intent lives in
 versioned `vizzer/workstreams.json`: objective, story scope, allowed and shared
 paths, lead/reviewer, checkpoint, dependencies, discussion, rationale, and audit
-revision. Live process identity lives separately in ignored
+revision. Use `workstreams rollover` when the current discussion segment is full:
+it seals the exact old file in `vizzer/workstream-journal/` and starts an empty
+current segment linked back to it. The view and API read the whole journal in
+oldest-first order, and sealed segments are never edited. Live process identity lives separately in ignored
 `.vizzer/runtime/sessions.json` with a renewable lease. A crashed client therefore
 goes stale instead of retaining ownership by folklore.
 
 ```bash
 python3 vizzer/engine workstreams apply --file split.json \
   --expected-revision 0 --actor Ryder --rationale "separate token and canvas risk"
+python3 vizzer/engine workstreams rollover --expected-revision 1 --actor Ryder \
+  --rationale "continue the discussion in a new segment"
 python3 vizzer/engine sessions start --id codex-tokens --actor Codex --model Spark \
   --role lead --workstream tokens --branch codex/tokens --worktree ../tokens \
   --expected-revision 0

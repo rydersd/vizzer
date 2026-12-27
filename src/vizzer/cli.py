@@ -88,7 +88,8 @@ from .review_service import (
 from .serve_extensions import SERVE_EXTENSIONS, ServeRequestContext
 from .workstreams import (
     WorkstreamConflict, WorkstreamError, append_discussion, apply_workstreams,
-    heartbeat_session, load_workstream_overlay, read_runtime, read_workstreams, restore_runtime,
+    heartbeat_session, load_workstream_overlay, read_discussion_journal, read_runtime,
+    read_workstreams, restore_runtime, rollover_workstreams, snapshot_workstreams_bytes,
     snapshot_workstreams_source,
     restore_workstreams, start_session, stop_session,
 )
@@ -2600,7 +2601,8 @@ def _workstreams(root: Path, args: argparse.Namespace) -> int:
         if args.workstream_action == "show":
             overlay, _ = read_workstreams(cfg, root, graph)
             runtime, _ = read_runtime(cfg, root, graph)
-            print(json.dumps({"definitions": overlay, "runtime": runtime}, indent=2))
+            print(json.dumps({"definitions": overlay, "runtime": runtime,
+                              "discussionJournal": read_discussion_journal(cfg, root, graph)}, indent=2))
             return 0
         with _mutation_guard(root):
             # Rebuild under the lock so a concurrent accepted answer or source
@@ -2611,12 +2613,18 @@ def _workstreams(root: Path, args: argparse.Namespace) -> int:
                 return 2
             cfg, graph, _ = locked
             previous_source = snapshot_workstreams_source(cfg, root, graph)
+            previous_bytes = snapshot_workstreams_bytes(cfg, root, graph)
             if args.workstream_action == "apply":
                 request = _read_request_file(args.file, "workstream state")
                 state = request.get("state", request)
                 updated = apply_workstreams(
                     cfg, root, graph, state,
                     expected_revision=args.expected_revision,
+                    actor=args.actor, rationale=args.rationale,
+                )
+            elif args.workstream_action == "rollover":
+                updated = rollover_workstreams(
+                    cfg, root, graph, expected_revision=args.expected_revision,
                     actor=args.actor, rationale=args.rationale,
                 )
             else:
@@ -2633,7 +2641,8 @@ def _workstreams(root: Path, args: argparse.Namespace) -> int:
                     owner_question_id=args.owner_question,
                 )
             if _refresh(root) != 0:
-                restore_workstreams(cfg, root, graph, previous_source)
+                restore_workstreams(cfg, root, graph, previous_source, raw=previous_bytes,
+                                    expected_revision=updated["revision"])
                 print("workstreams: mutation rolled back because refresh failed")
                 return 2
         print(json.dumps(updated, indent=2))
@@ -3253,6 +3262,14 @@ def _parser() -> argparse.ArgumentParser:
     workstream_apply.add_argument("--actor", required=True)
     workstream_apply.add_argument("--rationale", required=True)
     workstream_apply.set_defaults(handler=lambda args: _workstreams(Path(args.root), args))
+    rollover = workstream_subparsers.add_parser(
+        "rollover", help="seal the current discussion segment and continue in a new one"
+    )
+    rollover.add_argument("--root", default=".")
+    rollover.add_argument("--expected-revision", type=int, required=True)
+    rollover.add_argument("--actor", required=True)
+    rollover.add_argument("--rationale", required=True)
+    rollover.set_defaults(handler=lambda args: _workstreams(Path(args.root), args))
     workstream_discuss = workstream_subparsers.add_parser(
         "discuss", help="append a peer discussion or owner escalation"
     )
