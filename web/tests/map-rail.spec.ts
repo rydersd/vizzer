@@ -67,6 +67,7 @@ class RailService {
       } });
       if (path === "/api/area-chat") return route.fulfill({ json: { areas: [{ id: "notes-room", title: "Notes room", capability: "notes", groupId: "" }] } });
       if (path === "/api/area-chat/notes-room") return route.fulfill({ json: { title: "Notes room", project: "Fixture", purpose: "A neutral planning area.", plans: "", messages: [], pending: 0, csrfToken: "rail-token" } });
+      if (path.startsWith("/api/question-story/")) return route.fulfill({ json: { path: "docs/field-01.md", markdown: "# Field note one\n" } });
       if (path.startsWith("/api/story-edits/")) return route.fulfill({ json: { source: "# Field note one\n", sourceHash: "rail-source", revision: 1, latest: null, csrfToken: "rail-token" } });
       return route.fulfill({ status: 404, json: { error: "off" } });
     });

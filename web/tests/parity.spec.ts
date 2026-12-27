@@ -90,6 +90,10 @@ for (const [pageName, expectedView] of Object.entries(VIEWS)) {
   });
 }
 
+// Changed on purpose after it moved (product-spec/stories/story-read-and-edit.md): the story
+// reader has an Edit button and one title, not two. map-reader.spec.ts covers what it does.
+const CHANGED_SINCE = new Set<string>(["story-reader-open"]);
+
 // The page before the migration is rendered by the engine at MAP_BASELINE_COMMIT.
 test.describe("constellation", () => {
   for (const theme of MAP_THEMES) {
@@ -97,7 +101,7 @@ test.describe("constellation", () => {
       test.setTimeout(180_000);
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       const compare = await context.newPage();
-      for (const state of CONSTELLATION_STATES) {
+      for (const state of CONSTELLATION_STATES.filter((name) => !CHANGED_SINCE.has(name))) {
         const shots: Buffer[] = [];
         for (const path of ["/legacy/map-full.html", "/map-full.html"]) {
           const page = await context.newPage();

@@ -157,8 +157,10 @@ function StoryLinks({ links }: { links: PlainRecord[] }) {
     const result = await actions.openItem(id);
     setOpened((current) => ({ ...current, [id]: result }));
   };
-  return <>{links.map((link) => link.kind === "open"
-    ? <button className="story" type="button" data-open-item={link.id} disabled={opened[link.id] === "loading" || opened[link.id] === "opened"} key={link.key} onClick={() => void open(link.id)}>{opened[link.id] === "opened" ? "story opened" : opened[link.id] === "failed" ? "could not open" : "read story"}</button>
+  return <>{links.map((link) => link.kind === "read"
+    ? <button className="story" type="button" data-read-item={link.id} key={link.key} onClick={(event) => actions.readItem(link.id, event.currentTarget)}>read story</button>
+    : link.kind === "open"
+    ? <button className="story" type="button" data-open-item={link.id} disabled={opened[link.id] === "loading" || opened[link.id] === "opened"} key={link.key} onClick={() => void open(link.id)}>{opened[link.id] === "opened" ? "file opened" : opened[link.id] === "failed" ? "could not open" : "open file"}</button>
     : <a className="story" href={link.href} target={link.target} rel={link.rel} key={link.key}>{link.text}{link.external ? <> <SymbolIcon name="arrow-up-right" /></> : null}</a>)}</>;
 }
 
@@ -195,7 +197,7 @@ export function StoryBody({ model }: { model: StoryPanelModel }) {
   const actions = usePanelActions();
   return (
     <>
-      {model.node.canEdit ? <button className="story" type="button" data-edit-story={model.node.id} onClick={() => actions.editStory(model.index)}>Edit story</button> : null}
+      {model.node.canEdit ? <button className="story" type="button" data-edit-story={model.node.id} onClick={(event) => actions.editStory(model.index, event.currentTarget)}>Edit story</button> : null}
       <Insight insight={model.insight} />
       <Journeys links={model.journeys} />
       {model.reference ? <ReferenceStory model={model} /> : <NormalStory model={model} />}

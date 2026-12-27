@@ -98,7 +98,7 @@ from .story_comments import (
     StoryCommentError, add_comment, delete_comment, list_comments,
 )
 from .render.story_comments import render as _render_story_comments
-from .story_files import story_payload
+from .story_files import resolve_story_file, story_payload
 from .vision import load_vision
 
 
@@ -942,16 +942,22 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                     item_id = body.get("storyId")
                 if not isinstance(item_id, str) or not item_id.startswith("story:"):
                     raise ValueError("A story ID is required")
-                with _mutation_guard(root):
+                # Loading waits for nobody: a refresh can hold the lock for seconds.
+                with _mutation_guard(root) if writing else nullcontext():
                     live_graph = _read_graph(root)
                     if live_graph is None:
                         self._send_json(409, {"error": "current work graph unavailable; refresh before editing"})
                         return
                     source, error = _resolve_item_source(root, live_graph, item_id)
+                    if source is None:  # a story too new for the graph is read from the story tree
+                        source, _ = resolve_story_file(root, cfg, item_id, live_graph.item_map())
                     if source is None:
                         self._send_json(404, {"error": error})
                         return
                     result = save_edit(root, item_id, source, body) if writing else read_edit(root, item_id, source)
+                if writing:
+                    # The file is saved; the map and every other view catch up on their own.
+                    _schedule_background_refresh(root)
                 self._send_json(200, {**result, "csrfToken": csrf_token, "renderId": process_render_id()})
             except StoryEditConflict as exc:
                 self._send_json(409, {"error": str(exc)})

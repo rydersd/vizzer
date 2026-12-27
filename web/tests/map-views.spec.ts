@@ -185,25 +185,16 @@ for (const [name, path] of Object.entries(PAGES)) {
       await expect(cards).toHaveCount(all);
     });
 
-    test("read_contract_asks_the_server_and_says_what_happened", async ({ page }) => {
-      const asked: string[] = [];
-      let answer = 500;
-      await page.route("**/api/open/**", (route) => {
-        asked.push(`${route.request().method()} ${decodeURIComponent(new URL(route.request().url()).pathname)}`);
-        return route.fulfill({ status: answer, body: "{}" });
-      });
+    test("read_contract_opens_it_in_the_page", async ({ page }) => {
+      test.skip(path.startsWith("/legacy/"), "it opened another app before");
+      await page.route("**/api/story/**", (route) => route.fulfill({ contentType: "text/markdown", body: "# Colour contract\n" }));
       await show(page, "structure");
       const contract = panel(page).locator('[data-open-group="capability:colour"]');
       // The live-work box can float over the button, so press it directly.
-      const press = () => contract.evaluate((button) => (button as HTMLElement).click());
-      await press();
-      await expect(contract).toHaveText("could not open");
-      await expect(contract).toBeEnabled();
-      answer = 200;
-      await press();
-      await expect(contract).toHaveText("contract opened");
-      await expect(contract).toBeDisabled();
-      expect(asked).toEqual(["POST /api/open/capability:colour", "POST /api/open/capability:colour"]);
+      await contract.evaluate((button) => (button as HTMLElement).click());
+      await expect(page.locator(".storyreadertitle")).toHaveText("Colour contract");
+      await page.keyboard.press("Escape");
+      await expect(contract).toBeFocused();
     });
 
     test("new_workstream_state_appears_without_leaving_the_view", async ({ page }) => {

@@ -43,22 +43,22 @@ applyThemeScheme(storedScheme);
 let storedColorMode='system';try{storedColorMode=localStorage.getItem(themeStorageKey)||'system';}catch(_){}
 applyColorMode(storedColorMode,{persist:earlierCyberNames.includes(storedColorMode)});
 
-// ---- title-bar reading preferences and left-sidebar geometry ----
-const sidebarTypeSizes=[12,14,16];
-const sidebarTypeStorageKey=`vizzer:sidebar-type-px:${document.title}`;
-let sidebarTypeSize=12;
-const sidebarTypeActions={size:value=>applySidebarTypeSize(value,{persist:true})};
-function renderSidebarType(){window.VizzerReact?.renderRegion?.('sidebartype',{size:sidebarTypeSize,sizes:sidebarTypeSizes},sidebarTypeActions);}
-function applySidebarTypeSize(value,{persist=false}={}){
-  const parsed=Number(value),size=sidebarTypeSizes.includes(parsed)?parsed:12;
-  sidebarTypeSize=size;
-  document.documentElement.style.setProperty('--sidebar-type-size',`${size}px`);
-  renderSidebarType();
-  if(persist){try{sessionStorage.setItem(sidebarTypeStorageKey,String(size));}catch(_){}}
+// One text size for the whole app: every font size on every page follows --type-scale.
+const typeSizes=[12,14,16],typeBase=12,typeStorageKey='vizzer:type-px';
+let typeSize=typeBase;
+const typeActions={size:value=>applyTypeSize(value,{persist:true})};
+function applyTypeSize(value,{persist=false}={}){
+  const parsed=Number(value),before=typeSize;typeSize=typeSizes.includes(parsed)?parsed:typeBase;
+  document.documentElement.style?.setProperty('--type-scale',String(typeSize/typeBase));
+  window.VizzerReact?.renderRegion?.('sidebartype',{size:typeSize,sizes:typeSizes},typeActions);
+  if(typeSize!==before)recolor(); // the map measures its own labels
+  if(persist){try{localStorage.setItem(typeStorageKey,String(typeSize));}catch(_){}}
 }
-let storedSidebarType=null;try{storedSidebarType=sessionStorage.getItem(sidebarTypeStorageKey);}catch(_){}
-applySidebarTypeSize(storedSidebarType);
+function storedTypeSize(){try{return localStorage.getItem(typeStorageKey);}catch(_){return null;}}
+applyTypeSize(storedTypeSize());
+if(typeof addEventListener==='function')addEventListener('storage',event=>{if(event.key===typeStorageKey)applyTypeSize(event.newValue);});
 
+// ---- title-bar: left-sidebar geometry ----
 const railResize=document.getElementById('railresize'),railElement=document.getElementById('rail'),
   railCollapsedElement=document.getElementById('railcollapsed'),showRail=document.getElementById('showrail'),
   railSearch=document.getElementById('search');

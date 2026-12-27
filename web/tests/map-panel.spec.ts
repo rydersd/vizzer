@@ -447,9 +447,16 @@ for (const [name, path] of Object.entries(PAGES)) {
       await open(page, "story:full-03");
       await press(page, "#deps button");
       await expect(page.locator("#dossieridentity h2")).toContainText("Full story 02");
-      await press(page, "[data-open-item]");
-      await expect(page.locator("[data-open-item]")).toHaveText("story opened");
-      expect(service.sent[0].path).toBe("/api/open/story:full-02");
+      if (path.startsWith("/legacy/")) {
+        await press(page, "[data-open-item]");
+        await expect(page.locator("[data-open-item]")).toHaveText("story opened");
+        expect(service.sent[0].path).toBe("/api/open/story:full-02");
+      } else {
+        await press(page, "[data-read-item]");
+        await expect(page.locator(".storyreader")).toBeVisible();
+        await page.keyboard.press("Escape");
+        expect(service.sent).toEqual([]);
+      }
       await press(page, "[data-crumb-group]");
       await expect(page.locator(".groupstatus")).toBeVisible();
       await page.keyboard.press("Escape");

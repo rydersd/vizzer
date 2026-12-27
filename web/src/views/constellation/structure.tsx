@@ -1,19 +1,13 @@
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 
 import type { Group, Snapshot, ViewEntry } from "./model";
 import { Empty, FoundationChip, Head, Icon, useViewActions, ViewCard } from "./parts";
 
 function ContractLink({ group, served }: { group: Group; served: boolean }) {
   const { openGroup } = useViewActions();
-  const [state, setState] = useState<"idle" | "opening" | "opened" | "failed">("idle");
 
   if (group.h && !served) return <a href={group.h}>read contract <Icon name="arrow-up-right" /></a>;
-  const open = async () => {
-    setState("opening");
-    setState(await openGroup(group.id) ? "opened" : "failed");
-  };
-  const label = state === "opened" ? "contract opened" : state === "failed" ? "could not open" : "read contract";
-  return <button type="button" data-open-group={group.id} disabled={state === "opening" || state === "opened"} onClick={open}>{label}</button>;
+  return <button type="button" data-open-group={group.id} onClick={(event) => openGroup(group.id, event.currentTarget)}>read contract</button>;
 }
 
 export function Structure({ snapshot }: { snapshot: Snapshot }) {

@@ -271,7 +271,8 @@ function storyLinkModels(n,{reference=false}={}){
   if(reference)return n.h?[{kind:'link',key:'document-source',href:n.h,target:'_blank',rel:'noopener',text:'Open source document'}]:[];
   const links=[];
   if(n.h&&!SERVED)links.push({kind:'link',key:'markdown',href:n.h,text:'open Markdown',external:true});
-  if(n.id&&SERVED)links.push({kind:'open',key:'open',id:n.id});
+  // Markdown opens here; only a file this page cannot show goes to its own app.
+  if(n.id&&SERVED)links.push({kind:!n.p||/\.md$/i.test(n.p)?'read':'open',key:'open',id:n.id});
   if(DATA.root&&n.p)links.push({kind:'link',key:'obsidian',href:'obsidian://open?path='+encodeURIComponent(DATA.root+'/'+n.p),text:'obsidian'});
   if(REPO&&n.p)links.push({kind:'link',key:'source',href:REPO+n.p,target:'_blank',rel:'noopener',text:'source',external:true});
   return links;
@@ -503,7 +504,8 @@ const panelActions={
     try{const response=await fetch('/api/open/'+encodeURIComponent(id),{method:'POST'});if(!response.ok)throw new Error();return'opened';}
     catch(_){return'failed';}
   },
-  editStory:index=>openStoryEditor(DATA.nodes[index]),
+  readItem:(id,opener)=>openStoryReader(id,opener),
+  editStory:(index,opener)=>openStoryReader(DATA.nodes[index].id,opener,{edit:true}),
   createTest:(index,button)=>queueTestDesignRequest(index,button),
   queueDiscussion:(storyId,provider)=>enqueueDiscussion(storyId,provider),
   updateAreaDraft:(id,value)=>{areaDrafts.set(id,value);redrawArea(id);},

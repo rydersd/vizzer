@@ -255,7 +255,7 @@ class InlineReaderFrontend(unittest.TestCase):
         reader = _frontend_text('story_reader.js')
         for needle in ('data-open-question-story', '/api/question-story/', 'renderStoryReader'):
             self.assertIn(needle, reader)
-        self.assertIn('Back to question', panel_bundle)
+        self.assertIn('Back to question', reader)
         self.assertIn('__VIZZER_STORY_READER_JS__', _frontend_text('shell.html'))
 
     def test_reader_renders_front_matter_headings_and_back(self):

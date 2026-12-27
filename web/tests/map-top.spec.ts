@@ -183,7 +183,8 @@ test("themes_text_size_and_the_folded_list_are_remembered", async ({ browser }) 
   await same(browser, ["#top", "#rail", "#railcollapsed", "#railresize"], [
     ["another theme", pick("#themechoice", "cyber")],
     ["the computer's theme", pick("#themechoice", "system")],
-    ["bigger text", click("#sidebartype button", 2)],
+    // Bigger text now changes this bar as well; text-size.spec.ts covers what it does.
+    ["bigger text and back", all(click("#sidebartype button", 2), click("#sidebartype button", 0))],
     ["wider list", all((page) => page.locator("#railresize").focus(), key("Shift+ArrowRight"))],
     ["list folded", (page) => page.locator("#railresize").dblclick()],
     ["kept over a reload, with the theme set at the start", reload],
@@ -374,6 +375,7 @@ test("a_service_from_another_build_offers_a_restart", async ({ context }) => {
     ["restarting", async (_, service) => { go(); await service.hold; expect(service.sent).toEqual(Array(2).fill("POST /api/server/restart token-1")); }],
   ];
   // Each page needs its own answer to be on its way, so the two run one after the other.
+  const said: Record<string, string> = { refused: "Busy <now>", "on its way": "Checking the project service…", restarting: "Restarting" };
   const looks: string[][] = [];
   for (const path of Object.values(PAGES)) {
     const [page, service] = await openTop(await context.newPage(), path, true, (it) => {
@@ -382,8 +384,11 @@ test("a_service_from_another_build_offers_a_restart", async ({ context }) => {
     const look = [await seen(page, ["#top"])];
     for (const [what, act] of steps) {
       await act(page, service);
-      await expect.poll(() => seen(page, ["#top"]), { message: what }).not.toBe(look.at(-1));
+      // Each step passes through "Checking…", so wait for the words it ends on.
+      await expect(page.locator("#restart-service-status"), what).toContainText(said[what]);
       if (what !== "on its way") await page.waitForLoadState("networkidle");
+      // The button is disabled while it asks; the browser drops its focus only if it draws in between.
+      await page.locator("#restart-service").evaluate((button) => button.blur());
       look.push(await seen(page, ["#top"]));
     }
     looks.push(look);

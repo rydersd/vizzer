@@ -17,13 +17,16 @@ function rgbOf(col){ col=col.trim(); const m=col.match(/^#([0-9a-f]{6})\b/i);
   const mm=col.match(/(\d+)[, ]+(\d+)[, ]+(\d+)/); return mm?[+mm[1],+mm[2],+mm[3]]:[128,128,128]; }
 const mixA = (a,b,t)=> a.map((v,i)=>Math.round(v+(b[i]-v)*t));
 const rgbCss = a => 'rgb('+a.join(',')+')';
+const mapFont=font=>font&&font.replace(/([\d.]+)px/,(_,size)=>`${+(size*(C.type||1)).toFixed(2)}px`);
 function recolor(){
   const mode=css('fui-mode');
   C.fuiMode=mode==='cyber'||mode==='rez'?mode:null;
   // How a private theme may draw the map; every value is unset in the built-in themes.
   const number=key=>{const value=parseFloat(css(key));return Number.isFinite(value)?value:null;};
-  C.map={region:number('map-region-alpha'),labelFont:css('map-label-font'),labelAlpha:number('map-label-alpha'),
-    lowercase:css('map-label-case')==='lower',nameFont:css('map-node-name-font'),
+  // Text drawn on the map follows the same size as text on the page.
+  C.type=number('type-scale')||1;
+  C.map={region:number('map-region-alpha'),labelFont:mapFont(css('map-label-font')),labelAlpha:number('map-label-alpha'),
+    lowercase:css('map-label-case')==='lower',nameFont:mapFont(css('map-node-name-font')),
     outline:number('map-outline-width'),overprint:css('map-overprint'),fonts:(C.map?.fonts||0)};
   // Canvas text falls back silently until its font is loaded, so measure again then.
   for(const font of [C.map.labelFont,C.map.nameFont])

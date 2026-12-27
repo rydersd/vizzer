@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
+import { keepUntouched, splitFrontMatter } from "./keep-markdown";
+
 export interface EditorModel {
   key: string;
   kind: "question" | "story";
@@ -14,6 +16,8 @@ export interface EditorModel {
   status: string;
   alert: boolean;
   focusToken: number;
+  /** An unsaved draft is loaded instead of the file, and can be dropped. */
+  hasDraft?: boolean;
 }
 
 export interface EditorActions {
@@ -21,6 +25,7 @@ export interface EditorActions {
   resize(textarea: HTMLTextAreaElement): void;
   back(value: string): void;
   submit(value: string): Promise<void>;
+  discard?(): void;
 }
 
 interface MarkdownEditorHandle {
@@ -45,6 +50,8 @@ export function Editor({ model, actions }: { model: EditorModel; actions: Editor
   const text = useRef<HTMLTextAreaElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<MarkdownEditorHandle | null>(null);
+  // Turns what the formatted editor holds into the text to save.
+  const toText = useRef((value: string) => value);
   const [source, setSource] = useState(false);
   const [initializing, setInitializing] = useState(false);
   const [note, setNote] = useState("");
@@ -55,6 +62,7 @@ export function Editor({ model, actions }: { model: EditorModel; actions: Editor
   const destroy = () => {
     const old = editor.current; editor.current = null;
     if (old) void old.destroy();
+    toText.current = (value) => value;
     host.current?.replaceChildren();
   };
   const changed = (value?: string) => {
@@ -74,10 +82,16 @@ export function Editor({ model, actions }: { model: EditorModel; actions: Editor
         if (/^\s*<(?:details|summary|table|div)\b/im.test(text.current!.value)) throw new Error("Raw HTML blocks use source mode to preserve them exactly.");
         destroy();
         const before = text.current!.value;
-        const mounted = await window.VizzerMarkdownEditor.mount(host.current!, before, (value) => changed(value));
+        const [head, body] = model.kind === "story" ? splitFrontMatter(before) : ["", before];
+        const mounted = await window.VizzerMarkdownEditor.mount(host.current!, body, (value) => changed(toText.current(value)));
         if (disposed) { void mounted.destroy(); return; }
         editor.current = mounted;
         if (metadata(before) !== metadata(mounted.normalized)) throw new Error("Story metadata requires source mode to preserve its exact headers.");
+        if (model.kind === "story") {
+          const keep = keepUntouched(body, mounted.normalized);
+          if (!keep) throw new Error("This story opens as Markdown source, so the lines you leave alone stay exactly as they are.");
+          toText.current = (value) => head + keep(value);
+        }
         setNote(""); mounted.setReadonly(model.busy); mounted.focus();
       } catch (failure) {
         destroy(); setSource(true); setNote(failure instanceof Error ? failure.message : String(failure));
@@ -102,23 +116,35 @@ export function Editor({ model, actions }: { model: EditorModel; actions: Editor
     observer.observe(panel);
     return () => observer.disconnect();
   }, [actions, model.ready]);
+  // The formatted editor reports a moment after the last key; ask it before leaving or saving.
+  const settle = () => {
+    if (!editor.current || source || !text.current) return;
+    const value = toText.current(editor.current.getMarkdown());
+    if (value !== text.current.value) changed(value);
+  };
+  const back = () => {
+    if (!text.current || model.busy) return;
+    settle(); actions.back(text.current.value);
+  };
   const toggle = () => {
     if (source) { setSource(false); setGeneration((value) => value + 1); return; }
-    if (editor.current) changed(editor.current.getMarkdown());
+    settle();
     destroy(); setSource(true);
     requestAnimationFrame(() => { if (text.current) actions.resize(text.current); text.current?.focus(); });
   };
   const submit = () => {
-    if (!text.current || model.busy || !text.current.value.trim()) return;
+    if (!text.current || model.busy) return;
+    settle();
+    if (!text.current.value.trim()) return;
     void actions.submit(text.current.value);
   };
   const backAttribute = model.kind === "question" ? { "data-editor-back": "" } : { "data-edit-back": "" };
   const saveAttribute = model.kind === "question" ? { "data-editor-submit": "" } : { "data-edit-save": "" };
   return <section className="questioneditor" aria-label={model.ariaLabel} onKeyDown={(event) => {
     event.stopPropagation();
-    if (event.key === "Escape") { event.preventDefault(); if (!model.busy && text.current) actions.back(text.current.value); }
+    if (event.key === "Escape") { event.preventDefault(); back(); }
   }}>
-    <header><button type="button" {...backAttribute} disabled={model.busy} onClick={() => text.current && actions.back(text.current.value)}>← Back</button><h2>{model.title}</h2></header>
+    <header><button type="button" {...backAttribute} disabled={model.busy} onClick={back}>← Back</button><h2>{model.title}</h2></header>
     <div className="questioneditorbody"><label htmlFor={model.textareaId}>{model.label}</label>
       {model.ready ? <><div className="markdownmode"><button type="button" data-markdown-mode="" disabled={initializing} onClick={toggle}>{source ? "Formatted editor" : "Markdown source"}</button><span role="status" data-markdown-note="">{note}</span></div>
       <div ref={host} className="markdownsurface" hidden={source} /></> : null}
@@ -127,6 +153,7 @@ export function Editor({ model, actions }: { model: EditorModel; actions: Editor
     </div>
     <footer><p className="editorhint" role={model.alert ? "alert" : model.kind === "story" ? "status" : undefined} data-editor-status={model.kind === "question" ? "" : undefined} data-edit-status={model.kind === "story" ? "" : undefined}>{model.status}</p>
       {model.kind === "question" ? <span data-editor-count="">{count}/2000</span> : null}
-      <button type="button" {...saveAttribute} disabled={!model.ready || model.busy || saved || !hasText} onClick={submit}>{model.kind === "question" ? "Submit answer" : "Save for review"}</button></footer>
+      {model.hasDraft ? <button type="button" className="quiet" data-edit-discard="" disabled={model.busy} onClick={actions.discard}>Discard draft</button> : null}
+      <button type="button" {...saveAttribute} disabled={!model.ready || model.busy || saved || !hasText} onClick={submit}>{model.kind === "question" ? "Submit answer" : "Save"}</button></footer>
   </section>;
 }

@@ -30,7 +30,7 @@ export function ThemeMenus({ model, actions }: { model: any; actions: Actions })
 
 export function SidebarType({ model, actions }: { model: any; actions: Actions }) {
   return <>{model.sizes.map((size: number) => <button key={size} type="button" data-sidebar-size={size}
-    aria-label={`${size} pixel sidebar text`} className={model.size === size ? "on" : ""}
+    aria-label={`${size} pixel text`} className={model.size === size ? "on" : ""}
     aria-pressed={model.size === size} onClick={() => actions.size(size)}>A</button>)}</>;
 }
 
