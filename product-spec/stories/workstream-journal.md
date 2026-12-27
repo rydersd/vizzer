@@ -1,6 +1,6 @@
 # Keep a long workstream discussion in sealed segments
 
-> Status: building
+> Status: shipped
 > Deps: none
 > Release: R3
 > Tags: workstreams, migration, storage

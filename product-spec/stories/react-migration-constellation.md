@@ -1,6 +1,6 @@
 # Migrate the constellation to React (tier 3 of 3)
 
-> Status: specced
+> Status: shipped
 > Deps: [react-migration-interactive-views](react-migration-interactive-views.md)
 > Release: R3
 > Tags: views, platform, constellation, performance

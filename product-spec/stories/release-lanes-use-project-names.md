@@ -1,6 +1,6 @@
 # Release lanes use the project's own names
 
-> Status: building
+> Status: shipped
 > Deps: none
 > Release: R3
 > Tags: roadmap, constellation, migration
