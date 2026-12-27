@@ -83,6 +83,19 @@ class StoryEditTests(unittest.TestCase):
         self.source.unlink();self.source.write_text('# Example\n\nOriginal.\n')
         with self.assertRaises(OSError):edits.save_edit(self.root,self.story,self.source,request)
         self.assertEqual(outside.read_text(),'private')
+    def test_a_link_to_another_story_is_not_followed(self):
+        another=self.source.with_name('another.md');another.write_text('Another story');request=self.request()
+        self.source.unlink();self.source.symlink_to(another)
+        with self.assertRaises(OSError):edits.read_edit(self.root,self.story,self.source)
+        with self.assertRaises(OSError):edits.save_edit(self.root,self.story,self.source,request)
+        self.assertEqual(another.read_text(),'Another story')
+    def test_the_text_is_compared_right_before_the_story_is_replaced(self):
+        calls=[]
+        for name in ('_bytes','_same_folder','_rename'):
+            real=getattr(edits,name);self.addCleanup(setattr,edits,name,real)
+            setattr(edits,name,lambda *given,_name=name,_real=real:(calls.append(_name),_real(*given))[1])
+        edits.save_edit(self.root,self.story,self.source,self.request())
+        self.assertEqual(calls[-2:],['_bytes','_rename'])
     def test_concurrent_editor_conflict_keeps_first(self):
         request=self.request();edits.save_edit(self.root,self.story,self.source,request)
         request['text']='Another edit'

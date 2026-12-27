@@ -35,20 +35,15 @@ def edit_path(root, story_id):
 
 
 def read_edit(root, story_id, source):
-    state, _, _ = _read(root, story_id, source)
-    return state
+    return _read(root, story_id, source)[0]
 
 
 def _read(root, story_id, source):
-    """The editor's state, and the exact bytes of the story and its history (None without one)."""
+    """The editor's state, the story's path, and the exact bytes of it and its history (or None)."""
     if not story_id.startswith('story:') or source.suffix != '.md':
         raise ValueError('Only Markdown stories can be edited')
-    if not source.resolve().is_relative_to(root.resolve()):
-        raise ValueError('Story source must stay inside the project')
     project = root.resolve()
-    relative, history = _inside(root, source), _inside(root, edit_path(root, story_id))
-    if relative.suffix != '.md':
-        raise ValueError('Only Markdown stories can be edited')
+    relative, history = _named(root, source), _inside(root, edit_path(root, story_id))
     _before_open(source)
     raw = _bytes(project, relative)
     try:
@@ -59,7 +54,7 @@ def _read(root, story_id, source):
     current = _browser_text(raw.decode('utf-8'))
     latest = ledger['revisions'][-1] if ledger['revisions'] else None
     return (dict(storyId=story_id, sourcePath=str(relative), source=current, sourceHash=digest(current),
-                 revision=ledger['revision'], latest=latest), raw, kept)
+                 revision=ledger['revision'], latest=latest), relative, raw, kept)
 
 
 def _ledger(kept, story_id):
@@ -72,7 +67,7 @@ def _ledger(kept, story_id):
 def save_edit(root, story_id, source, body):
     if set(body) != {'storyId', 'expectedSourceHash', 'expectedRevision', 'text'}:
         raise ValueError('Expected storyId, expectedSourceHash, expectedRevision and text')
-    state, raw, kept = _read(root, story_id, source)
+    state, relative, raw, kept = _read(root, story_id, source)
     if isinstance(body['expectedRevision'], bool) or not isinstance(body['expectedRevision'], int):
         raise ValueError('expectedRevision must be an integer')
     if body['expectedSourceHash'] != state['sourceHash'] or body['expectedRevision'] != state['revision']:
@@ -92,7 +87,7 @@ def save_edit(root, story_id, source, body):
     ledger['revision'] = entry['revision']; ledger['revisions'].append(entry)
     path = edit_path(root, story_id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    project, relative, history = root.resolve(), _inside(root, source), _inside(root, path)
+    project, history = root.resolve(), _inside(root, path)
     with _folder(project, relative.parent) as stories, _folder(project, history.parent) as edits:
         with _drafts() as draft:
             # Everything that needs disk space is written first, the way back included.
@@ -105,7 +100,9 @@ def save_edit(root, story_id, source, body):
             _rename(edits, record, history.name)
             try:
                 # Other programs do not take our lock, so look again right before the rename.
-                if _bytes(project, relative) != raw or not _same_folder(project, relative.parent, stories):
+                # The text is compared last, through the folder that is written to.
+                if (not _same_folder(project, relative.parent, stories)
+                        or _bytes(stories, Path(relative.name)) != raw):
                     raise StoryEditConflict(CHANGED)
                 _rename(stories, story, relative.name)
             except (OSError, ValueError) as error:
@@ -128,9 +125,23 @@ def _inside(root, path):
     return path.resolve().relative_to(root.resolve())
 
 
-def _bytes(project, relative):
-    """Read a file by walking to it from the project, following no symlink on the way."""
-    with os.fdopen(open_nofollow(project, relative), 'rb') as stream:
+def _named(root, source):
+    """The story's path as it was named. Resolving it again could lead to another file."""
+    for base in (root.resolve(), root):
+        if source.is_relative_to(base):
+            relative = source.relative_to(base)
+            if '..' not in relative.parts:
+                return relative
+    raise ValueError('Story source must stay inside the project')
+
+
+def _bytes(folder, relative):
+    """Read a file by walking to it from a folder, following no symlink on the way."""
+    if isinstance(folder, int):
+        fd = os.open(relative.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+    else:
+        fd = open_nofollow(folder, relative)
+    with os.fdopen(fd, 'rb') as stream:
         return stream.read()
 
 
@@ -183,8 +194,8 @@ def _drafts():
         for folder, name in made:
             try:
                 os.unlink(name, dir_fd=folder)
-            except FileNotFoundError:
-                pass  # renamed into place
+            except OSError:
+                pass  # renamed into place, or not removable; the save's own outcome is what counts
 
 
 def _rename(folder, name, target):
