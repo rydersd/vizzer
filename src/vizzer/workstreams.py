@@ -8,31 +8,48 @@ cross-process mutation guard around read/modify/write transactions.
 from __future__ import annotations
 
 import copy
+from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
 import re
 import tempfile
+import threading
 
 from .model import Graph
 from .story_aliases import load_story_aliases
+from .review_packet import PACKET_FINGERPRINT_LABELS, packet_field, packet_fingerprint
 
 
 SCHEMA = 1
 MAX_WORKSTREAMS = 100
-MAX_DISCUSSIONS = 1000
-MAX_HISTORY = 100
+MAX_DISCUSSIONS = 1500
+MAX_JOURNAL_SEGMENTS = 64
+MAX_JOURNAL_BYTES = 512 * 1024 * 1024
+MAX_HISTORY = 20
+_UNSEALED_MAX_HISTORY = 100
 WORKSTREAM_STATUSES = {"planned", "active", "review", "integrating", "blocked", "done"}
 SESSION_STATES = {"active", "paused", "stopped"}
 SESSION_ROLES = {"lead", "reviewer", "observer"}
 DISCUSSION_KINDS = {"question", "proposal", "response", "decision", "escalation"}
 DISCUSSION_SCOPES = {"implementation", "product", "scope", "contract"}
 _ID = re.compile(r"^[a-z][a-z0-9_-]*$")
+_JOURNAL_CACHE_LOCK = threading.RLock()
+_JOURNAL_CACHE: OrderedDict[Path, "_SealedSegment"] = OrderedDict()
 
 
 class WorkstreamError(ValueError):
     pass
+
+
+class _SealedSegment:
+    """One sealed file as this process last read it. Its overlay is never handed out."""
+
+    def __init__(self, identity: tuple[int, int, int, int, int], sha256: str, overlay: object):
+        self.identity, self.sha256, self.overlay = identity, sha256, overlay
+        self.checked = False  # the whole file has validated once, and its history is dropped
 
 
 class WorkstreamConflict(WorkstreamError):
@@ -70,20 +87,45 @@ def _configured_path(cfg, root: Path, field: str) -> Path:
     return parent / lexical.name
 
 
-def _atomic_write(path: Path, data: dict) -> None:
+def _safe_project_file(project: Path, relative: Path | PurePosixPath | str, subject: str) -> Path:
+    """Reject escapes and every symlink before opening a project-local file."""
+    path = Path(relative)
+    if path.is_absolute() or ".." in path.parts or not path.parts:
+        raise WorkstreamError(f"{subject} must stay inside the project")
+    candidate = project.joinpath(*path.parts)
+    try:
+        candidate.relative_to(project)
+    except ValueError:
+        raise WorkstreamError(f"{subject} must stay inside the project") from None
+    cursor = project
+    for part in path.parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            raise WorkstreamError(f"{subject} must not contain symlinks")
+    return candidate
+
+
+def _encoded_overlay(data: dict) -> bytes:
+    return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
     temporary = Path(name)
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            json.dump(data, handle, indent=2, ensure_ascii=False)
-            handle.write("\n")
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary, path)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
+
+
+def _atomic_write(path: Path, data: dict) -> None:
+    _atomic_write_bytes(path, _encoded_overlay(data))
 
 
 def empty_workstreams() -> dict:
@@ -134,7 +176,8 @@ def _ids(value, subject: str, known: set[str] | None = None) -> list[str]:
     return list(value)
 
 
-def _validate_state(value: object, graph: Graph) -> dict:
+def _validate_state(value: object, graph: Graph, *,
+                    archived_discussions: list[dict] | None = None) -> dict:
     if not isinstance(value, dict) or set(value) != {"workstreams", "discussions"}:
         raise WorkstreamError("workstream state needs workstreams and discussions arrays")
     raw_streams = value["workstreams"]
@@ -211,7 +254,7 @@ def _validate_state(value: object, graph: Graph) -> dict:
     if not isinstance(raw_discussions, list) or len(raw_discussions) > MAX_DISCUSSIONS:
         raise WorkstreamError(f"discussions must be an array of at most {MAX_DISCUSSIONS}")
     discussions = []
-    discussion_ids: set[str] = set()
+    discussion_ids: set[str] = {entry["id"] for entry in (archived_discussions or [])}
     question_ids = {question.id for question in graph.owner_questions}
     question_ids.update(decision.question.id for decision in graph.owner_decisions)
     for index, raw in enumerate(raw_discussions, 1):
@@ -262,17 +305,26 @@ def _validate_state(value: object, graph: Graph) -> dict:
     return {"workstreams": streams, "discussions": discussions}
 
 
-def _validate_overlay(value: object, graph: Graph) -> dict:
+def _history_limit(schema: int) -> int:
+    """A file that has never been sealed keeps the longer history it always had."""
+    return _UNSEALED_MAX_HISTORY if schema == 1 else MAX_HISTORY
+
+
+def _validate_overlay(value: object, graph: Graph, *,
+                      archived_discussions: list[dict] | None = None) -> dict:
     expected = {"schema", "revision", "updatedAt", "actor", "rationale", "state", "history"}
-    if not isinstance(value, dict) or set(value) != expected or value.get("schema") != SCHEMA:
-        raise WorkstreamError("workstreams file must be a schema-1 JSON object")
+    if isinstance(value, dict) and value.get("schema") == 2:
+        expected.add("previous")
+    if not isinstance(value, dict) or set(value) != expected or value.get("schema") not in {1, 2}:
+        raise WorkstreamError("workstreams file must be a schema-1 or schema-2 JSON object")
     revision = value.get("revision")
     if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
         raise WorkstreamError("workstream revision must be a non-negative integer")
-    state = _validate_state(value.get("state"), graph)
+    state = _validate_state(value.get("state"), graph, archived_discussions=archived_discussions)
     history = value.get("history", [])
-    if not isinstance(history, list) or len(history) > MAX_HISTORY:
-        raise WorkstreamError(f"workstream history must have at most {MAX_HISTORY} entries")
+    history_limit = _history_limit(value["schema"])
+    if not isinstance(history, list) or len(history) > history_limit:
+        raise WorkstreamError(f"workstream history must have at most {history_limit} entries")
     previous = 0
     for index, entry in enumerate(history, 1):
         required = {"revision", "updatedAt", "actor", "rationale", "state"}
@@ -286,13 +338,21 @@ def _validate_overlay(value: object, graph: Graph) -> dict:
         _now(entry["updatedAt"])
         _text(entry["actor"], f"workstream history entry #{index} actor")
         _text(entry["rationale"], f"workstream history entry #{index} rationale")
-        _validate_state(entry["state"], graph)
+        _validate_state(entry["state"], graph, archived_discussions=archived_discussions)
     if revision == 0:
         if history or value["updatedAt"] is not None:
             raise WorkstreamError("revision-zero workstreams cannot have history")
     elif not history or history[-1]["revision"] != revision:
         raise WorkstreamError("workstream history must end at the current revision")
     return {**value, "state": state, "history": history}
+
+
+def _current_story_ids(authored: list, aliases: dict[str, str]) -> list:
+    """Current ids for a lane's authored ones; stories that merged into one count once."""
+    current = [aliases.get(item, item) if isinstance(item, str) else item for item in authored]
+    repeated = any(item in authored[:index] for index, item in enumerate(authored))
+    return current if repeated else [
+        item for index, item in enumerate(current) if item not in current[:index]]
 
 
 def _resolve_story_aliases(value: object, aliases: dict[str, str]) -> object:
@@ -311,89 +371,263 @@ def _resolve_story_aliases(value: object, aliases: dict[str, str]) -> object:
             continue
         for stream in state["workstreams"]:
             if isinstance(stream, dict) and isinstance(stream.get("storyIds"), list):
-                stream["storyIds"] = [aliases.get(item, item) if isinstance(item, str) else item
-                                      for item in stream["storyIds"]]
+                stream["storyIds"] = _current_story_ids(stream["storyIds"], aliases)
     return projected
+
+
+def _file_identity(path: Path) -> tuple[int, int, int, int, int]:
+    stat = path.lstat()
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+def _read_sealed(path: Path, expected_sha: str) -> _SealedSegment:
+    """Read and hash a sealed segment once for as long as the file is unchanged."""
+    with _JOURNAL_CACHE_LOCK:
+        identity = _file_identity(path)
+        cached = _JOURNAL_CACHE.get(path)
+        if cached is None or cached.identity != identity:
+            with path.open("rb") as handle:
+                data = handle.read(MAX_JOURNAL_BYTES + 1)
+            if len(data) > MAX_JOURNAL_BYTES or _file_identity(path) != identity:
+                raise WorkstreamError("workstream journal archive changed during read")
+            digest = hashlib.sha256(data).hexdigest()
+            if digest != expected_sha:
+                raise WorkstreamError("workstream journal archive hash mismatch")
+            cached = _JOURNAL_CACHE[path] = _SealedSegment(identity, digest, json.loads(data))
+            while len(_JOURNAL_CACHE) > MAX_JOURNAL_SEGMENTS:
+                _JOURNAL_CACHE.popitem(last=False)
+        if cached.sha256 != expected_sha:
+            raise WorkstreamError("workstream journal archive hash mismatch")
+        _JOURNAL_CACHE.move_to_end(path)
+        return cached
+
+
+def _journal_segments(root: Path, path: Path, *, head: dict | None = None
+                      ) -> list[tuple[dict, _SealedSegment | None]]:
+    """Read linked segments oldest first without following untrusted paths."""
+    project = root.resolve()
+    journal_dir = path.parent / "workstream-journal"
+    segments: list[tuple[dict, _SealedSegment | None]] = []
+    seen: set[Path] = set()
+    total = 0
+    expected: dict | None = None
+    candidate = path
+    supplied = head
+    while True:
+        if len(segments) >= MAX_JOURNAL_SEGMENTS:
+            raise WorkstreamError("workstream journal segment budget exceeded")
+        relative = candidate.relative_to(project)
+        _safe_project_file(project, relative, "workstream journal path")
+        using_supplied = supplied is not None
+        if (candidate in seen or candidate.is_symlink()
+                or not using_supplied and not candidate.is_file()):
+            raise WorkstreamError("unsafe or cyclic workstream journal path")
+        seen.add(candidate)
+        sealed = None
+        if not using_supplied:
+            if expected is None:
+                with candidate.open("rb") as handle:
+                    data = handle.read(MAX_JOURNAL_BYTES + 1)
+                value = json.loads(data)
+            else:
+                sealed = _read_sealed(candidate, expected["sha256"])
+                value = sealed.overlay
+                data = b""
+        else:
+            value = supplied
+            data = _encoded_overlay(value)
+            supplied = None
+        size = len(data) if data else _file_identity(candidate)[2]
+        total += size
+        if total > MAX_JOURNAL_BYTES:
+            raise WorkstreamError("workstream journal byte budget exceeded")
+        if not isinstance(value, dict) or value.get("schema") not in (1, 2):
+            raise WorkstreamError("unsupported workstream journal schema")
+        if expected is not None and value.get("revision") != expected["revision"]:
+            raise WorkstreamError("workstream journal archive revision mismatch")
+        segments.append((value, sealed))
+        if value["schema"] == 1:
+            break
+        previous = value.get("previous")
+        if (not isinstance(previous, dict) or set(previous) != {"path", "sha256", "revision"}
+                or not re.fullmatch(r"[0-9a-f]{64}", str(previous.get("sha256", "")))
+                or type(previous.get("revision")) is not int
+                or type(value.get("revision")) is not int
+                or not 0 < previous["revision"] < value["revision"]):
+            raise WorkstreamError("invalid workstream journal archive reference")
+        archive_relative = Path(_path(previous["path"], "workstream journal archive"))
+        candidate = _safe_project_file(project, archive_relative, "workstream journal archive")
+        if candidate.parent != journal_dir:
+            raise WorkstreamError("workstream journal archive must stay in the journal folder")
+        expected = previous
+    return list(reversed(segments))
+
+
+def _read_journal(cfg, root: Path, graph: Graph, *, head: dict | None = None
+                  ) -> tuple[dict, list[dict], list[str]]:
+    """Return the current overlay, every discussion oldest first, and alias warnings."""
+    try:
+        path = _configured_path(cfg, root, "definitions_path")
+        if not path.exists() and head is None:
+            return empty_workstreams(), [], []
+        item_ids = set(graph.item_map())
+        aliases, _, _, warnings = load_story_aliases(root, cfg, item_ids)
+        discussions: list[dict] = []
+        for segment, sealed in _journal_segments(root, path, head=head):
+            projected = _resolve_story_aliases(segment, aliases)
+            if sealed is not None and sealed.checked:
+                overlay = {**projected, "state": _validate_state(
+                    projected["state"], graph, archived_discussions=discussions)}
+            else:
+                overlay = _validate_overlay(projected, graph, archived_discussions=discussions)
+                if sealed is not None:
+                    sealed.overlay, sealed.checked = {**segment, "history": []}, True
+            discussions.extend(overlay["state"]["discussions"])
+        return overlay, discussions, warnings
+    except WorkstreamError:
+        raise
+    except (OSError, UnicodeError, json.JSONDecodeError, KeyError, TypeError) as exc:
+        raise WorkstreamError(str(exc)) from exc
+
+
+def read_discussion_journal(cfg, root: Path, graph: Graph) -> list[dict]:
+    """Return sealed and active discussion records in authored order."""
+    return _read_journal(cfg, root, graph)[1]
 
 
 def read_workstreams(cfg, root: Path, graph: Graph, *, strict: bool = True):
     try:
-        path = _configured_path(cfg, root, "definitions_path")
-        if not path.exists():
-            return empty_workstreams(), []
-        if not path.is_file() or path.is_symlink():
-            raise WorkstreamError("workstreams file must be a regular file")
-        aliases, _, _, alias_warnings = load_story_aliases(
-            root, cfg, set(graph.item_map())
-        )
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        projected = _resolve_story_aliases(payload, aliases)
-        return _validate_overlay(projected, graph), alias_warnings
-    except (OSError, UnicodeError, json.JSONDecodeError, WorkstreamError) as exc:
-        error = exc if isinstance(exc, WorkstreamError) else WorkstreamError(str(exc))
+        overlay, _, warnings = _read_journal(cfg, root, graph)
+        return overlay, warnings
+    except WorkstreamError as error:
         if strict:
-            raise error
+            raise
         return None, [f"workstreams ignored: {error}"]
 
 
 def snapshot_workstreams_source(cfg, root: Path, graph: Graph) -> dict:
-    """Capture the validated authored representation for exact rollback."""
-    # Validate through the regular projected reader, then preserve source IDs
-    # and historical entries from the authored bytes for a possible rollback.
+    """Capture the exact authored object after validating the complete journal."""
     read_workstreams(cfg, root, graph)
     path = _configured_path(cfg, root, "definitions_path")
-    if not path.exists():
-        return empty_workstreams()
-    return json.loads(path.read_text(encoding="utf-8"))
+    return empty_workstreams() if not path.exists() else json.loads(path.read_text(encoding="utf-8"))
+
+
+def snapshot_workstreams_bytes(cfg, root: Path, graph: Graph) -> bytes | None:
+    """Capture rollback bytes only after the source and all linked segments validate."""
+    read_workstreams(cfg, root, graph)
+    path = _configured_path(cfg, root, "definitions_path")
+    return path.read_bytes() if path.exists() else None
+
+
+def rollover_workstreams(cfg, root: Path, graph: Graph, *, expected_revision: int,
+                         actor: str, rationale: str, now: str | None = None) -> dict:
+    """Seal the exact head bytes and start an empty schema-2 discussion segment."""
+    path = _configured_path(cfg, root, "definitions_path")
+    current, _, _ = _read_journal(cfg, root, graph)
+    if current["revision"] != expected_revision:
+        raise WorkstreamConflict("stale workstream rollover revision")
+    if not current["state"]["discussions"]:
+        raise WorkstreamError("cannot roll over an empty discussion segment")
+    if len(_journal_segments(root, path)) >= MAX_JOURNAL_SEGMENTS:
+        raise WorkstreamError("workstream journal segment budget exceeded")
+    timestamp, _ = _now(now)
+    actor, rationale = _text(actor, "workstream actor"), _text(rationale, "workstream rationale")
+    before = path.read_bytes()
+    digest = hashlib.sha256(before).hexdigest()
+    archive_dir = path.parent / "workstream-journal"
+    _safe_project_file(root.resolve(), archive_dir.relative_to(root.resolve()), "workstream journal archive")
+    archive_dir.mkdir(exist_ok=True)
+    if archive_dir.is_symlink():
+        raise WorkstreamError("workstream journal archive must not be a symlink")
+    archive = archive_dir / f"revision-{expected_revision}-{digest}.json"
+    if archive.exists():
+        if archive.is_symlink() or not archive.is_file() or archive.read_bytes() != before:
+            raise WorkstreamError("immutable journal archive occupied or changed")
+    else:
+        _atomic_write_bytes(archive, before)
+    if path.read_bytes() != before or archive.read_bytes() != before:
+        raise WorkstreamConflict("workstreams changed while sealing journal")
+    authored = snapshot_workstreams_source(cfg, root, graph)
+    state = {"workstreams": copy.deepcopy(authored["state"]["workstreams"]), "discussions": []}
+    updated = {
+        "schema": 2, "revision": expected_revision + 1, "updatedAt": timestamp,
+        "actor": actor, "rationale": rationale, "state": state,
+        "history": [{"revision": expected_revision + 1, "updatedAt": timestamp,
+                     "actor": actor, "rationale": rationale, "state": state}],
+        "previous": {"path": archive.relative_to(root.resolve()).as_posix(), "sha256": digest,
+                     "revision": expected_revision},
+    }
+    _read_journal(cfg, root, graph, head=updated)
+    _atomic_write(path, updated)
+    return updated
 
 
 def apply_workstreams(cfg, root: Path, graph: Graph, state: dict, *,
                       expected_revision: int, actor: str, rationale: str,
                       now: str | None = None) -> dict:
-    current, _ = read_workstreams(cfg, root, graph)
+    current, journal, _ = _read_journal(cfg, root, graph)
     if expected_revision != current["revision"]:
         raise WorkstreamConflict(
             f"stale workstream revision {expected_revision}; current is {current['revision']}"
         )
+    authored = snapshot_workstreams_source(cfg, root, graph)
     aliases, _, _, _ = load_story_aliases(root, cfg, set(graph.item_map()))
-    normalized = _validate_state(_resolve_story_aliases(state, aliases), graph)
+    active = authored["state"]["discussions"]
+    archived = journal[:-len(active)] if active else journal
+    normalized = _validate_state(_resolve_story_aliases(state, aliases), graph,
+                                 archived_discussions=archived)
+    if authored["schema"] == 2 and normalized["discussions"][:len(active)] != active:
+        raise WorkstreamError("sealed journal continuation must preserve existing active discussions")
     open_questions = {question.id for question in graph.owner_questions}
-    previous_discussions = {entry["id"]: entry for entry in current["state"]["discussions"]}
+    existing_discussions = {entry["id"]: entry for entry in active}
     for entry in normalized["discussions"]:
         if (entry["kind"] == "escalation" and entry["ownerQuestionId"] not in open_questions
-                and entry != previous_discussions.get(entry["id"])):
+                and entry != existing_discussions.get(entry["id"])):
             raise WorkstreamError("a new or edited escalation must name an open owner question")
     timestamp, _ = _now(now)
+    actor, rationale = _text(actor, "workstream actor"), _text(rationale, "workstream rationale")
     revision = current["revision"] + 1
-    actor = _text(actor, "workstream actor")
-    rationale = _text(rationale, "workstream rationale")
-    source_path = _configured_path(cfg, root, "definitions_path")
-    try:
-        authored_overlay = json.loads(source_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        authored_overlay = {}
-    history = list(authored_overlay.get("history", [])) if isinstance(authored_overlay, dict) else []
-    history.append({
-        "revision": revision, "updatedAt": timestamp, "actor": actor,
-        "rationale": rationale, "state": normalized,
-    })
-    updated = {
-        "schema": SCHEMA, "revision": revision, "updatedAt": timestamp,
-        "actor": actor, "rationale": rationale, "state": normalized,
-        "history": history[-MAX_HISTORY:],
-    }
+    history = list(authored["history"])
+    history.append({"revision": revision, "updatedAt": timestamp, "actor": actor,
+                    "rationale": rationale, "state": normalized})
+    updated = {"schema": authored["schema"], "revision": revision, "updatedAt": timestamp,
+               "actor": actor, "rationale": rationale, "state": normalized,
+               "history": history[-_history_limit(authored["schema"]):]}
+    if authored["schema"] == 2:
+        updated["previous"] = authored["previous"]
+    _read_journal(cfg, root, graph, head=updated)
     _atomic_write(_configured_path(cfg, root, "definitions_path"), updated)
     return updated
 
 
-def restore_workstreams(cfg, root: Path, graph: Graph, overlay: dict) -> None:
-    """Restore a validated snapshot after a derived refresh failure."""
-    aliases, _, _, _ = load_story_aliases(root, cfg, set(graph.item_map()))
-    _validate_overlay(_resolve_story_aliases(overlay, aliases), graph)
-    _atomic_write(
-        _configured_path(cfg, root, "definitions_path"),
-        overlay,
-    )
+def restore_workstreams(cfg, root: Path, graph: Graph, overlay: dict, *,
+                        raw: bytes | None = None, expected_revision: int | None = None) -> None:
+    """Restore original bytes only while the mutation's revision still owns the head."""
+    path = _configured_path(cfg, root, "definitions_path")
+    current, _ = read_workstreams(cfg, root, graph)
+    if expected_revision is not None and current["revision"] != expected_revision:
+        raise WorkstreamConflict("workstream rollback revision changed")
+    _read_journal(cfg, root, graph, head=overlay)
+    if raw is not None:
+        raw_overlay = json.loads(raw)
+        if raw_overlay != overlay:
+            raise WorkstreamError("workstream rollback preimage does not match snapshot")
+        _atomic_write_bytes(path, raw)
+    else:
+        _atomic_write(path, overlay)
+
+
+def _packet_identity(body: str) -> tuple[str, str, str] | None:
+    if not isinstance(body, str) or not re.match(r"\A\s*TEST REVIEW PACKET(?:\s|\n|$)", body, re.I):
+        return None
+    labels = (*PACKET_FINGERPRINT_LABELS, "Packet fingerprint")
+    if any(not packet_field(body, label) or len(re.findall(
+            rf"(?:^|\n){re.escape(label)}:[ \t]*[^\r\n]+", body, re.I)) != 1 for label in labels):
+        return None
+    fingerprint = packet_fingerprint(body)
+    if packet_field(body, "Packet fingerprint").casefold() != fingerprint:
+        return None
+    return packet_field(body, "Proposal ID"), packet_field(body, "Story"), fingerprint
 
 
 def append_discussion(cfg, root: Path, graph: Graph, *, expected_revision: int,
@@ -401,22 +635,28 @@ def append_discussion(cfg, root: Path, graph: Graph, *, expected_revision: int,
                       kind: str, scope: str, body: str, reply_to: str | None = None,
                       owner_question_id: str | None = None,
                       now: str | None = None) -> dict:
-    current, _ = read_workstreams(cfg, root, graph)
+    current, journal, _ = _read_journal(cfg, root, graph)
     if current["revision"] != expected_revision:
         raise WorkstreamConflict(
             f"stale workstream revision {expected_revision}; current is {current['revision']}"
         )
+    identity = _packet_identity(body)
+    if identity is not None:
+        for entry in journal:
+            if _packet_identity(entry["body"]) == identity:
+                if _text(author, "discussion author").casefold() != entry["author"].strip().casefold():
+                    raise WorkstreamError("reviewed packet progress must retain source author")
+                break
+    authored = snapshot_workstreams_source(cfg, root, graph)
     timestamp, _ = _now(now)
-    state = copy.deepcopy(current["state"])
+    state = copy.deepcopy(authored["state"])
     state["discussions"].append({
         "id": discussion_id, "workstreamId": workstream_id, "author": author,
         "kind": kind, "scope": scope, "body": body, "createdAt": timestamp,
         "replyTo": reply_to, "ownerQuestionId": owner_question_id,
     })
-    return apply_workstreams(
-        cfg, root, graph, state, expected_revision=expected_revision,
-        actor=author, rationale=f"{kind} discussion {discussion_id}", now=timestamp,
-    )
+    return apply_workstreams(cfg, root, graph, state, expected_revision=expected_revision,
+                             actor=author, rationale=f"{kind} discussion {discussion_id}", now=timestamp)
 
 
 def _validate_runtime(value: object, stream_ids: set[str]) -> dict:
@@ -658,10 +898,11 @@ def load_workstream_overlay(
     if not cfg.get("workstreams.enabled", False):
         graph.workstreams = {}
         return []
-    overlay, warnings = read_workstreams(cfg, root, graph, strict=False)
-    if overlay is None:
+    try:
+        overlay, discussions, warnings = _read_journal(cfg, root, graph)
+    except WorkstreamError as exc:
         graph.workstreams = {}
-        return warnings
+        return [f"workstreams ignored: {exc}"]
     runtime = empty_runtime()
     if include_runtime:
         runtime, runtime_warnings = read_runtime(cfg, root, graph, strict=False)
@@ -699,7 +940,7 @@ def load_workstream_overlay(
         "asOf": as_of,
         "definitionsPath": cfg.get("workstreams.definitions_path"),
         "workstreams": streams,
-        "discussions": overlay["state"]["discussions"],
+        "discussions": discussions,
         "sessions": sessions,
         "collisions": _collisions(streams, sessions),
     }

@@ -50,7 +50,7 @@ export function Roadmap({ snapshot }: { snapshot: Snapshot }) {
     <form className="roadmapcontrols" aria-label="Roadmap filters">
       <label>Column <select data-roadmap-filter="release" value={safe.release} onChange={change}>
         <option value="">All columns</option>
-        {snapshot.rels.map((item) => <option value={item} key={item}>{item.replace("R", "v")}</option>)}
+        {snapshot.rels.map((item) => <option value={item} key={item}>{snapshot.relLabels[item]}</option>)}
       </select></label>
       <label>Capability <select data-roadmap-filter="capability" value={safe.capability} onChange={change}>
         <option value="">All capabilities</option>
@@ -68,7 +68,7 @@ export function Roadmap({ snapshot }: { snapshot: Snapshot }) {
       {releases.map((item) => {
         const rows = scoped.filter((entry) => releaseKey(entry, snapshot.rels) === item).sort(sorter);
         return <section className="viewcolumn" data-roadmap-column={item} key={item}>
-          <h2>{item.replace("R", "v")} · {rows.length}</h2>
+          <h2>{snapshot.relLabels[item]} · {rows.length}</h2>
           {rows.length ? rows.map(({ node, index }) => <ViewCard
             key={index}
             index={index}

@@ -1,6 +1,6 @@
 # Read and edit a story where it opens
 
-> Status: building
+> Status: shipped
 > Release: R2
 > Deps: [react-view-migration](react-view-migration.md)
 > Tags: constellation, stories, editing

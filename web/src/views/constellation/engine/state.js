@@ -347,7 +347,8 @@ function recomputeActivityWeights(){
 }
 // ---- state ----
 const filt = Object.fromEntries(Object.keys(GLAB).map(g=>[g,true]));
-const RELS = ['R0','R1','R2','R3','R?'];
+const RELS = [...(DATA.releases||['R0','R1','R2','R3']).filter(release=>release!=='R?'),'R?'];
+const releaseLabel = release => /^R(?:\d+|n|\?)$/.test(release)?release.replace('R','v'):release;
 const rfilt = Object.fromEntries(RELS.map(r=>[r,true]));
 const relKey = n => RELS.includes(n.r) ? n.r : 'R?';
 const drawsHollowCircle = n => n.g!=='buggap' && n.g!=='shipped';
@@ -662,7 +663,8 @@ const nodeProgress = i => (DATA.nodes[i].aw||[]).reduce((p,wi)=>{
 // requested 50–100% range before temporary search/selection dimming.
 const LIFECYCLE_PROGRESS={idea:0,backlog:.1,specced:.28,ready:.42,building:.6,
   'in-flight':.78,'bug-gap':.72,shipped:1,verified:1,parked:.16,unknown:0};
-const VERSION_OPACITY={R0:1,R1:.83,R2:.67,R3:.5,'R?':.5};
+const VERSION_OPACITY=Object.fromEntries(RELS.map((release,index)=>[release,release==='R?'?.5
+  :Math.round(100-50*index/Math.max(1,RELS.length-2))/100]));
 const progressOpacity = n => .5+.5*(LIFECYCLE_PROGRESS[n.st]??0);
 const versionOpacity = n => VERSION_OPACITY[relKey(n)]??.5;
 const ageDays = at => Math.max(0,(Date.now()-Date.parse(at))/86400000);
@@ -726,7 +728,7 @@ function setHover(value){return hover=value;}
 function setDependencyFocus(value){return dependencyFocus=value;}
 
 export {
-  ACCEPTED_PLAN, C, GLAB, R, RELS, RENDER_ID, REPO, RGB, ROLE_LABELS, ROUTE_VIEWS, actionableQuestion,
+  ACCEPTED_PLAN, C, GLAB, R, RELS, releaseLabel, RENDER_ID, REPO, RGB, ROLE_LABELS, ROUTE_VIEWS, actionableQuestion,
   activeNode, ageDays, areaDefinitions, areaFocus, areaMode, availableRoles, canvasVisible, capFocus,
   capReach, caps, cc, clearDependencyFocus, clearDependencyPeriphery, clusterFocus, clusterSpread,
   clusterSpreadTarget, clusterTier, contrastNodeColor, ct, currentArea, currentView, dependencyClosure,

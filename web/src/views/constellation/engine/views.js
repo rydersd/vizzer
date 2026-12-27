@@ -1,6 +1,6 @@
 import "./attention.js"; // runs first
 import {
-  GLAB, RELS, ROLE_LABELS, ROUTE_VIEWS, currentView, filt, nodeById, requestedView, requestedViewParams,
+  GLAB, RELS, releaseLabel, ROLE_LABELS, ROUTE_VIEWS, currentView, filt, nodeById, requestedView, requestedViewParams,
   searchMatches, searchTerms, setCurrentView, visible,
 } from "./state.js";
 import { openStoryReader } from "./story_reader.js";
@@ -17,7 +17,7 @@ const viewCanvas=document.getElementById('cv');
 const viewEntries=()=>DATA.nodes.map((node,index)=>({node,index})).filter(({node,index})=>
   !node.foundation&&visible(node)&&searchMatches[index]);
 function reactSnapshot(){
-  return {entries:viewEntries(),data:DATA,rels:RELS,glab:GLAB,roleLabels:ROLE_LABELS,
+  return {entries:viewEntries(),data:DATA,rels:RELS,relLabels:Object.fromEntries(RELS.map(release=>[release,releaseLabel(release)])),glab:GLAB,roleLabels:ROLE_LABELS,
     searchActive:searchTerms.length>0,served:SERVED,
     isFoundational:(group,nodes)=>foundationalGroup(group,nodes)};
 }
