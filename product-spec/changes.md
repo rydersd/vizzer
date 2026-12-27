@@ -33,6 +33,7 @@ history; downstream changes enter here only after comparison.
 | Project hub: register project folders, open each one's views from one page, refresh them when sources change | [PR #119](https://github.com/rydersd/vizzer/pull/119) | [Story](stories/project-hub.md) |
 | Stories open, read and save in one reader, straight to the project's own file | This change | [Story](stories/story-read-and-edit.md) |
 | One text size for every page, private theme and map label | This change | [Story](stories/text-size-everywhere.md) |
+| Hub source-question inventory and validated `vizzer ask` filing | Integrated | [Story](stories/hub-lists-every-question.md), [agent guide](../wiki/guides/owner-questions.md) |
 
 ## Next work
 

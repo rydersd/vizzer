@@ -69,8 +69,28 @@ def load() -> list[Project]:
     return _read_projects(registry_path())
 
 
-def _write_projects(path: Path, projects: list[Project]) -> None:
+def atomic_write(path: Path, data: bytes, *, mode: int | None = None) -> None:
+    """Atomically replace one local file, preserving its mode by default."""
     path.parent.mkdir(parents=True, exist_ok=True)
+    if mode is None:
+        try:
+            mode = path.stat().st_mode & 0o777
+        except FileNotFoundError:
+            mode = 0o600
+    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
+def _write_projects(path: Path, projects: list[Project]) -> None:
     document = {
         "schema": 1,
         "projects": [
@@ -79,16 +99,8 @@ def _write_projects(path: Path, projects: list[Project]) -> None:
             for project in projects
         ],
     }
-    descriptor, temporary = tempfile.mkstemp(prefix=".hub.json.", dir=str(path.parent))
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            json.dump(document, stream, indent=2)
-            stream.write("\n")
-        os.chmod(temporary, 0o600)
-        os.replace(temporary, path)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
+    data = (json.dumps(document, indent=2) + "\n").encode("utf-8")
+    atomic_write(path, data, mode=0o600)
 
 
 def _update(mutator):
@@ -112,7 +124,7 @@ def _configured_name(root: Path) -> str:
     return name.strip() if isinstance(name, str) and name.strip() else root.name
 
 
-def _is_linked_worktree(root: Path) -> bool:
+def is_linked_worktree(root: Path) -> bool:
     try:
         git_dir = subprocess.run(
             ["git", "-C", str(root), "rev-parse", "--git-dir"],
@@ -133,7 +145,7 @@ def add(folder, *, name=None, allow_worktree=False) -> Project:
         raise HubError(f"not a folder: {root}")
     if not (root / "vizzer" / "vizzer.toml").is_file():
         raise HubError(f"not a Vizzer project: {root} (missing vizzer/vizzer.toml)")
-    if not allow_worktree and _is_linked_worktree(root):
+    if not allow_worktree and is_linked_worktree(root):
         raise HubError(f"refusing linked Git worktree: {root}; pass --worktree")
     project_name = name.strip() if isinstance(name, str) and name.strip() else _configured_name(root)
     if not project_name:
