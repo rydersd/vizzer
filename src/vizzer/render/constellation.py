@@ -1056,7 +1056,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
         data["friction"] = {"patterns": friction_patterns}
     releases = cfg.get("render.releases", [])
     if releases and releases != DEFAULTS["render"]["releases"]:
-        data["releases"] = [str(release) for release in releases]
+        data["releases"] = list(dict.fromkeys(str(release) for release in releases))
     if cluster_level:
         data["clusterTitles"] = cluster_titles
         data["clusterLevel"] = cluster_level

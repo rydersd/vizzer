@@ -29,7 +29,9 @@ def _section_after(markdown: str, match: re.Match[str]) -> str:
     level = len(match.group(1))
     tail = markdown[match.end():]
     # A recorded answer is appended below the last section, behind its own marker.
-    boundary = re.search(rf"^(?:#{{1,{level}}}\s+|<!-- vizzer:evolution-answer:)", tail, re.MULTILINE)
+    boundary = re.search(rf"^(?:#{{1,{level}}}\s+|"
+                         r"<!-- vizzer:evolution-answer:[0-9a-f]{64}(?::r[1-9][0-9]*)?:begin -->)",
+                         tail, re.MULTILINE)
     return tail[:boundary.start() if boundary else len(tail)].strip()
 
 

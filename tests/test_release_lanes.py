@@ -40,6 +40,7 @@ def test_the_default_lanes_do_not_change(monkeypatch, releases):
 
 
 def test_one_release_and_a_listed_unscheduled_lane(monkeypatch):
+    assert lanes(monkeypatch, [1, "1"])["lanes"] == ["1", "R?"]
     out = lanes(monkeypatch, ["Mac", "R?"])
     assert out["lanes"] == ["Mac", "R?"]
     assert out["ring"] == [1, .5]
