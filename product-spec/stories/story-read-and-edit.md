@@ -46,6 +46,9 @@ there is no server to write with.
 - `tests/test_story_edits.py::StoryEditTests::test_a_save_changes_the_story_file_and_keeps_the_text_it_replaced`
 - `tests/test_story_edits.py::StoryEditTests::test_windows_line_endings_are_kept`
 - `tests/test_story_edits.py::StoryEditTests::test_a_failed_save_leaves_story_and_history_as_they_were`
+- `tests/test_story_edits.py::StoryEditTests::test_mixed_line_endings_stay_on_the_lines_left_alone`
+- `tests/test_story_edits.py::StoryEditTests::test_a_change_made_while_saving_is_not_overwritten`
+- `tests/test_story_edits.py::StoryEditTests::test_a_story_swapped_for_a_link_is_neither_read_nor_written`
 - `web/tests/keep-markdown.test.ts`
 - `web/tests/map-reader.spec.ts::a_story_opens_here_and_is_edited_where_it_is_read`
 - `web/tests/map-reader.spec.ts::unsaved_words_are_kept_and_a_refused_save_loses_nothing`

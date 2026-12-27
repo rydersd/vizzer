@@ -22,6 +22,12 @@ def test_story_text_that_mentions_css_is_left_alone():
     assert "DATA='<style>b{font-size:9px}</style>'" in scaled
 
 
+def test_a_page_that_mentions_the_setting_still_follows_it():
+    page = "<head><style>a{font-size:12px}</style></head><script>DATA='vizzer:type-px'</script>"
+    assert "setProperty('--type-scale'" in scale_page(page)
+    assert "setProperty('--type-scale'" not in scale_page(page, has_control=True)
+
+
 def test_every_page_follows_the_chosen_text_size(tmp_path, make_repo):
     repo = make_repo(tmp_path, "mixed_proj")
     assert main(["refresh", "--root", str(repo)]) == 0

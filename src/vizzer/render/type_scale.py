@@ -35,8 +35,11 @@ def scale_css(css: str) -> str:
     return _DECLARATION.sub(lambda found: found[1] + found[2] + value(found[3]), css)
 
 
-def scale_page(page: str) -> str:
-    """Give a finished page the reader's text size. Page data after the head is not touched."""
+def scale_page(page: str, *, has_control: bool = False) -> str:
+    """Give a finished page the reader's text size. Page data after the head is not touched.
+
+    A page that carries the text size control applies the choice itself.
+    """
     start = page.find("<style")
     if start < 0:
         return page
@@ -46,6 +49,5 @@ def scale_page(page: str) -> str:
     head = _STYLE.sub(lambda found: found[1] + scale_css(found[2]) + found[3], page[start:end])
     first = head.index(">") + 1
     head = head[:first] + ":root{font-size:calc(100%*var(--type-scale,1))}" + head[first:]
-    # The map page carries the control, so it already applies the choice itself.
-    script = "" if STORAGE_KEY in page else f"<script>{_SCRIPT}</script>"
+    script = "" if has_control else f"<script>{_SCRIPT}</script>"
     return page[:start] + script + head + page[end:]

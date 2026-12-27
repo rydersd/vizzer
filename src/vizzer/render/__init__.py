@@ -105,5 +105,5 @@ def render_all(
         for name in ("milkdown.js", "milkdown.css", "THIRD-PARTY-NOTICES.txt", "about.html"):
             output[name] = (assets / name).read_text(encoding="utf-8")
     titled = _with_view_titles(output, cfg)
-    return {name: scale_page(page) if name.endswith(".html") else page
+    return {name: scale_page(page, has_control=name == "constellation.html") if name.endswith(".html") else page
             for name, page in titled.items()}

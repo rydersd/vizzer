@@ -31,15 +31,58 @@ class StoryEditTests(unittest.TestCase):
         self.source.write_bytes(b'# Example\r\n\r\nOriginal.\r\n')
         edits.save_edit(self.root,self.story,self.source,self.request())
         self.assertEqual(self.source.read_bytes(),b'# Example\r\n\r\n**Owner edit**.\r\n')
+    def test_mixed_line_endings_stay_on_the_lines_left_alone(self):
+        self.source.write_bytes(b'# Example\r\n\r\nKept.\nOriginal.\r\nOld.\rLast')
+        request=self.request();request['text']='# Example\n\nNew.\nKept.\nChanged.\nOld.\nLast'
+        edits.save_edit(self.root,self.story,self.source,request)
+        self.assertEqual(self.source.read_bytes(),b'# Example\r\n\r\nNew.\r\nKept.\nChanged.\r\nOld.\rLast')
     def test_a_failed_save_leaves_story_and_history_as_they_were(self):
-        original=self.source.read_bytes();real=edits._replace
-        def refuse(path,content):
-            if path==self.source:raise OSError('disk full')
-            real(path,content)
-        edits._replace=refuse;self.addCleanup(setattr,edits,'_replace',real)
-        with self.assertRaises(OSError):edits.save_edit(self.root,self.story,self.source,self.request())
-        self.assertEqual(self.source.read_bytes(),original)
-        self.assertEqual(edits.read_edit(self.root,self.story,self.source)['revision'],0)
+        real=edits._rename
+        def refuse(folder,name,target):
+            if target=='example.md':
+                # Nothing after this may need disk space, the way back included.
+                edits.os.open=full;raise OSError('disk full')
+            real(folder,name,target)
+        opened=edits.os.open
+        def full(path,flags,*rest,**named):
+            if flags&edits.os.O_CREAT:raise OSError('disk full')
+            return opened(path,flags,*rest,**named)
+        self.addCleanup(setattr,edits.os,'open',opened);self.addCleanup(setattr,edits,'_rename',real)
+        for revision in (0,1):
+            original=self.source.read_bytes();request=self.request();request['text']+=str(revision)
+            edits._rename=refuse
+            with self.assertRaises(OSError):edits.save_edit(self.root,self.story,self.source,request)
+            edits._rename,edits.os.open=real,opened
+            self.assertEqual(self.source.read_bytes(),original)
+            self.assertEqual(edits.read_edit(self.root,self.story,self.source)['revision'],revision)
+            self.assertEqual([path.name for path in self.source.parent.iterdir()],['example.md'])
+            self.assertEqual(len(list((self.root/'vizzer/story-edits').iterdir())),revision)
+            edits.save_edit(self.root,self.story,self.source,request)
+    def test_a_change_made_while_saving_is_not_overwritten(self):
+        real=edits._rename
+        for revision in (0,1):
+            request=self.request();request['text']+=str(revision)
+            def meanwhile(folder,name,target):
+                real(folder,name,target)
+                if target!='example.md' and self.source.read_text()!='Written by another program\n':
+                    self.source.write_text('Written by another program\n')
+            edits._rename=meanwhile;self.addCleanup(setattr,edits,'_rename',real)
+            with self.assertRaises(edits.StoryEditConflict):edits.save_edit(self.root,self.story,self.source,request)
+            edits._rename=real
+            self.assertEqual(self.source.read_text(),'Written by another program\n')
+            self.assertEqual(edits.read_edit(self.root,self.story,self.source)['revision'],revision)
+            edits.save_edit(self.root,self.story,self.source,self.request())
+    def test_a_story_swapped_for_a_link_is_neither_read_nor_written(self):
+        other=tempfile.TemporaryDirectory();self.addCleanup(other.cleanup)
+        outside=Path(other.name)/'private.md';outside.write_text('private')
+        def swap(path):
+            path.unlink();path.symlink_to(outside)
+        self.addCleanup(setattr,edits,'_before_open',edits._before_open)
+        request=self.request();edits._before_open=swap
+        with self.assertRaises(OSError):edits.read_edit(self.root,self.story,self.source)
+        self.source.unlink();self.source.write_text('# Example\n\nOriginal.\n')
+        with self.assertRaises(OSError):edits.save_edit(self.root,self.story,self.source,request)
+        self.assertEqual(outside.read_text(),'private')
     def test_concurrent_editor_conflict_keeps_first(self):
         request=self.request();edits.save_edit(self.root,self.story,self.source,request)
         request['text']='Another edit'
