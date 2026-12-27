@@ -25,9 +25,9 @@ from vizzer import runner_status
 from vizzer.cli import _make_serve_server, _read_graph, main
 from vizzer.config import Config
 from vizzer.render import render_all
+from constellation_scripts import script_file
 
-RUNNERS_JS = (Path(__file__).resolve().parents[1]
-              / "src/vizzer/render/constellation/runners.js")
+RUNNERS_JS = script_file("runners.js")
 
 
 def _label(name, kind="custom"):

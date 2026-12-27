@@ -13,6 +13,7 @@ from vizzer.model import (
 from vizzer.render import render_all
 
 from test_render_constellation import _CONSTELLATION_COUNT_DOM_SHIM
+from constellation_scripts import readable_page
 
 
 def _graph() -> Graph:
@@ -103,7 +104,7 @@ def _probe(html: str) -> dict:
         "process.stdout.write(JSON.stringify(result));",
     )
     run = subprocess.run(
-        [node, "-e", driver], input=html, text=True, capture_output=True,
+        [node, "-e", driver], input=readable_page(html), text=True, capture_output=True,
         timeout=10, check=False,
     )
     assert run.returncode == 0, run.stdout + run.stderr
@@ -119,7 +120,7 @@ def _no_epic_spread_probe(html: str) -> dict:
         "process.stdout.write(JSON.stringify(spread));",
     )
     run = subprocess.run(
-        [node, "-e", driver], input=html, text=True, capture_output=True,
+        [node, "-e", driver], input=readable_page(html), text=True, capture_output=True,
         timeout=10, check=False,
     )
     assert run.returncode == 0, run.stdout + run.stderr

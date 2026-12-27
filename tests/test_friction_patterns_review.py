@@ -18,6 +18,7 @@ from vizzer.feedback import (latest_patterns, ledger_path, patterns_awaiting_rul
 from vizzer.friction_patterns import friction_patterns, record_patterns
 from vizzer.render.constellation import _friction_patterns
 from vizzer.velocity import Merge
+from constellation_scripts import map_script
 
 
 def _pair_graph(**groups):
@@ -182,7 +183,7 @@ def test_friction_toggle_shows_only_with_patterns():
     assert "#frictiontoggle" in css  # styled like its neighbours, not a bare button
     if not shutil.which("node"):
         pytest.skip("node not installed")
-    script = (root / "friction.js").read_text() + """
+    script = map_script("friction.js") + """
 const assert=require('assert');
 const button={hidden:true};
 syncFrictionToggle(button,{});

@@ -16,6 +16,7 @@ from unittest.mock import patch
 import pytest
 
 from vizzer import session_history as h
+from constellation_scripts import readable_page, script_file
 
 module=Path(h.__file__)
 
@@ -273,12 +274,12 @@ class HistoryTest(unittest.TestCase):
         self.assertIn('session-123',h.session_label('', '/tmp/sample-project-co','session-123'))
         self.assertLessEqual(len(h.session_label('x'*400)),111)
     def test_orphan_markdown_table_line_does_not_hang_sidebar(self):
-        renderer=module.parent/'render/constellation/markdown.js'
+        renderer=script_file('markdown.js')
         script="const vm=require('vm'),fs=require('fs');const c={esc:s=>String(s)};vm.createContext(c);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),c);if(!vm.runInContext(\"renderStoryMarkdown('| a log row |')\",c,{timeout:500}).includes('a log row'))process.exit(1)"
         result=subprocess.run(['node','-e',script,str(renderer)],capture_output=True,text=True,timeout=3)
         self.assertEqual(result.returncode,0,result.stderr)
     def test_canvas_redraw_does_not_search_sessions_per_point_and_exact_hits_win(self):
-        frontend=module.parent/'render/constellation/session_history.js'
+        frontend=script_file('session_history.js')
         script=r'''
 const vm=require('vm'),fs=require('fs'),assert=require('assert');
 const elements=new Map(),element=id=>{if(!elements.has(id))elements.set(id,{innerHTML:'',value:'',textContent:'',classList:{add(){},toggle(){}},setAttribute(){},addEventListener(){}});return elements.get(id)};
@@ -288,7 +289,8 @@ const c={document:{getElementById:element,addEventListener(){},documentElement:{
  ctx:{save:noop,restore:noop,setLineDash:noop,beginPath:noop,moveTo:noop,quadraticCurveTo:noop,stroke:noop,arc:noop,fill:noop,fillText:noop}};
 c.window=c;
 vm.createContext(c);
-vm.runInContext(fs.readFileSync(process.argv[1],'utf8').replace(/__VIZZER_HISTORY_HOURS__/g,process.argv[2]),c);
+c.HISTORY_WINDOW_HOURS=Number(process.argv[2]);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),c);
 // Many sessions and points, as 14 days of history produces.
 const sessions=[],references=[],now=Date.now()/1000;
 for(let i=0;i<400;i++){sessions.push({id:'s'+i,provider:'Codex',model:'m'+(i%7),title:'t'+i});c.nodeById.set('story:'+i,i);c.P.push({x:i*30,y:0,on:true})}
@@ -329,7 +331,7 @@ assert.equal(vm.runInContext(`hitSessionHistory(${mid.x},${mid.y}).session`,c),'
         result=subprocess.run(['node','-e',script,str(frontend),str(h.WINDOW_HOURS)],capture_output=True,text=True,timeout=30)
         self.assertEqual(result.returncode,0,result.stderr)
     def test_canvas_trails_filter_hit_and_preserve_answer_draft(self):
-        frontend=module.parent/'render/constellation/session_history.js'
+        frontend=script_file('session_history.js')
         script=r'''
 const vm=require('vm'),fs=require('fs'),assert=require('assert');
 const elements=new Map(),element=id=>{if(!elements.has(id))elements.set(id,{innerHTML:'',value:'',textContent:'',classList:{add(){},toggle(){}},setAttribute(){},addEventListener(){}});return elements.get(id)};
@@ -341,9 +343,10 @@ const c={document:{getElementById:element,addEventListener(){},documentElement:{
 c.regions=regions;
 c.window=c;
 vm.createContext(c);
-// The window length is substituted into the frontend at render time.
+// The page sets the window length beside its data, at render time.
 const HOURS=Number(process.argv[3]),DAYS=HOURS/24;
-vm.runInContext(fs.readFileSync(process.argv[1],'utf8').replace(/__VIZZER_HISTORY_HOURS__/g,String(HOURS)),c);
+c.HISTORY_WINDOW_HOURS=HOURS;
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),c);
 vm.runInContext(`sessionHistory.payload={sessions:[{id:'c',provider:'Codex',model:'gpt-6-astra',title:'Codex lane'},{id:'a',provider:'Claude',model:'claude-opus-5',title:'Claude lane'},{id:'c2',provider:'Codex',model:'gpt-6-astra',title:'Same model'}],bins:[],references:[
 {session:'c',storyId:'story:a',event:'e1'},{session:'c',storyId:'story:b',event:'e2'},
 {session:'a',storyId:'story:b',event:'e3'},{session:'a',storyId:'story:c',event:'e4'}]};sessionHistory.payload.references.forEach((r,i)=>{r.timestamp=Date.now()/1000-7200+i;r.eventStoryCount=1});historyRenderDock()`,c);
@@ -438,7 +441,7 @@ assert.ok(!vm.runInContext("renderStoryMarkdown(historyInsights('The task failed
  assert.equal(c.panel.model.body.filters.q,'needle');
 })().catch(e=>{console.error(e);process.exitCode=1});
 '''
-        result=subprocess.run(['node','-e',script,str(frontend),str(frontend.parent/'markdown.js'),str(h.WINDOW_HOURS)],capture_output=True,text=True,timeout=10)
+        result=subprocess.run(['node','-e',script,str(frontend),str(script_file('markdown.js')),str(h.WINDOW_HOURS)],capture_output=True,text=True,timeout=10)
         self.assertEqual(result.returncode,0,result.stderr)
     def test_history_filter_bars_stick_inside_existing_sidebar_scroller(self):
         css=(module.parent/'render/constellation/session_history.css').read_text()
@@ -1075,7 +1078,8 @@ enabled = true
     graph = _read_graph(repo)
     views = repo/'vizzer/views'
     html_path = views/'constellation.html'
-    original = html_path.read_text()
+    original = readable_page(html_path.read_text())
+    html_path.write_text(original)
     browser_script = Path(__file__).with_name('browser_live_session_history.js')
 
     def run_browser(expected_failure=None):

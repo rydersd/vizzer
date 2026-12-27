@@ -73,6 +73,24 @@ def fixture_config() -> Config:
 MAP_BASELINE_COMMIT = "39b97df453133f10aa5a7a24ab1aacc6aff15422"
 
 
+# The engine is a bundle, so its names are private. The browser tests call it by
+# name, as they call the old page's, through the bundle's test driver.
+PAGE_GLOBALS = """<script>
+for(const name of Object.keys(VizzerTestDriver.scope))
+  Object.defineProperty(window,name,{configurable:true,get:()=>VizzerTestDriver.scope[name]});
+</script>
+"""
+
+
+def name_page_globals(page: Path) -> None:
+    text = page.read_text(encoding="utf-8")
+    start = text.find("<script data-vizzer-engine>")
+    if start < 0:
+        return
+    end = text.index("</script>", start) + len("</script>\n")
+    page.write_text(text[:end] + PAGE_GLOBALS + text[end:], encoding="utf-8")
+
+
 def render_map_pages(output_dir: Path) -> None:
     """Render the same sample projects with today's engine and the baseline one."""
     def render_with(source: Path, target: Path) -> None:
@@ -80,6 +98,8 @@ def render_map_pages(output_dir: Path) -> None:
                        check=True, env={**os.environ, "PYTHONPATH": str(source)})
 
     render_with(REPO_ROOT / "src", output_dir)
+    for page in output_dir.glob("*.html"):
+        name_page_globals(page)
     with tempfile.TemporaryDirectory(prefix="vizzer-map-baseline-") as temporary:
         archive = subprocess.run(
             ["git", "-C", str(REPO_ROOT), "archive", MAP_BASELINE_COMMIT, "src/vizzer"],

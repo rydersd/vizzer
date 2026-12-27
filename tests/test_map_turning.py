@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import pytest
 
+from constellation_scripts import readable_page
 from test_attention_pulse import _run
 
 SETUP = r"""
@@ -45,5 +46,6 @@ def test_without_a_selection_the_map_turns_about_its_centre():
     assert out["after"][1] == pytest.approx(out["after"][0], abs=1e-6)
     assert out["aimed"] == [1, 2, 3]
     # Dragging and two-finger scrolling are the only ways to turn; both use it.
+    html = readable_page(html)
     assert html.count("turnMap((e.clientX-lx)*.005,(e.clientY-ly)*.005)") == 1
     assert html.count("turnMap(e.deltaX*.0035,e.deltaY*.0035)") == 1

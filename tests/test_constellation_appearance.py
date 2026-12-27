@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from constellation_scripts import readable_page, map_script
 
 ROOT = Path(__file__).parents[1] / 'src/vizzer/render/constellation'
 
@@ -52,7 +53,7 @@ def test_text_and_control_palette_contrast_across_gradient():
 
 
 def test_production_node_colors_keep_contrast_for_low_contrast_tags():
-    source = (ROOT/'state.js').read_text().split('function relativeLuminance', 1)[1]
+    source = map_script('state.js').split('function relativeLuminance', 1)[1]
     source = 'function relativeLuminance'+source.split('const canvasVisible', 1)[0]
     script = 'const palettes='+json.dumps(palettes())+''';
 const mixA=(a,b,t)=>a.map((v,i)=>Math.round(v+(b[i]-v)*t));
@@ -105,7 +106,7 @@ def test_named_themes_are_complete_and_keep_problems_outside_the_ramp():
 
 
 def test_theme_choice_persists_and_system_removes_override():
-    source = (ROOT/'preferences.js').read_text().split('// ---- title-bar',1)[0]
+    source = map_script('preferences.js').split('// ---- title-bar',1)[0]
     script = '''
 const assert=require('assert');const attrs={},store={},regions={};
 const document={documentElement:{setAttribute(k,v){attrs[k]=v},removeAttribute(k){delete attrs[k]}},querySelectorAll(){return []}};
@@ -127,9 +128,9 @@ applyColorMode('retired-theme');assert.equal(attrs['data-theme'],undefined);asse
 
 
 def test_earlier_cyber_names_keep_the_saved_theme_and_depth():
-    theme_source = (ROOT/'preferences.js').read_text().split('// ---- title-bar', 1)[0]
-    optics_source = '// ---- Cyber scanlines' + (ROOT/'preferences.js').read_text().split('// ---- Cyber scanlines', 1)[1]
-    canvas = (ROOT/'canvas.js').read_text()
+    theme_source = map_script('preferences.js').split('// ---- title-bar', 1)[0]
+    optics_source = '// ---- Cyber scanlines' + map_script('preferences.js').split('// ---- Cyber scanlines', 1)[1]
+    canvas = map_script('canvas.js')
     depth_source = canvas[canvas.index('let cyberDepth='):canvas.index('let depthCluster=')]
     script = '''
 const assert=require('assert');
@@ -184,7 +185,7 @@ def test_cyber_scanlines_crawl_seamlessly_and_hold_still_for_reduced_motion():
 
 
 def test_cyber_glare_appears_only_where_nodes_overlap_and_stays_bounded():
-    source = (ROOT / 'fui.js').read_text()
+    source = map_script('fui.js')
     script = '''
 const assert=require('assert');
 ''' + source + '''
@@ -223,7 +224,7 @@ ev(`filt.ready=false`);
 const filtered=ev(`DATA.nodes.map(canvasVisible)`);
 process.stdout.write(JSON.stringify({before,filtered}));
 '''
-    result = subprocess.run([shutil.which('node'), '-e', script], input=html,
+    result = subprocess.run([shutil.which('node'), '-e', script], input=readable_page(html),
                             capture_output=True, text=True, check=True, timeout=5)
     data = json.loads(result.stdout)
     assert data['before'] == [{'canvas': True, 'outside': False, 'focused': True},
@@ -232,7 +233,7 @@ process.stdout.write(JSON.stringify({before,filtered}));
 
 
 def test_foundation_chip_uses_authored_membership_and_handles_parent_cycles():
-    source=(ROOT/'filters.js').read_text()
+    source=map_script('filters.js')
     functions=source[source.index('function foundationalGroup'):source.index('const focusExitActions')]
     script="""
 const DATA={groups:[{id:'root',kind:'foundation'},{id:'epic',parent:'root'},
@@ -254,7 +255,7 @@ console.log(JSON.stringify(results));
 
 
 def test_fui_readout_uses_only_direct_hard_dependencies_and_escapes_labels():
-    source = (ROOT / 'fui.js').read_text()
+    source = map_script('fui.js')
     script = """
 const assert=require('assert');
 const DATA={nodes:[
@@ -290,7 +291,7 @@ assert(!isolated.includes('Unshipped prerequisite'));
 
 
 def test_cyber_glitch_schedule_respects_theme_visibility_and_reduced_motion():
-    source = (ROOT / 'fui.js').read_text()
+    source = map_script('fui.js')
     script = """
 const assert=require('assert');
 let mode='dark',timer=null,changed,visibility;
@@ -317,7 +318,7 @@ forced.matches=true;forced.change();assert.equal(timer,null);
 
 
 def test_node_insights_distinguish_final_input_shared_work_cycles_and_peers():
-    source = (ROOT / 'panel.js').read_text()
+    source = map_script('panel.js')
     script = """
 const assert = require('node:assert/strict');
 const DATA={nodes:['Focus','Unfinished <unsafe>','Done','Multiple','Only','Diamond',
@@ -544,7 +545,7 @@ def test_cyber_glass_panels_keep_text_contrast_over_the_brightest_node():
 
 
 def test_cyber_text_flares_only_over_nodes_behind_a_panel():
-    source = (ROOT / 'fui.js').read_text()
+    source = map_script('fui.js')
     script = """
 const assert=require('assert');
 """ + source + """
@@ -568,7 +569,7 @@ for(const a of crowd)for(const b of crowd)
 
 
 def test_cyber_scanlines_switch_off_and_stay_off():
-    source = (ROOT/'preferences.js').read_text().split('// ---- Cyber scanlines', 1)[1]
+    source = map_script('preferences.js').split('// ---- Cyber scanlines', 1)[1]
     script = '''
 const assert=require('assert');
 function boot(store,broken=false){

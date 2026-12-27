@@ -31,6 +31,7 @@ from vizzer.model import (
     OwnerQuestionRecommendation,
 )
 from vizzer.render import render_all
+from constellation_scripts import readable_page
 
 _RUNNER = r"""
 const fs = require('fs');
@@ -205,7 +206,7 @@ def runs(tmp_path_factory):
     assert node is not None, "Node is required to execute constellation JavaScript tests"
     html = render_all(_graph(), Config(data=DEFAULTS), tmp_path_factory.mktemp("render"),
                       only={"constellation"})["constellation.html"]
-    source = "\n".join(re.findall(r"<script>\s*(.*?)</script>", html, flags=re.DOTALL)) + DRIVER
+    source = "\n".join(re.findall(r"<script>\s*(.*?)</script>", readable_page(html), flags=re.DOTALL)) + DRIVER
 
     def run(runner):
         proc = subprocess.run([node, "-e", runner], input=source, text=True,
@@ -375,7 +376,7 @@ def test_control_is_reachable_and_clickable_in_a_real_browser(tmp_path):
     if chrome is None:
         pytest.skip("Chrome is required for the physical question-navigation check")
     rendered = render_all(_graph(), Config(data=DEFAULTS), tmp_path, only={"constellation"})
-    html = rendered["constellation.html"]
+    html = readable_page(rendered["constellation.html"])
     (tmp_path / "browser-fixture.html").write_text(html, encoding="utf-8")
     asset_dir = tmp_path / "browser-assets"
     asset_dir.mkdir()
@@ -493,7 +494,7 @@ def test_answering_through_real_serve_moves_to_the_next_question(tmp_path, make_
         response = connection.getresponse()
         html = response.read().decode("utf-8")
         assert response.status == 200, html[:200]
-        source = "\n".join(re.findall(r"<script>\s*(.*?)</script>", html, flags=re.DOTALL))
+        source = "\n".join(re.findall(r"<script>\s*(.*?)</script>", readable_page(html), flags=re.DOTALL))
         proc = subprocess.run(
             [node, "-e", _REAL_SERVER_RUNNER], input=source + _REAL_SERVER_DRIVER,
             text=True, capture_output=True, timeout=60,

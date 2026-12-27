@@ -9,9 +9,10 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+from constellation_scripts import script_file
 
 ROOT = Path(__file__).parents[1]
-HELPER = ROOT / "src/vizzer/render/constellation/dependency_periphery.js"
+HELPER = script_file("dependency_periphery.js")
 HARNESS = ROOT / "tests/dependency_periphery_harness.js"
 
 

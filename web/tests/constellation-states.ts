@@ -22,7 +22,7 @@ export const CONSTELLATION_STATES: readonly ConstellationState[] = [
   "rail-expanded", "search-active", "story-reader-open", "narrow-700",
 ];
 
-export const MAP_THEMES = ["light", "dark", "cyber"] as const;
+export const MAP_THEMES = ["light", "dark", "cyber", "orange", "rez", "slate"] as const;
 const START = new Date("2026-12-23T12:00:00.000Z");
 
 // The page's clock is stopped at one moment and then stepped by hand, so every

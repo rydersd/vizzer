@@ -18,6 +18,7 @@ import pytest
 from test_friction import _cfg, _graph, _lifecycle, _stamp
 from vizzer.feedback import proposals, read_ledger, rule_feedback
 from vizzer.friction_patterns import friction_patterns, record_patterns
+from constellation_scripts import map_script
 
 ROOT = Path(__file__).parents[1] / "src/vizzer/render/constellation"
 
@@ -113,7 +114,7 @@ def test_overlay_off_by_default():
     assert 'aria-pressed="false"' in toggle
     if not shutil.which("node"):
         pytest.skip("node not installed")
-    source = (ROOT / "friction.js").read_text()
+    source = map_script("friction.js")
     script = source + """
 const assert=require('assert');
 const data={friction:{patterns:[{id:'friction:1',basis:'capability',key:'capability:drawing',

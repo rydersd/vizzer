@@ -11,6 +11,7 @@ import pytest
 from vizzer.config import Config, DEFAULTS
 from vizzer.model import Graph
 from vizzer.render import render_all
+from constellation_scripts import map_script, readable_page
 
 
 def test_background_picker_is_project_local_validates_and_preserves_failed_replacement(tmp_path):
@@ -22,8 +23,7 @@ def test_background_picker_is_project_local_validates_and_preserves_failed_repla
     assert 'id="background-panel"' in html
     assert "__VIZZER_BACKGROUND_JS__" not in html
     assert "background.css" in html or "#cluster-background" in html
-    script = (Path(__file__).parents[1] / "src/vizzer/render/constellation/background.js") \
-        .read_text(encoding="utf-8")
+    script = map_script("background.js")
     harness = r'''
 const fs=require('fs'),vm=require('vm'),input=JSON.parse(fs.readFileSync(0,'utf8'));
 const stores=new Map();let nextObject=0,lastBlob=null;
@@ -124,7 +124,7 @@ def test_background_picker_enforces_size_and_decoded_pixel_limits(
     # and failed-replacement behavior are exercised in the test above.
     from vizzer.render.constellation import _template_text
 
-    script = _template_text(Config(data=DEFAULTS))
+    script = readable_page(_template_text(Config(data=DEFAULTS)))
     assert "5*1024*1024" in script
     assert "24000000" in script
     assert mime.startswith("image/") and size > 0 and width * height > 0

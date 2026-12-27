@@ -10,6 +10,7 @@ from vizzer.render import render_all
 
 from test_constellation_cluster_velocity import _graph
 from test_render_constellation import _CONSTELLATION_COUNT_DOM_SHIM
+from constellation_scripts import readable_page
 
 
 def _probe(tmp_path) -> dict:
@@ -37,7 +38,7 @@ def _probe(tmp_path) -> dict:
         "process.stdout.write(JSON.stringify(result));",
     )
     run = subprocess.run(
-        [node, "-e", driver], input=html, text=True, capture_output=True,
+        [node, "-e", driver], input=readable_page(html), text=True, capture_output=True,
         timeout=10, check=False,
     )
     assert run.returncode == 0, run.stdout + run.stderr
@@ -84,7 +85,7 @@ def _relayout_probe(tmp_path) -> dict:
         "process.stdout.write(JSON.stringify({other,...result}));",
     )
     run = subprocess.run(
-        [node, "-e", driver], input=html, text=True, capture_output=True,
+        [node, "-e", driver], input=readable_page(html), text=True, capture_output=True,
         timeout=10, check=False,
     )
     assert run.returncode == 0, run.stdout + run.stderr
@@ -122,7 +123,7 @@ def _focused_draw_probe(tmp_path) -> dict:
         "process.stdout.write(JSON.stringify(result));",
     )
     run = subprocess.run(
-        [node, "-e", driver], input=html, text=True, capture_output=True,
+        [node, "-e", driver], input=readable_page(html), text=True, capture_output=True,
         timeout=10, check=False,
     )
     assert run.returncode == 0, run.stdout + run.stderr
@@ -197,7 +198,7 @@ const result=ev(`(()=>{
 })()`);
 process.stdout.write(JSON.stringify(result));
 """
-    run = subprocess.run([shutil.which("node"), "-e", driver], input=html,
+    run = subprocess.run([shutil.which("node"), "-e", driver], input=readable_page(html),
                          text=True, capture_output=True, timeout=10)
     assert run.returncode == 0, run.stderr
     assert json.loads(run.stdout) == dict(single=True, zoomed=True, centered=True,

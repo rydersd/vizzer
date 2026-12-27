@@ -23,45 +23,21 @@ from .velocity import velocity_payload, velocity_summary
 FRONTEND_DIR = "constellation"
 FRONTEND_RESOURCES = (
     ("__VIZZER_FUI_CSS__", "fui.css"),
-    ("__VIZZER_FUI_JS__", "fui.js"),
-    ("__VIZZER_PANEL_JS__", "panel.js"),
     ("__VIZZER_BACKGROUND_CSS__", "background.css"),
     ("__VIZZER_SESSION_HISTORY_CSS__", "session_history.css"),
     ("__VIZZER_STORY_READER_CSS__", "story_reader.css"),
     ("__VIZZER_TOKENS_CSS__", "tokens.css"),
     ("__VIZZER_LAYOUT_CSS__", "layout.css"),
     ("__VIZZER_VIEWS_CSS__", "views.css"),
+    ("__VIZZER_BOOT_BUNDLE_JS__", "web/constellation-boot.js"),
     ("__VIZZER_REACT_JS__", "web/constellation.js"),
+    ("__VIZZER_ENGINE_JS__", "web/constellation-engine.js"),
     ("__VIZZER_JOURNEYS_CSS__", "journeys.css"),
-    ("__VIZZER_JOURNEYS_JS__", "journeys.js"),
     ("__VIZZER_RAIL_PRIORITY_CSS__", "rail_priority.css"),
     ("__VIZZER_NODE_MENU_CSS__", "node_menu.css"),
-    ("__VIZZER_BOOT_JS__", "boot.js"),
-    ("__VIZZER_DEPENDENCY_PERIPHERY_JS__", "dependency_periphery.js"),
-    ("__VIZZER_STATE_JS__", "state.js"),
-    ("__VIZZER_CHROME_LAYOUT_JS__", "chrome_layout.js"),
-    ("__VIZZER_PREFERENCES_JS__", "preferences.js"),
-    ("__VIZZER_MARKDOWN_JS__", "markdown.js"),
-    ("__VIZZER_STORY_READER_JS__", "story_reader.js"),
-    ("__VIZZER_ATTENTION_JS__", "attention.js"),
-    ("__VIZZER_VIEWS_JS__", "views.js"),
-    ("__VIZZER_RAIL_PRIORITY_JS__", "rail_priority.js"),
-    ("__VIZZER_FILTERS_JS__", "filters.js"),
-    ("__VIZZER_QUESTIONS_JS__", "questions.js"),
-    ("__VIZZER_PLANNING_JS__", "planning.js"),
-    ("__VIZZER_DOSSIER_JS__", "dossier.js"),
-    ("__VIZZER_WORK_QUEUE_JS__", "work_queue.js"),
-    ("__VIZZER_WORK_NAVIGATION_JS__", "work_navigation.js"),
-    ("__VIZZER_QUESTION_NAVIGATION_JS__", "question_navigation.js"),
-    ("__VIZZER_RUNNERS_JS__", "runners.js"),
-    ("__VIZZER_CLUSTER_LOAD_JS__", "cluster_load.js"),
-    ("__VIZZER_FRICTION_JS__", "friction.js"),
-    ("__VIZZER_CANVAS_JS__", "canvas.js"),
-    ("__VIZZER_NODE_MENU_JS__", "node_menu.js"),
-    ("__VIZZER_SESSION_HISTORY_JS__", "session_history.js"),
-    ("__VIZZER_BACKGROUND_JS__", "background.js"),
-    ("__VIZZER_BOOTSTRAP_JS__", "bootstrap.js"),
 )
+BUNDLES = {token: (f"@@{token.strip('_')}@@", name)
+           for token, name in FRONTEND_RESOURCES if name.startswith("web/")}
 
 
 def engine_badge_text(version: str, current_render_id: str | None) -> str:
@@ -116,11 +92,10 @@ def _template_text(cfg: Config) -> str:
     missing = [token for token, _ in FRONTEND_RESOURCES if token not in shell]
     if missing:
         raise RuntimeError(f"constellation shell is missing resource slots: {missing}")
-    # The React IIFE travels through a sentinel until the final, one-pass
-    # substitution.  Its minified text (and DATA) are therefore never scanned
+    # The bundles travel through sentinels until the final, one-pass
+    # substitution.  Their minified text (and DATA) are therefore never scanned
     # for renderer placeholders such as __DATA__.
-    resources = {token: ("@@REACT_BUNDLE@@" if token == "__VIZZER_REACT_JS__"
-                         else _frontend_text(name))
+    resources = {token: BUNDLES[token][0] if token in BUNDLES else _frontend_text(name)
                  for token, name in FRONTEND_RESOURCES}
     composed = re.sub(
         "|".join(re.escape(token) for token in resources),
@@ -1129,7 +1104,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     substitutions = {
         "__TITLE__": html.escape(title, quote=True),
         "__DATA__": payload,
-        "@@REACT_BUNDLE@@": _script_safe(_frontend_text("web/constellation.js")),
+        **{sentinel: _script_safe(_frontend_text(name)) for sentinel, name in BUNDLES.values()},
     }
     rendered = re.sub(
         "|".join(re.escape(token) for token in substitutions),

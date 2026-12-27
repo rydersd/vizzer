@@ -5,6 +5,7 @@ import shutil
 import subprocess
 
 import pytest
+from constellation_scripts import map_script
 
 
 @pytest.mark.parametrize('offscreen,filtered,expected', [
@@ -14,7 +15,7 @@ import pytest
     ([False, False, False], [1], 0),
 ])
 def test_trails_clip_offscreen_points_without_bridging_filters(offscreen, filtered, expected):
-    source = (Path(__file__).parents[1] / 'src/vizzer/render/constellation/canvas.js').read_text()
+    source = map_script("canvas.js")
     body = source.split('  // Straight agent trails', 1)[1].split('  // Explicit agent-work', 1)[0]
     body = body[body.index('  if(lens.activity)'):]
     script = '''

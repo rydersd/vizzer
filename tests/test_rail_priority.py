@@ -27,6 +27,7 @@ from vizzer.priority import apply_priorities
 from vizzer.render import render_all
 
 from test_planning_http import _request
+from constellation_scripts import readable_page
 
 
 def _config(*, planning=True, priority=True):
@@ -468,7 +469,7 @@ def rail_outcomes(request, tmp_path_factory):
     node = shutil.which("node")
     assert node is not None, "Node is required to execute the rendered constellation"
     html = _page(tmp_path_factory.mktemp("rail"), _config())
-    scripts = re.findall(r"<script>\s*(.*?)</script>", html, flags=re.DOTALL)
+    scripts = re.findall(r"<script>\s*(.*?)</script>", readable_page(html), flags=re.DOTALL)
     run = subprocess.run(
         [node, "-e", ASYNC_RUNNER], input="\n".join(scripts) + RAIL_DRIVER,
         text=True, capture_output=True, timeout=60, check=False)

@@ -84,9 +84,11 @@ capabilities that it blocks or waits on.
 ## Source and distributable
 
 The readable, authoritative implementation lives in [`src/vizzer/`](src/vizzer/).
-Frontend modules are ordinary HTML, CSS, and JavaScript under
-[`src/vizzer/render/constellation/`](src/vizzer/render/constellation/); they are
-inlined only when Vizzer generates the portable `constellation.html`.
+The page's HTML and CSS are under
+[`src/vizzer/render/constellation/`](src/vizzer/render/constellation/), and its React
+and map code under [`web/src/views/`](web/src/views/); `npm run build` in `web/` writes
+the bundles in `src/vizzer/render/web/`. Everything is inlined only when Vizzer
+generates the portable `constellation.html`.
 
 `vizzer.pyz` is the generated single-file installer/runtime distributed through
 GitHub Releases. It is built from the source tree by [`scripts/build_pyz.py`](scripts/build_pyz.py)

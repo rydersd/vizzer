@@ -17,6 +17,7 @@ from vizzer.model import (
 )
 from vizzer.render import render_all
 from vizzer.story_sidebar import extract_story_sidebar_sections
+from constellation_scripts import readable_page
 
 
 def test_serve_server_listen_backlog_absorbs_a_page_load_burst():
@@ -108,7 +109,7 @@ def _run_rail_script(tmp_path, script: str, graph: Graph | None = None) -> dict:
     )
     node = shutil.which("node")
     assert node is not None, "Node is required for the rail reveal regression"
-    completed = subprocess.run([node, "-e", shim], input=html, text=True,
+    completed = subprocess.run([node, "-e", shim], input=readable_page(html), text=True,
                                capture_output=True, timeout=10)
     assert completed.returncode == 0, completed.stderr
     return json.loads(completed.stdout)

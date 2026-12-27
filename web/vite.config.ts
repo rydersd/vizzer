@@ -12,6 +12,9 @@ const viewEntries = {
   "developer-flow": fileURLToPath(new URL("./src/views/developer-flow/entry.tsx", import.meta.url)),
   "release-guide": fileURLToPath(new URL("./src/views/release-guide/entry.tsx", import.meta.url)),
   constellation: fileURLToPath(new URL("./src/views/constellation/entry.tsx", import.meta.url)),
+  "constellation-engine": fileURLToPath(new URL("./src/views/constellation/engine/bootstrap.js", import.meta.url)),
+  "constellation-boot": fileURLToPath(new URL("./src/views/constellation/boot.ts", import.meta.url)),
+  "hub-appearance": fileURLToPath(new URL("./src/views/hub/appearance.ts", import.meta.url)),
   radar: fileURLToPath(new URL("./src/views/radar/entry.tsx", import.meta.url)),
   "story-map": fileURLToPath(new URL("./src/views/story-map/entry.tsx", import.meta.url)),
   vision: fileURLToPath(new URL("./src/views/vision/entry.tsx", import.meta.url)),
@@ -23,6 +26,8 @@ if (requestedView !== undefined && !(requestedView in viewEntries)) {
   throw new Error(`unknown Vizzer React view: ${requestedView}`);
 }
 
+/** Pages that write their script into the HTML itself need one file with no imports. */
+const inlined = ["constellation", "constellation-boot", "constellation-engine", "hub-appearance"].includes(requestedView ?? "");
 const input = requestedView === undefined
   ? viewEntries
   : { [requestedView]: viewEntries[requestedView as keyof typeof viewEntries] };
@@ -52,8 +57,8 @@ export default defineConfig({
     rollupOptions: {
       input,
       output: {
-        format: requestedView === "constellation" ? "iife" : "es",
-        inlineDynamicImports: requestedView === "constellation",
+        format: inlined ? "iife" : "es",
+        inlineDynamicImports: inlined,
         entryFileNames: "[name].js",
         chunkFileNames: "chunks/[name].js",
         assetFileNames: "[name][extname]",

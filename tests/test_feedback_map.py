@@ -16,6 +16,7 @@ from vizzer.config import Config
 from vizzer.feedback import add_draft, add_manual, feedback_by_capability, rule_feedback
 from vizzer.model import Graph
 from vizzer.render import render_all
+from constellation_scripts import readable_page
 
 VISION = """# Demo vision
 
@@ -103,7 +104,7 @@ def test_counts_by_ruled_verdict_ignore_proposed(tmp_path, make_repo):
     assert counts == {"capability:drawing": {
         "verdicts": {"fits": 2, "conflicts": 1}, "proposed": 2}}
 
-    html = render_all(_graph(repo), cfg, repo, only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(_graph(repo), cfg, repo, only={"constellation"})["constellation.html"])
     assert _data(html)["feedback"] == {"drawing": {
         "verdicts": {"fits": 2, "conflicts": 1}, "proposed": 2}}
     text = _badge(html, _data(html)["feedback"]["drawing"])
@@ -118,7 +119,7 @@ def test_no_feedback_shows_no_badge(tmp_path, make_repo):
     cfg = Config.load(repo)
 
     assert feedback_by_capability(cfg, repo) == {}
-    html = render_all(_graph(repo), cfg, repo, only={"constellation"})["constellation.html"]
+    html = readable_page(render_all(_graph(repo), cfg, repo, only={"constellation"})["constellation.html"])
     assert _data(html)["feedback"] == {}
     assert _badge(html, None) == ""
     assert _badge(html, {"verdicts": {}, "proposed": 0}) == ""

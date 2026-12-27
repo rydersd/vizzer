@@ -1,0 +1,2 @@
+(function(e=window){let t=e.document.getElementById(`boot`);if(!t)return;let n=e=>{t.hidden=!1,t.className=`error`,t.textContent=`Vizzer could not start.
+${e||`Unknown browser error`}`};e.addEventListener(`error`,e=>{let t=e;n(t.message||t.error?.message)},!0),e.addEventListener(`unhandledrejection`,e=>{let t=e.reason;n(t&&(t.message||String(t)))}),e.__vizzerBoot={ready:()=>{t.hidden=!0},fail:n}})();

@@ -16,13 +16,12 @@ from test_question_http import (
 )
 from vizzer.cli import _read_graph, main
 from vizzer.model import owner_question_fingerprint
+from constellation_scripts import script_file
 
 STORY = "spec/drawing/epics/tools/stories/canvas-core.md"
 LEDGER = "vizzer/question-answers.json"
-QUESTIONS_JS = (Path(__file__).resolve().parents[1]
-                / "src/vizzer/render/constellation/questions.js")
-PANEL_JS = (Path(__file__).resolve().parents[1]
-            / "src/vizzer/render/constellation/panel.js")
+QUESTIONS_JS = script_file("questions.js")
+PANEL_JS = script_file("panel.js")
 PANEL_QUESTIONS_TSX = (Path(__file__).resolve().parents[1]
                        / "web/src/views/constellation/panel-questions.tsx")
 # The fixture question's fingerprint as computed by the last release without plans.

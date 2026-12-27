@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 
 from vizzer.render.constellation import _test_review_packets
+from constellation_scripts import map_script, script_file
 
 
 FIELDS = {
@@ -70,8 +71,8 @@ def test_blank_or_newline_smuggled_identity_fields_invalidate():
 
 def test_constellation_exposes_state_outcome_and_durable_create_test_controls():
     root = Path(__file__).resolve().parents[1] / "src/vizzer/render/constellation"
-    canvas = (root / "canvas.js").read_text()
-    panel = (root / "panel.js").read_text()
+    canvas = map_script("canvas.js")
+    panel = map_script("panel.js")
     assert "function testReviewVisualState" in canvas
     for value in ("preparing", "under-review", "running", "unauthorized-execution",
                   "expected-red", "infrastructure-failure", "cancelled"):
@@ -121,7 +122,7 @@ const button={disabled:false,textContent:'Create bounded test'};
 })().catch(error=>{console.error(error);process.exit(1)});
 """
     run = subprocess.run(
-        ["node", "-e", script, str(root / "dossier.js"), str(root / "canvas.js")],
+        ["node", "-e", script, str(script_file("dossier.js")), str(script_file("canvas.js"))],
         capture_output=True, text=True, check=True,
     )
     result = json.loads(run.stdout)
