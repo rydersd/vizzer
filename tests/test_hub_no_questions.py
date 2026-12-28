@@ -36,7 +36,7 @@ def test_it_lists_nothing_even_beside_a_checkout_full_of_questions(tmp_path):
     assert listed.error == ""
 
 
-def test_ask_refuses_it_by_name_and_files_in_the_main_project_by_path(tmp_path, monkeypatch, capsys):
+def test_ask_refuses_it_by_name_and_by_path_but_never_blocks_the_main_project(tmp_path, monkeypatch, capsys):
     main = make_project(tmp_path / "main", [])
     strings = _strings_project(tmp_path / "strings")
     monkeypatch.setattr(hub_questions.QuestionReader, "worktrees",
@@ -45,9 +45,11 @@ def test_ask_refuses_it_by_name_and_files_in_the_main_project_by_path(tmp_path, 
     candidate = tmp_path / "question.json"
     candidate.write_text(json.dumps(question("question:new")))
 
-    assert ask.run(_args(project="Strings", file=str(candidate))) == 2
-    assert "takes no questions" in capsys.readouterr().out
-    assert ask.run(_args(project=str(strings.root), file=str(candidate))) == 0
+    for named in ("Strings", str(strings.root)):
+        assert ask.run(_args(project=named, file=str(candidate))) == 2
+        assert "takes no questions" in capsys.readouterr().out
+    # The strings folder is registered first and lists the main folder as a sibling.
+    assert ask.run(_args(project=str(main.root), file=str(candidate))) == 0
     filed = json.loads((main.root / "vizzer/active-work.json").read_text())
     assert [q["id"] for q in filed["questions"]] == ["question:new"]
 

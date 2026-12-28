@@ -54,6 +54,7 @@ const columns = helper.columns([
   helper.accessor("rule", { header: "Rule" }),
 ]);
 const collator = new Intl.Collator(undefined, { sensitivity: "base" });
+const sortedEntries = new WeakMap<CopyEntry[], CopyEntry[]>();
 const searchStrings = new WeakMap<CopyEntry, string>();
 
 function searchText(entry: CopyEntry): string {
@@ -79,16 +80,24 @@ function matches(entry: CopyEntry, filters: CopyTableFilters): boolean {
   return !keyword || searchText(entry).includes(keyword);
 }
 
-/** Make grouped matching rows; paging belongs to the view, after grouping. */
-export function createCopyTable(entries: CopyEntry[], filters: CopyTableFilters = {}) {
-  const data = entries
-    .filter((entry) => matches(entry, filters))
-    .sort(
+/** Sorting is the slow part, so each entry list is sorted once and then only filtered. */
+function inOrder(entries: CopyEntry[]): CopyEntry[] {
+  let sorted = sortedEntries.get(entries);
+  if (sorted === undefined) {
+    sorted = [...entries].sort(
       (left, right) =>
         collator.compare(left.category, right.category) ||
         collator.compare(left.catalog ?? "", right.catalog ?? "") ||
         collator.compare(left.key, right.key),
     );
+    sortedEntries.set(entries, sorted);
+  }
+  return sorted;
+}
+
+/** Make grouped matching rows; paging belongs to the view, after grouping. */
+export function createCopyTable(entries: CopyEntry[], filters: CopyTableFilters = {}) {
+  const data = inOrder(entries).filter((entry) => matches(entry, filters));
   return constructTable({
     features,
     columns,

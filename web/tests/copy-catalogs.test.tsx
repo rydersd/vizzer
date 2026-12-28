@@ -57,3 +57,29 @@ test("the_catalog_state_is_never_called_approved", () => {
   expect(html).toContain("Missing");
   expect(html.toLowerCase()).not.toContain("approved");
 });
+
+test("every_source_plural_form_is_shown", () => {
+  const plural = entry(1, {
+    text: "%lld images", variants: ["one", "other"],
+    languages: { en: { text: "%lld images", state: "translated", forms: {
+      one: { text: "%lld image", state: "translated" }, other: { text: "%lld images", state: "translated" },
+    } } },
+  });
+  const html = renderToStaticMarkup(
+    <CopyView available entries={[plural]} stories={{}} catalogs={catalogs} languages={["de"]} sourceLanguage="en" />,
+  );
+  expect(html).toContain("%lld image<");
+  expect(html).toContain("%lld images<");
+});
+
+test("filtering_four_thousand_entries_leaves_room_in_sixty_milliseconds", () => {
+  const entries = Array.from({ length: 4000 }, (_, index) => entry(index));
+  const filters = ["", "t", "te", "tex", "text 3", "zzz", "text 39", "", "text"].map((keyword) => ({ keyword }));
+  keys(entries, filters[0]);
+  const times = filters.map((filter) => {
+    const start = performance.now();
+    createCopyTable(entries, filter).getRowModel();
+    return performance.now() - start;
+  }).sort((left, right) => left - right);
+  expect(times[4]).toBeLessThan(30); // the median, so one busy moment does not decide it
+});
