@@ -196,7 +196,7 @@ def fold_copy_fields(root: Path, cfg: Config, entries: list[dict], source: str, 
 
 
 def _fold(cfg: Config, entries: list[dict], source: str, languages: list[str], events: list[dict],
-          *, review_keys: Collection[tuple[str, str]] | None = None) -> None:
+          *, review_keys: Collection[tuple[str, str]] | None = None) -> dict:
     fields, words = {}, {}
     for event in events:
         key = event["catalog"], event["key"]
@@ -243,6 +243,41 @@ def _fold(cfg: Config, entries: list[dict], source: str, languages: list[str], e
         if review_keys is None or key in review_keys:
             fold_review(entry, source, languages, words.get(key, {}),
                         {name: event["id"] for name, event in latest.items()})
+    return words
+
+
+def _waiting_events(entries, words):
+    for row in entries:
+        winners = words.get((row["catalog"], row["key"]), {})
+        for code, forms in row["review"].items():
+            for form, review in forms.items():
+                if review["state"] == "approved" and review["waiting"]:
+                    yield dict(winners[code, form], deviceForms=row.get("deviceForms", ()))
+
+
+def waiting_approvals(root: Path, cfg: Config) -> tuple[str, dict]:
+    """Pair the page's waiting decisions with their winning events, privately."""
+    if not cfg.get("copy_catalog"):
+        raise CopyInventoryError("copy apply requires copy_catalog")
+    folder, name, _ = _register_location(root, cfg, create_parent=False)
+    if folder is None:
+        return "", {}
+    try:
+        # Don't create a lock file just to preview a project with no register.
+        try:
+            os.stat(name, dir_fd=folder, follow_symlinks=False)
+        except FileNotFoundError:
+            return "", {}
+        with _confirmation_lock(folder, name):
+            events = _read_events(_register_bytes(folder, name))
+            entries, _, languages, source, _ = _catalog_snapshot(root, cfg)
+            words = _fold(cfg, entries, source, languages, events)
+            pending = {}
+            for event in _waiting_events(entries, words):
+                pending.setdefault(event["catalog"], []).append(event)
+            return source, pending
+    finally:
+        os.close(folder)
 
 
 def _fields(change: dict, stories: dict, seen: set) -> dict:

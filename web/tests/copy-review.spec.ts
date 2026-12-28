@@ -27,6 +27,7 @@ const proposed = (text: string, inApp = "") => ({ state: "proposed", text, inApp
 /** The page as Vizzer writes it, with a stand-in for its server. */
 async function open(
   page: Page, entries: Entry[], answer?: (changes: Change[]) => { status: number; body: any } | undefined, change = {},
+  ready: Promise<void> = Promise.resolve(),
 ) {
   const posts: { by: string; changes: Change[]; token: string | undefined }[] = [];
   const base = {
@@ -44,6 +45,7 @@ async function open(
   await page.route("**/api/interface-copy", async (route) => {
     const request = route.request();
     if (request.method() === "GET") {
+      await ready;
       return route.fulfill({ json: { ...base, entries, csrfToken: "token-1", reviewers: [
         { name: "Ryder", languages: ["en", "de"] }, { name: "Mika", languages: ["ja"] }] } });
     }
@@ -193,8 +195,20 @@ test("an_opened_file_without_the_server_is_read_only", async ({ page }) => {
   await page.route("**/api/interface-copy", (route) => route.abort());
   await page.reload();
   await expect(row(page, "mac/Dry")).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("Open this page from Vizzer to edit.");
   await expect(page.getByRole("button", { name: /^Edit / })).toHaveCount(0);
   await expect(page.getByRole("checkbox", { name: /^Select / })).toHaveCount(0);
+});
+
+test("the_page_says_it_is_loading_until_it_can_be_edited", async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  await open(page, [entry("mac", "Dry")], undefined, {}, held);
+  await expect(row(page, "mac/Dry")).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("Loading the editing tools…");
+  release();
+  await expect(page.getByLabel("Reviewing as")).toBeVisible();
+  await expect(page.getByText("Loading the editing tools…")).toHaveCount(0);
 });
 
 test("a_server_that_must_restart_says_so", async ({ page }) => {

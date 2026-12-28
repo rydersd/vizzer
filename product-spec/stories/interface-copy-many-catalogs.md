@@ -1,6 +1,6 @@
 # Interface copy shows every app string and language
 
-> Status: building
+> Status: shipped
 > Deps: [interface-copy-inventory](interface-copy-inventory.md)
 > Release: R2
 > Tags: product-loop, copy, localization

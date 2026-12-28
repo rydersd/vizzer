@@ -1,6 +1,6 @@
 # Approved app strings are carried into the app
 
-> Status: specced
+> Status: shipped
 > Deps: [interface-copy-review-table](interface-copy-review-table.md)
 > Release: R2
 > Tags: product-loop, copy, localization
@@ -29,3 +29,23 @@ vizzer gives app a platform to manage them."
 
 - 2026-12-28: Ryder approved all four stories ("build them all"), answering
   question:manage-app-strings-in-vizzer in the session.
+
+## Named tests
+
+- `tests/test_copy_apply.py` (every test in the file)
+
+## Test contract
+
+- `apply_copy(root, checkout, write=False)` in `vizzer.copy_apply` returns
+  `changes` (catalog, key, language, form, before, after), `skipped` (approved
+  texts that cannot go in yet, with the reason) and `written`.
+- `vizzer copy apply --to CHECKOUT [--write] [--root ROOT]` prints the changes and
+  writes only with `--write`.
+- A text is judged against the checkout, not against the ref the page reads: its
+  English and its current text must be the ones it was approved for.
+- A translation with several forms goes in once its `other` form is approved or
+  already there.
+- The catalog is edited as text. Every byte outside the changed texts stays, and
+  the result is read back and compared before it replaces the file.
+- The checkout must be a git work tree, and a catalog that would change must have
+  no uncommitted edits, so the change can always be undone with git.

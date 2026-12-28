@@ -306,8 +306,10 @@ export function CopyView(initial: CopyProps) {
           {!by ? <small className="copy-note">Choose or enter your name to save or review.</small> : null}
           {saving ? <span role="status">Saving…</span> : null}
         </section>
-      ) : offline && catalogs.length ? (
-        <p className="copy-note">{offline}</p>
+      ) : catalogs.length ? (
+        <p className="copy-note" role="status">
+          {offline || "Loading the editing tools…"}
+        </p>
       ) : null}
       <section className="copy-filters" aria-label="Interface text filters">
         <label className="copy-field copy-keyword">
