@@ -160,4 +160,7 @@ test("a_plain_translation_of_a_plural_text_is_its_other_form", () => {
   expect(appUnit(entry, "de", "other")).toBe(de);
   expect(appUnit(entry, "de", "one")).toBeUndefined();
   expect(appUnit({ ...entry, deviceForms: ["other"] }, "de", "other")).toBeUndefined();
+  const phone = { ...entry, languages: { de: { ...de, forms: { iphone: de } } } };
+  expect(appUnit(phone, "de", "iphone.other")).toBe(de);
+  expect(appUnit(phone, "de", "iphone.one")).toBeUndefined();
 });

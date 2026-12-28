@@ -147,9 +147,10 @@ export function formNames(entry: CopyEntry, language: string): string[] {
 
 export function appUnit(entry: CopyEntry, language: string, form: string) {
   const app = entry.languages?.[language];
+  const find = (name: string) => (name ? app?.forms?.[name] : app?.forms ? undefined : app);
   // A plain translation of a plural text is its "other" form.
-  if (!app?.forms) return !form || (form === "other" && !entry.deviceForms?.includes(form)) ? app : undefined;
-  return app.forms[form];
+  const plain = form.match(/^(?:(.+)\.)?other$/);
+  return find(form) ?? (plain && !entry.deviceForms?.includes(form) ? find(plain[1] ?? "") : undefined);
 }
 
 export function reviewKeys(entry: CopyEntry, language: string) {
