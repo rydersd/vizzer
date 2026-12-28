@@ -125,6 +125,7 @@ DEFAULTS = {
                  "overlay_path": "vizzer/planning-overlay.json"},
     # Accepted owner answers are source input in a separate audited ledger.
     "questions": {
+        "enabled": True,
         "answers_path": "vizzer/question-answers.json",
         "age_budget_hours": 72,
         "age_budget_hard_fail": False,
@@ -139,6 +140,8 @@ DEFAULTS = {
     "interface_copy": {
         "adapter": "",
         "catalog_path": "",
+        "languages": [],
+        "ref": "",
         "confirmation_ledger_path": "vizzer/interface-copy-confirmations.json",
     },
     "help_briefs": {
@@ -466,6 +469,8 @@ class Config:
         vision_path = self.get("vision.path", "")
         if not isinstance(vision_path, str):
             raise ConfigError("vision.path must be a string")
+        if not isinstance(self.get("questions.enabled"), bool):
+            raise ConfigError("questions.enabled must be true or false")
         answers_path = self.get("questions.answers_path")
         if not isinstance(answers_path, str) or not answers_path:
             raise ConfigError("questions.answers_path must be a non-empty string")
@@ -511,12 +516,47 @@ class Config:
                 relative = Path(value)
                 if relative.is_absolute() or ".." in relative.parts:
                     raise ConfigError(f"interface_copy.{field} must stay inside the project")
+        catalogs = self.data.get("copy_catalog", [])
+        if not isinstance(catalogs, list):
+            raise ConfigError("copy_catalog must be a table array")
+        catalog_ids: set[str] = set()
+        for index, catalog in enumerate(catalogs, 1):
+            if not isinstance(catalog, dict):
+                raise ConfigError(f"copy_catalog #{index} must be a table")
+            catalog_id, title, catalog_path = (
+                catalog.get("id"), catalog.get("title"), catalog.get("path"),
+            )
+            if not isinstance(catalog_id, str) or not re.fullmatch(r"[a-z0-9-]+", catalog_id):
+                raise ConfigError(f"copy_catalog #{index} has invalid id")
+            if catalog_id in catalog_ids:
+                raise ConfigError(f"duplicate copy_catalog id {catalog_id!r}")
+            catalog_ids.add(catalog_id)
+            if not isinstance(title, str) or not title.strip():
+                raise ConfigError(f"copy_catalog {catalog_id!r} title must be a non-empty string")
+            relative = Path(catalog_path) if isinstance(catalog_path, str) else None
+            if (not isinstance(catalog_path, str) or not catalog_path.strip()
+                    or relative.is_absolute() or ".." in relative.parts):
+                raise ConfigError(f"copy_catalog {catalog_id!r} path must stay inside the project")
+        catalog_path = self.get("interface_copy.catalog_path", "")
+        if catalog_path and catalogs:
+            raise ConfigError("interface_copy.catalog_path cannot be combined with copy_catalog")
+        languages = self.get("interface_copy.languages", [])
+        if (not isinstance(languages, list) or any(
+                not isinstance(language, str) or not re.fullmatch(r"[A-Za-z0-9-]+", language)
+                for language in languages)):
+            raise ConfigError("interface_copy.languages must be a list of language codes")
+        copy_ref = self.get("interface_copy.ref", "")
+        if not isinstance(copy_ref, str):
+            raise ConfigError("interface_copy.ref must be a string")
+        if copy_ref and (not re.fullmatch(r"[A-Za-z0-9._/-]+", copy_ref)
+                         or copy_ref.startswith(("-", "/")) or ".." in copy_ref
+                         or "@{" in copy_ref or ":" in copy_ref):
+            raise ConfigError("interface_copy.ref is invalid")
         if copy_adapter == "xcstrings":
-            for field in ("catalog_path", "confirmation_ledger_path"):
-                if not self.get(f"interface_copy.{field}", "").strip():
-                    raise ConfigError(
-                        f"interface_copy.{field} is required for the xcstrings adapter"
-                    )
+            if not (catalog_path.strip() or catalogs):
+                raise ConfigError("interface_copy.catalog_path is required for the xcstrings adapter")
+            if not self.get("interface_copy.confirmation_ledger_path", "").strip():
+                raise ConfigError("interface_copy.confirmation_ledger_path is required for the xcstrings adapter")
         for field in ("output_dir", "wiki_dir"):
             value = self.get(f"help_briefs.{field}")
             relative = Path(value) if isinstance(value, str) else None

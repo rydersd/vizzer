@@ -42,6 +42,9 @@ catalog, reads only the working tree, and shows only the source language.
   the ref's commit changes.
 - With 4,000 entries, typing, filtering and paging each finish within 60 ms.
 - Existing confirmations and their two change flags keep working.
+- A folder can be registered with the hub only for its strings. With
+  `questions.enabled = false` it lists no owner questions, and `vizzer ask`
+  refuses it.
 
 ## Not included
 
@@ -55,6 +58,7 @@ Changing anything. The page stays read-only in this story.
 ## Named tests
 
 - `tests/test_copy_catalogs.py` (every test in the file)
+- `tests/test_hub_no_questions.py` (every test in the file)
 - `web/tests/copy-catalogs.test.tsx` (every test in the file)
 
 ## Test contract

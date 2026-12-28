@@ -169,6 +169,18 @@ def _configured_files(root: Path, cfg: Config) -> set[Path]:
         configured = _inside(root, cfg.get(dotted, ""))
         if configured is not None and not _excluded(configured, root, excluded):
             paths.add(configured)
+    if cfg.get("interface_copy.adapter") == "xcstrings":
+        if not cfg.get("interface_copy.ref", ""):
+            catalogs = cfg.data.get("copy_catalog", [])
+            catalog_paths = ([catalog.get("path") for catalog in catalogs]
+                             if catalogs else [cfg.get("interface_copy.catalog_path", "")])
+            for catalog_path in catalog_paths:
+                configured = _inside(root, catalog_path)
+                if configured is not None:
+                    paths.add(configured)
+        ledger = _inside(root, cfg.get("interface_copy.confirmation_ledger_path", ""))
+        if ledger is not None:
+            paths.add(ledger)
     return paths
 
 
@@ -200,6 +212,18 @@ def source_signature(root) -> tuple:
                             stat.st_mtime_ns, stat.st_size))
     entries.sort()
     entries.append(("@git-head", _head(project_root), 0))
+    copy_ref = cfg.get("interface_copy.ref", "")
+    if copy_ref:
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(project_root), "rev-parse", "--verify", "--quiet",
+                 "--end-of-options", f"{copy_ref}^{{commit}}"],
+                capture_output=True, text=True, timeout=5, check=False,
+            )
+            commit = result.stdout.strip() if result.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            commit = ""
+        entries.append(("@interface-copy-ref", commit, 0))
     return tuple(sorted(entries))
 
 

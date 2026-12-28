@@ -2926,16 +2926,20 @@ def _copy_list(root: Path) -> int:
         print("copy: unavailable")
         return 0
     entries = inventory["entries"]
+    catalogs = {catalog["id"]: catalog["title"] for catalog in inventory.get("catalogs", [])}
+    multiple_catalogs = len(catalogs) > 1
     owned = [entry for entry in entries if entry["owner"] is not None]
     for category in sorted({entry["category"] for entry in owned}):
         print(category)
         for entry in (entry for entry in owned if entry["category"] == category):
-            print(f"  {entry['key']}: {entry['text']} ({entry['owner']})")
+            prefix = f"[{catalogs[entry['catalog']]}] " if multiple_catalogs else ""
+            print(f"  {prefix}{entry['key']}: {entry['text']} ({entry['owner']})")
     unowned = [entry for entry in entries if entry["owner"] is None]
     if unowned:
         print("unowned")
         for entry in unowned:
-            print(f"  {entry['key']}: {entry['text']} [{entry['category']}]")
+            prefix = f"[{catalogs[entry['catalog']]}] " if multiple_catalogs else ""
+            print(f"  {prefix}{entry['key']}: {entry['text']} [{entry['category']}]")
     return 0
 
 

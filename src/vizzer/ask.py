@@ -38,6 +38,13 @@ def _project_root(path: Path) -> Path:
         return path.resolve()
 
 
+def _takes_questions(project, reader: hub_questions.QuestionReader) -> bool:
+    try:
+        return reader.takes_questions(project.root)
+    except (OSError, UnicodeError, ValueError):
+        return True  # An unreadable project explains itself when it is read.
+
+
 def _select_project(name: str | None, reader: hub_questions.QuestionReader):
     projects = hub_registry.load()
     if name:
@@ -45,7 +52,7 @@ def _select_project(name: str | None, reader: hub_questions.QuestionReader):
         if candidate.exists():
             target = _project_root(candidate)
             for project in projects:
-                if target in reader.worktrees(project.root):
+                if target in reader.worktrees(project.root) and _takes_questions(project, reader):
                     return project
         for project in projects:
             if project.id == name or project.name == name:
@@ -53,7 +60,7 @@ def _select_project(name: str | None, reader: hub_questions.QuestionReader):
         raise hub_registry.HubError(f"unknown project: {name}")
     target = _project_root(Path.cwd())
     for project in projects:
-        if target in reader.worktrees(project.root):
+        if target in reader.worktrees(project.root) and _takes_questions(project, reader):
             return project
     raise hub_registry.HubError(
         f"current checkout is not registered with the hub: {target}"
@@ -194,6 +201,9 @@ def run(args) -> int:
                 projects = [_select_project(args.project, reader)]
             return _check(projects, reader)
         project = _select_project(args.project, reader)
+        if not _takes_questions(project, reader):
+            raise ValueError(f"{project.name} takes no questions (questions.enabled is false); "
+                             "file this in its main project")
         candidate = _read_candidate(args.file)
         error = reader.validate_new(project, candidate)
         if error:
