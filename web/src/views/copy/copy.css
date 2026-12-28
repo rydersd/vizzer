@@ -165,11 +165,11 @@ body {
 }
 .copy-translation {
   display: grid;
-  grid-template-columns: 3rem minmax(0, 1fr);
+  grid-template-columns: 5.5rem minmax(0, 1fr);
   gap: 2px 8px;
   margin-bottom: 7px;
 }
-.copy-translation mark {
+.copy-missing {
   background: none;
   color: var(--vizzer-theme-active);
   font: inherit;

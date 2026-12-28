@@ -42,6 +42,21 @@ function changeBadges(entry: CopyEntry, stories: CopyProps["stories"]) {
   );
 }
 
+const languageNames = new Intl.DisplayNames(["en"], { type: "language", fallback: "code" });
+
+function languageName(code: string) {
+  try {
+    return languageNames.of(code) ?? code;
+  } catch {
+    return code; // a catalog can hold a code the browser does not know
+  }
+}
+
+/** Xcode numbers the values in a text ("%1$@") where its key has plain ones ("%@"). */
+function sameWords(text: string, key: string) {
+  return text === key || text.replace(/%\d+\$/g, "%") === key;
+}
+
 function refDescription(gitRef: CopyProps["gitRef"]) {
   if (!gitRef) return null;
   const date = new Intl.DateTimeFormat("en-GB", {
@@ -159,7 +174,7 @@ export function CopyView({
               <option value="">All languages</option>
               {languages.map((language) => (
                 <option key={language} value={language}>
-                  {language} ({(facts.missing.get(language) ?? 0).toLocaleString()} missing)
+                  {languageName(language)} ({(facts.missing.get(language) ?? 0).toLocaleString()} missing)
                 </option>
               ))}
             </select>
@@ -309,7 +324,7 @@ function GroupRows({
           key={`${entry.catalog ?? ""}/${entry.key}`}
         >
           <td>
-            {entry.text !== entry.key ? <code>{entry.key}</code> : null}
+            {sameWords(entry.text, entry.key) ? null : <code>{entry.key}</code>}
             <div>
               {entry.text} {changeBadges(entry, stories)}
             </div>
@@ -317,9 +332,14 @@ function GroupRows({
           </td>
           {languages.length ? (
             <td>
-              {languages.map((language) => (
-                <Translation key={language} language={language} entry={entry} />
-              ))}
+              {languages
+                .filter((language) => entry.languages?.[language])
+                .map((language) => (
+                  <Translation key={language} language={language} entry={entry} />
+                ))}
+              {entry.missing?.length ? (
+                <mark className="copy-missing">Missing {entry.missing.map(languageName).join(", ")}</mark>
+              ) : null}
             </td>
           ) : null}
           {catalogById.size ? (
@@ -347,18 +367,12 @@ function GroupRows({
 
 function Translation({ language, entry }: { language: string; entry: CopyEntry }) {
   const value = entry.languages?.[language];
-  if (!value)
-    return (
-      <div className="copy-translation">
-        <code>{language}</code>
-        <mark>Missing</mark>
-      </div>
-    );
+  if (!value) return null;
   const forms: [string, { text: string; state: string }][] =
     value.forms && Object.keys(value.forms).length ? Object.entries(value.forms) : [["", value]];
   return (
     <div className="copy-translation">
-      <code>{language}</code>
+      <span className="copy-note">{languageName(language)}</span>
       {forms.map(([name, form]) => (
         <span key={name}>
           {name ? `${name}: ` : ""}

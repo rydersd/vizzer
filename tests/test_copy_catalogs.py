@@ -245,3 +245,20 @@ def test_the_map_links_to_the_page_only_when_copy_is_configured(tmp_path, make_r
     _catalog(repo, "Mac", {})
     _catalog(repo, "Pad", {})
     assert 'href="copy.html"' in page()
+
+
+def test_the_page_receives_the_ref_and_its_commit(tmp_path, make_repo):
+    from vizzer.config import Config
+    from vizzer.model import Graph
+    from vizzer.render import render_all
+
+    repo = make_repo(tmp_path, "mixed_proj")
+    _configure(repo, 'ref = "refs/heads/shipped"')
+    _git(repo, "init", "-q")
+    _catalog(repo, "Mac", {})
+    _catalog(repo, "Pad", {})
+    _git(repo, "add", "Mac", "Pad")
+    _git(repo, "commit", "-qm", "catalogs")
+    _git(repo, "branch", "-f", "shipped")
+    page = render_all(Graph(), Config.load(repo), repo, only={"copy"})["copy.html"]
+    assert '"gitRef":{"name":"refs/heads/shipped","commit":"' + _git(repo, "rev-parse", "shipped") in page
