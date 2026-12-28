@@ -187,17 +187,20 @@ export function Editor({
             const value = initial(entry, language, form);
             const typed = draft.texts[target];
             const reason = draft.reasons[target] ?? "";
-            const why = !reviewers.length
-              ? "No reviewers are configured."
-              : !by
-                ? "Choose a reviewer first."
-                : !reviewer?.languages.includes(language)
-                  ? `${by} cannot review ${languageName(language)}.`
-                  : typed !== undefined && typed !== value
-                    ? "Save this text first."
-                    : targets.some((row) => !decisionText(row, language, form))
-                      ? "There is no text to review."
-                      : "";
+            const unlike = targets.find((row) => !formNames(row, language).includes(form));
+            const why = unlike
+              ? `${apps.get(unlike.catalog!)} has different forms for ${languageName(language)}.`
+              : !reviewers.length
+                ? "No reviewers are configured."
+                : !by
+                  ? "Choose a reviewer first."
+                  : !reviewer?.languages.includes(language)
+                    ? `${by} cannot review ${languageName(language)}.`
+                    : typed !== undefined && typed !== value
+                      ? "Save this text first."
+                      : targets.some((row) => !decisionText(row, language, form))
+                        ? "There is no text to review."
+                        : "";
             const approvalNote =
               why ||
               (targets.some((row) => row.review?.[language]?.[form]?.waiting)

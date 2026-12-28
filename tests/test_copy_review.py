@@ -163,6 +163,19 @@ def test_a_plain_translation_of_a_plural_text_is_its_other_form(tmp_path, make_r
     assert _review(repo, "de", "other")["state"] == "approved"
 
 
+def test_a_plain_translation_for_one_device_is_that_devices_other_form(tmp_path, make_repo):
+    phone = {"variations": {"device": {
+        "iphone": {"variations": {"plural": {"one": _unit("Image"), "other": _unit("Images")}}}, "other": _unit("All")}}}
+    plain = {"variations": {"device": {"iphone": _unit("Bilder"), "other": _unit("Alle")}}}
+    repo = _project(tmp_path, make_repo, {
+        "Dry": {"comment": "Count.", "localizations": {"en": phone, "de": plain}},
+        "Wet": {"comment": "Count.", "localizations": {"en": plain, "de": phone}}})
+    review = _entry_of(repo)["review"]["de"]
+    assert {form: item["inApp"] for form, item in review.items()} == {
+        "iphone.one": "", "iphone.other": "Bilder", "other": "Alle"}
+    assert set(_entry_of(repo, "Wet")["review"]["de"]) == {"iphone.one", "iphone.other", "other"}
+
+
 def test_only_a_named_reviewer_of_that_language_can_decide(tmp_path, make_repo):
     repo = _project(tmp_path, make_repo, {"Dry": _entry("Button.", "Dry", ja=_unit("乾かす"))})
     with pytest.raises(ValueError, match="Ryder.*ja"):

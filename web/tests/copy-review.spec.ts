@@ -233,3 +233,19 @@ test("four_thousand_rows_stay_quick_to_type_in", async ({ page }) => {
   });
   expect(middle).toBeLessThan(60);
 });
+
+test("both_apps_change_together_only_when_they_have_the_same_forms", async ({ page }) => {
+  const unit = (text: string) => ({ text, state: "translated" });
+  const plural = { ...unit("Bilder"), forms: { one: unit("Bild"), other: unit("Bilder") } };
+  await open(page, [
+    entry("mac", "Dry", { alsoIn: ["pad"], languages: { en: unit("Dry"), de: plural } }),
+    entry("pad", "Dry", { alsoIn: ["mac"], languages: { en: unit("Dry"), de: unit("Bilder") } }),
+  ]);
+  await page.getByLabel("Reviewing as").selectOption("Ryder");
+  await edit(page, "Dry", "Mac");
+  const approve = editor(page).getByRole("button", { name: "Approve German, other" });
+  await expect(approve).toBeEnabled();
+  await editor(page).getByRole("checkbox", { name: /iPad/ }).check();
+  await expect(approve).toBeDisabled();
+  await expect(editor(page)).toContainText("iPad has different forms for German.");
+});
