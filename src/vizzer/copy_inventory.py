@@ -140,7 +140,7 @@ def _unit(value: object) -> dict[str, str] | None:
 
 
 def _forms(localized: object, prefix: str = "") -> dict[str, dict[str, str]]:
-    """Flatten Xcode's device/plural variation tree without losing forms."""
+    """Flatten the catalog's device/plural variation tree without losing forms."""
     direct = _unit(localized)
     if direct is not None:
         return {prefix: direct}
