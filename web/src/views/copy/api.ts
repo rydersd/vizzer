@@ -26,9 +26,10 @@ export type Edit =
       { action: "propose"; text: string } | { action: "approve" } | { action: "return"; reason: string }
     ));
 
-export type DiscussionChange = Pick<CopyEntry, "catalog" | "key"> & { language: string; note: string } & (
-  | { action: "flag"; topic: Topic }
-  | { action: "answer" | "close" }
+export type DiscussionChange = Pick<CopyEntry, "catalog" | "key"> & { language: string } & (
+  | { action: "flag"; topic: Topic; note: string }
+  | { action: "answer"; flag: string; note: string }
+  | { action: "close"; flag: string; note?: string }
 );
 export type Change = (Edit & Pick<CopyEntry, "catalog" | "key" | "version">) | DiscussionChange;
 export type Save = (changes: Change[]) => Promise<boolean>;

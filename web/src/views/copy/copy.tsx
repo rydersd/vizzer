@@ -195,7 +195,7 @@ export function CopyView(initial: CopyProps) {
     setAlert("");
     try {
       const result = await saveChanges(live.csrfToken, by, changes);
-      const discussionOnly = changes.every((change) => "note" in change);
+      const discussionOnly = changes.every((change) => "topic" in change || "flag" in change);
       const updated = replaceEntries(entries, result.entries, discussionOnly);
       setLive({ ...live, entries: updated, stories: result.stories ?? stories });
       if (result.stale) {

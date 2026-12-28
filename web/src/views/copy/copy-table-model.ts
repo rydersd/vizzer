@@ -27,6 +27,7 @@ export const topics = { meaning: "Meaning", culture: "Cultural", length: "Length
 export type Topic = keyof typeof topics;
 
 export interface Discussion {
+  id: string | null;
   open: boolean;
   topic: Topic;
   notes: { by: string; at: string; action: "flag" | "answer" | "close"; note: string }[];

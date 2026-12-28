@@ -2,12 +2,13 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { forEntry, languageName, type Edit, type Fields, type LivePage, type Save } from "./api";
 import { appUnit, entryId, formNames, type CopyEntry } from "./copy-table-model";
-import { DiscussionBlock } from "./discussion";
+import { DiscussionBlock, type DiscussionDraft } from "./discussion";
 
 type Draft = {
   fields: Fields;
   texts: Record<string, string>;
   reasons: Record<string, string>;
+  discussions: Record<string, DiscussionDraft>;
 };
 
 export type Drafts = Map<string, Draft>;
@@ -69,7 +70,7 @@ export function BulkEditor({ rows, editing }: { rows: CopyEntry[]; editing: Edit
   const [values, setValues] = useState<Fields>(() => drafts.get("bulk")?.fields ?? {});
   function change(fields: Fields) {
     setValues(fields);
-    if (Object.keys(fields).length) drafts.set("bulk", { fields, texts: {}, reasons: {} });
+    if (Object.keys(fields).length) drafts.set("bulk", { ...emptyDraft(), fields });
     else drafts.delete("bulk");
   }
   const count = rows.length;
@@ -115,21 +116,23 @@ function LanguageSection({
   entry,
   language,
   forms,
-  texts,
+  draft,
   filtered,
   children,
 }: {
   entry: CopyEntry;
   language: string;
   forms: string[];
-  texts: Draft["texts"];
+  draft: Draft;
   filtered: boolean;
   children: ReactNode;
 }) {
   const flagged = !!entry.discussion?.[language]?.open;
-  const values = forms.map((form) => texts[JSON.stringify([language, form])]);
-  const dirty = values.some((value) => value !== undefined);
-  const [open, setOpen] = useState(flagged || dirty || filtered);
+  const targets = forms.map((form) => JSON.stringify([language, form]));
+  const values = targets.map((target) => draft.texts[target]);
+  const dirty = !!draft.discussions[language] ||
+    targets.some((target) => draft.texts[target] !== undefined || draft.reasons[target]);
+  const [open, setOpen] = useState<boolean>(flagged || dirty || filtered);
   useEffect(() => {
     if (filtered) setOpen(true);
   }, [filtered]);
@@ -154,7 +157,7 @@ function LanguageSection({
   );
 }
 
-const emptyDraft = (): Draft => ({ fields: {}, texts: {}, reasons: {} });
+const emptyDraft = (): Draft => ({ fields: {}, texts: {}, reasons: {}, discussions: {} });
 
 export function Editor({
   entry,
@@ -335,11 +338,24 @@ export function Editor({
         <small className="copy-note">Clear a field to remove its override.</small>
         {languages.map((language, index) => {
           const forms = formNames(entry, language);
+          // The source language and the text itself share one discussion.
+          const subject = index ? language : "";
           const content = (
             <>
               {forms.map((form) => renderForm(language, form))}
-              {/* The source language is the text itself, so both share one discussion. */}
-              <DiscussionBlock entry={entry} language={index ? language : ""} by={by} save={save} />
+              <DiscussionBlock
+                entry={entry}
+                language={subject}
+                by={by}
+                save={save}
+                draft={draft.discussions[subject]}
+                change={(value) => {
+                  const discussions = { ...draft.discussions };
+                  if (value && (value.note || value.topic !== "meaning")) discussions[subject] = value;
+                  else delete discussions[subject];
+                  remember({ discussions });
+                }}
+              />
             </>
           );
           if (index === 0) return <div key={language}>{content}</div>;
@@ -349,7 +365,7 @@ export function Editor({
               entry={entry}
               language={language}
               forms={forms}
-              texts={draft.texts}
+              draft={draft}
               filtered={
                 editing.reviewFilter?.startsWith(`${language}:`) ||
                 editing.discussionFilter === `language:${language}`

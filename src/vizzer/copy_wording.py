@@ -137,7 +137,7 @@ def _arguments(text: str, *, formatted: bool = False) -> tuple[dict, bool]:
         match = _SPECIFIER.match(text, index)
         # In "4% to" even the whole word matches a conversion. Allow a gap
         # before the percent sign, but keep a real space flag in "Count: % d".
-        if not match or (" " in match[0] and (
+        if not match or (re.fullmatch(r"% +[A-Za-z]+", match[0]) and (
                 text[:index].rstrip()[-1:].isdigit() or text[match.end():match.end() + 1].isalpha())):
             if formatted:
                 raise CopyInventoryError("Use %% for a literal % in a format string.")

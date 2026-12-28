@@ -23,8 +23,8 @@ from .copy_wording import digest, fold_review, wording
 _EVENT_FIELDS = {"id", "at", "by", "action", "catalog", "key", "basis", "fields"}
 _COPY_FIELDS = {"kind", "category", "story", "rule"}
 _WORD_FIELDS = (_EVENT_FIELDS - {"fields"}) | {"language", "form", "was", "text"}
-_DISCUSSION = {"flag": {"language", "topic", "note"}, "answer": {"language", "note"},
-               "close": {"language", "note"}}
+_DISCUSSION = {"flag": {"language", "topic", "note"},
+               "answer": {"language", "note", "flag"}, "close": {"language", "note", "flag"}}
 _CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff]")
 _EVENT_ID = re.compile(r"[0-9a-f]{16}\Z")
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
@@ -118,6 +118,8 @@ def _validate_event(value: object, line: int) -> dict:
     if not isinstance(value["key"], str) or not value["key"]:
         raise CopyInventoryError(f"{context} key is invalid")
     if action in _DISCUSSION:
+        if action != "flag" and (not isinstance(value["flag"], str) or not _EVENT_ID.fullmatch(value["flag"])):
+            raise CopyInventoryError(f"{context} flag must be 16 lowercase hex characters")
         language, note = value["language"], value["note"]
         if not isinstance(language, str) or not re.fullmatch(r"[A-Za-z0-9-]*", language):
             raise CopyInventoryError(f"{context} language is invalid")
@@ -213,10 +215,12 @@ def fold_copy_fields(root: Path, cfg: Config, entries: list[dict], source: str, 
 def _discuss(threads: dict, event: dict) -> None:
     # Merged branches may close a discussion twice, or answer one before its
     # flag. Only a new change has to find it open.
-    thread = threads.setdefault(event["language"], {"open": False, "topic": "other", "notes": []})
+    thread = threads.setdefault(event["language"], {"id": None, "open": False, "topic": "other", "notes": []})
     if event["action"] == "flag":
+        if not thread["open"]:
+            thread["id"] = event["id"]
         thread.update(open=True, topic=event["topic"])
-    elif event["action"] == "close":
+    elif event["action"] == "close" and event["flag"] == thread["id"]:
         thread["open"] = False
     thread["notes"].append({field: event[field] for field in ("by", "at", "action", "note")})
 
@@ -471,17 +475,26 @@ def _write_locked(root, cfg, folder_fd, name, relative, changes, by, mode):
             event.update({field: change.get(field) for field in _DISCUSSION[action]})
             if event["language"] == source:
                 event["language"] = ""  # the text itself
+            language = event["language"]
+            if not isinstance(language, str):
+                raise CopyInventoryError("Discussion language is invalid")
+            if language and language not in cfg.get("interface_copy.languages"):
+                raise CopyInventoryError(f"Language {language!r} is not configured for review")
+            label = "/".join(part for part in (event["catalog"], event["key"], language) if part)
+            threads = entry.setdefault("discussion", {})
+            if action == "close":
+                event["note"] = change.get("note", "")
+            if action != "flag":
+                thread = threads.get(language, {})
+                if not thread.get("open"):
+                    raise CopyInventoryError(f"There is no open discussion for {label}.")
+                event["flag"] = change.get("flag", thread["id"])
         else:
             event.update(_word_change(change, entry, cfg, source, by, seen))
         additions.append(_validate_event(event, len(events) + offset + 1))
         if action in _DISCUSSION:
-            language = event["language"]
-            label = "/".join(part for part in (event["catalog"], event["key"], language) if part)
-            if language and language not in cfg.get("interface_copy.languages"):
-                raise CopyInventoryError(f"Language {language!r} is not configured for review")
-            threads = entry.setdefault("discussion", {})
-            if action != "flag" and not threads.get(language, {}).get("open"):
-                raise CopyInventoryError(f"There is no open discussion for {label}.")
+            if action != "flag" and event["flag"] != threads[language]["id"]:
+                raise CopyInventoryError("This discussion was closed and a new one was opened. Check it first.")
             if (label, language) in discussed:
                 raise CopyInventoryError(f"Repeated discussion change for {label}.")
             discussed.add((label, language))

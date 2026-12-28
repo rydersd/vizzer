@@ -11,6 +11,7 @@ test.describe.configure({ timeout: 15_000 });
 test.use({ actionTimeout: 5_000 });
 
 const built = (name: string) => readFileSync(resolve("../src/vizzer/render/web", name), "utf8");
+const flagId = "0123456789abcdef";
 const unit = (text: string) => ({ text, state: "translated" });
 function entry(key: string, extra: Partial<CopyEntry> = {}): CopyEntry {
   return {
@@ -49,12 +50,13 @@ async function open(
     posts.push(body);
     const change: Change = body.changes[0];
     const row = entries.find((item) => item.key === change.key && item.catalog === change.catalog)!;
-    if ("note" in change) {
-      const { language, action, note } = change;
+    if ("topic" in change || "flag" in change) {
+      const { language, action, note = "" } = change;
       const threads = row.discussion ?? {};
       const previous = threads[language];
       const at = "2026-12-28T12:00:00.000000Z";
       row.discussion = { ...threads, [language]: {
+        id: action === "flag" ? flagId : previous!.id,
         open: action !== "close", topic: change.action === "flag" ? change.topic : previous!.topic,
         notes: [...(previous?.notes ?? []), { action, note, at, by: body.by }],
       } };
@@ -74,12 +76,17 @@ const edit = (page: Page) => button(page, "Edit Dry in Mac").click();
 const summary = (page: Page, language: string) => page.locator("summary").filter({ hasText: language });
 const field = (page: Page, name: string) => page.getByLabel(name, { exact: true });
 
-async function flag(page: Page, subject: string, topic: string, note: string) {
+const answer = (page: Page, subject: string) =>
+  page.getByRole("textbox", { name: `Answer or closing note (optional when closing) for ${subject}`, exact: true });
+
+const note = (page: Page, name: string) => page.getByRole("textbox", { name, exact: true });
+
+async function flag(page: Page, subject: string, topic: string, words: string) {
   await button(page, `Flag ${subject} for discussion`).click();
   await field(page, `Topic for ${subject}`).selectOption({ label: topic });
-  await field(page, `Note for ${subject}`).fill(note);
+  await note(page, `Note for ${subject}`).fill(words);
   await button(page, `Flag ${subject}`).click();
-  await expect(field(page, `Answer for ${subject}`)).toBeVisible();
+  await expect(answer(page, subject)).toBeVisible();
 }
 
 test("a_non_reviewer_can_flag_the_text_and_discuss_it_without_saving_a_draft", async ({ page }) => {
@@ -96,11 +103,11 @@ test("a_non_reviewer_can_flag_the_text_and_discuss_it_without_saving_a_draft", a
   await expect(page.locator('[data-copy-entry="mac/Dry"]')).toContainText("Open discussion");
   await expect(page.locator(".copy-discussion time")).toHaveAttribute("datetime", "2026-12-28T12:00:00.000000Z");
   await page.getByLabel("Your name").fill("editor");
-  await field(page, "Answer for text").fill("A verb.");
+  await answer(page, "text").fill("A verb.");
   await button(page, "Answer text").click();
   await expect(page.getByText("A verb.", { exact: true })).toBeVisible();
   await expect(field(page, "German")).toHaveValue("Trocknen");
-  await field(page, "Answer for text").fill("Settled.");
+  await answer(page, "text").fill("Settled.");
   await button(page, "Close discussion for text").click();
   await expect(page.getByText("Settled.", { exact: true })).toBeVisible();
   await expect(field(page, "German")).toHaveValue("Trocknen");
@@ -108,14 +115,68 @@ test("a_non_reviewer_can_flag_the_text_and_discuss_it_without_saving_a_draft", a
   const target = { catalog: "mac", key: "Dry", language: "" };
   expect(posts).toEqual([
     { by: "guest", changes: [{ ...target, action: "flag", topic: "meaning", note: "Verb or adjective?" }] },
-    { by: "editor", changes: [{ ...target, action: "answer", note: "A verb." }] },
-    { by: "editor", changes: [{ ...target, action: "close", note: "Settled." }] },
+    { by: "editor", changes: [{ ...target, action: "answer", flag: flagId, note: "A verb." }] },
+    { by: "editor", changes: [{ ...target, action: "close", flag: flagId, note: "Settled." }] },
   ]);
   await button(page, "Save").click();
   await expect.poll(() => posts.length).toBe(4);
   expect(posts[3]!.changes).toEqual([
     { catalog: "mac", key: "Dry", language: "de", form: "", action: "propose", text: "Trocknen", version: "v1" },
   ]);
+});
+
+test("discussion_drafts_survive_closing_paging_and_filtering_per_language", async ({ page }) => {
+  await open(page, [entry("Dry"), ...Array.from({ length: 50 }, (_, i) => entry(`Wet ${i}`))]);
+  await edit(page);
+  await flag(page, "text", "Meaning", "Which meaning?");
+  await answer(page, "text").fill("A verb.");
+  await summary(page, "German").click();
+  await button(page, "Flag German for discussion").click();
+  await field(page, "Topic for German").selectOption("culture");
+  await note(page, "Note for German").fill("Idiom?");
+  await button(page, "Close").click();
+  const row = page.locator('[data-copy-entry="mac/Dry"]');
+  await expect(row).toContainText("Unsaved changes");
+  await edit(page);
+  await button(page, "Next").click();
+  await expect(row).toHaveCount(0);
+  await button(page, "Previous").click();
+  await expect(row).toBeVisible();
+  await field(page, "Search").fill("Wet");
+  await expect(row).toHaveCount(0);
+  await field(page, "Search").fill("");
+  await expect(answer(page, "text")).toHaveValue("A verb.");
+  await expect(summary(page, "German")).toContainText("Unsaved changes");
+  await expect(note(page, "Note for German")).toBeVisible();
+  await expect(field(page, "Topic for German")).toHaveValue("culture");
+  await button(page, "Answer text").click();
+  await expect(answer(page, "text")).toHaveValue("");
+  await expect(note(page, "Note for German")).toHaveValue("Idiom?");
+  await button(page, "Cancel flag for German").click();
+  await expect(row).not.toContainText("Unsaved changes");
+});
+
+test("an_unsent_reason_marks_and_reopens_its_language", async ({ page }) => {
+  await open(page);
+  await page.getByLabel("Reviewing as").selectOption("reviewer-1");
+  await edit(page);
+  await summary(page, "German").click();
+  await button(page, "Send German back").click();
+  await field(page, "Reason").fill("Use a verb.");
+  await button(page, "Close").click();
+  await edit(page);
+  await expect(summary(page, "German")).toContainText("Unsaved changes");
+  await expect(field(page, "Reason")).toBeVisible();
+  await expect(field(page, "Reason")).toHaveValue("Use a verb.");
+});
+
+test("the_answer_names_the_language_and_says_a_closing_note_is_optional", async ({ page }) => {
+  await open(page);
+  await edit(page);
+  await summary(page, "German").click();
+  await flag(page, "German", "Meaning", "Verb?");
+  await expect(answer(page, "German")).toHaveValue("");
+  await expect(button(page, "Close discussion for German")).toBeEnabled();
 });
 
 test("the_discussion_filter_counts_rows_and_finds_cultural_flags_by_language", async ({ page }) => {
@@ -199,7 +260,7 @@ for (const available of [true, false]) {
 
 test("search_stays_responsive_with_four_thousand_rows_and_discussions", async ({ page }) => {
   await open(page, Array.from({ length: 4000 }, (_, i) => entry(`Text ${i}`, {
-    discussion: { de: { open: true, topic: "culture", notes: [
+    discussion: { de: { id: flagId, open: true, topic: "culture", notes: [
       { action: "flag", by: "agent-1", at: "2026-12-28T12:00:00.000000Z", note: "Idiom?" },
     ] } },
   })));

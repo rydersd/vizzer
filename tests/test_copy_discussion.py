@@ -44,7 +44,8 @@ def test_discussions_keep_history_and_leave_an_open_edit_current(repo):
     assert not closed["open"] and closed["topic"] == "length"
     events = _events(repo)
     assert set(events[0]) == {"id", "at", "by", "action", "catalog", "key", "language", "topic", "note"}
-    assert set(events[-1]) == set(events[0]) - {"topic"}
+    assert set(events[-1]) == (set(events[0]) - {"topic"}) | {"flag"}
+    assert events[2]["flag"] == events[-1]["flag"] == closed["id"] == events[0]["id"]
     assert closed["notes"] == [
         {k: event[k] for k in ("by", "at", "action", "note")} for event in events if not event["language"]]
     assert [item["by"] for item in closed["notes"]] == ["agent-1", "editor", "agent-2", "writer"]
@@ -72,6 +73,7 @@ def test_discussions_keep_history_and_leave_an_open_edit_current(repo):
     (_change(note="a\tb"), "note"),
     (_change(note="a" * 1001), "note"),
     (_change("answer", "de", ""), "note"),
+    (_change("answer", "de", flag="g" * 16), "16 lowercase hex"),
     (_change("close", "de", "", topic="meaning"), "topic"),
     (_change("answer", "ja"), "no open discussion"),
     (_change("close", "ja", ""), "no open discussion"),
@@ -101,11 +103,12 @@ def test_merged_branches_and_a_dropped_language_never_stop_the_page(repo):
     closed = _events(repo)[-1]
     # Another branch closed the same discussion, and answered one whose flag was not merged.
     second = {**closed, "id": "b" * 16, "at": "2099-01-01T00:00:00.000000Z", "note": "And here."}
-    orphan = {**second, "id": "c" * 16, "action": "answer", "language": "de"}
+    orphan = {**second, "id": "c" * 16, "action": "answer", "language": "de", "flag": "d" * 16}
     path.write_text(path.read_text() + json.dumps(second) + "\n" + json.dumps(orphan) + "\n")
     threads = _entry_of(repo)["discussion"]
     assert not threads[""]["open"] and [n["note"] for n in threads[""]["notes"]][-2:] == ["Settled here.", "And here."]
     assert not threads["de"]["open"] and threads["de"]["topic"] == "other"
+    assert threads["de"]["notes"][0]["note"] == orphan["note"]
     with pytest.raises(CopyInventoryError, match="no open discussion"):
         write_copy_changes(repo, [_change("close", note="")], by="writer")
 
@@ -113,6 +116,39 @@ def test_merged_branches_and_a_dropped_language_never_stop_the_page(repo):
     config.write_text(config.read_text().replace('"ja"', '"it"'))
     assert set(_entry_of(repo)["discussion"]) == {"", "de"}
     write_copy_changes(repo, [_change(note="Still open for changes.")], by="writer")
+
+
+def test_a_late_close_cannot_close_a_new_discussion(repo):
+    write_copy_changes(repo, [_change()], by="agent-1")
+    first = _entry_of(repo)["discussion"][""]["id"]
+    write_copy_changes(repo, [_change("close", flag=first)], by="writer")
+    close = _events(repo)[-1]
+    write_copy_changes(repo, [_change()], by="agent-2")
+    current = _events(repo)[-1]["id"]
+    assert current != first
+    message = "This discussion was closed and a new one was opened. Check it first."
+    for action in ("answer", "close"):
+        with pytest.raises(CopyInventoryError, match=message):
+            write_copy_changes(repo, [_change(action, flag=first)], by="writer")
+
+    with (repo / REGISTER).open("a") as stream:
+        for action, digit in (("answer", "a"), ("close", "b")):
+            late = {**close, "action": action, "id": digit * 16, "at": "2099-01-01T00:00:00.000000Z",
+                    "note": f"Late {action}"}
+            stream.write(json.dumps(late) + "\n")
+    thread = _entry_of(repo)["discussion"][""]
+    assert thread["open"] and thread["id"] == current
+    assert [item["note"] for item in thread["notes"][3:]] == ["Late answer", "Late close"]
+
+
+@pytest.mark.parametrize("mode", ["discuss", "page"])
+def test_close_without_a_note_records_an_empty_note(repo, mode):
+    write_copy_changes(repo, [_change()], by="agent-1")
+    close = _change("close")
+    del close["note"]
+    write_copy_changes(repo, [close], by="writer", mode=mode)
+    assert _events(repo)[-1]["note"] == ""
+    assert not _entry_of(repo)["discussion"][""]["open"]
 
 
 def test_a_close_is_seen_by_the_next_change_and_a_closed_thread_cannot_be_answered(repo):
@@ -210,3 +246,10 @@ def test_percentages_in_prose_and_space_flags_in_format_strings():
     with pytest.raises(CopyInventoryError, match="Use %%"):
         _check_arguments("Zoom %@", "%@ 4% to 1600%%", False)
     _check_arguments("Zoom %@", "%@ 4%% to 1600%%", False)
+
+
+def test_a_digit_before_a_formatted_value_does_not_turn_it_into_prose():
+    _check_arguments("Half", "50 % der Breite", False)
+    _check_arguments("Sensor 1 % .2f V", "Sensor 1 %.2f V", False)
+    with pytest.raises(CopyInventoryError, match="missing % .2f"):
+        _check_arguments("Sensor 1 % .2f V", "Sensor 1 V", False)

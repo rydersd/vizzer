@@ -3,33 +3,40 @@ import { useState } from "react";
 import { languageName, type Save } from "./api";
 import { topics, type CopyEntry, type Topic } from "./copy-table-model";
 
+export type DiscussionDraft = { topic: Topic; note: string };
+
 export function DiscussionBlock({
   entry,
   language,
+  draft,
+  change,
   by,
   save,
 }: {
   entry: CopyEntry;
   language: string;
+  draft?: DiscussionDraft;
+  change: (draft?: DiscussionDraft) => void;
   by: string;
   save: Save;
 }) {
   const subject = language ? languageName(language) : "text";
   const thread = entry.discussion?.[language];
-  const [flagging, setFlagging] = useState(false);
-  const [topic, setTopic] = useState<Topic>("meaning");
-  const [note, setNote] = useState("");
+  const [flagging, setFlagging] = useState(!thread?.open && !!draft);
+  const { topic, note }: DiscussionDraft = draft ?? { topic: "meaning", note: "" };
 
   function reset() {
     setFlagging(false);
-    setNote("");
-    setTopic("meaning");
+    change();
   }
 
   async function submit(action: "flag" | "answer" | "close") {
     const target = { catalog: entry.catalog, key: entry.key, language, note: note.trim() };
-    const saved = await save([action === "flag" ? { ...target, action, topic } : { ...target, action }]);
-    if (saved) reset();
+    if (action === "flag") {
+      if (await save([{ ...target, action, topic }])) reset();
+    } else if (thread?.id && await save([{ ...target, action, flag: thread.id }])) {
+      reset();
+    }
   }
 
   return (
@@ -62,7 +69,7 @@ export function DiscussionBlock({
               <select
                 aria-label={`Topic for ${subject}`}
                 value={topic}
-                onChange={(event) => setTopic(event.target.value as Topic)}
+                onChange={(event) => change({ topic: event.target.value as Topic, note })}
               >
                 {Object.entries(topics).map(([key, label]) => (
                   <option key={key} value={key}>{label}</option>
@@ -71,13 +78,12 @@ export function DiscussionBlock({
             </label>
           ) : null}
           <label className="copy-field">
-            <span>{thread?.open ? "Answer or closing note (optional when closing)" : "Note"}</span>
+            <span>{thread?.open ? "Answer or closing note (optional when closing)" : "Note"} for {subject}</span>
             <textarea
-              aria-label={thread?.open ? `Answer for ${subject}` : `Note for ${subject}`}
               rows={2}
               maxLength={1000}
               value={note}
-              onChange={(event) => setNote(event.target.value)}
+              onChange={(event) => change({ topic, note: event.target.value })}
             />
           </label>
           <div className="copy-actions">
