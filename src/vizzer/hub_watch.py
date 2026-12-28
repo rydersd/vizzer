@@ -181,6 +181,9 @@ def _configured_files(root: Path, cfg: Config) -> set[Path]:
         ledger = _inside(root, cfg.get("interface_copy.confirmation_ledger_path", ""))
         if ledger is not None:
             paths.add(ledger)
+        register = _inside(root, cfg.get("interface_copy.register_path", ""))
+        if register is not None:
+            paths.add(register)
     return paths
 
 

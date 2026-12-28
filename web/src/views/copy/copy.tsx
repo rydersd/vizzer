@@ -364,13 +364,22 @@ function GroupRows({
               ) : null}
             </td>
           ) : null}
-          <td>{entry.kind}</td>
+          <td>
+            {entry.kind}
+            {ruleNote(entry) ? <small className="copy-note">{ruleNote(entry)}</small> : null}
+          </td>
           <td>{entry.owner ?? "unowned"}</td>
           {hasRule ? <td>{entry.rule}</td> : null}
         </tr>
       ))}
     </>
   );
+}
+
+/** Rows sit under their category, so both notes go beside the kind. */
+function ruleNote({ sources }: CopyEntry) {
+  if (sources?.kind === "rule") return sources.category === "rule" ? "kind and category by rule" : "by rule";
+  return sources?.category === "rule" ? "category by rule" : null;
 }
 
 function sourceForms(entry: CopyEntry, sourceLanguage: string | undefined) {

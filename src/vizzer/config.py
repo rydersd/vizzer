@@ -143,6 +143,7 @@ DEFAULTS = {
         "languages": [],
         "ref": "",
         "confirmation_ledger_path": "vizzer/interface-copy-confirmations.json",
+        "register_path": "vizzer/interface-copy-register.jsonl",
     },
     "help_briefs": {
         "output_dir": "vizzer/help-briefs",
@@ -508,7 +509,7 @@ class Config:
         copy_adapter = self.get("interface_copy.adapter", "")
         if copy_adapter not in {"", "xcstrings"}:
             raise ConfigError("interface_copy.adapter must be empty or 'xcstrings'")
-        for field in ("catalog_path", "confirmation_ledger_path"):
+        for field in ("catalog_path", "confirmation_ledger_path", "register_path"):
             value = self.get(f"interface_copy.{field}")
             if not isinstance(value, str):
                 raise ConfigError(f"interface_copy.{field} must be a string")
@@ -516,6 +517,9 @@ class Config:
                 relative = Path(value)
                 if relative.is_absolute() or ".." in relative.parts:
                     raise ConfigError(f"interface_copy.{field} must stay inside the project")
+        register_path = self.get("interface_copy.register_path", "")
+        if not register_path or Path(register_path).suffix != ".jsonl":
+            raise ConfigError("interface_copy.register_path must end in .jsonl")
         catalogs = self.data.get("copy_catalog", [])
         if not isinstance(catalogs, list):
             raise ConfigError("copy_catalog must be a table array")
@@ -540,6 +544,31 @@ class Config:
         catalog_path = self.get("interface_copy.catalog_path", "")
         if catalog_path and catalogs:
             raise ConfigError("interface_copy.catalog_path cannot be combined with copy_catalog")
+        rules = self.data.get("copy_rule", [])
+        if not isinstance(rules, list):
+            raise ConfigError("copy_rule must be a table array")
+        if rules and not catalogs:
+            raise ConfigError("copy_rule requires copy_catalog")
+        for index, rule in enumerate(rules, 1):
+            label = f"copy_rule #{index}"
+            if not isinstance(rule, dict):
+                raise ConfigError(f"{label} must be a table")
+            matchers = {"note", "text", "key"}
+            results = {"kind", "category"}
+            if set(rule) - matchers - results:
+                raise ConfigError(f"{label} has unknown fields")
+            if not set(rule) & matchers:
+                raise ConfigError(f"{label} needs a matcher")
+            if not set(rule) & results:
+                raise ConfigError(f"{label} needs a result")
+            for field, value in rule.items():
+                if not isinstance(value, str) or not value:
+                    raise ConfigError(f"{label} {field} must be a non-empty string")
+                if field in matchers:
+                    try:
+                        re.compile(value)
+                    except re.error as exc:
+                        raise ConfigError(f"{label} has invalid {field} pattern") from exc
         languages = self.get("interface_copy.languages", [])
         if (not isinstance(languages, list) or any(
                 not isinstance(language, str) or not re.fullmatch(r"[A-Za-z0-9-]+", language)

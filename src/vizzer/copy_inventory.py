@@ -278,6 +278,9 @@ def _catalog_entries(catalog: dict, catalog_id: str | None = None) -> tuple[list
         if variants is not None:
             entry["variants"] = variants
         if catalog_id is not None:
+            # The public values are folded with the register after every catalog
+            # is read.  Retain only the comment authority until then.
+            entry["_copy_comment"] = fields
             localizations = record.get("localizations") if isinstance(record, dict) else None
             localized_languages = localizations if isinstance(localizations, dict) else {}
             found_languages.update(code for code in localized_languages if isinstance(code, str))
@@ -352,7 +355,10 @@ def _read_catalogs(root: Path, cfg: Config) -> tuple[list[dict], list[dict], lis
                 if isinstance(forms, dict) and "other" in forms and not forms["other"].get("text", "").strip():
                     missing.append(code)
             entry["missing"] = missing
-        return entries, specs, target_languages, source_language, ref
+        from .copy_register import fold_copy_fields
+        return fold_copy_fields(root, cfg, entries), specs, target_languages, source_language, ref
+    for entry in entries:
+        entry.pop("_copy_comment", None)
     return entries, [], [], source_language, ref
 
 

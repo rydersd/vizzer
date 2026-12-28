@@ -27,6 +27,12 @@ export interface CopyEntry {
   note?: string;
   languages?: Record<string, CopyLanguage>;
   missing?: string[];
+  sources?: {
+    kind: "set" | "comment" | "rule" | "default";
+    category: "set" | "comment" | "rule" | "default";
+    owner: "set" | "comment" | "default";
+    rule: "set" | "comment" | "default";
+  };
 }
 
 export interface CopyTableFilters {

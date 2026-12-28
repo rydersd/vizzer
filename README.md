@@ -302,7 +302,9 @@ The one file you edit. Keys and defaults:
 | `interface_copy.languages` | `[]` | Language codes the app intends to ship; the page shows missing translations for these and any catalog language. |
 | `interface_copy.ref` | `""` | Optional safe local Git ref to read every catalog from one resolved commit; Vizzer never fetches. |
 | `interface_copy.confirmation_ledger_path` | `"vizzer/interface-copy-confirmations.json"` | Project-relative confirmation ledger for copy and Story change flags. |
+| `interface_copy.register_path` | `"vizzer/interface-copy-register.jsonl"` | Project-relative append-only decisions register for multi-catalog interface copy. |
 | `[[copy_catalog]]` | none | Multi-app catalog with unique `id`, display `title`, and project-relative `path`; declared order is display order. |
+| `[[copy_rule]]` | none | Ordered regular-expression matcher for multi-catalog copy `note`, `text`, or `key`; sets `kind` and/or `category`. The first matching rule that sets a field decides it. Write backslashes once (`\b`), because the config keeps them as typed. The patterns run on every read, so avoid nested repeats such as `(a+)+`. |
 | `render.releases` | `["R0","R1","R2","R3"]` | Release wave names/order. |
 | `render.recommended` | `[]` | Item ids highlighted as next steps in the constellation. |
 | `render.title` | `""` | Constellation title override. |
@@ -365,6 +367,13 @@ The one file you edit. Keys and defaults:
 | `developer_flow.materialization_cap` | `1200` | Maximum rich cards returned/mounted for one focused slice (100–5000); larger graphs use bounded served queries and disclose omissions. |
 | `developer_flow.direction` | `"RIGHT"` | Initial deterministic ELK layout direction: `RIGHT` or `DOWN`. |
 | `developer_flow.views_path` | `"vizzer/developer-views.json"` | Project-relative, revisioned named-view store for notes and canvas annotations while served. |
+
+For configured interface copy, inspect with `vizzer copy list --root PROJECT`,
+confirm a Story with `vizzer copy confirm story:example --root PROJECT`, and
+record an all-or-nothing JSON array of multi-catalog decisions with
+`vizzer copy set changes.json --by NAME --root PROJECT` (use `-` for standard
+input). Each change names `catalog`, `key`, and one or more of `kind`,
+`category`, `story`, or `rule`; `null` clears a recorded decision.
 
 Four table-arrays: `[[source_area]]` gives an arbitrary folder an `id`, `title`,
 semantic `role`, and adapter; `[[status]]` replaces the status vocabulary (`name`,

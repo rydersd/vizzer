@@ -2955,6 +2955,23 @@ def _copy_confirm(root: Path, story_id: str) -> int:
     return 0
 
 
+def _copy_set(root: Path, path: str, by: str) -> int:
+    from .copy_inventory import CopyInventoryError
+    from .copy_register import set_copy_fields
+
+    try:
+        payload = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+        changes = json.loads(payload)
+        if not isinstance(changes, list):
+            raise CopyInventoryError("changes must be a JSON array")
+        result = set_copy_fields(root, changes, by=by)
+    except (ConfigError, CopyInventoryError, OSError, UnicodeError, json.JSONDecodeError) as exc:
+        print(f"copy set: {exc}", file=sys.stderr)
+        return 2
+    print(f"copy set: {result['changed']} strings changed")
+    return 0
+
+
 def _help_stale(root: Path) -> int:
     from .help_briefs import stale_pages
 
@@ -3096,7 +3113,7 @@ def _parser() -> argparse.ArgumentParser:
     open_parser.add_argument("--root", default=".")
     open_parser.set_defaults(handler=lambda args: _open_item(Path(args.root), args.item_id))
 
-    copy_parser = subparsers.add_parser("copy", help="inspect and confirm interface copy")
+    copy_parser = subparsers.add_parser("copy", help="inspect, register, and confirm interface copy")
     copy_commands = copy_parser.add_subparsers(dest="copy_command", required=True)
     copy_list = copy_commands.add_parser("list", help="list configured interface copy")
     copy_list.add_argument("--root", default=".")
@@ -3107,6 +3124,11 @@ def _parser() -> argparse.ArgumentParser:
     copy_confirm.set_defaults(
         handler=lambda args: _copy_confirm(Path(args.root), args.story_id)
     )
+    copy_set = copy_commands.add_parser("set", help="set registered copy fields from a JSON array")
+    copy_set.add_argument("file", help="JSON changes file, or - for standard input")
+    copy_set.add_argument("--by", required=True, help="plain-name author of these decisions")
+    copy_set.add_argument("--root", default=".")
+    copy_set.set_defaults(handler=lambda args: _copy_set(Path(args.root), args.file, args.by))
 
     help_parser = subparsers.add_parser("help", help="maintain sourced help material")
     help_commands = help_parser.add_subparsers(dest="help_command", required=True)

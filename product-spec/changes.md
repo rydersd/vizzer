@@ -48,4 +48,5 @@ is not an upstream integration receipt.
 ## Local implementation pending commit
 
 - [Interface copy catalogs](stories/interface-copy-many-catalogs.md): multiple Xcode String Catalogs, language coverage, local-ref snapshots and the read-only copy table.
+- [Interface copy register](stories/interface-copy-register.md): append-only multi-catalog copy decisions, ordered classification rules, provenance and batch `copy set` updates.
 - [Cross-project change radar](stories/cross-project-change-radar.md): opt-in local watcher, reviewable patches and adoption observations.
