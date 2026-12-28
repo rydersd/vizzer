@@ -71,13 +71,28 @@ def _indent(text, pos):
 def _inline(value, colon, comma, pad):
     if not isinstance(value, dict):
         return _quote(value)
-    items = [_quote(k) + colon + _inline(v, colon, comma, pad) for k, v in value.items()]
+    items = [_quote(k) + colon + _inline(v, colon, comma, pad) for k, v in sorted(value.items())]
     return "{" + pad + comma.join(items) + pad + "}"
 
 
+def _block(value, step):
+    return json.dumps(value, ensure_ascii=False, indent=2, separators=(",", " : "), sort_keys=True).replace("\n", step)
+
+
 def _expanded(key, value, step):
-    body = json.dumps(value, ensure_ascii=False, indent=2, separators=(",", " : "))
-    return _quote(key) + " : " + body.replace("\n", step)
+    return _quote(key) + " : " + _block(value, step)
+
+
+def _replacement(text, span, value):
+    """Render an object in the layout of the one it replaces."""
+    old = text[span.start:span.end]
+    newline = re.search(r"\r\n?|\n", old)
+    if newline:
+        return _block(value, newline[0] + _indent(text, span.key))
+    pad = _SPACE.match(old, 1).group()
+    _, end = _JSON.raw_decode(text, span.key)
+    colon = text[end:span.start]
+    return _inline(value, colon, ", " if pad or " " in colon else ",", pad)
 
 
 def _insertion(text, parent, members, index, items):
@@ -132,6 +147,10 @@ def _edited(text: str, original: dict, expected: dict) -> str:
             span = spans[path]
             edits.append((span.start, span.end, _quote(new)))
             return
+        if old.keys() - new.keys():  # a plain text became forms
+            span = spans[path]
+            edits.append((span.start, span.end, _replacement(text, span, new)))
+            return
         for key in old:
             visit(path + (key,), old[key], new[key])
         if len(new) == len(old):
@@ -176,11 +195,15 @@ def _form_path(event):
 
 
 def _current(localized, path):
-    """Follow the approved form without converting a plain unit into variations."""
+    """The checkout's text for one form. A plain text is the "other" plural form."""
     while path:
-        if "stringUnit" in localized:
-            raise CopyInventoryError("The checkout has plain text where forms were approved")
         _, kind, name, *path = path
+        if "stringUnit" in localized:
+            if kind != "plural" or path:
+                raise CopyInventoryError("The checkout has plain text where forms were approved")
+            if name != "other":
+                return None
+            break
         variations = _object(localized, "variations")
         if variations and kind not in variations:
             raise CopyInventoryError(f"The checkout has different forms (expected {kind})")
@@ -242,6 +265,7 @@ def _language(localizations, events, basis, plan):
                   "language": code, "form": event["form"], "before": before, "after": event["text"]}
         pending.append((path, change))
 
+    split = {path[:-1] for path, _ in pending if path and path[-1] != "other"}
     for path, change in sorted(pending, key=lambda item: item[0]):
         if missing:
             reason = "Waiting for the " + ", ".join(sorted(missing)) + " form"
@@ -249,6 +273,11 @@ def _language(localizations, events, basis, plan):
             continue
         node = localizations.setdefault(code, {})
         for name in path:
+            if name == "variations" and "stringUnit" in node:
+                if path[:-1] not in split:
+                    break  # only "other" is approved, so the text stays plain
+                # An object holds one text or its forms. Keep the text as "other".
+                node["variations"] = {"plural": {"other": {"stringUnit": node.pop("stringUnit")}}}
             node = node.setdefault(name, {})
         unit = node.setdefault("stringUnit", {})
         unit.update(state="translated", value=change["after"])

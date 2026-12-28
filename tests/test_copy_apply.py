@@ -12,7 +12,7 @@ import subprocess
 
 import pytest
 
-from test_copy_catalogs import _configure, _git, _read
+from test_copy_catalogs import _configure, _git, _read, _unit
 from test_copy_review import REVIEWERS
 
 # Both layouts are in real catalogs: Xcode's own, and one line per language written by hand.
@@ -164,6 +164,51 @@ def test_plural_forms_are_written_together_once_the_main_one_is_approved(tmp_pat
     assert {name: unit["stringUnit"] for name, unit in german["variations"]["plural"].items()} == {
         "one": {"state": "translated", "value": "%lld Bild"}, "other": {"state": "translated", "value": "%lld Bilder"}}
     assert not [line for line in _changed(checkout) if line.startswith("-")]
+
+
+PLAIN = '''        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Bilder"
+          }
+        }
+      }
+    },
+    "Wet"'''
+
+
+@pytest.mark.parametrize("inline", [False, True])
+def test_plural_forms_replace_a_plain_translation_and_keep_its_text(tmp_path, make_repo, inline):
+    """A catalog holds one text or its forms, never both. The plain text was shown for every number."""
+    repo, checkout = _project(tmp_path, make_repo)
+    plain = '''        },
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "%lld Bilder" } }
+      }
+    },
+    "Wet"''' if inline else PLAIN
+    head, tail = CATALOG.split('''        }
+      }
+    },
+    "Wet"''')
+    catalog = head + plain + tail
+    for folder in (repo, checkout):
+        (folder / PATH).write_text(catalog, encoding="utf-8")
+    _git(checkout, "commit", "-qam", "Plain German")
+
+    _approve(repo, "de", "%lld Fotos", key="%lld images", form="other")
+    assert [c["before"] for c in _apply(repo, checkout)["changes"]] == ["%lld Bilder"]
+    assert _text(checkout) == catalog.replace("%lld Bilder", "%lld Fotos")  # still one text
+
+    _git(checkout, "commit", "-qam", "New German")
+    _approve(repo, "de", "%lld Foto", key="%lld images", form="one")
+    assert [(c["form"], c["before"]) for c in _apply(repo, checkout)["changes"]] == [("one", None)]
+    text = _text(checkout)
+    assert json.loads(text)["strings"]["%lld images"]["localizations"]["de"] == {"variations": {"plural": {
+        "one": _unit("%lld Foto"), "other": _unit("%lld Fotos")}}}
+    before, after = text.rsplit('"de" : {', 1)[0], text.split('"Wet"', 1)[1]
+    assert catalog.startswith(before) and catalog.endswith(after)
+    assert ("\n" in text[len(before):-len(after)].split("}\n")[0]) is not inline  # in the layout it had
 
 
 def test_nothing_is_written_until_it_is_told_to(tmp_path, make_repo, capsys):
