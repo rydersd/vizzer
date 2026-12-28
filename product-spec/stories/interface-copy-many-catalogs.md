@@ -1,6 +1,6 @@
 # Interface copy shows every app string and language
 
-> Status: specced
+> Status: building
 > Deps: [interface-copy-inventory](interface-copy-inventory.md)
 > Release: R2
 > Tags: product-loop, copy, localization
@@ -41,7 +41,11 @@ catalog, reads only the working tree, and shows only the source language.
 - The constellation links to the page, and the page updates when a catalog or
   the ref's commit changes.
 - With 4,000 entries, typing, filtering and paging each finish within 60 ms.
-- Existing confirmations and their two change flags keep working.
+- Existing confirmations and their two change flags keep working. They follow the
+  source text; a changed translation does not flag the Story, because the review in
+  [editing and approval](interface-copy-review-table.md) covers translations.
+- Catalogs of one project share one source language; otherwise the page says which
+  one differs.
 - A folder can be registered with the hub only for its strings. With
   `questions.enabled = false` it lists no owner questions, and `vizzer ask`
   refuses it.

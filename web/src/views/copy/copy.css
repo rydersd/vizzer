@@ -169,6 +169,9 @@ body {
   gap: 2px 8px;
   margin-bottom: 7px;
 }
+.copy-form {
+  color: var(--vizzer-theme-mut);
+}
 .copy-missing {
   background: none;
   color: var(--vizzer-theme-active);

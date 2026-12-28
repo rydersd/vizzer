@@ -329,7 +329,10 @@ def _read_catalogs(root: Path, cfg: Config) -> tuple[list[dict], list[dict], lis
         catalog = (_read_ref_catalog(root, relative, ref, label) if ref is not None
                    else _read_worktree_catalog(root, relative, label))
         catalog_entries, languages, source = _catalog_entries(catalog, spec["id"] if multiple else None)
-        source_language = source_language or source
+        if source_language and source != source_language:
+            raise CopyInventoryError(f"{label} is written in {source!r}, but the first catalog is in "
+                                     f"{source_language!r}; catalogs must share one source language")
+        source_language = source
         all_languages.update(languages)
         entries.extend(catalog_entries)
     if multiple:
@@ -420,8 +423,10 @@ def _story_sha256(root: Path, source: Path) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _copy_hash(entries: list[dict], *, catalogs: bool = False) -> str:
+def _copy_hash(entries: list[dict], *, catalogs: bool = False, source_language: str = "") -> str:
     records = []
+    if catalogs:  # the order the project lists its catalogs in is not copy
+        entries = sorted(entries, key=lambda entry: (entry["catalog"], entry["key"]))
     for entry in entries:
         record = {field: entry[field] for field in (
             "key", "text", "kind", "category", "owner", "rule",
@@ -430,6 +435,9 @@ def _copy_hash(entries: list[dict], *, catalogs: bool = False) -> str:
             record["variants"] = entry["variants"]
         if catalogs:
             record["catalog"] = entry["catalog"]
+            forms = entry["languages"].get(source_language, {}).get("forms", {})
+            if forms:
+                record["forms"] = {name: form["text"] for name, form in forms.items()}
         records.append(record)
     encoded = json.dumps(records, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
@@ -525,7 +533,8 @@ def read_interface_copy(root: Path) -> dict:
         )
         copy_changed = bool(
             baseline is not None
-            and baseline.get("copy_sha256") != _copy_hash(owner_entries, catalogs=bool(catalogs))
+            and baseline.get("copy_sha256") != _copy_hash(
+                owner_entries, catalogs=bool(catalogs), source_language=source_language)
         )
         stories[owner] = {"copyChanged": copy_changed}
         for entry in owner_entries:
@@ -551,7 +560,7 @@ def confirm_interface_copy(root: Path, story_id: str) -> None:
     assert folder_fd is not None
     try:
         with _confirmation_lock(folder_fd, name):
-            entries, catalogs, _, _, _ = _read_catalogs(root, cfg)
+            entries, catalogs, _, source_language, _ = _read_catalogs(root, cfg)
             owner_entries = [entry for entry in entries if entry["owner"] == story_id]
             if not owner_entries:
                 raise CopyInventoryError(f"no interface copy is owned by {story_id}")
@@ -561,7 +570,8 @@ def confirm_interface_copy(root: Path, story_id: str) -> None:
             ledger = _read_ledger(folder_fd, name)
             ledger["confirmations"][story_id] = {
                 "story_sha256": _story_sha256(root, source),
-                "copy_sha256": _copy_hash(owner_entries, catalogs=bool(catalogs)),
+                "copy_sha256": _copy_hash(
+                    owner_entries, catalogs=bool(catalogs), source_language=source_language),
             }
             _write_ledger(folder_fd, name, ledger)
     finally:

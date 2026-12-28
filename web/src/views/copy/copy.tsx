@@ -261,6 +261,7 @@ export function CopyView({
                     entries={visible}
                     stories={stories}
                     languages={languages}
+                    sourceLanguage={sourceLanguage}
                     catalogById={catalogById}
                     columns={columns}
                     hasRule={hasRule}
@@ -298,6 +299,7 @@ function GroupRows({
   entries,
   stories,
   languages,
+  sourceLanguage,
   catalogById,
   columns,
   hasRule,
@@ -307,6 +309,7 @@ function GroupRows({
   entries: CopyEntry[];
   stories: CopyProps["stories"];
   languages: string[];
+  sourceLanguage: string | undefined;
   catalogById: Map<string, { id: string; title: string; path: string }>;
   columns: number;
   hasRule: boolean;
@@ -328,6 +331,11 @@ function GroupRows({
             <div>
               {entry.text} {changeBadges(entry, stories)}
             </div>
+            {Object.entries(sourceForms(entry, sourceLanguage)).map(([name, form]) => (
+              <small className="copy-note" key={name}>
+                {name}: <span>{form.text}</span>
+              </small>
+            ))}
             {entry.note ? <small className="copy-note">{entry.note}</small> : null}
           </td>
           {languages.length ? (
@@ -368,6 +376,10 @@ function GroupRows({
   );
 }
 
+function sourceForms(entry: CopyEntry, sourceLanguage: string | undefined) {
+  return (sourceLanguage && entry.languages?.[sourceLanguage]?.forms) || {};
+}
+
 function Translation({ language, entry }: { language: string; entry: CopyEntry }) {
   const value = entry.languages?.[language];
   if (!value) return null;
@@ -376,15 +388,17 @@ function Translation({ language, entry }: { language: string; entry: CopyEntry }
   return (
     <div className="copy-translation">
       <span className="copy-note">{languageName(language)}</span>
-      {forms.map(([name, form]) => (
-        <span key={name}>
-          {name ? `${name}: ` : ""}
-          {form.text}
-          {form.state && form.state !== "translated" ? (
-            <small className="copy-note">{form.state}</small>
-          ) : null}
-        </span>
-      ))}
+      <div>
+        {forms.map(([name, form]) => (
+          <div key={name}>
+            {name ? <span className="copy-form">{name}: </span> : null}
+            {form.text}
+            {form.state && form.state !== "translated" ? (
+              <small className="copy-note">Catalog state: {form.state}</small>
+            ) : null}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

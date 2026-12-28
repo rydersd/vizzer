@@ -262,3 +262,30 @@ def test_the_page_receives_the_ref_and_its_commit(tmp_path, make_repo):
     _git(repo, "branch", "-f", "shipped")
     page = render_all(Graph(), Config.load(repo), repo, only={"copy"})["copy.html"]
     assert '"gitRef":{"name":"refs/heads/shipped","commit":"' + _git(repo, "rev-parse", "shipped") in page
+
+
+def test_reordering_the_catalogs_is_not_a_copy_change(tmp_path, make_repo):
+    from vizzer.copy_inventory import confirm_interface_copy
+
+    repo = make_repo(tmp_path, "mixed_proj")
+    _configure(repo)
+    _story(repo, "wet-media-undo", "> Status: specced · Release: R2")
+    for name in ("Mac", "Pad"):
+        _catalog(repo, name, {"Dry": _entry("story:wet-media-undo", f"Dry {name}")})
+    confirm_interface_copy(repo, "story:wet-media-undo")
+
+    config = repo / "vizzer" / "vizzer.toml"
+    head, mac, pad = config.read_text().split("[[copy_catalog]]")
+    config.write_text("[[copy_catalog]]".join([head, pad.rstrip() + "\n", mac]))
+    assert [c["id"] for c in _read(repo)["catalogs"]] == ["pad", "mac"]
+    assert _read(repo)["stories"]["story:wet-media-undo"]["copyChanged"] is False
+
+
+def test_catalogs_with_different_source_languages_are_refused(tmp_path, make_repo):
+    repo = make_repo(tmp_path, "mixed_proj")
+    _configure(repo)
+    _catalog(repo, "Mac", {})
+    pad = _catalog(repo, "Pad", {})
+    pad.write_text(pad.read_text().replace('"en"', '"de"'))
+    with pytest.raises(ValueError, match="iPad.*'de'.*'en'"):
+        _read(repo)
