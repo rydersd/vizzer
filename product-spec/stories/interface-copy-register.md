@@ -1,6 +1,6 @@
 # Every app string is registered by kind, category and story
 
-> Status: building
+> Status: shipped
 > Deps: [interface-copy-many-catalogs](interface-copy-many-catalogs.md)
 > Release: R2
 > Tags: product-loop, copy

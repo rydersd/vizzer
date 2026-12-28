@@ -211,6 +211,30 @@ def test_plural_forms_replace_a_plain_translation_and_keep_its_text(tmp_path, ma
     assert ("\n" in text[len(before):-len(after)].split("}\n")[0]) is not inline  # in the layout it had
 
 
+def test_a_plain_translation_for_one_device_becomes_that_devices_forms(tmp_path, make_repo):
+    repo, checkout = _project(tmp_path, make_repo)
+    phone = {"iphone": {"variations": {"plural": {"one": _unit("Image"), "other": _unit("Images")}}}, "other": _unit("All")}
+    catalog = json.loads(CATALOG)
+    catalog["strings"]["Wet"]["localizations"] = {
+        "de": {"variations": {"device": {"iphone": _unit("Bilder"), "other": _unit("Alle")}}},
+        "en": {"variations": {"device": phone}}}
+    for folder in (repo, checkout):
+        (folder / PATH).write_text(json.dumps(catalog, ensure_ascii=False, indent=2), encoding="utf-8")
+    _git(checkout, "commit", "-qam", "Device forms")
+
+    def german():
+        return json.loads(_text(checkout))["strings"]["Wet"]["localizations"]["de"]["variations"]["device"]
+
+    _approve(repo, "de", "Fotos", key="Wet", form="iphone.other")
+    _apply(repo, checkout)
+    assert german() == {"iphone": _unit("Fotos"), "other": _unit("Alle")}
+    _git(checkout, "commit", "-qam", "One text")
+    _approve(repo, "de", "Foto", key="Wet", form="iphone.one")
+    _apply(repo, checkout)
+    assert german() == {"iphone": {"variations": {"plural": {"one": _unit("Foto"), "other": _unit("Fotos")}}},
+                        "other": _unit("Alle")}
+
+
 def test_nothing_is_written_until_it_is_told_to(tmp_path, make_repo, capsys):
     from vizzer.cli import main
 

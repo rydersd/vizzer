@@ -1,6 +1,6 @@
 # Edit, translate and approve app strings in the table
 
-> Status: building
+> Status: shipped
 > Deps: [interface-copy-register](interface-copy-register.md)
 > Release: R2
 > Tags: product-loop, copy, localization
