@@ -44,7 +44,7 @@ test("four_thousand_entries_render_one_bounded_page", () => {
     <CopyView available entries={entries} stories={{}} catalogs={catalogs} languages={["de"]} sourceLanguage="en"
       gitRef={{ name: "origin/main", commit: "7c1d010a6fffffffffffffffffffffffffffffff", date: "2026-12-28T10:00:00Z" }} />,
   );
-  expect(html.match(/data-copy-entry/g)?.length).toBe(100);
+  expect(html.match(/data-copy-entry/g)?.length).toBe(50);
   expect(html).toContain("4,000");
   expect(html).toContain("7c1d010a6");
   expect(html).toContain("origin/main");

@@ -13,7 +13,20 @@ export interface CopyLanguage {
   forms?: Record<string, { text: string; state: string }>;
 }
 
+export interface Review {
+  state: "missing" | "unreviewed" | "proposed" | "approved" | "sent back";
+  text: string;
+  inApp: string;
+  by: string;
+  waiting: boolean;
+  reason?: string;
+  reopened?: string;
+}
+
 export interface CopyEntry {
+  version?: string;
+  review?: Record<string, Record<string, Review>>;
+  reviewForms?: Record<string, string[]>;
   key: string;
   text: string;
   kind: string;
@@ -22,6 +35,7 @@ export interface CopyEntry {
   rule: string;
   storyChanged: boolean;
   variants?: string[];
+  deviceForms?: string[];
   catalog?: string;
   alsoIn?: string[];
   note?: string;
@@ -38,6 +52,7 @@ export interface CopyEntry {
 export interface CopyTableFilters {
   catalog?: string;
   missing?: string;
+  review?: string;
   kind?: string;
   category?: string;
   owner?: string;
@@ -70,7 +85,12 @@ function searchText(entry: CopyEntry): string {
     language.text,
     ...Object.values(language.forms ?? {}).map((form) => form.text),
   ]);
-  const value = [entry.key, entry.note ?? "", entry.text, ...languages].join("\u0000").toLowerCase();
+  const reviewed = Object.values(entry.review ?? {}).flatMap((forms) =>
+    Object.values(forms).map((review) => review.text),
+  );
+  const value = [entry.key, entry.note ?? "", entry.text, ...languages, ...reviewed]
+    .join("\u0000")
+    .toLowerCase();
   searchStrings.set(entry, value);
   return value;
 }
@@ -78,6 +98,7 @@ function searchText(entry: CopyEntry): string {
 function matches(entry: CopyEntry, filters: CopyTableFilters): boolean {
   if (filters.catalog && entry.catalog !== filters.catalog) return false;
   if (filters.missing && !entry.missing?.includes(filters.missing)) return false;
+  if (filters.review && !reviewKeys(entry, filters.review.split(":")[0]).has(filters.review)) return false;
   if (filters.kind && entry.kind !== filters.kind) return false;
   if (filters.category && entry.category !== filters.category) return false;
   if (filters.owner && entry.owner !== filters.owner) return false;
@@ -101,9 +122,54 @@ function inOrder(entries: CopyEntry[]): CopyEntry[] {
   return sorted;
 }
 
+export const entryId = (entry: CopyEntry) => `${entry.catalog ?? ""}/${entry.key}`;
+
+export function replaceEntries(entries: CopyEntry[], updates: CopyEntry[]) {
+  const byId = new Map(updates.map((entry) => [entryId(entry), entry]));
+  let moved = false;
+  const replaced = inOrder(entries).map((entry) => {
+    const update = byId.get(entryId(entry));
+    // A saved wording comes back without the Story flag, which it cannot change.
+    const next = update ? { ...update, storyChanged: update.storyChanged ?? entry.storyChanged } : entry;
+    if (next.category !== entry.category) moved = true;
+    return next;
+  });
+  if (!moved) sortedEntries.set(replaced, replaced);
+  return replaced;
+}
+
+export function formNames(entry: CopyEntry, language: string): string[] {
+  if (entry.reviewForms?.[language]) return entry.reviewForms[language];
+  const names = Object.keys(entry.languages?.[language]?.forms ?? {});
+  const reviewed = Object.keys(entry.review?.[language] ?? {});
+  return [...new Set([...(names.length ? names : (entry.variants ?? [""])), ...reviewed])];
+}
+
+export function appUnit(entry: CopyEntry, language: string, form: string) {
+  const app = entry.languages?.[language];
+  const find = (name: string) => (name ? app?.forms?.[name] : app?.forms ? undefined : app);
+  // A plain translation of a plural text is its "other" form.
+  const plain = form.match(/^(?:(.+)\.)?other$/);
+  return find(form) ?? (plain && !entry.deviceForms?.includes(form) ? find(plain[1] ?? "") : undefined);
+}
+
+export function reviewKeys(entry: CopyEntry, language: string) {
+  const keys = new Set<string>();
+  for (const form of formNames(entry, language)) {
+    const review = entry.review?.[language]?.[form];
+    const state = review?.state ?? (appUnit(entry, language, form) ? "unreviewed" : "missing");
+    keys.add(`${language}:${review?.waiting ? "waiting" : state}`);
+  }
+  return keys;
+}
+
+export function matchingEntries(entries: CopyEntry[], filters: CopyTableFilters) {
+  return inOrder(entries).filter((entry) => matches(entry, filters));
+}
+
 /** Make grouped matching rows; paging belongs to the view, after grouping. */
 export function createCopyTable(entries: CopyEntry[], filters: CopyTableFilters = {}) {
-  const data = inOrder(entries).filter((entry) => matches(entry, filters));
+  const data = matchingEntries(entries, filters);
   return constructTable({
     features,
     columns,

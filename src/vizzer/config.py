@@ -15,6 +15,7 @@ from pathlib import Path
 from .model import ITEM_ROLES
 
 
+COPY_AUTHOR = re.compile(r"[A-Za-z0-9._-]{1,64}")
 SOURCE_AREA_ROLES = {"delivery", "knowledge", "planning", "evidence", "operations"}
 SOURCE_AREA_ADAPTERS = {
     "spec_tree", "loose_docs", "ledgers", "todos", "conflicts", "none",
@@ -574,6 +575,26 @@ class Config:
                 not isinstance(language, str) or not re.fullmatch(r"[A-Za-z0-9-]+", language)
                 for language in languages)):
             raise ConfigError("interface_copy.languages must be a list of language codes")
+        reviewers = self.data.get("copy_reviewer", [])
+        if not isinstance(reviewers, list):
+            raise ConfigError("copy_reviewer #1 must be a table in a table array")
+        names = set()
+        for index, reviewer in enumerate(reviewers, 1):
+            label = f"copy_reviewer #{index}"
+            if not catalogs:
+                raise ConfigError(f"{label} requires copy_catalog")
+            if not isinstance(reviewer, dict) or set(reviewer) != {"name", "languages"}:
+                raise ConfigError(f"{label} needs only name and languages")
+            name, codes = reviewer["name"], reviewer["languages"]
+            if not isinstance(name, str) or not COPY_AUTHOR.fullmatch(name):
+                raise ConfigError(f"{label} has an invalid name")
+            if name in names:
+                raise ConfigError(f"{label} repeats name {name!r}")
+            names.add(name)
+            if (not isinstance(codes, list) or not codes or any(
+                    not isinstance(code, str) or not re.fullmatch(r"[A-Za-z0-9-]+", code)
+                    for code in codes)):
+                raise ConfigError(f"{label} needs a non-empty list of languages")
         copy_ref = self.get("interface_copy.ref", "")
         if not isinstance(copy_ref, str):
             raise ConfigError("interface_copy.ref must be a string")

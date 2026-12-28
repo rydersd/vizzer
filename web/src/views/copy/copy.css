@@ -54,7 +54,8 @@ body {
 }
 .copy-field input,
 .copy-field select,
-.copy-pager button {
+.copy-field textarea,
+.copy-page button {
   box-sizing: border-box;
   min-height: 36px;
   padding: 7px 9px;
@@ -71,7 +72,9 @@ body {
 .copy-field input:focus-visible,
 .copy-field select:focus-visible,
 .copy-unowned [role="checkbox"]:focus-visible,
-.copy-pager button:focus-visible {
+.copy-field textarea:focus-visible,
+.copy-page input:focus-visible,
+.copy-page button:focus-visible {
   outline: 2px solid var(--vizzer-theme-accent);
   outline-offset: 2px;
 }
@@ -185,7 +188,7 @@ body {
   margin-top: 14px;
   color: var(--vizzer-theme-mut);
 }
-.copy-pager button:disabled {
+.copy-page button:disabled {
   color: var(--vizzer-theme-mut);
   opacity: 0.65;
 }
@@ -209,5 +212,132 @@ body {
   }
   .copy-pager {
     justify-content: space-between;
+  }
+}
+.copy-page {
+  overflow-wrap: anywhere;
+}
+/* "anywhere" lets a column shrink to one letter; these keep whole words. */
+.copy-page button,
+.copy-table thead th,
+.copy-table td[data-label] {
+  overflow-wrap: break-word;
+}
+.copy-page button:enabled {
+  cursor: pointer;
+}
+.copy-page button:enabled:hover {
+  border-color: var(--vizzer-theme-accent);
+}
+.copy-page input[type="checkbox"] {
+  accent-color: var(--vizzer-theme-accent);
+  width: 17px;
+  height: 17px;
+  vertical-align: middle;
+}
+.copy-text {
+  white-space: pre-wrap;
+}
+.copy-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin-block: 10px;
+}
+.copy-actions strong {
+  margin-right: auto;
+}
+.copy-editor,
+.copy-panel {
+  padding: 16px;
+  background: var(--vizzer-theme-panel);
+  border: 1px solid var(--vizzer-theme-line);
+  border-radius: 10px;
+  margin-bottom: 12px;
+}
+.copy-panel[role="alert"] {
+  border-color: var(--vizzer-theme-active);
+  position: sticky;
+  top: 8px;
+  z-index: 1;
+}
+.copy-page fieldset {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+.copy-fields,
+.copy-word {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-block: 12px;
+  align-items: start;
+}
+.copy-word {
+  border-top: 1px solid var(--vizzer-theme-line);
+  padding-top: 12px;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+.copy-field,
+.copy-field select,
+.copy-field input,
+.copy-field textarea {
+  min-width: 0;
+  max-width: 100%;
+}
+.copy-field textarea {
+  width: 100%;
+  font-size: 16px;
+  resize: vertical;
+}
+@media (max-width: 1040px) {
+  .copy-table,
+  .copy-table tbody,
+  .copy-table th,
+  .copy-table td {
+    display: block;
+    min-width: 0;
+  }
+  .copy-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .copy-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    border-bottom: 1px solid var(--vizzer-theme-line);
+    padding: 8px;
+  }
+  .copy-table td {
+    border: 0;
+    padding: 5px;
+  }
+  .copy-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 13px;
+    color: var(--vizzer-theme-mut);
+  }
+  .copy-category-row th,
+  .copy-table td:not([data-label]) {
+    grid-column: 1 / -1;
+  }
+  .copy-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 620px) {
+  .copy-word,
+  .copy-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .copy-editor {
+    padding: 10px;
   }
 }

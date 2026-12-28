@@ -8,6 +8,7 @@
 import { expect, test } from "vitest";
 
 import {
+  appUnit,
   createCopyTable,
   type CopyEntry,
   type CopyTableFilters,
@@ -151,4 +152,15 @@ test("keyword_search_ignores_host_locale_casing", () => {
   } finally {
     String.prototype.toLocaleLowerCase = original;
   }
+});
+
+test("a_plain_translation_of_a_plural_text_is_its_other_form", () => {
+  const de = { text: "%lld Bilder", state: "translated" };
+  const entry: CopyEntry = { ...entries[0]!, variants: ["one", "other"], languages: { de } };
+  expect(appUnit(entry, "de", "other")).toBe(de);
+  expect(appUnit(entry, "de", "one")).toBeUndefined();
+  expect(appUnit({ ...entry, deviceForms: ["other"] }, "de", "other")).toBeUndefined();
+  const phone = { ...entry, languages: { de: { ...de, forms: { iphone: de } } } };
+  expect(appUnit(phone, "de", "iphone.other")).toBe(de);
+  expect(appUnit(phone, "de", "iphone.one")).toBeUndefined();
 });

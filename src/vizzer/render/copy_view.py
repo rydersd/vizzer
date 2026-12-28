@@ -1,24 +1,44 @@
-"""Read-only React view of configured interface-copy inventory."""
+"""React view of configured interface-copy inventory."""
 from __future__ import annotations
 
 from importlib.resources import files
 import json
 from pathlib import Path
 
-from ..config import Config
+from ..config import Config, ConfigError
 from ..copy_inventory import CopyInventoryError, read_interface_copy
 from ..model import Graph
 from .vision import _script_safe, _style_safe
 
 
-def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
-    """Render the copy table, retaining an actionable unavailable state."""
-    del graph, cfg
+def page_entries(entries: list[dict]) -> list[dict]:
+    """Omit review states the page can infer from the catalog itself."""
+    result = []
+    for entry in entries:
+        if "review" not in entry:
+            result.append(entry)
+            continue
+        review = {}
+        for language, forms in entry["review"].items():
+            kept = {form: item for form, item in forms.items()
+                    if item["state"] not in ("missing", "unreviewed") or item["reopened"]}
+            if kept:
+                review[language] = kept
+        row = {**entry, "review": review}
+        if entry.get("variants"):
+            # Only variant rows need the form names for absent translations.
+            row["reviewForms"] = {code: list(forms) for code, forms in entry["review"].items()}
+        result.append(row)
+    return result
+
+
+def copy_props(root: Path) -> dict:
     try:
         props = read_interface_copy(root)
+        props["entries"] = page_entries(props["entries"])
         if "ref" in props:
             props["gitRef"] = props.pop("ref")  # React reserves the name "ref"
-    except CopyInventoryError as exc:
+    except (CopyInventoryError, ConfigError) as exc:
         props = {
             "available": False,
             "entries": [],
@@ -26,6 +46,13 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
             "reason": str(exc),
         }
 
+    return props
+
+
+def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
+    """Render the copy table, retaining an actionable unavailable state."""
+    del graph, cfg
+    props = copy_props(root)
     frontend = files(__package__) / "web"
     stylesheet = _style_safe((frontend / "copy.css").read_text(encoding="utf-8"))
     script = _script_safe((frontend / "copy.js").read_text(encoding="utf-8"))
