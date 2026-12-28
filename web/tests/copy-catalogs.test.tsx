@@ -76,10 +76,10 @@ test("filtering_four_thousand_entries_leaves_room_in_sixty_milliseconds", () => 
   const entries = Array.from({ length: 4000 }, (_, index) => entry(index));
   const filters = ["", "t", "te", "tex", "text 3", "zzz", "text 39", "", "text"].map((keyword) => ({ keyword }));
   keys(entries, filters[0]);
-  const times = filters.map((filter) => {
+  const best = filters.map((filter) => Math.min(...[1, 2, 3].map(() => {
     const start = performance.now();
     createCopyTable(entries, filter).getRowModel();
     return performance.now() - start;
-  }).sort((left, right) => left - right);
-  expect(times[4]).toBeLessThan(30); // the median, so one busy moment does not decide it
+  })));
+  expect(Math.max(...best)).toBeLessThan(30); // best of three each, so a busy machine does not decide it
 });

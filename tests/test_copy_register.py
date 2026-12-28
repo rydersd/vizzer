@@ -153,7 +153,11 @@ def test_a_repeated_line_counts_once_and_order_in_the_file_does_not_matter(tmp_p
     assert _only(repo)["kind"] == "error"
 
 
-@pytest.mark.parametrize("line", ['{"id": "x"}', "not json", "<<<<<<< ours"])
+WRONG_TIME = json.dumps({"id": "0" * 16, "at": 1, "by": "ryder", "action": "set", "catalog": "mac", "key": "Back",
+                         "basis": "0" * 64, "fields": {"kind": "info"}})
+
+
+@pytest.mark.parametrize("line", ['{"id": "x"}', "not json", "<<<<<<< ours", WRONG_TIME])
 def test_a_damaged_register_names_the_line_and_is_not_overwritten(tmp_path, make_repo, line):
     repo = _project(tmp_path, make_repo, {"Back": _entry("A.", "Back")})
     _set(repo, {"catalog": "mac", "key": "Back", "kind": "info"})
