@@ -35,6 +35,7 @@ export interface CopyEntry {
   rule: string;
   storyChanged: boolean;
   variants?: string[];
+  deviceForms?: string[];
   catalog?: string;
   alsoIn?: string[];
   note?: string;
@@ -146,7 +147,9 @@ export function formNames(entry: CopyEntry, language: string): string[] {
 
 export function appUnit(entry: CopyEntry, language: string, form: string) {
   const app = entry.languages?.[language];
-  return form ? app?.forms?.[form] : app?.forms ? undefined : app;
+  // A plain translation of a plural text is its "other" form.
+  if (!app?.forms) return !form || (form === "other" && !entry.deviceForms?.includes(form)) ? app : undefined;
+  return app.forms[form];
 }
 
 export function reviewKeys(entry: CopyEntry, language: string) {

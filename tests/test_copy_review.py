@@ -149,6 +149,20 @@ def test_plural_forms_are_proposed_and_approved_one_by_one(tmp_path, make_repo):
         _propose(repo, "de", "%lld Bilder", form="")
 
 
+def test_a_plain_translation_of_a_plural_text_is_its_other_form(tmp_path, make_repo):
+    plural = {"variations": {"plural": {"one": _unit("%lld image"), "other": _unit("%lld images")}}}
+    repo = _project(tmp_path, make_repo, {
+        "Dry": {"comment": "Count.", "localizations": {"en": plural, "de": _unit("%lld Bilder"), "ja": _unit("%lld枚")}},
+        "Wet": {"comment": "Count.", "localizations": {"en": _unit("%lld images"), "de": plural}}})
+    review = _entry_of(repo)["review"]
+    assert {form: item["inApp"] for form, item in review["de"].items()} == {"one": "", "other": "%lld Bilder"}
+    assert {form: item["inApp"] for form, item in review["ja"].items()} == {"other": "%lld枚"}
+    # English says it one way for every number: the translation's own forms are the ones to review.
+    assert set(_entry_of(repo, "Wet")["review"]["de"]) == {"one", "other"}
+    _decide(repo, "approve", "de", form="other")
+    assert _review(repo, "de", "other")["state"] == "approved"
+
+
 def test_only_a_named_reviewer_of_that_language_can_decide(tmp_path, make_repo):
     repo = _project(tmp_path, make_repo, {"Dry": _entry("Button.", "Dry", ja=_unit("乾かす"))})
     with pytest.raises(ValueError, match="Ryder.*ja"):

@@ -40,6 +40,11 @@ def _forms(entry: dict, source: str, language: str) -> dict[str, str | None]:
                 result[f"{prefix}.{form}" if prefix else form] = None
         else:
             result[name] = None
+    # A plain translation is shown for every number, which is what "other" means.
+    if "" in app and "other" in result and "other" not in entry.get("deviceForms", ()):
+        app = {"other": app[""]}
+    elif app and "" not in app:
+        result.pop("", None)
     result.update(app)
     return result
 
