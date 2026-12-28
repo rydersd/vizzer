@@ -18,3 +18,12 @@ test("a_kind_that_came_from_a_rule_says_so", () => {
   expect(page("rule")).toContain("by rule");
   for (const source of ["set", "comment", "default"] as const) expect(page(source)).not.toContain("by rule");
 });
+
+test("a_category_that_came_from_a_rule_says_so", () => {
+  const sources = (category: "set" | "rule") => ({ kind: "default", category, owner: "default", rule: "default" }) as const;
+  const html = (category: "set" | "rule") => renderToStaticMarkup(
+    <CopyView available entries={[{ ...entry("default"), sources: sources(category) }]} stories={{}} />,
+  );
+  expect(html("rule")).toContain("category by rule");
+  expect(html("set")).not.toContain("by rule");
+});

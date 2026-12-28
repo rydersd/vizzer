@@ -304,7 +304,7 @@ The one file you edit. Keys and defaults:
 | `interface_copy.confirmation_ledger_path` | `"vizzer/interface-copy-confirmations.json"` | Project-relative confirmation ledger for copy and Story change flags. |
 | `interface_copy.register_path` | `"vizzer/interface-copy-register.jsonl"` | Project-relative append-only decisions register for multi-catalog interface copy. |
 | `[[copy_catalog]]` | none | Multi-app catalog with unique `id`, display `title`, and project-relative `path`; declared order is display order. |
-| `[[copy_rule]]` | none | Ordered regular-expression matcher for multi-catalog copy `note`, `text`, or `key`; sets `kind` and/or `category`. |
+| `[[copy_rule]]` | none | Ordered regular-expression matcher for multi-catalog copy `note`, `text`, or `key`; sets `kind` and/or `category`. The patterns run on every read as written, so avoid nested repeats such as `(a+)+`. |
 | `render.releases` | `["R0","R1","R2","R3"]` | Release wave names/order. |
 | `render.recommended` | `[]` | Item ids highlighted as next steps in the constellation. |
 | `render.title` | `""` | Constellation title override. |

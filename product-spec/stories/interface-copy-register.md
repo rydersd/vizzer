@@ -20,9 +20,10 @@ a data table."
 - The owning story is never guessed. Without a comment or a set value, the entry
   is unowned.
 - Only decisions are stored, in `vizzer/interface-copy-register.jsonl` (tracked,
-  path configurable). It is an append-only list: who, when, catalog, key,
-  language, form, the hash of the text acted on, and the action. The latest
-  event wins.
+  path configurable). It is an append-only list: who, when, catalog, key, the
+  hash of the text acted on, and the action. A decision about a wording also
+  names its language and form; a kind, category, story or rule belongs to the
+  whole entry. The latest event wins.
 - Two branches' registers merge without losing an event. Writes are locked and
   atomic, and an invalid register is refused with the reason.
 - Registered owners feed the existing Story and copy change flags.

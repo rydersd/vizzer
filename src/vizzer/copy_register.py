@@ -65,8 +65,8 @@ def _register_location(root: Path, cfg: Config, *, create_parent: bool) -> tuple
     return folder, relative.name, relative
 
 
-def _parse_stamp(value: str, context: str) -> datetime:
-    if not _STAMP.fullmatch(value):
+def _parse_stamp(value: object, context: str) -> datetime:
+    if not isinstance(value, str) or not _STAMP.fullmatch(value):
         raise _inventory_error(f"{context} at must be UTC with microseconds")
     try:
         return datetime.strptime(value, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=timezone.utc)
