@@ -49,4 +49,5 @@ is not an upstream integration receipt.
 
 - [Interface copy catalogs](stories/interface-copy-many-catalogs.md): multiple Xcode String Catalogs, language coverage, local-ref snapshots and the read-only copy table.
 - [Interface copy register](stories/interface-copy-register.md): append-only multi-catalog copy decisions, ordered classification rules, provenance and batch `copy set` updates.
+- [Interface copy review](stories/interface-copy-review-table.md) adds served editing and bulk classification, `copy propose`, language-specific decisions, placeholder checks and stale-row comparisons. The table marks approvals still waiting for the app.
 - [Cross-project change radar](stories/cross-project-change-radar.md): opt-in local watcher, reviewable patches and adoption observations.

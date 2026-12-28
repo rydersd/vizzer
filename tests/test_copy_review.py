@@ -103,6 +103,16 @@ def test_a_change_to_either_text_reopens_an_approval(tmp_path, make_repo, englis
     assert why in review["reopened"]
 
 
+def test_a_text_that_reached_the_app_is_not_a_proposal_when_the_english_changes(tmp_path, make_repo):
+    repo = _project(tmp_path, make_repo, {"Dry": _entry("Button.", "Dry", de=_unit("Trocken"))})
+    _propose(repo, "de", "Trocknen")
+    _decide(repo, "approve", "de")
+    _catalog(repo, "Mac", {"Dry": _entry("Button.", "Dry now", de=_unit("Trocknen"))})
+    review = _review(repo, "de")
+    assert (review["state"], review["text"]) == ("unreviewed", "Trocknen")
+    assert "English" in review["reopened"]
+
+
 @pytest.mark.parametrize("english, text, fine", [
     ("Save %@ to %@", "%2$@: %1$@ sichern", True),
     ("Save %@", "Sichern", False),

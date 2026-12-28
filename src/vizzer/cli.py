@@ -930,6 +930,37 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
             except (OSError, UnicodeError) as exc:
                 self._send_json(500, {"error": f"could not persist answers: {exc}"})
 
+        def _interface_copy(self, *, writing: bool):
+            from .copy_register import StaleCopyError, write_copy_changes
+            from .render.copy_view import copy_props, page_entries
+
+            if writing and not self._same_origin():
+                self._send_json(403, {"error": "same-origin CSRF check failed"})
+                return
+            if not self._require_current_engine():
+                return
+            try:
+                if not writing:
+                    live = Config.load(root)
+                    props = copy_props(root)
+                    self._send_json(200, {**props, "csrfToken": csrf_token,
+                                          "reviewers": live.get("copy_reviewer", []),
+                                          "editableLanguages": live.get("interface_copy.languages")})
+                    return
+                body = self._read_json_body("interface copy", maximum=4 * 1024 * 1024)
+                if set(body) != {"by", "changes"}:
+                    raise ValueError("A copy request needs only by and changes.")
+                with _mutation_guard(root):
+                    result = write_copy_changes(root, body["changes"], by=body["by"])
+                _schedule_background_refresh(root)
+                self._send_json(200, {**result, "entries": page_entries(result["entries"])})
+            except StaleCopyError as exc:
+                self._send_json(409, {"error": str(exc), "entries": page_entries(exc.entries)})
+            except (ConfigError, ValueError, RecursionError) as exc:
+                self._send_json(400, {"error": str(exc)})
+            except OSError as exc:
+                self._send_json(500, {"error": f"Could not access interface copy: {exc}"})
+
         def _story_edit(self, item_id=None):
             if not self._require_current_engine():
                 return
@@ -1071,6 +1102,9 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                 self._send_json(421, {"error": "loopback Host required"})
                 return
             parsed = urlsplit(self.path)
+            if not parsed.query and parsed.path == "/api/interface-copy":
+                self._interface_copy(writing=True)
+                return
             if not parsed.query and parsed.path == "/api/feedback":
                 self._feedback_post()
                 return
@@ -1158,6 +1192,9 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                 self._send_json(421, {"error": "loopback Host required"})
                 return
             parsed = urlsplit(self.path)
+            if not parsed.query and parsed.path == "/api/interface-copy":
+                self._interface_copy(writing=False)
+                return
             if not parsed.query and parsed.path == "/api/area-chat":
                 self._area_chat()
                 return
@@ -2955,20 +2992,21 @@ def _copy_confirm(root: Path, story_id: str) -> int:
     return 0
 
 
-def _copy_set(root: Path, path: str, by: str) -> int:
+def _copy_set(root: Path, path: str, by: str, command: str = "set") -> int:
     from .copy_inventory import CopyInventoryError
-    from .copy_register import set_copy_fields
+    from .copy_register import propose_copy, set_copy_fields
 
     try:
         payload = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
         changes = json.loads(payload)
         if not isinstance(changes, list):
             raise CopyInventoryError("changes must be a JSON array")
-        result = set_copy_fields(root, changes, by=by)
+        write = propose_copy if command == "propose" else set_copy_fields
+        result = write(root, changes, by=by)
     except (ConfigError, CopyInventoryError, OSError, UnicodeError, json.JSONDecodeError) as exc:
-        print(f"copy set: {exc}", file=sys.stderr)
+        print(f"copy {command}: {exc}", file=sys.stderr)
         return 2
-    print(f"copy set: {result['changed']} strings changed")
+    print(f"copy {command}: {result['changed']} strings changed")
     return 0
 
 
@@ -3124,11 +3162,15 @@ def _parser() -> argparse.ArgumentParser:
     copy_confirm.set_defaults(
         handler=lambda args: _copy_confirm(Path(args.root), args.story_id)
     )
-    copy_set = copy_commands.add_parser("set", help="set registered copy fields from a JSON array")
-    copy_set.add_argument("file", help="JSON changes file, or - for standard input")
-    copy_set.add_argument("--by", required=True, help="plain-name author of these decisions")
-    copy_set.add_argument("--root", default=".")
-    copy_set.set_defaults(handler=lambda args: _copy_set(Path(args.root), args.file, args.by))
+    for command, summary in (("set", "set registered copy fields from a JSON array"),
+                             ("propose", "propose wording from a JSON array")):
+        help_text = summary + ". Only the served page can approve or send back text."
+        edit_copy = copy_commands.add_parser(command, help=help_text, description=help_text)
+        edit_copy.add_argument("file", help="JSON changes file, or - for standard input")
+        edit_copy.add_argument("--by", required=True, help="plain-name author of these decisions")
+        edit_copy.add_argument("--root", default=".")
+        edit_copy.set_defaults(handler=lambda args: _copy_set(
+            Path(args.root), args.file, args.by, args.copy_command))
 
     help_parser = subparsers.add_parser("help", help="maintain sourced help material")
     help_commands = help_parser.add_subparsers(dest="help_command", required=True)

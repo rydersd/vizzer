@@ -1,7 +1,10 @@
 """Read and confirm project-local interface-copy inventory baselines."""
 from __future__ import annotations
 
+from collections import OrderedDict
 from contextlib import contextmanager
+from copy import deepcopy
+from threading import Lock
 import hashlib
 import json
 import os
@@ -16,7 +19,7 @@ try:
 except ImportError:  # pragma: no cover - confirmation needs a POSIX lock
     fcntl = None
 
-from .config import Config
+from .config import Config, ConfigError
 
 
 SCHEMA = 1
@@ -76,8 +79,9 @@ def _open_directory(root: Path, parts: tuple[str, ...], label: str, *, create: b
         raise
 
 
-def _read_regular_file(folder_fd: int, name: str, label: str) -> bytes:
-    """Read a regular file relative to an already trusted directory handle."""
+@contextmanager
+def _regular_file(folder_fd: int, name: str, label: str):
+    """Open a regular file relative to an already trusted directory handle."""
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
         descriptor = os.open(name, flags, dir_fd=folder_fd)
@@ -86,14 +90,15 @@ def _read_regular_file(folder_fd: int, name: str, label: str) -> bytes:
     try:
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):
             raise CopyInventoryError(f"{label} must be a regular file, not a symlink")
-        chunks = []
-        while True:
-            chunk = os.read(descriptor, 1 << 16)
-            if not chunk:
-                return b"".join(chunks)
-            chunks.append(chunk)
+        yield descriptor
     finally:
         os.close(descriptor)
+
+
+def _read_regular_file(folder_fd: int, name: str, label: str) -> bytes:
+    with _regular_file(folder_fd, name, label) as descriptor:
+        with os.fdopen(descriptor, "rb", closefd=False) as handle:
+            return handle.read()
 
 
 def _entry_fields(catalog_key: str, comment: object) -> tuple[dict[str, str], str]:
@@ -199,20 +204,48 @@ def _entry_text(catalog_key: str, record: object, language: object) -> tuple[str
     return unit["text"], sorted(name for name in forms if name) or None
 
 
-def _read_worktree_catalog(root: Path, relative: Path, label: str) -> dict:
+# Cache only the normalized catalog, never project settings, decisions or
+# confirmation flags. Every caller owns its entire mutable tree.
+_CATALOG_CACHE = OrderedDict()
+_CACHE_LOCK = Lock()
+
+
+def _cached_entries(identity, load, catalog_id, label):
+    key = (identity, catalog_id is not None)
+    with _CACHE_LOCK:
+        parsed = _CATALOG_CACHE.get(key)
+        if parsed is not None:
+            _CATALOG_CACHE.move_to_end(key)
+    if parsed is None:
+        try:
+            catalog = json.loads(load())
+        except (UnicodeError, json.JSONDecodeError) as exc:
+            raise CopyInventoryError(f"could not read xcstrings catalog {label}: {exc}") from exc
+        if not isinstance(catalog, dict) or not isinstance(catalog.get("strings"), dict):
+            raise CopyInventoryError(f"{label} must contain a strings object")
+        parsed = _catalog_entries(catalog, catalog_id)
+        with _CACHE_LOCK:
+            _CATALOG_CACHE[key] = parsed
+            if len(_CATALOG_CACHE) > 8:
+                _CATALOG_CACHE.popitem(last=False)
+    entries, languages, source = deepcopy(parsed)
+    if catalog_id is not None:
+        for entry in entries:
+            entry["catalog"] = catalog_id
+    return entries, languages, source
+
+
+def _read_worktree_catalog(root: Path, relative: Path, label: str, catalog_id: str | None):
     folder_fd = _open_directory(root, relative.parts[:-1], label, create=False)
     assert folder_fd is not None
     try:
-        try:
-            payload = _read_regular_file(folder_fd, relative.name, label)
-            catalog = json.loads(payload.decode("utf-8"))
-        except (UnicodeError, json.JSONDecodeError) as exc:
-            raise CopyInventoryError(f"could not read xcstrings catalog: {exc}") from exc
+        with _regular_file(folder_fd, relative.name, label) as descriptor:
+            info = os.fstat(descriptor)
+            identity = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+            with os.fdopen(descriptor, "rb", closefd=False) as handle:
+                return _cached_entries(identity, handle.read, catalog_id, label)
     finally:
         os.close(folder_fd)
-    if not isinstance(catalog, dict) or not isinstance(catalog.get("strings"), dict):
-        raise CopyInventoryError("xcstrings catalog must contain a strings object")
-    return catalog
 
 
 def _git(root: Path, args: list[str], error: str) -> str:
@@ -234,22 +267,14 @@ def _reference(root: Path, ref: str) -> dict[str, str]:
     return {"name": ref, "commit": commit, "date": date}
 
 
-def _read_ref_catalog(root: Path, relative: Path, ref: dict[str, str], label: str) -> dict:
-    path = f"./{relative.as_posix()}"
-    tree = _git(root, ["ls-tree", ref["commit"], "--", path],
-                f"could not read {label} from ref {ref['name']!r}").strip()
-    mode = tree.split("\t", 1)[0].split(" ", 1)[0] if tree else ""
-    if mode not in {"100644", "100755"}:
+def _read_ref_catalog(root: Path, relative: Path, ref: dict, label: str, catalog_id: str | None):
+    error = f"could not read {label} from ref {ref['name']!r}"
+    tree = _git(root, ["--literal-pathspecs", "ls-tree", ref["commit"], "--", relative.as_posix()], error)
+    fields = tree.partition("\t")[0].split()
+    if len(fields) != 3 or fields[0] not in {"100644", "100755"}:
         raise CopyInventoryError(f"{label} in ref {ref['name']!r} must be a regular file")
-    payload = _git(root, ["show", f"{ref['commit']}:{path}"],
-                   f"could not read {label} from ref {ref['name']!r}")
-    try:
-        catalog = json.loads(payload)
-    except json.JSONDecodeError as exc:
-        raise CopyInventoryError(f"could not read {label} from ref {ref['name']!r}") from exc
-    if not isinstance(catalog, dict) or not isinstance(catalog.get("strings"), dict):
-        raise CopyInventoryError(f"{label} must contain a strings object")
-    return catalog
+    blob = fields[2]
+    return _cached_entries(blob, lambda: _git(root, ["cat-file", "blob", blob], error), catalog_id, label)
 
 
 def _catalog_entries(catalog: dict, catalog_id: str | None = None) -> tuple[list[dict], set[str], str]:
@@ -291,10 +316,18 @@ def _catalog_entries(catalog: dict, catalog_id: str | None = None) -> tuple[list
                 if not isinstance(code, str):
                     continue
                 selected = _selected_form(localized)
-                if selected is None:
-                    continue
-                _, unit = selected
                 forms = _forms(localized)
+                if not forms:
+                    continue
+                unit = selected[1] if selected else next(iter(forms.values()))
+                if code == language and variants:
+                    # A device may itself be named "other". Distinguish it
+                    # from a plural suffix before flattening loses that fact.
+                    devices = localized.get("variations", {}).get("device")
+                    if isinstance(devices, dict):
+                        direct = [name for name in forms if name in devices]
+                        if direct:
+                            entry["deviceForms"] = direct
                 language_entry: dict[str, object] = {"text": unit["text"], "state": unit["state"]}
                 if forms and any(form for form in forms):
                     language_entry["forms"] = {name: forms[name] for name in sorted(forms) if name}
@@ -315,7 +348,7 @@ def _catalog_specs(cfg: Config) -> list[dict[str, str]]:
     return [{"id": "", "title": "", "path": cfg.get("interface_copy.catalog_path")}]
 
 
-def _read_catalogs(root: Path, cfg: Config) -> tuple[list[dict], list[dict], list[str], str, dict | None]:
+def _catalog_snapshot(root: Path, cfg: Config) -> tuple[list[dict], list[dict], list[str], str, dict | None]:
     specs = _catalog_specs(cfg)
     multiple = bool(cfg.data.get("copy_catalog", []))
     ref_name = cfg.get("interface_copy.ref", "")
@@ -326,9 +359,11 @@ def _read_catalogs(root: Path, cfg: Config) -> tuple[list[dict], list[dict], lis
     for spec in specs:
         relative = _relative_path(spec["path"], "catalog path")
         label = f"catalog {spec['title'] or relative.as_posix()!r}"
-        catalog = (_read_ref_catalog(root, relative, ref, label) if ref is not None
-                   else _read_worktree_catalog(root, relative, label))
-        catalog_entries, languages, source = _catalog_entries(catalog, spec["id"] if multiple else None)
+        catalog_id = spec["id"] if multiple else None
+        if ref is not None:
+            catalog_entries, languages, source = _read_ref_catalog(root, relative, ref, label, catalog_id)
+        else:
+            catalog_entries, languages, source = _read_worktree_catalog(root, relative, label, catalog_id)
         if source_language and source != source_language:
             raise CopyInventoryError(f"{label} is written in {source!r}, but the first catalog is in "
                                      f"{source_language!r}; catalogs must share one source language")
@@ -355,11 +390,23 @@ def _read_catalogs(root: Path, cfg: Config) -> tuple[list[dict], list[dict], lis
                 if isinstance(forms, dict) and "other" in forms and not forms["other"].get("text", "").strip():
                     missing.append(code)
             entry["missing"] = missing
-        from .copy_register import fold_copy_fields
-        return fold_copy_fields(root, cfg, entries), specs, target_languages, source_language, ref
+        allowed = {source_language, *cfg.get("interface_copy.languages")}
+        for index, reviewer in enumerate(cfg.get("copy_reviewer", []), 1):
+            for code in reviewer["languages"]:
+                if code not in allowed:
+                    raise ConfigError(f"copy_reviewer #{index} names unconfigured language {code!r}")
+        return entries, specs, target_languages, source_language, ref
     for entry in entries:
         entry.pop("_copy_comment", None)
     return entries, [], [], source_language, ref
+
+
+def _read_catalogs(root: Path, cfg: Config):
+    entries, catalogs, languages, source, ref = _catalog_snapshot(root, cfg)
+    if catalogs:
+        from .copy_register import fold_copy_fields
+        fold_copy_fields(root, cfg, entries, source, languages)
+    return entries, catalogs, languages, source, ref
 
 
 def _ledger_location(root: Path, cfg: Config, *, create_parent: bool) -> tuple[int | None, str]:
@@ -510,13 +557,23 @@ def read_interface_copy(root: Path) -> dict:
     if cfg.get("interface_copy.adapter") != "xcstrings":
         raise CopyInventoryError("unsupported interface-copy adapter")
     entries, catalogs, languages, source_language, ref = _read_catalogs(root, cfg)
+    stories = _story_flags(root, cfg, entries, source_language, _story_sources(root, cfg))
+    inventory = {"available": True, "entries": entries, "stories": stories}
+    if catalogs:
+        inventory.update({"catalogs": catalogs, "languages": languages,
+                          "sourceLanguage": source_language})
+    if ref is not None:
+        inventory["ref"] = ref
+    return inventory
+
+
+def _story_flags(root: Path, cfg: Config, entries: list[dict], source_language: str, sources: dict) -> dict:
     folder_fd, name = _ledger_location(root, cfg, create_parent=False)
     try:
         ledger = _read_ledger(folder_fd, name)
     finally:
         if folder_fd is not None:
             os.close(folder_fd)
-    sources = _story_sources(root, cfg)
     owned: dict[str, list[dict]] = {}
     for entry in entries:
         if entry["owner"] is not None:
@@ -534,20 +591,14 @@ def read_interface_copy(root: Path) -> dict:
         copy_changed = bool(
             baseline is not None
             and baseline.get("copy_sha256") != _copy_hash(
-                owner_entries, catalogs=bool(catalogs), source_language=source_language)
+                owner_entries, catalogs=bool(cfg.get("copy_catalog")), source_language=source_language)
         )
         stories[owner] = {"copyChanged": copy_changed}
         for entry in owner_entries:
             entry["storyChanged"] = story_changed
     for entry in entries:
         entry.setdefault("storyChanged", False)
-    inventory = {"available": True, "entries": entries, "stories": stories}
-    if catalogs:
-        inventory.update({"catalogs": catalogs, "languages": languages,
-                          "sourceLanguage": source_language})
-    if ref is not None:
-        inventory["ref"] = ref
-    return inventory
+    return stories
 
 
 def confirm_interface_copy(root: Path, story_id: str) -> None:

@@ -1,0 +1,303 @@
+import { useState } from "react";
+
+import { forEntry, languageName, type Edit, type Fields, type LivePage, type Save } from "./api";
+import { appUnit, entryId, formNames, type CopyEntry } from "./copy-table-model";
+
+type Draft = {
+  fields: Fields;
+  texts: Record<string, string>;
+  reasons: Record<string, string>;
+};
+
+export type Drafts = Map<string, Draft>;
+export type Editing = {
+  by: string;
+  saving: boolean;
+  save: Save;
+  languages: string[];
+  reviewers: LivePage["reviewers"];
+  drafts: Drafts;
+  dirtyChanged: () => void;
+};
+
+const labels = { kind: "Kind", category: "Category", story: "Story", rule: "Rule" };
+type Field = keyof typeof labels;
+const fields = Object.keys(labels) as Field[];
+
+function FieldInputs({
+  entry,
+  values,
+  change,
+}: {
+  entry?: CopyEntry;
+  values: Fields;
+  change: (fields: Fields) => void;
+}) {
+  return (
+    <div className="copy-fields">
+      {fields.map((field) => {
+        const original = entry?.[field === "story" ? "owner" : field] ?? "";
+        const edited = Object.hasOwn(values, field);
+        return (
+          <label className="copy-field" key={field}>
+            <span>{labels[field]}</span>
+            <input
+              list={field === "rule" ? undefined : `copy-${field}`}
+              placeholder={entry ? "" : "Leave unchanged"}
+              value={edited ? (values[field] ?? "") : original}
+              onChange={(event) => {
+                const next = { ...values };
+                const value = event.target.value;
+                if (value === original) delete next[field];
+                else next[field] = value || null;
+                change(next);
+              }}
+            />
+            {edited && entry ? <small>Current {original || "—"}</small> : null}
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
+export function BulkEditor({ rows, editing }: { rows: CopyEntry[]; editing: Editing }) {
+  const { save, by, saving, drafts } = editing;
+  const [values, setValues] = useState<Fields>(() => drafts.get("bulk")?.fields ?? {});
+  function change(fields: Fields) {
+    setValues(fields);
+    if (Object.keys(fields).length) drafts.set("bulk", { fields, texts: {}, reasons: {} });
+    else drafts.delete("bulk");
+  }
+  const count = rows.length;
+  return (
+    <section className="copy-panel" aria-label={`${count} selected`}>
+      <strong>{count} selected</strong>
+      <fieldset disabled={saving}>
+        <FieldInputs values={values} change={change} />
+        <button
+          type="button"
+          disabled={!by || !Object.keys(values).length}
+          onClick={async () => {
+            if (await save(rows.map((row) => forEntry(row, { action: "set", ...values })))) change({});
+          }}
+        >
+          Apply to {count}
+        </button>
+      </fieldset>
+    </section>
+  );
+}
+
+function initial(entry: CopyEntry, language: string, form: string) {
+  return entry.review?.[language]?.[form]?.text ?? appUnit(entry, language, form)?.text ?? "";
+}
+
+function decisionText(entry: CopyEntry, language: string, form: string) {
+  const review = entry.review?.[language]?.[form];
+  return review?.state === "proposed" || review?.waiting ? review.text : appUnit(entry, language, form)?.text;
+}
+
+function sameSource(left: CopyEntry, right: CopyEntry, source: string) {
+  if (left.text !== right.text) return false;
+  const a = left.languages?.[source]?.forms ?? {};
+  const b = right.languages?.[source]?.forms ?? {};
+  return (
+    Object.keys(a).length === Object.keys(b).length &&
+    Object.keys(a).every((key) => a[key].text === b[key]?.text)
+  );
+}
+
+const emptyDraft = (): Draft => ({ fields: {}, texts: {}, reasons: {} });
+
+export function Editor({
+  entry,
+  others,
+  apps,
+  editing,
+  close,
+}: {
+  entry: CopyEntry;
+  others: CopyEntry[];
+  apps: Map<string, string>;
+  editing: Editing;
+  close: () => void;
+}) {
+  const { drafts, dirtyChanged, by, saving, save, languages, reviewers } = editing;
+  const id = entryId(entry);
+  const [draft, setDraft] = useState(() => drafts.get(id) ?? emptyDraft());
+  const [also, setAlso] = useState<string[]>([]);
+  const [asking, setAsking] = useState("");
+  const eligible = others.filter((other) => sameSource(entry, other, languages[0]));
+  const targets = [entry, ...eligible.filter((other) => also.includes(entryId(other)))];
+  const reviewer = reviewers.find((person) => person.name === by);
+
+  function remember(patch: Partial<Draft>) {
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    const dirty = Object.values(next).some((values) => Object.keys(values).length);
+    const wasDirty = drafts.has(id);
+    if (dirty) drafts.set(id, next);
+    else drafts.delete(id);
+    if (wasDirty !== dirty) dirtyChanged();
+  }
+
+  const proposals: Edit[] = [];
+  if (Object.keys(draft.fields).length) proposals.push({ action: "set", ...draft.fields });
+  for (const [target, text] of Object.entries(draft.texts)) {
+    const [language, form] = JSON.parse(target);
+    proposals.push({ action: "propose", language, form, text });
+  }
+
+  function send(edits: Edit[]) {
+    return save(targets.flatMap((row) => edits.map((edit) => forEntry(row, edit))));
+  }
+
+  return (
+    <section className="copy-editor" aria-label={`Edit ${entry.key} in ${apps.get(entry.catalog!)}`}>
+      <fieldset disabled={saving}>
+        <div className="copy-actions">
+          <strong>{entry.key}</strong>
+          {eligible.map((other) => (
+            <label key={entryId(other)}>
+              <input
+                type="checkbox"
+                checked={also.includes(entryId(other))}
+                onChange={(event) =>
+                  setAlso(
+                    event.target.checked
+                      ? [...also, entryId(other)]
+                      : also.filter((key) => key !== entryId(other)),
+                  )
+                }
+              />
+              Also change {apps.get(other.catalog!)}
+            </label>
+          ))}
+          <button type="button" onClick={close}>
+            Close
+          </button>
+        </div>
+        <FieldInputs entry={entry} values={draft.fields} change={(fields) => remember({ fields })} />
+        <small className="copy-note">Clear a field to remove its override.</small>
+        {languages.flatMap((language) =>
+          formNames(entry, language).map((form) => {
+            const target = JSON.stringify([language, form]);
+            const label = languageName(language) + (form ? `, ${form}` : "");
+            const value = initial(entry, language, form);
+            const typed = draft.texts[target];
+            const reason = draft.reasons[target] ?? "";
+            const why = !reviewers.length
+              ? "No reviewers are configured."
+              : !by
+                ? "Choose a reviewer first."
+                : !reviewer?.languages.includes(language)
+                  ? `${by} cannot review ${languageName(language)}.`
+                  : typed !== undefined && typed !== value
+                    ? "Save this text first."
+                    : targets.some((row) => !decisionText(row, language, form))
+                      ? "There is no text to review."
+                      : "";
+            const approvalNote =
+              why ||
+              (targets.some((row) => row.review?.[language]?.[form]?.waiting)
+                ? "Already approved and waiting for the app."
+                : "");
+            return (
+              <div className="copy-word" key={target}>
+                <div>
+                  <small className="copy-note">In the app</small>
+                  <div className="copy-text">{appUnit(entry, language, form)?.text || "Missing"}</div>
+                  {entry.review?.[language]?.[form] ? (
+                    <small className="copy-note copy-text">Current review · {value}</small>
+                  ) : null}
+                  {entry.review?.[language]?.[form]?.state === "sent back" ? (
+                    <small className="copy-note">Approval covers the app text. Edit to propose again.</small>
+                  ) : null}
+                  {targets.slice(1).map((other) => (
+                    <small className="copy-note copy-text" key={entryId(other)}>
+                      {apps.get(other.catalog!)} · {decisionText(other, language, form) || "Missing"}
+                    </small>
+                  ))}
+                </div>
+                <div>
+                  <label className="copy-field">
+                    <span>{label}</span>
+                    <textarea
+                      aria-label={label}
+                      rows={2}
+                      value={typed ?? value}
+                      onChange={(event) => {
+                        const texts = { ...draft.texts };
+                        if (event.target.value === value) delete texts[target];
+                        else texts[target] = event.target.value;
+                        remember({ texts });
+                      }}
+                    />
+                  </label>
+                  <div className="copy-actions">
+                    <button
+                      type="button"
+                      disabled={!!approvalNote}
+                      title={approvalNote}
+                      onClick={() => send([{ action: "approve", language, form }])}
+                    >
+                      Approve {label}
+                    </button>
+                    <button type="button" disabled={!!why} title={why} onClick={() => setAsking(target)}>
+                      Send {label} back
+                    </button>
+                  </div>
+                  {approvalNote ? <small className="copy-note">{approvalNote}</small> : null}
+                  {asking === target || reason ? (
+                    <div className="copy-actions">
+                      <label className="copy-field">
+                        <span>Reason</span>
+                        <input
+                          autoFocus={asking === target}
+                          value={reason}
+                          onChange={(event) => {
+                            const reasons = { ...draft.reasons };
+                            if (event.target.value) reasons[target] = event.target.value;
+                            else delete reasons[target];
+                            remember({ reasons });
+                          }}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={!!why || !reason.trim()}
+                        onClick={async () => {
+                          if (await send([{ action: "return", language, form, reason: reason.trim() }])) {
+                            const reasons = { ...draft.reasons };
+                            delete reasons[target];
+                            remember({ reasons });
+                            setAsking("");
+                          }
+                        }}
+                      >
+                        Send back
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            );
+          }),
+        )}
+        <div className="copy-actions">
+          <button
+            type="button"
+            disabled={!by || !proposals.length}
+            onClick={async () => {
+              if (await send(proposals)) remember({ fields: {}, texts: {} });
+            }}
+          >
+            Save
+          </button>
+          {saving ? <span>Saving…</span> : null}
+        </div>
+      </fieldset>
+    </section>
+  );
+}

@@ -1,26 +1,57 @@
 import { Checkbox } from "@base-ui/react/checkbox";
 import { Input } from "@base-ui/react/input";
-import { useDeferredValue, useMemo, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import { Heading } from "../../components/ui/heading";
-import { createCopyTable, type CopyEntry, type CopyTableFilters } from "./copy-table-model";
+import { languageName, loadPage, saveChanges, type CopyProps, type LivePage, type Save } from "./api";
+import {
+  entryId,
+  matchingEntries,
+  replaceEntries,
+  reviewKeys,
+  type CopyEntry,
+  type CopyTableFilters,
+} from "./copy-table-model";
+import { BulkEditor, type Drafts, type Editing } from "./editor";
+import { Table } from "./table";
+
+export type { CopyProps } from "./api";
 
 const PAGE_SIZE = 100;
 const collator = new Intl.Collator(undefined, { sensitivity: "base" });
-
-// Stable defaults, so a page without them does not recompute on every render.
 const NO_LANGUAGES: string[] = [];
 const NO_CATALOGS: { id: string; title: string; path: string }[] = [];
+const reviewerKey = "vizzer.copy.reviewer";
+const reviewLabels = {
+  missing: "missing",
+  unreviewed: "not reviewed",
+  proposed: "proposed",
+  approved: "approved",
+  waiting: "approved but not in the app yet",
+  "sent back": "sent back",
+};
 
-export interface CopyProps {
-  available: boolean;
-  entries: CopyEntry[];
-  stories: Record<string, { copyChanged: boolean }>;
-  reason?: string;
-  catalogs?: { id: string; title: string; path: string }[];
-  languages?: string[];
-  sourceLanguage?: string;
-  gitRef?: { name: string; commit: string; date: string };
+function reviewOptions(entries: CopyEntry[], codes: string[]) {
+  return codes.map((code) => {
+    const counts = new Map<string, number>();
+    for (const row of entries) {
+      for (const key of reviewKeys(row, code)) counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const name = languageName(code);
+    return (
+      <optgroup key={code} label={name}>
+        {Object.entries(reviewLabels).map(([state, label]) => {
+          const key = `${code}:${state}`;
+          const count = counts.get(key);
+          return count ? (
+            <option key={key} value={key}>
+              {name}: {label} ({count})
+            </option>
+          ) : null;
+        })}
+      </optgroup>
+    );
+  });
 }
 
 function optionValues(entries: CopyEntry[], field: "kind" | "category" | "owner") {
@@ -30,33 +61,6 @@ function optionValues(entries: CopyEntry[], field: "kind" | "category" | "owner"
     ),
   ].sort(collator.compare);
 }
-
-function changeBadges(entry: CopyEntry, stories: CopyProps["stories"]) {
-  const copyChanged = entry.owner !== null && stories[entry.owner]?.copyChanged;
-  if (!entry.storyChanged && !copyChanged) return null;
-  return (
-    <span className="copy-flags" aria-label="Changed status">
-      {entry.storyChanged ? <span className="copy-badge">Story changed</span> : null}
-      {copyChanged ? <span className="copy-badge">Copy changed</span> : null}
-    </span>
-  );
-}
-
-const languageNames = new Intl.DisplayNames(["en"], { type: "language", fallback: "code" });
-
-function languageName(code: string) {
-  try {
-    return languageNames.of(code) ?? code;
-  } catch {
-    return code; // a catalog can hold a code the browser does not know
-  }
-}
-
-/** Xcode numbers the values in a text ("%1$@") where its key has plain ones ("%@"). */
-function sameWords(text: string, key: string) {
-  return text === key || text.replace(/%\d+\$/g, "%") === key;
-}
-
 function refDescription(gitRef: CopyProps["gitRef"]) {
   if (!gitRef) return null;
   const date = new Intl.DateTimeFormat("en-GB", {
@@ -68,48 +72,170 @@ function refDescription(gitRef: CopyProps["gitRef"]) {
   return `From ${gitRef.name} at ${gitRef.commit.slice(0, 9)}, ${date}`;
 }
 
-export function CopyView({
-  available,
-  entries,
-  stories,
-  reason,
-  catalogs = NO_CATALOGS,
-  languages = NO_LANGUAGES,
-  sourceLanguage,
-  gitRef,
-}: CopyProps) {
-  const [filters, setFilters] = useState<CopyTableFilters>({ keyword: "", unowned: false });
-  const [page, setPage] = useState(0);
-  const keyword = useDeferredValue(filters.keyword ?? "");
-  const table = useMemo(() => createCopyTable(entries, { ...filters, keyword }), [entries, filters, keyword]);
-  const groups = table.getRowModel().rows;
-  const matches = useMemo(
-    () => groups.flatMap((group) => group.subRows.map((row) => row.original)),
-    [groups],
+export function CopyView(initial: CopyProps) {
+  const [live, setLive] = useState<LivePage | null>(null);
+  const [offline, setOffline] = useState(false);
+  const [name, setName] = useState("");
+  const [alert, setAlert] = useState("");
+  const [saving, setSaving] = useState(false);
+  const pending = useRef(false);
+  const [drafts] = useState<Drafts>(() => new Map());
+  const [, dirtyChanged] = useReducer((count: number) => count + 1, 0);
+  const [open, setOpen] = useState("");
+  const [selection, setSelection] = useState(new Set<string>());
+  const [filters, setFilters] = useState<CopyTableFilters>({});
+  const [pageIndex, setPage] = useState(0);
+  const {
+    available,
+    entries,
+    stories,
+    reason,
+    catalogs = NO_CATALOGS,
+    languages = NO_LANGUAGES,
+    sourceLanguage,
+    gitRef,
+  } = live ?? initial;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadPage(controller.signal)
+      .then((page) => {
+        if (controller.signal.aborted) return;
+        if (!page) {
+          setOffline(true);
+          return;
+        }
+        try {
+          const stored = localStorage.getItem(reviewerKey) ?? "";
+          if (!page.reviewers.length || page.reviewers.some((r) => r.name === stored)) setName(stored);
+        } catch {
+          // Local storage is optional.
+        }
+        setLive(page);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setOffline(true);
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    function warn(event: BeforeUnloadEvent) {
+      if (!drafts.size && !pending.current) return;
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [drafts]);
+
+  function identify(value: string) {
+    setName(value);
+    try {
+      localStorage.setItem(reviewerKey, value);
+    } catch {
+      // The name still works for this page.
+    }
+  }
+
+  const by = name.trim();
+  const save: Save = async (changes) => {
+    if (!live || pending.current || !by || !changes.length) return false;
+    pending.current = true;
+    setSaving(true);
+    setAlert("");
+    try {
+      const result = await saveChanges(live.csrfToken, by, changes);
+      const updated = replaceEntries(entries, result.entries);
+      setLive({ ...live, entries: updated, stories: result.stories ?? stories });
+      if (result.stale) {
+        // A new category or review state may have moved the editor off this page.
+        if (open && changes.some((change) => `${change.catalog}/${change.key}` === open)) {
+          const active = (row: CopyEntry) => entryId(row) === open;
+          let index = matchingEntries(updated, filters).findIndex(active);
+          if (index < 0) {
+            setFilters({});
+            index = matchingEntries(updated, {}).findIndex(active);
+          }
+          if (index >= 0) setPage(Math.floor(index / PAGE_SIZE));
+        }
+        setAlert(result.error || "The text changed. Check it before saving again.");
+        return false;
+      }
+      // A select cannot display an active filter once its last option is gone.
+      setFilters((current) => {
+        const next = { ...current };
+        for (const field of ["category", "kind", "owner", "review"] as const) {
+          if (current[field] && !matchingEntries(updated, { [field]: current[field] }).length)
+            delete next[field];
+        }
+        return next;
+      });
+      return true;
+    } catch (error) {
+      setAlert(error instanceof Error ? error.message : "Could not save. Please try again.");
+      return false;
+    } finally {
+      pending.current = false;
+      setSaving(false);
+    }
+  };
+
+  const codes = useMemo(
+    () => [...new Set(sourceLanguage ? [sourceLanguage, ...languages] : languages)],
+    [sourceLanguage, languages],
   );
-  const pageEntries = new Set(matches.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE));
   const facts = useMemo(
     () => ({
-      hasRule: entries.some((entry) => entry.rule),
       kinds: optionValues(entries, "kind"),
       categories: optionValues(entries, "category"),
       owners: optionValues(entries, "owner"),
-      missing: new Map(
-        languages.map((language) => [
-          language,
-          entries.filter((entry) => entry.missing?.includes(language)).length,
-        ]),
-      ),
+      options: reviewOptions(entries, codes),
     }),
-    [entries, languages],
+    [entries, codes],
   );
-  const { hasRule } = facts;
-  const hasApps = catalogs.length > 0;
-  const hasLanguages = languages.length > 0;
-  const catalogById = new Map(catalogs.map((catalog) => [catalog.id, catalog]));
+  const layout = useMemo(
+    () => ({
+      stories,
+      source: sourceLanguage,
+      languages: languages.filter((code) => code !== sourceLanguage),
+      apps: new Map(catalogs.map((catalog) => [catalog.id, catalog.title])),
+      hasRule: entries.some((entry) => entry.rule),
+    }),
+    [entries, catalogs, languages, sourceLanguage, stories],
+  );
+  const matches = useMemo(() => matchingEntries(entries, filters), [entries, filters]);
+  const selected = useMemo(() => matches.filter((row) => selection.has(entryId(row))), [matches, selection]);
+  // Remove hidden rows permanently, even if the next filter brings them back.
+  useEffect(() => {
+    if (selected.length !== selection.size) setSelection(new Set(selected.map(entryId)));
+  }, [selected, selection]);
+
   const pageCount = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
+  const page = Math.min(pageIndex, pageCount - 1);
   const first = matches.length ? page * PAGE_SIZE + 1 : 0;
   const last = Math.min(matches.length, (page + 1) * PAGE_SIZE);
+  const visible = useMemo(() => matches.slice(page * PAGE_SIZE, last), [matches, page, last]);
+  const editing: Editing | null = live
+    ? {
+        save,
+        saving,
+        by,
+        drafts,
+        dirtyChanged,
+        reviewers: live.reviewers,
+        languages: codes.filter(
+          (code) =>
+            code === sourceLanguage || !live.editableLanguages || live.editableLanguages.includes(code),
+        ),
+      }
+    : null;
+
+  function toggle(id: string) {
+    const next = new Set(selection);
+    if (!next.delete(id)) next.add(id);
+    setSelection(next);
+  }
 
   if (!available)
     return (
@@ -125,8 +251,6 @@ export function CopyView({
     setPage(0);
     setFilters((current) => ({ ...current, ...change }));
   };
-  const columns = 3 + Number(hasLanguages) + Number(hasApps) + Number(hasRule);
-
   return (
     <main className="copy-page">
       <header className="copy-heading">
@@ -139,6 +263,36 @@ export function CopyView({
           {refDescription(gitRef) ? <p>{refDescription(gitRef)}</p> : null}
         </div>
       </header>
+      {live ? (
+        <section className="copy-actions">
+          {live.reviewers.length ? (
+            <label className="copy-field">
+              <span>Reviewing as</span>
+              <select value={name} onChange={(event) => identify(event.target.value)} disabled={saving}>
+                <option value="">Choose a reviewer</option>
+                {live.reviewers.map(({ name }) => (
+                  <option key={name}>{name}</option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <>
+              <label className="copy-field">
+                <span>Your name</span>
+                <input value={name} onChange={(event) => identify(event.target.value)} disabled={saving} />
+              </label>
+              <small className="copy-note">
+                No reviewers are configured. You can edit and propose text. Approval and send back are
+                unavailable.
+              </small>
+            </>
+          )}
+          {!by ? <small className="copy-note">Choose or enter your name to save or review.</small> : null}
+          {saving ? <span role="status">Saving…</span> : null}
+        </section>
+      ) : offline && catalogs.length ? (
+        <p className="copy-note">Open this page from Vizzer to edit.</p>
+      ) : null}
       <section className="copy-filters" aria-label="Copy filters">
         <label className="copy-field copy-keyword">
           <span>Search</span>
@@ -164,19 +318,16 @@ export function CopyView({
             </select>
           </label>
         ) : null}
-        {languages.length ? (
+        {codes.length ? (
           <label className="copy-field">
-            <span>Missing language</span>
+            <span>Review</span>
             <select
-              value={filters.missing ?? ""}
-              onChange={(event) => update({ missing: event.target.value || undefined })}
+              aria-label="Review"
+              value={filters.review ?? ""}
+              onChange={(event) => update({ review: event.target.value || undefined })}
             >
-              <option value="">All languages</option>
-              {languages.map((language) => (
-                <option key={language} value={language}>
-                  {languageName(language)} ({(facts.missing.get(language) ?? 0).toLocaleString()} missing)
-                </option>
-              ))}
+              <option value="">All reviews</option>
+              {facts.options}
             </select>
           </label>
         ) : null}
@@ -226,185 +377,60 @@ export function CopyView({
           <span>Unowned only</span>
         </label>
       </section>
-      <section className="copy-table-wrap" aria-label="Interface copy inventory">
-        <table className="copy-table">
-          <thead>
-            <tr>
-              <th>Text{sourceLanguage ? ` (${sourceLanguage})` : ""}</th>
-              {hasLanguages ? <th>Translations</th> : null}
-              {hasApps ? <th>App</th> : null}
-              <th>Kind</th>
-              <th>Owner</th>
-              {hasRule ? <th>Rule</th> : null}
-            </tr>
-          </thead>
-          <tbody>
-            {groups.length === 0 ? (
-              <tr className="copy-empty-row">
-                <td colSpan={columns}>
-                  {entries.length === 0
-                    ? "No interface copy in this catalog"
-                    : "No entries match these filters"}
-                </td>
-              </tr>
-            ) : (
-              groups.map((group) => {
-                const visible = group.subRows
-                  .map((row) => row.original)
-                  .filter((entry) => pageEntries.has(entry));
-                if (!visible.length) return null;
-                return (
-                  <GroupRows
-                    key={group.id}
-                    category={group.getValue<string>("category")}
-                    count={group.subRows.length}
-                    entries={visible}
-                    stories={stories}
-                    languages={languages}
-                    sourceLanguage={sourceLanguage}
-                    catalogById={catalogById}
-                    columns={columns}
-                    hasRule={hasRule}
-                  />
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </section>
+      {editing ? (
+        <>
+          <datalist id="copy-kind">
+            {facts.kinds.map((value) => (
+              <option key={value} value={value} />
+            ))}
+          </datalist>
+          <datalist id="copy-category">
+            {facts.categories.map((value) => (
+              <option key={value} value={value} />
+            ))}
+          </datalist>
+          <datalist id="copy-story">
+            {facts.owners.map((value) => (
+              <option key={value} value={value} />
+            ))}
+          </datalist>
+          <label className="copy-actions">
+            <input
+              type="checkbox"
+              checked={!!matches.length && matches.length === selected.length}
+              disabled={!matches.length}
+              onChange={(event) => setSelection(new Set(event.target.checked ? matches.map(entryId) : []))}
+            />
+            Select all {matches.length} matches
+          </label>
+          {selected.length ? <BulkEditor rows={selected} editing={editing} /> : null}
+        </>
+      ) : null}
+      {alert ? (
+        <p className="copy-panel" role="alert">
+          {alert}
+        </p>
+      ) : null}
+      <Table
+        entries={entries}
+        matches={matches}
+        visible={visible}
+        layout={layout}
+        controls={{ editing, selected: selection, toggle, open, setOpen }}
+      />
       {matches.length ? (
         <nav className="copy-pager" aria-label="Copy pages">
-          <button type="button" disabled={page === 0} onClick={() => setPage((current) => current - 1)}>
+          <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>
             Previous
           </button>
           <span>
             {first.toLocaleString()}–{last.toLocaleString()} of {matches.length.toLocaleString()}
           </span>
-          <button
-            type="button"
-            disabled={page >= pageCount - 1}
-            onClick={() => setPage((current) => current + 1)}
-          >
+          <button type="button" disabled={page >= pageCount - 1} onClick={() => setPage(page + 1)}>
             Next
           </button>
         </nav>
       ) : null}
     </main>
-  );
-}
-
-function GroupRows({
-  category,
-  count,
-  entries,
-  stories,
-  languages,
-  sourceLanguage,
-  catalogById,
-  columns,
-  hasRule,
-}: {
-  category: string;
-  count: number;
-  entries: CopyEntry[];
-  stories: CopyProps["stories"];
-  languages: string[];
-  sourceLanguage: string | undefined;
-  catalogById: Map<string, { id: string; title: string; path: string }>;
-  columns: number;
-  hasRule: boolean;
-}) {
-  return (
-    <>
-      <tr className="copy-category-row">
-        <th colSpan={columns}>
-          {category} <span>{count}</span>
-        </th>
-      </tr>
-      {entries.map((entry) => (
-        <tr
-          data-copy-entry={`${entry.catalog ?? ""}/${entry.key}`}
-          key={`${entry.catalog ?? ""}/${entry.key}`}
-        >
-          <td>
-            {sameWords(entry.text, entry.key) ? null : <code>{entry.key}</code>}
-            <div>
-              {entry.text} {changeBadges(entry, stories)}
-            </div>
-            {Object.entries(sourceForms(entry, sourceLanguage)).map(([name, form]) => (
-              <small className="copy-note" key={name}>
-                {name}: <span>{form.text}</span>
-              </small>
-            ))}
-            {entry.note ? <small className="copy-note">{entry.note}</small> : null}
-          </td>
-          {languages.length ? (
-            <td>
-              {languages
-                .filter((language) => entry.languages?.[language])
-                .map((language) => (
-                  <Translation key={language} language={language} entry={entry} />
-                ))}
-              {entry.missing?.length ? (
-                <mark className="copy-missing">Missing {entry.missing.map(languageName).join(", ")}</mark>
-              ) : null}
-            </td>
-          ) : null}
-          {catalogById.size ? (
-            <td>
-              {entry.catalog ? (
-                <>
-                  {catalogById.get(entry.catalog)?.title ?? entry.catalog}
-                  {entry.alsoIn?.length ? (
-                    <small className="copy-note">
-                      also in {entry.alsoIn.map((id) => catalogById.get(id)?.title ?? id).join(", ")}
-                    </small>
-                  ) : null}
-                </>
-              ) : null}
-            </td>
-          ) : null}
-          <td>
-            {entry.kind}
-            {ruleNote(entry) ? <small className="copy-note">{ruleNote(entry)}</small> : null}
-          </td>
-          <td>{entry.owner ?? "unowned"}</td>
-          {hasRule ? <td>{entry.rule}</td> : null}
-        </tr>
-      ))}
-    </>
-  );
-}
-
-/** Rows sit under their category, so both notes go beside the kind. */
-function ruleNote({ sources }: CopyEntry) {
-  if (sources?.kind === "rule") return sources.category === "rule" ? "kind and category by rule" : "by rule";
-  return sources?.category === "rule" ? "category by rule" : null;
-}
-
-function sourceForms(entry: CopyEntry, sourceLanguage: string | undefined) {
-  return (sourceLanguage && entry.languages?.[sourceLanguage]?.forms) || {};
-}
-
-function Translation({ language, entry }: { language: string; entry: CopyEntry }) {
-  const value = entry.languages?.[language];
-  if (!value) return null;
-  const forms: [string, { text: string; state: string }][] =
-    value.forms && Object.keys(value.forms).length ? Object.entries(value.forms) : [["", value]];
-  return (
-    <div className="copy-translation">
-      <span className="copy-note">{languageName(language)}</span>
-      <div>
-        {forms.map(([name, form]) => (
-          <div key={name}>
-            {name ? <span className="copy-form">{name}: </span> : null}
-            {form.text}
-            {form.state && form.state !== "translated" ? (
-              <small className="copy-note">Catalog state: {form.state}</small>
-            ) : null}
-          </div>
-        ))}
-      </div>
-    </div>
   );
 }
