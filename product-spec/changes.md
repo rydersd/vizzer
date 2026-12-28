@@ -47,4 +47,5 @@ is not an upstream integration receipt.
 
 ## Local implementation pending commit
 
+- [Interface copy catalogs](stories/interface-copy-many-catalogs.md): multiple Xcode String Catalogs, language coverage, local-ref snapshots and the read-only copy table.
 - [Cross-project change radar](stories/cross-project-change-radar.md): opt-in local watcher, reviewable patches and adoption observations.

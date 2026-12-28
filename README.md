@@ -297,6 +297,12 @@ The one file you edit. Keys and defaults:
 | `sources.loose_docs.item_role` | `"reference"` | Typed role for loose documents: `delivery`, `coverage`, `evidence`, `decision`, or `reference`. |
 | `sources.todos.globs` | `["TODO.md"]` | Checkbox files. |
 | `render.output_dir` | `"vizzer/views"` | Where views go. |
+| `interface_copy.adapter` | `""` | Set to `"xcstrings"` to expose read-only interface-copy inventory. |
+| `interface_copy.catalog_path` | `""` | One project-relative String Catalog path. It cannot be combined with `[[copy_catalog]]`. |
+| `interface_copy.languages` | `[]` | Language codes the app intends to ship; the page shows missing translations for these and any catalog language. |
+| `interface_copy.ref` | `""` | Optional safe local Git ref to read every catalog from one resolved commit; Vizzer never fetches. |
+| `interface_copy.confirmation_ledger_path` | `"vizzer/interface-copy-confirmations.json"` | Project-relative confirmation ledger for copy and Story change flags. |
+| `[[copy_catalog]]` | none | Multi-app catalog with unique `id`, display `title`, and project-relative `path`; declared order is display order. |
 | `render.releases` | `["R0","R1","R2","R3"]` | Release wave names/order. |
 | `render.recommended` | `[]` | Item ids highlighted as next steps in the constellation. |
 | `render.title` | `""` | Constellation title override. |
@@ -328,6 +334,7 @@ The one file you edit. Keys and defaults:
 | `activity.path` | `""` | Optional repo-relative schema-1 live-agent checkpoint feed. |
 | `activity.stale_after_minutes` | `120` | Age after which work stays visible but stops animating. |
 | `activity.trail_rounds` | `5` | Recent explicit checkpoints retained per agent for straight-line traversal trails (2–8). |
+| `questions.enabled` | `true` | Set to `false` for a project that takes no owner questions, such as a side folder registered only for its strings. The hub lists none for it and `vizzer ask` refuses it. |
 | `questions.answers_path` | `"vizzer/question-answers.json"` | Repo-local, model-neutral authority for accepted owner answers. |
 | `autosync.enabled` | `false` | Allow `vizzer autosync` to merge the upstream branch into this checkout. See [Keeping a served checkout current](#keeping-a-served-checkout-current). |
 | `autosync.remote` / `autosync.branch` | `"origin"` / `"main"` | What to merge. |

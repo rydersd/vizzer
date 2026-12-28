@@ -128,6 +128,10 @@ class QuestionReader:
         # Hub reading is intentionally tolerant of fields from newer/forked engines.
         return Config(deep_merge(DEFAULTS, authored), path)
 
+    def takes_questions(self, root: Path) -> bool:
+        """False for a project that says owner questions belong elsewhere."""
+        return self._config(root).get("questions.enabled", True) is not False
+
     def activity_path(self, root: Path) -> Path:
         cfg = self._config(root)
         return _inside(root, cfg.get("activity.path", ""),
@@ -338,6 +342,8 @@ class QuestionReader:
     def read(self, project) -> QuestionScan:
         errors = []
         try:
+            if not self.takes_questions(project.root):
+                return QuestionScan([])
             main = self._checkout(project.root)
         except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
             return QuestionScan([], f"questions could not be read: {exc}", readable=False)

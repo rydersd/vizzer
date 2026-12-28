@@ -122,6 +122,9 @@ def _template_text(cfg: Config) -> str:
     composed = composed.replace("__VIZZER_RADAR_LINK__",
                                 '<a href="radar.html">Change radar</a>'
                                 if cfg.get("radar.enabled", False) else "")
+    composed = composed.replace("__VIZZER_COPY_LINK__",
+                                '<a href="copy.html">Interface copy</a>'
+                                if cfg.get("interface_copy.adapter", "") else "")
     unresolved = re.findall(r"__(?:VIZZER|ENGINE)_[A-Z_]+__", composed)
     if unresolved:
         raise RuntimeError(f"constellation shell has unresolved resources: {unresolved}")

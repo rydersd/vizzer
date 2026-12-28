@@ -16,12 +16,14 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     del graph, cfg
     try:
         props = read_interface_copy(root)
-    except CopyInventoryError:
+        if "ref" in props:
+            props["gitRef"] = props.pop("ref")  # React reserves the name "ref"
+    except CopyInventoryError as exc:
         props = {
             "available": False,
             "entries": [],
             "stories": {},
-            "reason": "Interface copy is unavailable; check the [interface_copy] configuration.",
+            "reason": str(exc),
         }
 
     frontend = files(__package__) / "web"
