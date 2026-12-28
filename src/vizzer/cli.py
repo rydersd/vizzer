@@ -9,6 +9,7 @@ import http.server
 import json
 import os
 import plistlib
+import re
 import secrets
 import sqlite3
 import stat as stat_module
@@ -942,7 +943,10 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
             try:
                 if not writing:
                     live = Config.load(root)
-                    props = copy_props(root)
+                    props = copy_props(root, live)
+                    hub_url = os.environ.get("VIZZER_HUB_URL", "")
+                    if re.fullmatch(r"http://(?:127\.0\.0\.1|localhost):[0-9]+/?", hub_url):
+                        props["hubUrl"] = hub_url
                     self._send_json(200, {**props, "csrfToken": csrf_token,
                                           "reviewers": live.get("copy_reviewer", []),
                                           "editableLanguages": live.get("interface_copy.languages")})
@@ -2951,7 +2955,7 @@ def _autosync(root: Path, dry_run: bool) -> int:
     return status
 
 
-def _copy_list(root: Path) -> int:
+def _copy_list(root: Path, discussion: bool = False) -> int:
     from .copy_inventory import CopyInventoryError, read_interface_copy
 
     try:
@@ -2963,6 +2967,16 @@ def _copy_list(root: Path) -> int:
         print("copy: unavailable")
         return 0
     entries = inventory["entries"]
+    if discussion:
+        for entry in entries:
+            for language, thread in entry.get("discussion", {}).items():
+                if not thread["open"]:
+                    continue
+                print(f"{entry['catalog']}/{entry['key']} {language or 'text'} {thread['topic']}")
+                for item in thread["notes"]:
+                    note = item["note"].replace("\n", "\n    ")
+                    print(f"  {item['at']} {item['by']} ({item['action']}): {note}")
+        return 0
     catalogs = {catalog["id"]: catalog["title"] for catalog in inventory.get("catalogs", [])}
     multiple_catalogs = len(catalogs) > 1
     owned = [entry for entry in entries if entry["owner"] is not None]
@@ -2994,19 +3008,19 @@ def _copy_confirm(root: Path, story_id: str) -> int:
 
 def _copy_set(root: Path, path: str, by: str, command: str = "set") -> int:
     from .copy_inventory import CopyInventoryError
-    from .copy_register import propose_copy, set_copy_fields
+    from .copy_register import write_copy_changes
 
     try:
         payload = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
         changes = json.loads(payload)
         if not isinstance(changes, list):
             raise CopyInventoryError("changes must be a JSON array")
-        write = propose_copy if command == "propose" else set_copy_fields
-        result = write(root, changes, by=by)
+        result = write_copy_changes(root, changes, by=by, mode=command)
     except (ConfigError, CopyInventoryError, OSError, UnicodeError, json.JSONDecodeError) as exc:
         print(f"copy {command}: {exc}", file=sys.stderr)
         return 2
-    print(f"copy {command}: {result['changed']} strings changed")
+    summary = "changes" if command == "discuss" else "strings changed"
+    print(f"copy {command}: {result['changed']} {summary}")
     return 0
 
 
@@ -3180,7 +3194,8 @@ def _parser() -> argparse.ArgumentParser:
     copy_commands = copy_parser.add_subparsers(dest="copy_command", required=True)
     copy_list = copy_commands.add_parser("list", help="list configured interface text")
     copy_list.add_argument("--root", default=".")
-    copy_list.set_defaults(handler=lambda args: _copy_list(Path(args.root)))
+    copy_list.add_argument("--discussion", action="store_true", help="list open discussions with their notes")
+    copy_list.set_defaults(handler=lambda args: _copy_list(Path(args.root), args.discussion))
     copy_confirm = copy_commands.add_parser("confirm", help="confirm a Story's interface text")
     copy_confirm.add_argument("story_id")
     copy_confirm.add_argument("--root", default=".")
@@ -3188,7 +3203,8 @@ def _parser() -> argparse.ArgumentParser:
         handler=lambda args: _copy_confirm(Path(args.root), args.story_id)
     )
     for command, summary in (("set", "set registered interface text fields from a JSON array"),
-                             ("propose", "propose wording from a JSON array")):
+                             ("propose", "propose wording from a JSON array"),
+                             ("discuss", "flag, answer or close discussions from a JSON array")):
         help_text = summary + ". Only the served page can approve or send back text."
         edit_copy = copy_commands.add_parser(command, help=help_text, description=help_text)
         edit_copy.add_argument("file", help="JSON changes file, or - for standard input")

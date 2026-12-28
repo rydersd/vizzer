@@ -345,6 +345,7 @@ class Supervisor:
         self._shared = shared or hub_engine.SharedEngine()
         self._refresher = refresher or Refresher(self._shared.for_root(projects))
         self._start_timeout = start_timeout
+        self.hub_url = ""
         # Protects everything below as one lifecycle transaction.  In particular
         # it prevents concurrent open() calls from creating two children.
         self._lock = threading.RLock()
@@ -491,11 +492,14 @@ class Supervisor:
                      engine: Path) -> Tuple[Optional[subprocess.Popen], str]:
         command = [sys.executable, "-u", str(engine), "serve",
                    "--root", str(root), "--port", str(port)]
+        environment = engine_environment()
+        if self.hub_url:
+            environment["VIZZER_HUB_URL"] = self.hub_url
         try:
             with _open_log(log_path) as log:
                 return subprocess.Popen(
                     command, cwd=str(root), stdin=subprocess.DEVNULL, stdout=log,
-                    stderr=subprocess.STDOUT, env=engine_environment(), start_new_session=True,
+                    stderr=subprocess.STDOUT, env=environment, start_new_session=True,
                 ), ""
         except OSError as exc:
             return None, "could not start server: {}".format(exc)

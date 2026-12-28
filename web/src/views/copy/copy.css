@@ -14,6 +14,17 @@ body {
   margin: 0 auto;
   padding: 40px 24px 56px;
 }
+.copy-breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 14px;
+  color: var(--vizzer-theme-mut);
+}
+.copy-breadcrumb a {
+  color: var(--vizzer-theme-accent);
+}
 .copy-heading {
   display: flex;
   align-items: baseline;
@@ -70,6 +81,8 @@ body {
   width: 100%;
 }
 .copy-field input:focus-visible,
+.copy-language summary:focus-visible,
+.copy-breadcrumb a:focus-visible,
 .copy-field select:focus-visible,
 .copy-unowned [role="checkbox"]:focus-visible,
 .copy-field textarea:focus-visible,
@@ -284,6 +297,46 @@ body {
   border-top: 1px solid var(--vizzer-theme-line);
   padding-top: 12px;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+.copy-language {
+  border-top: 1px solid var(--vizzer-theme-line);
+}
+.copy-language summary {
+  padding: 10px 0;
+  cursor: pointer;
+}
+.copy-language .copy-badge {
+  margin-left: 8px;
+}
+.copy-preview {
+  display: block;
+  margin-left: 1.2em;
+  max-width: min(72ch, 70vw);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--vizzer-theme-mut);
+}
+.copy-discussion {
+  margin-block: 10px 16px;
+  max-width: 44rem;
+  font-size: 14px;
+}
+.copy-discussion button {
+  min-height: 30px;
+  padding: 4px 8px;
+}
+.copy-discussion ol {
+  list-style: none;
+  padding: 0 0 0 12px;
+  border-left: 2px solid var(--vizzer-theme-line);
+}
+.copy-discussion li,
+.copy-discussion .copy-field {
+  margin-block: 8px;
+}
+.copy-discussion select {
+  max-width: 14rem;
 }
 .copy-field,
 .copy-field select,

@@ -23,7 +23,17 @@ export interface Review {
   reopened?: string;
 }
 
+export const topics = { meaning: "Meaning", culture: "Cultural", length: "Length", other: "Other" };
+export type Topic = keyof typeof topics;
+
+export interface Discussion {
+  open: boolean;
+  topic: Topic;
+  notes: { by: string; at: string; action: "flag" | "answer" | "close"; note: string }[];
+}
+
 export interface CopyEntry {
+  discussion?: Record<string, Discussion>;
   version?: string;
   review?: Record<string, Record<string, Review>>;
   reviewForms?: Record<string, string[]>;
@@ -53,6 +63,7 @@ export interface CopyTableFilters {
   catalog?: string;
   missing?: string;
   review?: string;
+  discussion?: string;
   kind?: string;
   category?: string;
   owner?: string;
@@ -77,6 +88,7 @@ const columns = helper.columns([
 const collator = new Intl.Collator(undefined, { sensitivity: "base" });
 const sortedEntries = new WeakMap<CopyEntry[], CopyEntry[]>();
 const searchStrings = new WeakMap<CopyEntry, string>();
+const discussionFilters = new WeakMap<CopyEntry, Set<string>>();
 
 function searchText(entry: CopyEntry): string {
   const cached = searchStrings.get(entry);
@@ -95,8 +107,23 @@ function searchText(entry: CopyEntry): string {
   return value;
 }
 
+export function discussionKeys(entry: CopyEntry) {
+  const cached = discussionFilters.get(entry);
+  if (cached) return cached;
+  const keys = new Set<string>();
+  for (const [language, thread] of Object.entries(entry.discussion ?? {})) {
+    if (!thread.open) continue;
+    keys.add("open");
+    keys.add(thread.topic);
+    keys.add(`language:${language}`);
+  }
+  discussionFilters.set(entry, keys);
+  return keys;
+}
+
 function matches(entry: CopyEntry, filters: CopyTableFilters): boolean {
   if (filters.catalog && entry.catalog !== filters.catalog) return false;
+  if (filters.discussion && (!entry.discussion || !discussionKeys(entry).has(filters.discussion))) return false;
   if (filters.missing && !entry.missing?.includes(filters.missing)) return false;
   if (filters.review && !reviewKeys(entry, filters.review.split(":")[0]).has(filters.review)) return false;
   if (filters.kind && entry.kind !== filters.kind) return false;
@@ -124,11 +151,13 @@ function inOrder(entries: CopyEntry[]): CopyEntry[] {
 
 export const entryId = (entry: CopyEntry) => `${entry.catalog ?? ""}/${entry.key}`;
 
-export function replaceEntries(entries: CopyEntry[], updates: CopyEntry[]) {
+export function replaceEntries(entries: CopyEntry[], updates: CopyEntry[], discussionOnly = false) {
   const byId = new Map(updates.map((entry) => [entryId(entry), entry]));
   let moved = false;
   const replaced = inOrder(entries).map((entry) => {
     const update = byId.get(entryId(entry));
+    // A discussion requires no version. Keep any edits bound to the wording the author saw.
+    if (update && discussionOnly) return { ...entry, discussion: update.discussion };
     // A saved wording comes back without the Story flag, which it cannot change.
     const next = update ? { ...update, storyChanged: update.storyChanged ?? entry.storyChanged } : entry;
     if (next.category !== entry.category) moved = true;

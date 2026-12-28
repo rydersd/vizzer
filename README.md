@@ -387,9 +387,17 @@ Include `form` for plurals and devices (for example `"iphone.other"`). Keep
 the source placeholders and their argument positions. Both commands accept an
 optional entry `version` and reject the whole batch on a conflict.
 
-With `[[copy_catalog]]`, open Interface text through `vizzer serve` to edit
-one or many rows. Choose a reviewer or, if none are configured, enter your
-name. For example, to let Sam decide English and German wording, add
+With `[[copy_catalog]]`, open **User interface text** through `vizzer serve` to
+edit rows or discuss a text or translation under your own name. Use
+`vizzer copy list --discussion` to read open discussions and
+`vizzer copy discuss --by NAME FILE` to submit a JSON array of flags, answers
+or closings in one batch.
+
+```json
+[{"catalog":"desktop","key":"Save","language":"de","action":"flag","topic":"culture","note":"Is this idiomatic?"}]
+```
+
+For example, to let Sam decide English and German wording, add
 
 ```toml
 [[copy_reviewer]]
@@ -400,7 +408,7 @@ languages = ["en", "de"]
 Only a listed reviewer for that language can approve or send text back with
 a reason, and only on the served page. A name records who acted on this
 machine. It is not a sign-in. The page reads `GET /api/interface-copy` and
-saves versioned changes with a same-origin, token-checked
+saves versioned edits and unversioned discussion notes with a same-origin, token-checked
 `POST /api/interface-copy`. A conflict returns the current rows for comparison.
 Opening the HTML file directly or using `catalog_path` gives a read-only table.
 

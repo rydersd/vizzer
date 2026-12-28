@@ -62,6 +62,7 @@ async function open(
 const row = (page: Page, id: string) => page.locator(`[data-copy-entry="${id}"]`);
 const editor = (page: Page) => page.getByRole("region", { name: /^Edit / });
 const edit = (page: Page, key: string, app: string) => page.getByRole("button", { name: `Edit ${key} in ${app}`, exact: true }).click();
+const expand = (page: Page, language: string) => editor(page).locator("summary").filter({ hasText: language }).click();
 
 test("one_filter_shows_german_waiting_for_review", async ({ page }) => {
   await open(page, [entry("mac", "Dry", { review: { de: { "": proposed("Trocknen", "Dry (de)") } } }), entry("mac", "Wet")]);
@@ -78,6 +79,7 @@ test("a_proposal_is_sent_with_the_version_it_was_typed_against", async ({ page }
   const posts = await open(page, [entry("mac", "Dry")], () => ({ status: 200, body: { entries: [saved] } }));
   await page.getByLabel("Reviewing as").selectOption("Ryder");
   await edit(page, "Dry", "Mac");
+  await expand(page, "German");
   await expect(editor(page)).toContainText("Dry (de)");
   await editor(page).getByLabel("German", { exact: true }).fill("Trocknen");
   await editor(page).getByRole("button", { name: "Save" }).click();
@@ -90,6 +92,7 @@ test("the_other_app_is_changed_only_when_chosen", async ({ page }) => {
   const posts = await open(page, [entry("mac", "Dry", { alsoIn: ["pad"] }), entry("pad", "Dry", { alsoIn: ["mac"] })]);
   await page.getByLabel("Reviewing as").selectOption("Ryder");
   await edit(page, "Dry", "Mac");
+  await expand(page, "German");
   const both = editor(page).getByRole("checkbox", { name: "Also change iPad" });
   await expect(both).not.toBeChecked();
   await editor(page).getByLabel("German", { exact: true }).fill("Trocknen");
@@ -112,6 +115,8 @@ test("only_a_reviewer_of_the_language_can_approve", async ({ page }) => {
     de: { "": proposed("Trocknen", "Dry (de)") }, ja: { "": proposed("乾かす") } } })]);
   await page.getByLabel("Reviewing as").selectOption("Ryder");
   await edit(page, "Dry", "Mac");
+  await expand(page, "German");
+  await expand(page, "Japanese");
   await expect(editor(page).getByRole("button", { name: "Approve Japanese" })).toBeDisabled();
   await editor(page).getByRole("button", { name: "Approve German" }).click();
   await expect.poll(() => posts.length).toBe(1);
@@ -123,6 +128,7 @@ test("a_typed_text_is_saved_before_it_can_be_approved", async ({ page }) => {
   await open(page, [entry("mac", "Dry", { review: { de: { "": proposed("Trocknen", "Dry (de)") } } })]);
   await page.getByLabel("Reviewing as").selectOption("Ryder");
   await edit(page, "Dry", "Mac");
+  await expand(page, "German");
   await editor(page).getByLabel("German", { exact: true }).fill("Austrocknen");
   await expect(editor(page).getByRole("button", { name: "Approve German" })).toBeDisabled();
 });
@@ -131,6 +137,7 @@ test("sending_back_needs_a_reason", async ({ page }) => {
   const posts = await open(page, [entry("mac", "Dry", { review: { de: { "": proposed("Trocknen", "Dry (de)") } } })]);
   await page.getByLabel("Reviewing as").selectOption("Ryder");
   await edit(page, "Dry", "Mac");
+  await expand(page, "German");
   await editor(page).getByRole("button", { name: "Send German back" }).click();
   const confirm = editor(page).getByRole("button", { name: "Send back", exact: true });
   await expect(confirm).toBeDisabled();
@@ -147,6 +154,7 @@ test("a_stale_page_keeps_what_was_typed_and_shows_the_newer_text", async ({ page
     : { status: 409, body: { error: "Dry changed", entries: [newer] } }));
   await page.getByLabel("Reviewing as").selectOption("Ryder");
   await edit(page, "Dry", "Mac");
+  await expand(page, "German");
   const german = editor(page).getByLabel("German", { exact: true });
   await german.fill("Trocknen");
   await editor(page).getByRole("button", { name: "Save" }).click();
@@ -162,6 +170,7 @@ test("a_refused_text_says_why_and_stays_in_the_box", async ({ page }) => {
   await open(page, [entry("mac", "Dry")], () => ({ status: 400, body: { error: "German is missing %@" } }));
   await page.getByLabel("Reviewing as").selectOption("Ryder");
   await edit(page, "Dry", "Mac");
+  await expand(page, "German");
   await editor(page).getByLabel("German", { exact: true }).fill("Trocknen");
   await editor(page).getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("alert")).toContainText("German is missing %@");
@@ -235,6 +244,7 @@ test("four_thousand_rows_stay_quick_to_type_in", async ({ page }) => {
   await open(page, Array.from({ length: 4000 }, (_, i) => entry(i % 2 ? "mac" : "pad", `Text ${i}`)));
   await page.getByLabel("Reviewing as").selectOption("Ryder");
   await page.getByRole("button", { name: /^Edit / }).first().click();
+  await expand(page, "German");
   const german = editor(page).getByLabel("German", { exact: true });
   const middle = await german.evaluate(async (box: HTMLTextAreaElement) => {
     const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
@@ -260,6 +270,7 @@ test("both_apps_change_together_only_when_they_have_the_same_forms", async ({ pa
   ]);
   await page.getByLabel("Reviewing as").selectOption("Ryder");
   await edit(page, "Dry", "Mac");
+  await expand(page, "German");
   const approve = editor(page).getByRole("button", { name: "Approve German, other" });
   await expect(approve).toBeEnabled();
   await editor(page).getByRole("checkbox", { name: /iPad/ }).check();
@@ -272,7 +283,7 @@ test("the_page_offers_every_theme_and_keeps_the_choice", async ({ page }) => {
     (window as any).VIZZER_LOCAL_THEMES = [{ id: "plain-paper", label: "Plain paper", schemes: true }];
   });
   await open(page, [entry("mac", "Dry")]);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Interface text");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("User interface text");
   const theme = page.getByLabel("Theme", { exact: true });
   await expect(theme.locator("option")).toHaveText(
     ["System", "Light", "Dark", "Cyber", "Rez", "Orange", "Slate", "Plain paper"]);

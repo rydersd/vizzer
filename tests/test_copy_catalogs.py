@@ -244,7 +244,7 @@ def test_the_map_links_to_the_page_only_when_copy_is_configured(tmp_path, make_r
     _configure(repo)
     _catalog(repo, "Mac", {})
     _catalog(repo, "Pad", {})
-    assert 'href="copy.html"' in page()
+    assert 'href="copy.html">User interface text</a>' in page()
 
 
 def test_the_page_receives_the_ref_and_its_commit(tmp_path, make_repo):

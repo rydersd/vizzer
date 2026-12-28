@@ -32,7 +32,7 @@ def page_entries(entries: list[dict]) -> list[dict]:
     return result
 
 
-def copy_props(root: Path) -> dict:
+def copy_props(root: Path, cfg: Config) -> dict:
     try:
         props = read_interface_copy(root)
         props["entries"] = page_entries(props["entries"])
@@ -46,13 +46,14 @@ def copy_props(root: Path) -> dict:
             "reason": str(exc),
         }
 
+    props["projectName"] = cfg.get("project.name", "project")
     return props
 
 
 def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     """Render the copy table, retaining an actionable unavailable state."""
-    del graph, cfg
-    props = copy_props(root)
+    del graph
+    props = copy_props(root, cfg)
     frontend = files(__package__) / "web"
     stylesheet = _style_safe((frontend / "copy.css").read_text(encoding="utf-8"))
     script = _script_safe((frontend / "copy.js").read_text(encoding="utf-8"))
@@ -62,7 +63,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
         '<html lang="en" data-vizzer-view="copy"><head>',
         '<meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
-        "<title>Interface text</title>",
+        "<title>User interface text</title>",
         f"<style>{stylesheet}</style>",
         "</head><body>",
         '<div id="vizzer-root"></div>',
