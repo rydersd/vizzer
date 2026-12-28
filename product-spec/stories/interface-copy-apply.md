@@ -1,6 +1,6 @@
 # Approved app strings are carried into the app
 
-> Status: building
+> Status: shipped
 > Deps: [interface-copy-review-table](interface-copy-review-table.md)
 > Release: R2
 > Tags: product-loop, copy, localization
