@@ -6,5 +6,5 @@ import { CopyView } from "../src/views/copy/copy";
 
 test("empty_catalog_shows_a_message_instead_of_a_blank_table", () => {
   const html = renderToStaticMarkup(<CopyView available entries={[]} stories={{}} reason="" />);
-  expect(html).toContain("No interface copy in this catalog");
+  expect(html).toContain("No interface text in this catalog");
 });

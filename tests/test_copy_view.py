@@ -66,10 +66,20 @@ def test_copy_view_renders_react_bundle_with_escaped_props(tmp_path, make_repo):
     parser = _parse(page)
 
     assert ("html", {"lang": "en", "data-vizzer-view": "copy"}) in parser.tags
-    assert len(parser.scripts) == 3  # the text size, the JSON props block and the bundled React view
+    assert len(parser.scripts) == 4  # the text size, private themes, the JSON props block and the bundled React view
     props = _props(parser)
     assert props["available"] is True
     assert props["entries"][0]["text"] == authored
+
+
+def test_the_page_is_called_interface_text_and_loads_private_themes(tmp_path, make_repo):
+    repo = make_repo(tmp_path, "mixed_proj")
+    _configure_copy_inventory(repo)
+    _write_catalog(repo, {"wet-media.drying-undo": _owned_entry("Dry")})
+    page = _copy_page(repo)
+    assert "Interface text</title>" in page
+    # Before the page's own script, which reads the themes as it starts.
+    assert page.index('<script src="local/themes.js"></script>') < page.index('id="vizzer-props"')
 
 
 def test_copy_view_without_adapter_is_unavailable(tmp_path, make_repo):

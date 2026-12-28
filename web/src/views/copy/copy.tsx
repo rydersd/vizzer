@@ -22,6 +22,7 @@ import {
 } from "./copy-table-model";
 import { BulkEditor, type Drafts, type Editing } from "./editor";
 import { Table } from "./table";
+import { PageThemes } from "./themes";
 
 export type { CopyProps } from "./api";
 
@@ -251,9 +252,12 @@ export function CopyView(initial: CopyProps) {
   if (!available)
     return (
       <main className="copy-page">
-        <Heading level={1}>Interface copy</Heading>
+        <header className="copy-heading">
+          <Heading level={1}>Interface text</Heading>
+          <PageThemes />
+        </header>
         <p className="copy-unavailable">
-          {reason ?? "Interface copy is unavailable. Configure [interface_copy] to view this inventory."}
+          {reason ?? "Interface text is unavailable. Configure [interface_copy] to view it."}
         </p>
       </main>
     );
@@ -266,13 +270,14 @@ export function CopyView(initial: CopyProps) {
     <main className="copy-page">
       <header className="copy-heading">
         <div>
-          <Heading level={1}>Interface copy</Heading>
+          <Heading level={1}>Interface text</Heading>
           <p>
             {entries.length.toLocaleString()} entries · {matches.length.toLocaleString()} match
             {matches.length === 1 ? "" : "es"}
           </p>
           {refDescription(gitRef) ? <p>{refDescription(gitRef)}</p> : null}
         </div>
+        <PageThemes />
       </header>
       {live ? (
         <section className="copy-actions">
@@ -304,7 +309,7 @@ export function CopyView(initial: CopyProps) {
       ) : offline && catalogs.length ? (
         <p className="copy-note">{offline}</p>
       ) : null}
-      <section className="copy-filters" aria-label="Copy filters">
+      <section className="copy-filters" aria-label="Interface text filters">
         <label className="copy-field copy-keyword">
           <span>Search</span>
           <Input
@@ -430,7 +435,7 @@ export function CopyView(initial: CopyProps) {
         controls={{ editing, selected: selection, toggle, open, setOpen }}
       />
       {matches.length ? (
-        <nav className="copy-pager" aria-label="Copy pages">
+        <nav className="copy-pager" aria-label="Interface text pages">
           <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>
             Previous
           </button>

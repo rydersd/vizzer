@@ -297,12 +297,12 @@ The one file you edit. Keys and defaults:
 | `sources.loose_docs.item_role` | `"reference"` | Typed role for loose documents: `delivery`, `coverage`, `evidence`, `decision`, or `reference`. |
 | `sources.todos.globs` | `["TODO.md"]` | Checkbox files. |
 | `render.output_dir` | `"vizzer/views"` | Where views go. |
-| `interface_copy.adapter` | `""` | Set to `"xcstrings"` to read the interface-copy inventory. |
+| `interface_copy.adapter` | `""` | Set to `"xcstrings"` to read the interface text inventory. |
 | `interface_copy.catalog_path` | `""` | One project-relative String Catalog path. It cannot be combined with `[[copy_catalog]]`. |
 | `interface_copy.languages` | `[]` | Language codes the app intends to ship; the page shows missing translations for these and any catalog language. |
 | `interface_copy.ref` | `""` | Optional safe local Git ref to read every catalog from one resolved commit; Vizzer never fetches. |
 | `interface_copy.confirmation_ledger_path` | `"vizzer/interface-copy-confirmations.json"` | Project-relative confirmation ledger for copy and Story change flags. |
-| `interface_copy.register_path` | `"vizzer/interface-copy-register.jsonl"` | Project-relative append-only decisions register for multi-catalog interface copy. |
+| `interface_copy.register_path` | `"vizzer/interface-copy-register.jsonl"` | Project-relative append-only decisions register for multi-catalog interface text. |
 | `[[copy_catalog]]` | none | Multi-app catalog with unique `id`, display `title`, and project-relative `path`; declared order is display order. |
 | `[[copy_reviewer]]` | none | A unique `name` (1–64 letters, digits, dots, underscores or hyphens) and a nonempty `languages` list. Requires `[[copy_catalog]]`. Each language must be the source language or listed in `interface_copy.languages`. |
 | `[[copy_rule]]` | none | Ordered regular-expression matcher for multi-catalog copy `note`, `text`, or `key`; sets `kind` and/or `category`. The first matching rule that sets a field decides it. Write backslashes once (`\b`), because the config keeps them as typed. The patterns run on every read, so avoid nested repeats such as `(a+)+`. |
@@ -369,7 +369,7 @@ The one file you edit. Keys and defaults:
 | `developer_flow.direction` | `"RIGHT"` | Initial deterministic ELK layout direction: `RIGHT` or `DOWN`. |
 | `developer_flow.views_path` | `"vizzer/developer-views.json"` | Project-relative, revisioned named-view store for notes and canvas annotations while served. |
 
-For configured interface copy, inspect with `vizzer copy list --root PROJECT`,
+For configured interface text, inspect with `vizzer copy list --root PROJECT`,
 confirm a Story with `vizzer copy confirm story:example --root PROJECT`, and
 record an all-or-nothing JSON array of multi-catalog decisions with
 `vizzer copy set changes.json --by NAME --root PROJECT` (use `-` for standard
@@ -387,7 +387,7 @@ Include `form` for plurals and devices (for example `"iphone.other"`). Keep
 the source placeholders and their argument positions. Both commands accept an
 optional entry `version` and reject the whole batch on a conflict.
 
-With `[[copy_catalog]]`, open Interface copy through `vizzer serve` to edit
+With `[[copy_catalog]]`, open Interface text through `vizzer serve` to edit
 one or many rows. Choose a reviewer or, if none are configured, enter your
 name. For example, to let Sam decide English and German wording, add
 
