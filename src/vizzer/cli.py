@@ -3162,7 +3162,7 @@ def _parser() -> argparse.ArgumentParser:
     copy_confirm.set_defaults(
         handler=lambda args: _copy_confirm(Path(args.root), args.story_id)
     )
-    for command, summary in (("set", "set registered copy fields from a JSON array"),
+    for command, summary in (("set", "set registered interface text fields from a JSON array"),
                              ("propose", "propose wording from a JSON array")):
         help_text = summary + ". Only the served page can approve or send back text."
         edit_copy = copy_commands.add_parser(command, help=help_text, description=help_text)

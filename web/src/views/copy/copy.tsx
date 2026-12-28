@@ -252,7 +252,10 @@ export function CopyView(initial: CopyProps) {
   if (!available)
     return (
       <main className="copy-page">
-        <Heading level={1}>Interface text</Heading>
+        <header className="copy-heading">
+          <Heading level={1}>Interface text</Heading>
+          <PageThemes />
+        </header>
         <p className="copy-unavailable">
           {reason ?? "Interface text is unavailable. Configure [interface_copy] to view it."}
         </p>
@@ -306,7 +309,7 @@ export function CopyView(initial: CopyProps) {
       ) : offline && catalogs.length ? (
         <p className="copy-note">{offline}</p>
       ) : null}
-      <section className="copy-filters" aria-label="Copy filters">
+      <section className="copy-filters" aria-label="Interface text filters">
         <label className="copy-field copy-keyword">
           <span>Search</span>
           <Input
@@ -432,7 +435,7 @@ export function CopyView(initial: CopyProps) {
         controls={{ editing, selected: selection, toggle, open, setOpen }}
       />
       {matches.length ? (
-        <nav className="copy-pager" aria-label="Copy pages">
+        <nav className="copy-pager" aria-label="Interface text pages">
           <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>
             Previous
           </button>

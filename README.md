@@ -297,7 +297,7 @@ The one file you edit. Keys and defaults:
 | `sources.loose_docs.item_role` | `"reference"` | Typed role for loose documents: `delivery`, `coverage`, `evidence`, `decision`, or `reference`. |
 | `sources.todos.globs` | `["TODO.md"]` | Checkbox files. |
 | `render.output_dir` | `"vizzer/views"` | Where views go. |
-| `interface_copy.adapter` | `""` | Set to `"xcstrings"` to read the interface-copy inventory. |
+| `interface_copy.adapter` | `""` | Set to `"xcstrings"` to read the interface text inventory. |
 | `interface_copy.catalog_path` | `""` | One project-relative String Catalog path. It cannot be combined with `[[copy_catalog]]`. |
 | `interface_copy.languages` | `[]` | Language codes the app intends to ship; the page shows missing translations for these and any catalog language. |
 | `interface_copy.ref` | `""` | Optional safe local Git ref to read every catalog from one resolved commit; Vizzer never fetches. |

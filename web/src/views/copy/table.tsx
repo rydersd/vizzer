@@ -73,7 +73,7 @@ const Cells = memo(function Cells({ entry, layout }: { entry: CopyEntry; layout:
         {entry.storyChanged || copyChanged ? (
           <span className="copy-flags" aria-label="Changed status">
             {entry.storyChanged ? <span className="copy-badge">Story changed</span> : null}
-            {copyChanged ? <span className="copy-badge">Copy changed</span> : null}
+            {copyChanged ? <span className="copy-badge">Text changed</span> : null}
           </span>
         ) : null}
         {entry.note ? <small className="copy-note">{entry.note}</small> : null}

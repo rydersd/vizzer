@@ -25,11 +25,14 @@ function entry(catalog: string, key: string, change: Partial<Entry> = {}): Entry
 const proposed = (text: string, inApp = "") => ({ state: "proposed", text, inApp, by: "agent-1", waiting: false });
 
 /** The page as Vizzer writes it, with a stand-in for its server. */
-async function open(page: Page, entries: Entry[], answer?: (changes: Change[]) => { status: number; body: any } | undefined) {
+async function open(
+  page: Page, entries: Entry[], answer?: (changes: Change[]) => { status: number; body: any } | undefined, change = {},
+) {
   const posts: { by: string; changes: Change[]; token: string | undefined }[] = [];
   const base = {
     available: true, stories: {}, languages: ["en", "de", "ja"], sourceLanguage: "en",
     catalogs: [{ id: "mac", title: "Mac", path: "M" }, { id: "pad", title: "iPad", path: "P" }],
+    ...change,
   };
   const props = JSON.stringify({ ...base, entries }).replaceAll("</", "<\\/");
   await page.route("**/copy.html", (route) => route.fulfill({
@@ -270,4 +273,10 @@ test("the_page_offers_every_theme_and_keeps_the_choice", async ({ page }) => {
   await expect(page.getByLabel("Light or dark")).toBeVisible();
   await page.goto("/copy.html");
   await expect(theme).toHaveValue("plain-paper");
+});
+
+test("an_unavailable_page_still_has_the_theme_menu", async ({ page }) => {
+  await open(page, [], undefined, { available: false, reason: "No catalog is configured." });
+  await expect(page.getByText("No catalog is configured.")).toBeVisible();
+  await expect(page.getByLabel("Theme", { exact: true })).toBeVisible();
 });
