@@ -3,6 +3,7 @@
 Story: product-spec/stories/interface-copy-many-catalogs.md
 """
 import json
+import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -62,3 +63,16 @@ def test_the_setting_must_be_true_or_false(tmp_path):
     config.write_text(config.read_text() + '\n[questions]\nenabled = "no"\n')
     with pytest.raises(ConfigError, match="questions.enabled"):
         Config.load(project.root)
+
+
+def test_a_strings_folder_inside_another_projects_repository_is_still_refused(tmp_path, monkeypatch, capsys):
+    main = make_project(tmp_path / "main", [])
+    subprocess.run(["git", "-C", str(main.root), "init", "-q"], check=True)
+    strings = _strings_project(main.root / "strings")
+    monkeypatch.setattr(hub_registry, "load", lambda: [main, strings])
+    candidate = tmp_path / "question.json"
+    candidate.write_text(json.dumps(question("question:new")))
+
+    assert ask.run(_args(project=str(strings.root), file=str(candidate))) == 2
+    assert "takes no questions" in capsys.readouterr().out
+    assert json.loads((main.root / "vizzer/active-work.json").read_text())["questions"] == []

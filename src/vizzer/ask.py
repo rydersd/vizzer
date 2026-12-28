@@ -50,10 +50,10 @@ def _select_project(name: str | None, reader: hub_questions.QuestionReader):
     if name:
         candidate = Path(name).expanduser()
         if candidate.exists():
-            target = _project_root(candidate)
             for project in projects:
-                if target == Path(project.root).resolve():
+                if candidate.resolve() == Path(project.root).resolve():
                     return project  # named exactly, so it can explain itself
+            target = _project_root(candidate)
             for project in projects:
                 if target in reader.worktrees(project.root) and _takes_questions(project, reader):
                     return project
