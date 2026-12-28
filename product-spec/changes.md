@@ -51,4 +51,5 @@ is not an upstream integration receipt.
 - [Interface copy register](stories/interface-copy-register.md): append-only multi-catalog copy decisions, ordered classification rules, provenance and batch `copy set` updates.
 - [Interface copy review](stories/interface-copy-review-table.md) adds served editing and bulk classification, `copy propose`, language-specific decisions, placeholder checks and stale-row comparisons. The table marks approvals still waiting for the app.
 - [Applying approved copy](stories/interface-copy-apply.md) adds `copy apply --to CHECKOUT`. It previews waiting approvals and writes them to clean, tracked catalogs only with `--write`. It checks the checkout's wording and preserves catalog formatting for review in the app's pull request.
+- [Interface text](stories/interface-text-view.md): the app strings page has a plain name and the same Theme menu as the map. Its address, commands and config names are unchanged.
 - [Cross-project change radar](stories/cross-project-change-radar.md): opt-in local watcher, reviewable patches and adoption observations.

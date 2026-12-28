@@ -140,7 +140,7 @@ def _brief(capability: str, stories: list[Item], copy: list[dict], questions: li
         acceptance = _acceptance(_source_path(root, story))
         lines.extend([f"- {bullet}" for bullet in acceptance] or ["- No acceptance bullets authored."])
         lines.append("")
-    lines.extend(["## Owned Interface Copy", ""])
+    lines.extend(["## Owned Interface Text", ""])
     for entry in copy:
         lines.extend([f"- `{entry['key']}`: {entry['text']}", f"  - Rule: {entry['rule']}"])
     if not copy:

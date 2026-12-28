@@ -1,4 +1,4 @@
-"""React view of configured interface-copy inventory."""
+"""React view of configured interface text."""
 from __future__ import annotations
 
 from importlib.resources import files
@@ -62,10 +62,11 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
         '<html lang="en" data-vizzer-view="copy"><head>',
         '<meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
-        "<title>Interface copy</title>",
+        "<title>Interface text</title>",
         f"<style>{stylesheet}</style>",
         "</head><body>",
         '<div id="vizzer-root"></div>',
+        '<script src="local/themes.js"></script>',
         f'<script id="vizzer-props" type="application/json">{serialized}</script>',
         f"<script>{script}</script>",
         "</body></html>\n",

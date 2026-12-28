@@ -614,7 +614,7 @@ def confirm_interface_copy(root: Path, story_id: str) -> None:
             entries, catalogs, _, source_language, _ = _read_catalogs(root, cfg)
             owner_entries = [entry for entry in entries if entry["owner"] == story_id]
             if not owner_entries:
-                raise CopyInventoryError(f"no interface copy is owned by {story_id}")
+                raise CopyInventoryError(f"no interface text is owned by {story_id}")
             source = _story_sources(root, cfg).get(story_id)
             if source is None:
                 raise CopyInventoryError(f"Story {story_id} has no source file")
