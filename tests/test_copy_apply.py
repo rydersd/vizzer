@@ -189,8 +189,8 @@ def test_only_approved_texts_are_written(tmp_path, make_repo):
     repo, checkout = _project(tmp_path, make_repo)
     propose_copy(repo, [{"catalog": "mac", "key": "Dry", "language": "de", "text": "Trocknen"}], by="agent-1")
     assert _apply(repo, checkout)["changes"] == []
-    _approve(repo, "fr", "Séchage")
-    propose_copy(repo, [{"catalog": "mac", "key": "Dry", "language": "fr", "text": "Faire sécher"}], by="agent-1")
+    _approve(repo, "ja", "乾燥")
+    propose_copy(repo, [{"catalog": "mac", "key": "Dry", "language": "ja", "text": "乾かす"}], by="agent-1")
     assert _apply(repo, checkout)["changes"] == []
     assert _text(checkout) == CATALOG
 

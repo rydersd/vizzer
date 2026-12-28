@@ -3010,6 +3010,31 @@ def _copy_set(root: Path, path: str, by: str, command: str = "set") -> int:
     return 0
 
 
+def _copy_apply(root: Path, checkout: Path, write: bool) -> int:
+    from .copy_apply import _label, apply_copy
+    from .copy_inventory import CopyInventoryError
+
+    try:
+        result = apply_copy(root, checkout, write=write)
+    except (ConfigError, CopyInventoryError, OSError) as exc:
+        print(f"copy apply: {exc}", file=sys.stderr)
+        return 2
+    for change in result["changes"]:
+        print(_label(change["title"], change))
+        print("  Before:", change["before"] if change["before"] is not None else "(missing)")
+        print("  After:", change["after"])
+        print()
+    for item in result["skipped"]:
+        print(f"Skipped {_label(item['title'], item)}: {item['reason']}")
+    count = len(result["changes"])
+    print(f"{count} text change{'s' if count != 1 else ''}")
+    if not write:
+        print(f"Nothing was written. Add --write to write these {count} texts.")
+    for path in result["written"]:
+        print(f"Wrote {path}")
+    return 0
+
+
 def _help_stale(root: Path) -> int:
     from .help_briefs import stale_pages
 
@@ -3151,7 +3176,7 @@ def _parser() -> argparse.ArgumentParser:
     open_parser.add_argument("--root", default=".")
     open_parser.set_defaults(handler=lambda args: _open_item(Path(args.root), args.item_id))
 
-    copy_parser = subparsers.add_parser("copy", help="inspect, register, and confirm interface copy")
+    copy_parser = subparsers.add_parser("copy", help="inspect, register, confirm, and apply interface copy")
     copy_commands = copy_parser.add_subparsers(dest="copy_command", required=True)
     copy_list = copy_commands.add_parser("list", help="list configured interface copy")
     copy_list.add_argument("--root", default=".")
@@ -3171,6 +3196,11 @@ def _parser() -> argparse.ArgumentParser:
         edit_copy.add_argument("--root", default=".")
         edit_copy.set_defaults(handler=lambda args: _copy_set(
             Path(args.root), args.file, args.by, args.copy_command))
+    apply_copy = copy_commands.add_parser("apply", help="preview approved wording in an app checkout")
+    apply_copy.add_argument("--to", required=True, metavar="CHECKOUT", help="app checkout holding the catalogs")
+    apply_copy.add_argument("--write", action="store_true", help="write the changes to clean, tracked catalogs")
+    apply_copy.add_argument("--root", default=".", help="project holding the copy register")
+    apply_copy.set_defaults(handler=lambda args: _copy_apply(Path(args.root), Path(args.to), args.write))
 
     help_parser = subparsers.add_parser("help", help="maintain sourced help material")
     help_commands = help_parser.add_subparsers(dest="help_command", required=True)

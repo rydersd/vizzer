@@ -404,10 +404,26 @@ saves versioned changes with a same-origin, token-checked
 `POST /api/interface-copy`. A conflict returns the current rows for comparison.
 Opening the HTML file directly or using `catalog_path` gives a read-only table.
 
-Approvals can wait for the app to adopt the text. Approving new source wording
-immediately reopens affected translations. Neither the page nor the commands
-edit app catalogs. Copy review is separate from Story confirmations, build
-acceptance and owner questions.
+Approving new source wording immediately reopens affected translations. The
+page leaves app catalogs untouched. Copy review is separate from Story
+confirmations, build acceptance and owner questions.
+
+Preview all approved texts still waiting for the app, then add `--write` to
+apply them to a Git checkout. Run these from the project or name it with
+`--root`.
+
+```sh
+vizzer copy apply --to CHECKOUT --root PROJECT
+vizzer copy apply --to CHECKOUT --root PROJECT --write
+```
+
+The configured catalog paths start at CHECKOUT, which may be a folder in the
+work tree. Vizzer checks the files there even when the page reads a Git ref.
+It lists the old and new wording and skips incomplete plurals until their
+`other` form is approved or present. A missing key, a changed text or a
+translation approved for different English stops the whole batch. Review the
+diff and open a normal pull request in the app. Once the project's catalogs
+show the approved text, the table stops marking it as waiting.
 
 Four table-arrays: `[[source_area]]` gives an arbitrary folder an `id`, `title`,
 semantic `role`, and adapter; `[[status]]` replaces the status vocabulary (`name`,
@@ -995,9 +1011,14 @@ after completion, issue discovery, status changes, or dependency changes.
 
 ## Safety
 
-Vizzer never executes project code. It reads files and git history, and writes
-only inside `vizzer/` plus the managed doc block and one `.gitignore` line. The
-optional session-history service additionally reads local Claude/Codex transcript
+Vizzer never executes project code. Its usual writes stay inside `vizzer/`
+plus the managed doc block and one `.gitignore` line.
+**`vizzer copy apply --to CHECKOUT --write` is the only command that writes
+to an app's files outside `vizzer/`.** It replaces only tracked catalogs with no staged or
+unstaged changes. It never stages, commits or pushes. Without `--write` it
+only previews the changes.
+
+The optional session-history service additionally reads local Claude/Codex transcript
 files, but retains only public messages and tool names in a machine-local SQLite
 index and cache-owned work-history archive; reasoning, command arguments, and tool output
 are excluded.
