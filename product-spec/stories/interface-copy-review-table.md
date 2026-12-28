@@ -1,6 +1,6 @@
 # Edit, translate and approve app strings in the table
 
-> Status: specced
+> Status: building
 > Deps: [interface-copy-register](interface-copy-register.md)
 > Release: R2
 > Tags: product-loop, copy, localization
@@ -41,3 +41,25 @@ process, localization etc."
 
 - 2026-12-28: Ryder approved all four stories ("build them all"), answering
   question:manage-app-strings-in-vizzer in the session.
+
+## Named tests
+
+- `tests/test_copy_review.py` (every test in the file)
+- `web/tests/copy-review.spec.ts` (every test in the file)
+
+## Test contract
+
+- `[[copy_reviewer]]` tables name who may approve or send back, and in which
+  languages. Without any, texts can be proposed but nobody can decide. A name is
+  a record of who acted on this machine, not a sign-in.
+- An entry's `review` holds, per language and form, `state` (`missing`,
+  `unreviewed`, `proposed`, `approved`, `sent back`), `text`, `inApp`, `by`,
+  `reason`, `waiting` (approved but not in the app yet) and `reopened` (why an
+  approval no longer holds).
+- `propose_copy` and `decide_copy` in `vizzer.copy_register` append `propose`,
+  `approve` and `return` events, each with the hashes of the English and the text
+  it was given for. One bad change refuses the batch.
+- `version` covers everything the page shows for an entry that a person can
+  change. A change made against an older version is refused.
+- The served page reads and saves through `/api/interface-copy`, with the same
+  origin and token checks as the other endpoints. Opened as a file, it is read only.
