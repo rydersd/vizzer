@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -164,30 +165,23 @@ def _read_events(payload: bytes) -> list[dict]:
     return sorted(events.values(), key=lambda event: (event["at"], event["id"]))
 
 
-def _compiled_rules(cfg: Config) -> list[tuple[dict, dict[str, re.Pattern[str]]]]:
-    compiled = []
-    for index, rule in enumerate(cfg.data.get("copy_rule", []), 1):
-        patterns = {}
-        for field in ("note", "text", "key"):
-            if field in rule:
-                try:
-                    patterns[field] = re.compile(rule[field])
-                except re.error as exc:  # Config.load normally catches this.
-                    from .config import ConfigError
-                    raise ConfigError(f"copy_rule #{index} has invalid {field} pattern") from exc
-        compiled.append((rule, patterns))
-    return compiled
+def _rule_table(cfg: Config) -> tuple:
+    names = ("note", "text", "key", "kind", "category")
+    return tuple(tuple(rule.get(name) for name in names) for rule in cfg.data.get("copy_rule", []))
 
 
-def _rule_values(entry: dict, rules: list[tuple[dict, dict[str, re.Pattern[str]]]]) -> dict[str, str]:
-    values: dict[str, str] = {}
-    for rule, patterns in rules:
-        candidate = {"note": entry.get("note", ""), "text": entry["text"], "key": entry["key"]}
-        if all(pattern.search(candidate[field]) for field, pattern in patterns.items()):
-            for field in ("kind", "category"):
-                if field in rule and field not in values:
-                    values[field] = rule[field]
-    return values
+# Matching every rule against every string is the slow part of a read, and
+# neither changes between saves. Config.load has already checked each pattern.
+@lru_cache(maxsize=1 << 15)
+def _rule_values(rules: tuple, note: str, text: str, key: str) -> tuple[str | None, str | None]:
+    found: list[str | None] = [None, None]
+    for *patterns, kind, category in rules:
+        if all(pattern is None or re.search(pattern, value)
+               for pattern, value in zip(patterns, (note, text, key))):
+            found = [found[0] or kind, found[1] or category]
+            if all(found):
+                break
+    return found[0], found[1]
 
 
 def fold_copy_fields(root: Path, cfg: Config, entries: list[dict], source: str, languages: list[str]) -> None:
@@ -211,11 +205,12 @@ def _fold(cfg: Config, entries: list[dict], source: str, languages: list[str], e
                 fields.setdefault(key, {})[field] = event
         else:
             words.setdefault(key, {})[event["language"], event["form"]] = event
-    rules = _compiled_rules(cfg)
+    rules = _rule_table(cfg)
     for entry in entries:
         key = entry["catalog"], entry["key"]
         comment = entry.pop("_copy_comment", {})
-        matched = _rule_values(entry, rules)
+        kind, category = _rule_values(rules, entry.get("note", ""), entry["text"], entry["key"])
+        matched = {"kind": kind, "category": category}
         latest = fields.get(key, {})
         set_values = {name: event["fields"][name] for name, event in latest.items()}
         sources: dict[str, str] = {}
@@ -226,7 +221,7 @@ def _fold(cfg: Config, entries: list[dict], source: str, languages: list[str], e
             elif field in comment:
                 entry[field] = comment[field]
                 sources[field] = "comment"
-            elif field in matched and field in {"kind", "category"}:
+            elif matched.get(field):
                 entry[field] = matched[field]
                 sources[field] = "rule"
             else:
@@ -382,9 +377,12 @@ def _write_locked(root, cfg, folder_fd, name, relative, changes, by, mode):
     _fold(cfg, entries, source, languages, events, review_keys=rows)
     stale = {(row["catalog"], row["key"]): row for change, row in batch
              if "version" in change and change["version"] != row["version"]}
-    stories = _story_sources(root, cfg)
+    # Reading every Story is slow, and only the fields can change its flags.
+    # The page keeps the flags it has when the rows come back without them.
+    stories = _story_sources(root, cfg) if any(change["action"] == "set" for change, _ in batch) else None
     if stale:
-        _story_flags(root, cfg, entries, source, stories)
+        if stories is not None:
+            _story_flags(root, cfg, entries, source, stories)
         raise StaleCopyError(list(stale.values()))
 
     start = datetime.now(timezone.utc)
@@ -408,7 +406,9 @@ def _write_locked(root, cfg, folder_fd, name, relative, changes, by, mode):
             row["_copy_comment"] = comments[key]
         updated = list(rows.values())
         _fold(cfg, updated, source, languages, events + additions)
-        result = {"entries": updated, "stories": _story_flags(root, cfg, entries, source, stories)}
+        result = {"entries": updated}
+        if stories is not None:
+            result["stories"] = _story_flags(root, cfg, entries, source, stories)
     else:
         result = {"changed": len(additions)}
 

@@ -127,7 +127,9 @@ export function replaceEntries(entries: CopyEntry[], updates: CopyEntry[]) {
   const byId = new Map(updates.map((entry) => [entryId(entry), entry]));
   let moved = false;
   const replaced = inOrder(entries).map((entry) => {
-    const next = byId.get(entryId(entry)) ?? entry;
+    const update = byId.get(entryId(entry));
+    // A saved wording comes back without the Story flag, which it cannot change.
+    const next = update ? { ...update, storyChanged: update.storyChanged ?? entry.storyChanged } : entry;
     if (next.category !== entry.category) moved = true;
     return next;
   });

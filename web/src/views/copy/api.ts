@@ -33,10 +33,17 @@ export function forEntry({ catalog, key, version }: CopyEntry, edit: Edit): Chan
 
 const url = "/api/interface-copy";
 
+export class Refused extends Error {}
+
+/** The live page, or null where there is none. Throws the server's own reason if it refuses. */
 export async function loadPage(signal: AbortSignal): Promise<LivePage | null> {
   if (location.protocol === "file:") return null;
   const response = await fetch(url, { signal });
-  if (!response.ok) return null;
+  if (!response.ok) {
+    const refused: { error?: string } | null = await response.json().catch(() => null);
+    if (refused?.error) throw new Refused(refused.error);
+    return null;
+  }
   const page: LivePage = await response.json();
   if (
     !page.available ||

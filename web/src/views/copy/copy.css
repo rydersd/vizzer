@@ -217,6 +217,12 @@ body {
 .copy-page {
   overflow-wrap: anywhere;
 }
+/* "anywhere" lets a column shrink to one letter; these keep whole words. */
+.copy-page button,
+.copy-table thead th,
+.copy-table td[data-label] {
+  overflow-wrap: break-word;
+}
 .copy-page button:enabled {
   cursor: pointer;
 }

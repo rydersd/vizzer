@@ -1,9 +1,17 @@
 import { Checkbox } from "@base-ui/react/checkbox";
 import { Input } from "@base-ui/react/input";
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import { Heading } from "../../components/ui/heading";
-import { languageName, loadPage, saveChanges, type CopyProps, type LivePage, type Save } from "./api";
+import {
+  languageName,
+  loadPage,
+  Refused,
+  saveChanges,
+  type CopyProps,
+  type LivePage,
+  type Save,
+} from "./api";
 import {
   entryId,
   matchingEntries,
@@ -17,8 +25,9 @@ import { Table } from "./table";
 
 export type { CopyProps } from "./api";
 
-const PAGE_SIZE = 100;
+const PAGE_SIZE = 50;
 const collator = new Intl.Collator(undefined, { sensitivity: "base" });
+const READ_ONLY = "Open this page from Vizzer to edit.";
 const NO_LANGUAGES: string[] = [];
 const NO_CATALOGS: { id: string; title: string; path: string }[] = [];
 const reviewerKey = "vizzer.copy.reviewer";
@@ -74,7 +83,7 @@ function refDescription(gitRef: CopyProps["gitRef"]) {
 
 export function CopyView(initial: CopyProps) {
   const [live, setLive] = useState<LivePage | null>(null);
-  const [offline, setOffline] = useState(false);
+  const [offline, setOffline] = useState("");
   const [name, setName] = useState("");
   const [alert, setAlert] = useState("");
   const [saving, setSaving] = useState(false);
@@ -102,7 +111,7 @@ export function CopyView(initial: CopyProps) {
       .then((page) => {
         if (controller.signal.aborted) return;
         if (!page) {
-          setOffline(true);
+          setOffline(READ_ONLY);
           return;
         }
         try {
@@ -113,8 +122,8 @@ export function CopyView(initial: CopyProps) {
         }
         setLive(page);
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setOffline(true);
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setOffline(error instanceof Refused ? error.message : READ_ONLY);
       });
     return () => controller.abort();
   }, []);
@@ -204,7 +213,9 @@ export function CopyView(initial: CopyProps) {
     }),
     [entries, catalogs, languages, sourceLanguage, stories],
   );
-  const matches = useMemo(() => matchingEntries(entries, filters), [entries, filters]);
+  // The box shows each key at once; drawing a page of new rows may follow a frame later.
+  const settled = useDeferredValue(filters);
+  const matches = useMemo(() => matchingEntries(entries, settled), [entries, settled]);
   const selected = useMemo(() => matches.filter((row) => selection.has(entryId(row))), [matches, selection]);
   // Remove hidden rows permanently, even if the next filter brings them back.
   useEffect(() => {
@@ -291,7 +302,7 @@ export function CopyView(initial: CopyProps) {
           {saving ? <span role="status">Saving…</span> : null}
         </section>
       ) : offline && catalogs.length ? (
-        <p className="copy-note">Open this page from Vizzer to edit.</p>
+        <p className="copy-note">{offline}</p>
       ) : null}
       <section className="copy-filters" aria-label="Copy filters">
         <label className="copy-field copy-keyword">
@@ -401,7 +412,7 @@ export function CopyView(initial: CopyProps) {
               disabled={!matches.length}
               onChange={(event) => setSelection(new Set(event.target.checked ? matches.map(entryId) : []))}
             />
-            Select all {matches.length} matches
+            Select all {matches.length.toLocaleString()} matches
           </label>
           {selected.length ? <BulkEditor rows={selected} editing={editing} /> : null}
         </>

@@ -240,6 +240,20 @@ def test_the_served_page_saves_and_refuses_strangers_and_stale_pages(tmp_path, m
         assert _call(port, "POST", bad, token=page["csrfToken"])[0] == 400
 
 
+def test_saving_a_wording_does_not_read_every_story(tmp_path, make_repo, monkeypatch):
+    import vizzer.copy_register as register
+
+    repo = _project(tmp_path, make_repo, {"Dry": _entry("Button.", "Dry")})
+    monkeypatch.setattr(register, "_story_sources", lambda *_: pytest.fail("read the stories"))
+    change = {"action": "propose", "catalog": "mac", "key": "Dry", "language": "de", "form": "",
+              "text": "Trocknen", "version": _entry_of(repo)["version"]}
+    saved = register.write_copy_changes(repo, [change], by="Ryder")["entries"][0]
+    register.write_copy_changes(
+        repo, [{"action": "approve", "catalog": "mac", "key": "Dry", "language": "de", "form": "",
+                "version": saved["version"]}], by="Ryder")
+    assert _review(repo, "de")["state"] == "approved"
+
+
 def test_the_page_never_writes_to_the_catalogs(tmp_path, make_repo):
     repo = _project(tmp_path, make_repo, {"Dry": _entry("Button.", "Dry")})
     before = (repo / "Mac" / "Localizable.xcstrings").read_bytes()

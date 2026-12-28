@@ -194,6 +194,26 @@ test("an_opened_file_without_the_server_is_read_only", async ({ page }) => {
   await expect(page.getByRole("checkbox", { name: /^Select / })).toHaveCount(0);
 });
 
+test("a_server_that_must_restart_says_so", async ({ page }) => {
+  await open(page, [entry("mac", "Dry")]);
+  await page.route("**/api/interface-copy", (route) => route.fulfill({ status: 409, json: { error: "Restart vizzer serve." } }));
+  await page.reload();
+  await expect(page.getByText("Restart vizzer serve.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Edit / })).toHaveCount(0);
+});
+
+test("long_texts_leave_the_narrow_columns_readable", async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 900 });
+  const long = "The interrupted strokes could not be rebuilt for a recovery copy. ".repeat(12);
+  await open(page, [entry("mac", "Dry", { note: long, languages: {
+    en: { text: long, state: "translated" }, de: { text: long, state: "translated" } }, kind: "spoken label" })]);
+  await page.getByLabel("Reviewing as").waitFor();
+  const oneLine = 60;
+  expect((await page.getByRole("button", { name: "Edit Dry in Mac" }).boundingBox())!.height).toBeLessThan(oneLine);
+  for (const text of ["App", "Kind", "Owner"])
+    expect((await page.locator("thead").getByText(text, { exact: true }).boundingBox())!.height).toBeLessThan(oneLine);
+});
+
 test("four_thousand_rows_stay_quick_to_type_in", async ({ page }) => {
   await open(page, Array.from({ length: 4000 }, (_, i) => entry(i % 2 ? "mac" : "pad", `Text ${i}`)));
   await page.getByLabel("Reviewing as").selectOption("Ryder");
