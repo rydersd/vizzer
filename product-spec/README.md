@@ -14,7 +14,9 @@ is authoritative; the local dashboard is a derived view.
 
 vizzer is a local, owner-side map of a project's spec and work state, for the
 owner and the agents building it. It shows; it never decides or edits the
-spec. (Owner ruling 2026-12-20.)
+spec. (Owner ruling 2026-12-20.) It also gives an app one place to manage, review
+and localize its interface text. The app keeps the text; Vizzer holds proposals and
+approvals, and never writes to an app from the page. (Owner approval 2026-12-28.)
 
 ## Coverage and authority
 
