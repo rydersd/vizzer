@@ -947,7 +947,7 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                                           "reviewers": live.get("copy_reviewer", []),
                                           "editableLanguages": live.get("interface_copy.languages")})
                     return
-                body = self._read_json_body("interface copy", maximum=4 * 1024 * 1024)
+                body = self._read_json_body("interface text", maximum=4 * 1024 * 1024)
                 if set(body) != {"by", "changes"}:
                     raise ValueError("A copy request needs only by and changes.")
                 with _mutation_guard(root):
@@ -959,7 +959,7 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
             except (ConfigError, ValueError, RecursionError) as exc:
                 self._send_json(400, {"error": str(exc)})
             except OSError as exc:
-                self._send_json(500, {"error": f"Could not access interface copy: {exc}"})
+                self._send_json(500, {"error": f"Could not access interface text: {exc}"})
 
         def _story_edit(self, item_id=None):
             if not self._require_current_engine():
@@ -3151,12 +3151,12 @@ def _parser() -> argparse.ArgumentParser:
     open_parser.add_argument("--root", default=".")
     open_parser.set_defaults(handler=lambda args: _open_item(Path(args.root), args.item_id))
 
-    copy_parser = subparsers.add_parser("copy", help="inspect, register, and confirm interface copy")
+    copy_parser = subparsers.add_parser("copy", help="inspect, register, and confirm interface text")
     copy_commands = copy_parser.add_subparsers(dest="copy_command", required=True)
-    copy_list = copy_commands.add_parser("list", help="list configured interface copy")
+    copy_list = copy_commands.add_parser("list", help="list configured interface text")
     copy_list.add_argument("--root", default=".")
     copy_list.set_defaults(handler=lambda args: _copy_list(Path(args.root)))
-    copy_confirm = copy_commands.add_parser("confirm", help="confirm a Story's interface copy")
+    copy_confirm = copy_commands.add_parser("confirm", help="confirm a Story's interface text")
     copy_confirm.add_argument("story_id")
     copy_confirm.add_argument("--root", default=".")
     copy_confirm.set_defaults(

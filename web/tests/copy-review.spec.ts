@@ -249,3 +249,25 @@ test("both_apps_change_together_only_when_they_have_the_same_forms", async ({ pa
   await expect(approve).toBeDisabled();
   await expect(editor(page)).toContainText("iPad has different forms for German.");
 });
+
+test("the_page_offers_every_theme_and_keeps_the_choice", async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as any).VIZZER_LOCAL_THEMES = [{ id: "plain-paper", label: "Plain paper", schemes: true }];
+  });
+  await open(page, [entry("mac", "Dry")]);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Interface text");
+  const theme = page.getByLabel("Theme", { exact: true });
+  await expect(theme.locator("option")).toHaveText(
+    ["System", "Light", "Dark", "Cyber", "Rez", "Orange", "Slate", "Plain paper"]);
+  const color = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await theme.selectOption("light");
+  const light = await color();
+  await theme.selectOption("dark");
+  expect(await color()).not.toBe(light);
+  expect(await page.evaluate(() => localStorage.getItem("vizzer:color-mode"))).toBe("dark");
+  await expect(page.getByLabel("Light or dark")).toBeHidden();
+  await theme.selectOption("plain-paper");
+  await expect(page.getByLabel("Light or dark")).toBeVisible();
+  await page.goto("/copy.html");
+  await expect(theme).toHaveValue("plain-paper");
+});

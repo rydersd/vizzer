@@ -228,7 +228,7 @@ export function Table({
   const groups = useMemo(() => createCopyTable(visible).getRowModel().rows, [visible]);
 
   return (
-    <section className="copy-table-wrap" aria-label="Interface copy inventory">
+    <section className="copy-table-wrap" aria-label="Interface text">
       <table className="copy-table">
         <thead>
           <tr>
@@ -268,7 +268,7 @@ export function Table({
           <tbody>
             <tr className="copy-empty-row">
               <td colSpan={columns}>
-                {entries.length ? "No entries match these filters" : "No interface copy in this catalog"}
+                {entries.length ? "No entries match these filters" : "No interface text in this catalog"}
               </td>
             </tr>
           </tbody>
