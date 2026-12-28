@@ -195,6 +195,7 @@ test("an_opened_file_without_the_server_is_read_only", async ({ page }) => {
   await page.route("**/api/interface-copy", (route) => route.abort());
   await page.reload();
   await expect(row(page, "mac/Dry")).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("Open this page from Vizzer to edit.");
   await expect(page.getByRole("button", { name: /^Edit / })).toHaveCount(0);
   await expect(page.getByRole("checkbox", { name: /^Select / })).toHaveCount(0);
 });

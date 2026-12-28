@@ -307,7 +307,7 @@ export function CopyView(initial: CopyProps) {
           {saving ? <span role="status">Saving…</span> : null}
         </section>
       ) : catalogs.length ? (
-        <p className="copy-note" role={offline ? undefined : "status"}>
+        <p className="copy-note" role="status">
           {offline || "Loading the editing tools…"}
         </p>
       ) : null}
