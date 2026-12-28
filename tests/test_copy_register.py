@@ -167,6 +167,16 @@ def test_a_damaged_register_names_the_line_and_is_not_overwritten(tmp_path, make
     assert path.read_bytes() == damaged
 
 
+def test_a_key_with_an_unusual_line_break_stays_readable(tmp_path, make_repo):
+    key = "First\u2028second\u0085third"
+    repo = _project(tmp_path, make_repo, {key: _entry("Where it appears: menu", "Undo")})
+
+    _set(repo, {"catalog": "mac", "key": key, "kind": "warning"})
+    _set(repo, {"catalog": "mac", "key": key, "category": "Undo"})
+
+    assert (_only(repo)["kind"], _only(repo)["category"]) == ("warning", "Undo")
+
+
 def test_writers_at_the_same_time_all_land(tmp_path, make_repo):
     strings = {f"Key {n}": _entry("A.", f"Text {n}") for n in range(8)}
     repo = _project(tmp_path, make_repo, strings)

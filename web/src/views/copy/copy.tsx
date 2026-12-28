@@ -356,7 +356,10 @@ function GroupRows({
               ) : null}
             </td>
           ) : null}
-          <td>{entry.kind}</td>
+          <td>
+            {entry.kind}
+            {entry.sources?.kind === "rule" ? <small className="copy-note">by rule</small> : null}
+          </td>
           <td>{entry.owner ?? "unowned"}</td>
           {hasRule ? <td>{entry.rule}</td> : null}
         </tr>
