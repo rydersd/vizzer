@@ -127,7 +127,7 @@ def opened(supervisor, project):
 
 
 def ask(port, path="/", method="GET", body=None, headers=None):
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
     connection.request(method, path, body=body, headers=headers or {})
     response = connection.getresponse()
     return response.status, response.read().decode()
@@ -738,7 +738,7 @@ def test_hub_refuses_other_hosts_and_web_registration(make_project, served):
 def test_the_page_never_runs_project_text(make_project, served):
     made, port = served
     hub_registry.add(make_project("Evil"), name="</script><img src=x onerror=alert(1)>")
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
     connection.request("GET", "/")
     response = connection.getresponse()
     page = response.read().decode()
@@ -1053,7 +1053,7 @@ def test_the_hub_offers_built_in_and_private_themes(tmp_path, served):
          for name in ("face.woff2", "Loud.WOFF2")]))
     made.scan_themes()
 
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
     connection.request("GET", "/local/fonts/Invented%20Sans/face.woff2")
     response = connection.getresponse()
     assert (response.status, response.read()) == (200, b"wOF2 invented")

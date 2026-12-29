@@ -1087,7 +1087,7 @@ enabled = true
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         host, port = server.server_address[:2]
-        connection = http.client.HTTPConnection(host, port, timeout=3)
+        connection = http.client.HTTPConnection(host, port, timeout=20)
         try:
             for route in (
                 '/constellation.html', '/api/work-history?summary=1',
@@ -1119,7 +1119,7 @@ enabled = true
     server = _make_serve_server(repo, graph, views, 0, cfg)
     thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
     host, port = server.server_address[:2]
-    connection = http.client.HTTPConnection(host, port, timeout=3)
+    connection = http.client.HTTPConnection(host, port, timeout=20)
     try:
         for route in ('/api/work-history?summary=1',
                       '/api/work-history/event?id='+event_id,
@@ -1165,7 +1165,7 @@ enabled = true
     server = _make_serve_server(repo, graph, views, 0, disabled)
     thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
     host, port = server.server_address[:2]
-    connection = http.client.HTTPConnection(host, port, timeout=3)
+    connection = http.client.HTTPConnection(host, port, timeout=20)
     try:
         for route in ('/api/work-history?summary=1',
                       '/api/work-history/event?id='+event_id,

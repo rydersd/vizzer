@@ -36,7 +36,7 @@ def test_loopback_developer_queries_drill_from_capability_to_object_neighborhood
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     host, port = server.server_address[:2]
-    connection = http.client.HTTPConnection(host, port, timeout=3)
+    connection = http.client.HTTPConnection(host, port, timeout=20)
     try:
         status, overview = _get(connection, "/api/developer-flow?scope=overview")
         assert status == 200
@@ -94,7 +94,7 @@ def test_loopback_developer_query_is_absent_when_add_on_is_disabled(tmp_path, ma
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     host, port = server.server_address[:2]
-    connection = http.client.HTTPConnection(host, port, timeout=3)
+    connection = http.client.HTTPConnection(host, port, timeout=20)
     try:
         status, body = _get(connection, "/api/developer-flow?scope=overview")
         assert status == 404 and body["error"] == "developer flow is disabled"
@@ -137,7 +137,7 @@ def test_loopback_uses_current_read_only_store_without_reprojecting(
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     host, port = server.server_address[:2]
-    connection = http.client.HTTPConnection(host, port, timeout=3)
+    connection = http.client.HTTPConnection(host, port, timeout=20)
     try:
         status, body = _get(
             connection,

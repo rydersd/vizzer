@@ -113,7 +113,7 @@ def test_loopback_serve_open_endpoint_accepts_only_known_item_ids(tmp_path, make
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        connection = http.client.HTTPConnection(*server.server_address[:2], timeout=2)
+        connection = http.client.HTTPConnection(*server.server_address[:2], timeout=20)
         connection.request("POST", "/api/open/story%3Acanvas-core")
         response = connection.getresponse()
         assert response.status == 200

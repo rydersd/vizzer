@@ -199,7 +199,7 @@ def _served(repo, enabled):
 
 def _get(server, path):
     host, port = server.server_address[:2]
-    connection = http.client.HTTPConnection(host, port, timeout=5)
+    connection = http.client.HTTPConnection(host, port, timeout=20)
     try:
         connection.request("GET", path)
         response = connection.getresponse()

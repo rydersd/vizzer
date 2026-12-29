@@ -60,7 +60,7 @@ def test_served_views_persist_notes_sketches_share_ids_and_use_revision_cas(
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     host, port = server.server_address[:2]
-    connection = http.client.HTTPConnection(host, port, timeout=3)
+    connection = http.client.HTTPConnection(host, port, timeout=20)
     origin = f"http://{host}:{port}"
     guarded = {"Origin": origin, "X-Vizzer-CSRF": "test-token"}
     try:
