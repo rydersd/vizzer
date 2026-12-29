@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { forEntry, languageName, type Edit, type Fields, type LivePage, type Save } from "./api";
 import { appUnit, entryId, formNames, type CopyEntry } from "./copy-table-model";
 import { DiscussionBlock, type DiscussionDraft } from "./discussion";
+import { SlotLegend, SlotText, Words } from "./slots";
 
 type Draft = {
   fields: Fields;
@@ -143,14 +144,13 @@ function LanguageSection({
     return state[0].toUpperCase() + state.slice(1);
   });
   const text = forms.map((form, i) => values[i] ?? initial(entry, language, form)).find(Boolean) ?? "";
-  const preview = text.length > 80 ? Array.from(text).slice(0, 80).join("") + "…" : text;
   return (
     <details className="copy-language" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
         <strong>{languageName(language)}</strong> · {[...new Set(states)].join(" / ")}
         {flagged ? <span className="copy-badge">Flagged</span> : null}
         {dirty ? <span className="copy-badge">Unsaved changes</span> : null}
-        {preview ? <span className="copy-preview">{preview}</span> : null}
+        {text ? <span className="copy-preview" lang={language}><SlotText text={text} limit={80} /></span> : null}
       </summary>
       {children}
     </details>
@@ -231,16 +231,20 @@ export function Editor({
       <div className="copy-word" key={target}>
         <div>
           <small className="copy-note">In the app</small>
-          <div className="copy-text">{appUnit(entry, language, form)?.text || "Missing"}</div>
+          <div className="copy-text">
+            <Words text={appUnit(entry, language, form)?.text} language={language} />
+          </div>
           {entry.review?.[language]?.[form] ? (
-            <small className="copy-note copy-text">Current review · {value}</small>
+            <small className="copy-note copy-text">
+              Current review · <Words text={value} language={language} />
+            </small>
           ) : null}
           {entry.review?.[language]?.[form]?.state === "sent back" ? (
             <small className="copy-note">Approval covers the app text. Edit to propose again.</small>
           ) : null}
           {targets.slice(1).map((other) => (
             <small className="copy-note copy-text" key={entryId(other)}>
-              {apps.get(other.catalog!)} · {decisionText(other, language, form) || "Missing"}
+              {apps.get(other.catalog!)} · <Words text={decisionText(other, language, form)} language={language} />
             </small>
           ))}
         </div>
@@ -249,6 +253,7 @@ export function Editor({
             <span>{label}</span>
             <textarea
               aria-label={label}
+              lang={language}
               rows={2}
               value={typed ?? value}
               onChange={(event) => {
@@ -313,7 +318,7 @@ export function Editor({
     <section className="copy-editor" aria-label={`Edit ${entry.key} in ${apps.get(entry.catalog!)}`}>
       <fieldset disabled={saving}>
         <div className="copy-actions">
-          <strong>{entry.key}</strong>
+          <strong><SlotText text={entry.key} /></strong>
           {eligible.map((other) => (
             <label key={entryId(other)}>
               <input
@@ -336,6 +341,7 @@ export function Editor({
         </div>
         <FieldInputs entry={entry} values={draft.fields} change={(fields) => remember({ fields })} />
         <small className="copy-note">Clear a field to remove its override.</small>
+        <SlotLegend text={entry.text} />
         {languages.map((language, index) => {
           const forms = formNames(entry, language);
           // The source language and the text itself share one discussion.

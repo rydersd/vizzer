@@ -68,8 +68,8 @@ test("every_source_plural_form_is_shown", () => {
   const html = renderToStaticMarkup(
     <CopyView available entries={[plural]} stories={{}} catalogs={catalogs} languages={["de"]} sourceLanguage="en" />,
   );
-  expect(html).toContain("%lld image<");
-  expect(html).toContain("%lld images<");
+  expect(html).toContain("number</span> image<");
+  expect(html).toContain("number</span> images<");
 });
 
 test("filtering_four_thousand_entries_leaves_room_in_sixty_milliseconds", () => {

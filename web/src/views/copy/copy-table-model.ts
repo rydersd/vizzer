@@ -7,6 +7,8 @@ import {
 } from "@tanstack/react-table";
 import { storeReactivityBindings } from "@tanstack/table-core/store-reactivity-bindings";
 
+import { hasNoWords } from "./slots";
+
 export interface CopyLanguage {
   text: string;
   state: string;
@@ -139,9 +141,11 @@ function matches(entry: CopyEntry, filters: CopyTableFilters): boolean {
 function inOrder(entries: CopyEntry[]): CopyEntry[] {
   let sorted = sortedEntries.get(entries);
   if (sorted === undefined) {
+    const wordless = new Set(entries.filter((entry) => hasNoWords(entry.text)));
     sorted = [...entries].sort(
       (left, right) =>
         collator.compare(left.category, right.category) ||
+        Number(wordless.has(left)) - Number(wordless.has(right)) ||
         collator.compare(left.catalog ?? "", right.catalog ?? "") ||
         collator.compare(left.key, right.key),
     );
