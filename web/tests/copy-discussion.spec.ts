@@ -170,6 +170,20 @@ test("an_unsent_reason_marks_and_reopens_its_language", async ({ page }) => {
   await expect(field(page, "Reason")).toHaveValue("Use a verb.");
 });
 
+test("an_open_row_explains_its_codes_and_keeps_them_in_the_boxes", async ({ page }) => {
+  const text = "Could not save %1$@: %2$lld left";
+  await open(page, [entry("Dry", { text, languages: {
+    en: unit(text), de: unit("%2$lld übrig, %1$@ nicht gesichert"),
+  } })]);
+  const row = page.locator('[data-copy-entry="mac/Dry"]');
+  await expect(row).toContainText("Could not save text 1: number 2 left");
+  await expect(row).toContainText("number 2 übrig, text 1 nicht gesichert");
+  await edit(page);
+  await expect(page.getByText("Keep these codes in every language.")).toBeVisible();
+  await summary(page, "German").click();
+  await expect(page.locator("textarea[lang=de]")).toHaveValue("%2$lld übrig, %1$@ nicht gesichert");
+});
+
 test("the_answer_names_the_language_and_says_a_closing_note_is_optional", async ({ page }) => {
   await open(page);
   await edit(page);

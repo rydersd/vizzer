@@ -3,6 +3,7 @@ import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import { languageName, type CopyProps } from "./api";
 import { appUnit, createCopyTable, discussionKeys, entryId, formNames, type CopyEntry } from "./copy-table-model";
 import { Editor, type Editing } from "./editor";
+import { hasNoWords, SlotText } from "./slots";
 
 function Wording({ entry, language }: { entry: CopyEntry; language: string }) {
   return (
@@ -25,7 +26,9 @@ function Wording({ entry, language }: { entry: CopyEntry; language: string }) {
         return (
           <div key={form}>
             {form ? <span className="copy-form">{form}: </span> : null}
-            <span className="copy-text">{compare ? review.text : app?.text || "Missing"}</span>
+            <span className="copy-text" lang={language}>
+              <SlotText text={compare ? review.text : app?.text || "Missing"} />
+            </span>
             {status ? (
               <small className="copy-note">
                 {status} · {review?.by}
@@ -33,7 +36,9 @@ function Wording({ entry, language }: { entry: CopyEntry; language: string }) {
               </small>
             ) : null}
             {compare ? (
-              <small className="copy-note copy-text">In the app · {app?.text || "Missing"}</small>
+              <small className="copy-note copy-text">
+                In the app · <span lang={language}><SlotText text={app?.text || "Missing"} /></span>
+              </small>
             ) : null}
             {review?.reopened ? <small className="copy-note">{review.reopened}</small> : null}
             {app?.state && app.state !== "translated" ? (
@@ -69,7 +74,8 @@ const Cells = memo(function Cells({ entry, layout }: { entry: CopyEntry; layout:
     <>
       <td>
         {showKey ? <code>{entry.key}</code> : null}
-        {source && entry.languages?.[source] ? <Wording entry={entry} language={source} /> : entry.text}
+        {source && entry.languages?.[source] ? <Wording entry={entry} language={source} /> : <SlotText text={entry.text} />}
+        {hasNoWords(entry.text) ? <small className="copy-note">No words to translate.</small> : null}
         {entry.discussion && discussionKeys(entry).has("open") ? (
           <span className="copy-badge">Open discussion</span>
         ) : null}

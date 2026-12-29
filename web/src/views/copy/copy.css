@@ -189,6 +189,14 @@ body {
   gap: 2px 8px;
   margin-bottom: 7px;
 }
+.copy-slot {
+  padding: 0 5px;
+  border: 1px solid var(--vizzer-theme-line);
+  border-radius: 4px;
+  color: var(--vizzer-theme-mut);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
 .copy-form {
   color: var(--vizzer-theme-mut);
 }
