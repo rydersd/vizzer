@@ -3,7 +3,7 @@ import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import { languageName, type CopyProps } from "./api";
 import { appUnit, createCopyTable, discussionKeys, entryId, formNames, type CopyEntry } from "./copy-table-model";
 import { Editor, type Editing } from "./editor";
-import { hasNoWords, SlotText } from "./slots";
+import { hasNoWords, SlotText, Words } from "./slots";
 
 function Wording({ entry, language }: { entry: CopyEntry; language: string }) {
   return (
@@ -26,8 +26,8 @@ function Wording({ entry, language }: { entry: CopyEntry; language: string }) {
         return (
           <div key={form}>
             {form ? <span className="copy-form">{form}: </span> : null}
-            <span className="copy-text" lang={language}>
-              <SlotText text={compare ? review.text : app?.text || "Missing"} />
+            <span className="copy-text">
+              <Words text={compare ? review.text : app?.text} language={language} />
             </span>
             {status ? (
               <small className="copy-note">
@@ -37,7 +37,7 @@ function Wording({ entry, language }: { entry: CopyEntry; language: string }) {
             ) : null}
             {compare ? (
               <small className="copy-note copy-text">
-                In the app · <span lang={language}><SlotText text={app?.text || "Missing"} /></span>
+                In the app · <Words text={app?.text} language={language} />
               </small>
             ) : null}
             {review?.reopened ? <small className="copy-note">{review.reopened}</small> : null}

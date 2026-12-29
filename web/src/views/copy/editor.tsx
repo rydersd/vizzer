@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { forEntry, languageName, type Edit, type Fields, type LivePage, type Save } from "./api";
 import { appUnit, entryId, formNames, type CopyEntry } from "./copy-table-model";
 import { DiscussionBlock, type DiscussionDraft } from "./discussion";
-import { SlotLegend, SlotText } from "./slots";
+import { SlotLegend, SlotText, Words } from "./slots";
 
 type Draft = {
   fields: Fields;
@@ -144,14 +144,13 @@ function LanguageSection({
     return state[0].toUpperCase() + state.slice(1);
   });
   const text = forms.map((form, i) => values[i] ?? initial(entry, language, form)).find(Boolean) ?? "";
-  const preview = text.length > 80 ? Array.from(text).slice(0, 80).join("").replace(/%\S{0,6}$/, "") + "…" : text;
   return (
     <details className="copy-language" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
         <strong>{languageName(language)}</strong> · {[...new Set(states)].join(" / ")}
         {flagged ? <span className="copy-badge">Flagged</span> : null}
         {dirty ? <span className="copy-badge">Unsaved changes</span> : null}
-        {preview ? <span className="copy-preview" lang={language}><SlotText text={preview} /></span> : null}
+        {text ? <span className="copy-preview" lang={language}><SlotText text={text} limit={80} /></span> : null}
       </summary>
       {children}
     </details>
@@ -232,12 +231,12 @@ export function Editor({
       <div className="copy-word" key={target}>
         <div>
           <small className="copy-note">In the app</small>
-          <div className="copy-text" lang={language}>
-            <SlotText text={appUnit(entry, language, form)?.text || "Missing"} />
+          <div className="copy-text">
+            <Words text={appUnit(entry, language, form)?.text} language={language} />
           </div>
           {entry.review?.[language]?.[form] ? (
             <small className="copy-note copy-text">
-              Current review · <span lang={language}><SlotText text={value} /></span>
+              Current review · <Words text={value} language={language} />
             </small>
           ) : null}
           {entry.review?.[language]?.[form]?.state === "sent back" ? (
@@ -245,7 +244,7 @@ export function Editor({
           ) : null}
           {targets.slice(1).map((other) => (
             <small className="copy-note copy-text" key={entryId(other)}>
-              {apps.get(other.catalog!)} · <span lang={language}><SlotText text={decisionText(other, language, form) || "Missing"} /></span>
+              {apps.get(other.catalog!)} · <Words text={decisionText(other, language, form)} language={language} />
             </small>
           ))}
         </div>
