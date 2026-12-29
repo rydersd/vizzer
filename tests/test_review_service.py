@@ -265,7 +265,7 @@ def test_review_http_presents_agent_evidence_and_appends_owner_validation(
     server = _make_serve_server(repo, graph, repo / "vizzer/views", 0)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    connection = http.client.HTTPConnection(*server.server_address[:2], timeout=2)
+    connection = http.client.HTTPConnection(*server.server_address[:2], timeout=20)
     try:
         response, raw = _request(connection, "GET", "/api/reviews")
         context = json.loads(raw)

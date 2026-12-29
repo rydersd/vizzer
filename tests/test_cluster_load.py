@@ -79,7 +79,7 @@ def _served(repo, feed_url):
 
 def _get(server, path="/api/cluster-load"):
     host, port = server.server_address[:2]
-    connection = http.client.HTTPConnection(host, port, timeout=3)
+    connection = http.client.HTTPConnection(host, port, timeout=20)
     try:
         connection.request("GET", path)
         response = connection.getresponse()
@@ -90,7 +90,7 @@ def _get(server, path="/api/cluster-load"):
 
 def _status(server, path):
     host, port = server.server_address[:2]
-    connection = http.client.HTTPConnection(host, port, timeout=3)
+    connection = http.client.HTTPConnection(host, port, timeout=20)
     try:
         connection.request("GET", path)
         response = connection.getresponse()

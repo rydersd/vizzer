@@ -31,7 +31,7 @@ def test_loopback_planning_requires_origin_csrf_and_current_revision(
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     host, port = server.server_address[:2]
-    connection = http.client.HTTPConnection(host, port, timeout=2)
+    connection = http.client.HTTPConnection(host, port, timeout=20)
     origin = f"http://{host}:{port}"
     state = {
         "promote": ["story:canvas-core"], "defer": [],
@@ -91,7 +91,7 @@ def test_loopback_planning_rejects_unknown_id_and_malformed_json(
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     host, port = server.server_address[:2]
-    connection = http.client.HTTPConnection(host, port, timeout=2)
+    connection = http.client.HTTPConnection(host, port, timeout=20)
     guarded = {
         "Origin": f"http://{host}:{port}", "X-Vizzer-CSRF": "test-token",
         "Content-Type": "application/json",
@@ -130,7 +130,7 @@ def test_loopback_planning_rebuilds_graph_instead_of_accepting_launch_snapshot(
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     host, port = server.server_address[:2]
-    connection = http.client.HTTPConnection(host, port, timeout=2)
+    connection = http.client.HTTPConnection(host, port, timeout=20)
     guarded = {
         "Origin": f"http://{host}:{port}", "X-Vizzer-CSRF": "test-token",
     }

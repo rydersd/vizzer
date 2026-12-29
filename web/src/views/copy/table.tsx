@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
 
 import { languageName, type CopyProps } from "./api";
-import { appUnit, createCopyTable, entryId, formNames, type CopyEntry } from "./copy-table-model";
+import { appUnit, createCopyTable, discussionKeys, entryId, formNames, type CopyEntry } from "./copy-table-model";
 import { Editor, type Editing } from "./editor";
 
 function Wording({ entry, language }: { entry: CopyEntry; language: string }) {
@@ -70,6 +70,9 @@ const Cells = memo(function Cells({ entry, layout }: { entry: CopyEntry; layout:
       <td>
         {showKey ? <code>{entry.key}</code> : null}
         {source && entry.languages?.[source] ? <Wording entry={entry} language={source} /> : entry.text}
+        {entry.discussion && discussionKeys(entry).has("open") ? (
+          <span className="copy-badge">Open discussion</span>
+        ) : null}
         {entry.storyChanged || copyChanged ? (
           <span className="copy-flags" aria-label="Changed status">
             {entry.storyChanged ? <span className="copy-badge">Story changed</span> : null}
@@ -228,7 +231,7 @@ export function Table({
   const groups = useMemo(() => createCopyTable(visible).getRowModel().rows, [visible]);
 
   return (
-    <section className="copy-table-wrap" aria-label="Interface text">
+    <section className="copy-table-wrap" aria-label="User interface text">
       <table className="copy-table">
         <thead>
           <tr>

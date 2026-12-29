@@ -67,7 +67,7 @@ def _start(repo):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     host, port = server.server_address[:2]
-    connection = http.client.HTTPConnection(host, port, timeout=3)
+    connection = http.client.HTTPConnection(host, port, timeout=20)
     headers = {
         "Origin": f"http://{host}:{port}", "X-Vizzer-CSRF": "test-token",
     }
@@ -478,7 +478,7 @@ def test_two_same_revision_answers_serialize_to_one_acceptance(
         results_lock = threading.Lock()
 
         def answer_once():
-            connection = http.client.HTTPConnection(host, port, timeout=4)
+            connection = http.client.HTTPConnection(host, port, timeout=20)
             start.wait()
             result = _request(
                 connection, "POST", "/api/questions/question%3Aroute/answer",

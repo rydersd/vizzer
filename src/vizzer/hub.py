@@ -365,7 +365,9 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
             self._send_json(202, {"state": status.state, "url": status.url,
                                   "detail": status.detail})
 
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    hub.supervisor.hub_url = f"http://127.0.0.1:{server.server_address[1]}/"
+    return server
 
 
 def serve(port: int, open_browser: bool) -> int:
@@ -414,7 +416,7 @@ def _serve_alone(port: int, open_browser: bool) -> int:
     threads.append(threading.Thread(target=themes, daemon=True))
     for thread in threads:
         thread.start()
-    address = "http://127.0.0.1:{}/".format(server.server_address[1])
+    address = supervisor.hub_url
     print(address, flush=True)
     if open_browser:
         webbrowser.open(address)

@@ -1,6 +1,7 @@
-import type { CopyEntry } from "./copy-table-model";
+import type { CopyEntry, Topic } from "./copy-table-model";
 
 export interface CopyProps {
+  projectName?: string;
   available: boolean;
   entries: CopyEntry[];
   stories: Record<string, { copyChanged: boolean }>;
@@ -12,6 +13,7 @@ export interface CopyProps {
 }
 
 export interface LivePage extends CopyProps {
+  hubUrl?: string;
   csrfToken: string;
   reviewers: { name: string; languages: string[] }[];
   editableLanguages?: string[];
@@ -24,7 +26,12 @@ export type Edit =
       { action: "propose"; text: string } | { action: "approve" } | { action: "return"; reason: string }
     ));
 
-export type Change = Edit & Pick<CopyEntry, "catalog" | "key" | "version">;
+export type DiscussionChange = Pick<CopyEntry, "catalog" | "key"> & { language: string } & (
+  | { action: "flag"; topic: Topic; note: string }
+  | { action: "answer"; flag: string; note: string }
+  | { action: "close"; flag: string; note?: string }
+);
+export type Change = (Edit & Pick<CopyEntry, "catalog" | "key" | "version">) | DiscussionChange;
 export type Save = (changes: Change[]) => Promise<boolean>;
 
 export function forEntry({ catalog, key, version }: CopyEntry, edit: Edit): Change {
@@ -35,7 +42,7 @@ const url = "/api/interface-copy";
 
 export class Refused extends Error {}
 
-/** The live page, or null where there is none. Throws the server's own reason if it refuses. */
+/** Even a read-only or unavailable page may know the way back to the hub. */
 export async function loadPage(signal: AbortSignal): Promise<LivePage | null> {
   if (location.protocol === "file:") return null;
   const response = await fetch(url, { signal });
@@ -45,15 +52,7 @@ export async function loadPage(signal: AbortSignal): Promise<LivePage | null> {
     return null;
   }
   const page: LivePage = await response.json();
-  if (
-    !page.available ||
-    !page.csrfToken ||
-    !Array.isArray(page.reviewers) ||
-    !page.catalogs?.length ||
-    !page.sourceLanguage ||
-    !page.entries.every((entry) => entry.version)
-  )
-    return null;
+  if (!page.csrfToken || !Array.isArray(page.reviewers) || !Array.isArray(page.entries)) return null;
   return page;
 }
 

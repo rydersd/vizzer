@@ -135,9 +135,10 @@ def _arguments(text: str, *, formatted: bool = False) -> tuple[dict, bool]:
             index += 2
             continue
         match = _SPECIFIER.match(text, index)
-        # A space flag followed by the first letter of a word is commonly
-        # prose, e.g. "50 % der Breite". It needs escaping in a format string.
-        if not match or (" " in match[0] and text[match.end():match.end() + 1].isalpha()):
+        # In "4% to" even the whole word matches a conversion. Allow a gap
+        # before the percent sign, but keep a real space flag in "Count: % d".
+        if not match or (re.fullmatch(r"% +[A-Za-z]+", match[0]) and (
+                text[:index].rstrip()[-1:].isdigit() or text[match.end():match.end() + 1].isalpha())):
             if formatted:
                 raise CopyInventoryError("Use %% for a literal % in a format string.")
             index += 1

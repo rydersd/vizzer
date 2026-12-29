@@ -13,10 +13,12 @@ import {
   type Save,
 } from "./api";
 import {
+  discussionKeys,
   entryId,
   matchingEntries,
   replaceEntries,
   reviewKeys,
+  topics,
   type CopyEntry,
   type CopyTableFilters,
 } from "./copy-table-model";
@@ -64,6 +66,34 @@ function reviewOptions(entries: CopyEntry[], codes: string[]) {
   });
 }
 
+function discussionOptions(entries: CopyEntry[], codes: string[]) {
+  const counts = new Map<string, number>();
+  for (const row of entries) {
+    if (!row.discussion) continue;
+    for (const key of discussionKeys(row)) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  function option(key: string, label: string) {
+    return (
+      <option key={key} value={key}>
+        {label} ({counts.get(key) ?? 0})
+      </option>
+    );
+  }
+  return (
+    <>
+      <option value="">All ({entries.length})</option>
+      {option("open", "Open")}
+      <optgroup label="Open by topic">
+        {Object.entries(topics).map(([key, label]) => option(key, label))}
+      </optgroup>
+      <optgroup label="Open by language">
+        {option("language:", languageName(codes[0] ?? "en"))}
+        {codes.slice(1).map((code) => option(`language:${code}`, languageName(code)))}
+      </optgroup>
+    </>
+  );
+}
+
 function optionValues(entries: CopyEntry[], field: "kind" | "category" | "owner") {
   return [
     ...new Set(
@@ -84,6 +114,8 @@ function refDescription(gitRef: CopyProps["gitRef"]) {
 
 export function CopyView(initial: CopyProps) {
   const [live, setLive] = useState<LivePage | null>(null);
+  const [hubUrl, setHubUrl] = useState<string>();
+  const [customName, setCustomName] = useState(false);
   const [offline, setOffline] = useState("");
   const [name, setName] = useState("");
   const [alert, setAlert] = useState("");
@@ -111,13 +143,20 @@ export function CopyView(initial: CopyProps) {
     loadPage(controller.signal)
       .then((page) => {
         if (controller.signal.aborted) return;
-        if (!page) {
+        setHubUrl(page?.hubUrl);
+        if (
+          !page?.available ||
+          !page.catalogs?.length ||
+          !page.sourceLanguage ||
+          !page.entries.every((entry) => entry.version)
+        ) {
           setOffline(READ_ONLY);
           return;
         }
         try {
           const stored = localStorage.getItem(reviewerKey) ?? "";
-          if (!page.reviewers.length || page.reviewers.some((r) => r.name === stored)) setName(stored);
+          setName(stored);
+          setCustomName(!!stored && !page.reviewers.some((r) => r.name === stored));
         } catch {
           // Local storage is optional.
         }
@@ -156,7 +195,8 @@ export function CopyView(initial: CopyProps) {
     setAlert("");
     try {
       const result = await saveChanges(live.csrfToken, by, changes);
-      const updated = replaceEntries(entries, result.entries);
+      const discussionOnly = changes.every((change) => "topic" in change || "flag" in change);
+      const updated = replaceEntries(entries, result.entries, discussionOnly);
       setLive({ ...live, entries: updated, stories: result.stories ?? stories });
       if (result.stale) {
         // A new category or review state may have moved the editor off this page.
@@ -175,7 +215,7 @@ export function CopyView(initial: CopyProps) {
       // A select cannot display an active filter once its last option is gone.
       setFilters((current) => {
         const next = { ...current };
-        for (const field of ["category", "kind", "owner", "review"] as const) {
+        for (const field of ["category", "kind", "owner", "review", "discussion"] as const) {
           if (current[field] && !matchingEntries(updated, { [field]: current[field] }).length)
             delete next[field];
         }
@@ -201,6 +241,7 @@ export function CopyView(initial: CopyProps) {
       categories: optionValues(entries, "category"),
       owners: optionValues(entries, "owner"),
       options: reviewOptions(entries, codes),
+      discussions: discussionOptions(entries, codes),
     }),
     [entries, codes],
   );
@@ -236,6 +277,8 @@ export function CopyView(initial: CopyProps) {
         drafts,
         dirtyChanged,
         reviewers: live.reviewers,
+        reviewFilter: settled.review,
+        discussionFilter: settled.discussion,
         languages: codes.filter(
           (code) =>
             code === sourceLanguage || !live.editableLanguages || live.editableLanguages.includes(code),
@@ -249,15 +292,30 @@ export function CopyView(initial: CopyProps) {
     setSelection(next);
   }
 
+  const breadcrumb = (
+    <nav className="copy-breadcrumb" aria-label="Breadcrumb">
+      {hubUrl ? (
+        <>
+          <a href={hubUrl}>Projects</a>
+          <span aria-hidden="true">/</span>
+        </>
+      ) : null}
+      <a href="constellation.html">{live?.projectName ?? initial.projectName ?? "Project"}</a>
+      <span aria-hidden="true">/</span>
+      <span aria-current="page">User interface text</span>
+    </nav>
+  );
+
   if (!available)
     return (
       <main className="copy-page">
+        {breadcrumb}
         <header className="copy-heading">
-          <Heading level={1}>Interface text</Heading>
+          <Heading level={1}>User interface text</Heading>
           <PageThemes />
         </header>
         <p className="copy-unavailable">
-          {reason ?? "Interface text is unavailable. Configure [interface_copy] to view it."}
+          {reason ?? "User interface text is unavailable. Configure [interface_copy] to view it."}
         </p>
       </main>
     );
@@ -268,9 +326,10 @@ export function CopyView(initial: CopyProps) {
   };
   return (
     <main className="copy-page">
+      {breadcrumb}
       <header className="copy-heading">
         <div>
-          <Heading level={1}>Interface text</Heading>
+          <Heading level={1}>User interface text</Heading>
           <p>
             {entries.length.toLocaleString()} entries · {matches.length.toLocaleString()} match
             {matches.length === 1 ? "" : "es"}
@@ -284,26 +343,38 @@ export function CopyView(initial: CopyProps) {
           {live.reviewers.length ? (
             <label className="copy-field">
               <span>Reviewing as</span>
-              <select value={name} onChange={(event) => identify(event.target.value)} disabled={saving}>
+              <select
+                value={customName ? "other:" : name}
+                onChange={(event) => {
+                  const other = event.target.value === "other:";
+                  setCustomName(other);
+                  identify(other ? "" : event.target.value);
+                }}
+                disabled={saving}
+              >
                 <option value="">Choose a reviewer</option>
                 {live.reviewers.map(({ name }) => (
                   <option key={name}>{name}</option>
                 ))}
+                <option value="other:">Other name…</option>
               </select>
             </label>
-          ) : (
-            <>
-              <label className="copy-field">
-                <span>Your name</span>
-                <input value={name} onChange={(event) => identify(event.target.value)} disabled={saving} />
-              </label>
-              <small className="copy-note">
-                No reviewers are configured. You can edit and propose text. Approval and send back are
-                unavailable.
-              </small>
-            </>
-          )}
-          {!by ? <small className="copy-note">Choose or enter your name to save or review.</small> : null}
+          ) : null}
+          {!live.reviewers.length || customName ? (
+            <label className="copy-field">
+              <span>Your name</span>
+              <input value={name} onChange={(event) => identify(event.target.value)} disabled={saving} />
+            </label>
+          ) : null}
+          {!live.reviewers.length ? (
+            <small className="copy-note">
+              No reviewers are configured. You can edit, propose and discuss text. Approval and send back are
+              unavailable.
+            </small>
+          ) : null}
+          {!by ? (
+            <small className="copy-note">Choose or enter your name to save, discuss or review.</small>
+          ) : null}
           {saving ? <span role="status">Saving…</span> : null}
         </section>
       ) : catalogs.length ? (
@@ -311,11 +382,11 @@ export function CopyView(initial: CopyProps) {
           {offline || "Loading the editing tools…"}
         </p>
       ) : null}
-      <section className="copy-filters" aria-label="Interface text filters">
+      <section className="copy-filters" aria-label="User interface text filters">
         <label className="copy-field copy-keyword">
           <span>Search</span>
           <Input
-            placeholder="Search interface text"
+            placeholder="Search user interface text"
             value={filters.keyword ?? ""}
             onValueChange={(value) => update({ keyword: value })}
           />
@@ -346,6 +417,18 @@ export function CopyView(initial: CopyProps) {
             >
               <option value="">All reviews</option>
               {facts.options}
+            </select>
+          </label>
+        ) : null}
+        {codes.length ? (
+          <label className="copy-field">
+            <span>Discussion</span>
+            <select
+              aria-label="Discussion"
+              value={filters.discussion ?? ""}
+              onChange={(event) => update({ discussion: event.target.value || undefined })}
+            >
+              {facts.discussions}
             </select>
           </label>
         ) : null}
@@ -437,7 +520,7 @@ export function CopyView(initial: CopyProps) {
         controls={{ editing, selected: selection, toggle, open, setOpen }}
       />
       {matches.length ? (
-        <nav className="copy-pager" aria-label="Interface text pages">
+        <nav className="copy-pager" aria-label="User interface text pages">
           <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>
             Previous
           </button>

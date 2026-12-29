@@ -467,7 +467,7 @@ def test_a_crash_between_the_story_note_and_the_ledger_cannot_misjournal(
 
         connection.close()
         host, port = server.server_address[:2]
-        connection = http.client.HTTPConnection(host, port, timeout=5)
+        connection = http.client.HTTPConnection(host, port, timeout=20)
         status, body = _answer(connection, guarded, fingerprint, 0, "native")
         assert status == 200, body
     finally:

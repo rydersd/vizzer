@@ -23,6 +23,8 @@ from .copy_wording import digest, fold_review, wording
 _EVENT_FIELDS = {"id", "at", "by", "action", "catalog", "key", "basis", "fields"}
 _COPY_FIELDS = {"kind", "category", "story", "rule"}
 _WORD_FIELDS = (_EVENT_FIELDS - {"fields"}) | {"language", "form", "was", "text"}
+_DISCUSSION = {"flag": {"language", "topic", "note"},
+               "answer": {"language", "note", "flag"}, "close": {"language", "note", "flag"}}
 _CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff]")
 _EVENT_ID = re.compile(r"[0-9a-f]{16}\Z")
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
@@ -97,10 +99,12 @@ def _unique_object(pairs: list[tuple[object, object]]) -> dict:
 def _validate_event(value: object, line: int) -> dict:
     context = f"copy register line {line}"
     action = value.get("action") if isinstance(value, dict) else None
-    if action not in ("set", "propose", "approve", "return"):
+    if action not in ("set", "propose", "approve", "return", *_DISCUSSION):
         raise CopyInventoryError(f"{context} has an invalid action")
     expected = _EVENT_FIELDS if action == "set" else _WORD_FIELDS
-    if action == "return":
+    if action in _DISCUSSION:
+        expected = (_EVENT_FIELDS - {"fields", "basis"}) | _DISCUSSION[action]
+    elif action == "return":
         expected = expected | {"reason"}
     if set(value) != expected:
         raise CopyInventoryError(f"{context} has missing or unknown fields")
@@ -113,6 +117,19 @@ def _validate_event(value: object, line: int) -> dict:
         raise CopyInventoryError(f"{context} catalog is invalid")
     if not isinstance(value["key"], str) or not value["key"]:
         raise CopyInventoryError(f"{context} key is invalid")
+    if action in _DISCUSSION:
+        if action != "flag" and (not isinstance(value["flag"], str) or not _EVENT_ID.fullmatch(value["flag"])):
+            raise CopyInventoryError(f"{context} flag must be 16 lowercase hex characters")
+        language, note = value["language"], value["note"]
+        if not isinstance(language, str) or not re.fullmatch(r"[A-Za-z0-9-]*", language):
+            raise CopyInventoryError(f"{context} language is invalid")
+        if action == "flag" and value["topic"] not in ("meaning", "culture", "length", "other"):
+            raise CopyInventoryError(f"{context} topic must be meaning, culture, length or other")
+        if (not isinstance(note, str) or (not note and action != "close") or note != note.strip()
+                or len(note) > 1000 or _CONTROL.search(note)):
+            raise CopyInventoryError(f"{context} needs a trimmed note of 1–1000 characters, "
+                                     "with no controls except newlines (optional when closing)")
+        return value
     if not isinstance(value["basis"], str) or not _SHA256.fullmatch(value["basis"]):
         raise CopyInventoryError(f"{context} basis must be a sha256 hex string")
     if action != "set":
@@ -195,19 +212,38 @@ def fold_copy_fields(root: Path, cfg: Config, entries: list[dict], source: str, 
     _fold(cfg, entries, source, languages, events)
 
 
+def _discuss(threads: dict, event: dict) -> None:
+    # Merged branches may close a discussion twice, or answer one before its
+    # flag. Only a new change has to find it open.
+    thread = threads.setdefault(event["language"], {"id": None, "open": False, "topic": "other", "notes": []})
+    if event["action"] == "flag":
+        if not thread["open"]:
+            thread["id"] = event["id"]
+        thread.update(open=True, topic=event["topic"])
+    elif event["action"] == "close" and event["flag"] == thread["id"]:
+        thread["open"] = False
+    thread["notes"].append({field: event[field] for field in ("by", "at", "action", "note")})
+
+
 def _fold(cfg: Config, entries: list[dict], source: str, languages: list[str], events: list[dict],
           *, review_keys: Collection[tuple[str, str]] | None = None) -> dict:
-    fields, words = {}, {}
+    fields, words, discussions = {}, {}, {}
     for event in events:
         key = event["catalog"], event["key"]
         if event["action"] == "set":
             for field in event["fields"]:
                 fields.setdefault(key, {})[field] = event
+        elif event["action"] in _DISCUSSION:
+            # Like wording, a discussion waits unseen while its language is not configured.
+            if not event["language"] or event["language"] in cfg.get("interface_copy.languages"):
+                _discuss(discussions.setdefault(key, {}), event)
         else:
             words.setdefault(key, {})[event["language"], event["form"]] = event
     rules = _rule_table(cfg)
     for entry in entries:
         key = entry["catalog"], entry["key"]
+        if key in discussions:
+            entry["discussion"] = discussions[key]
         comment = entry.pop("_copy_comment", {})
         kind, category = _rule_values(rules, entry.get("note", ""), entry["text"], entry["key"])
         matched = {"kind": kind, "category": category}
@@ -372,7 +408,7 @@ def _word_change(change: dict, entry: dict, cfg: Config, source: str, by: str, s
 def _batch(changes: list, mode: str, known: dict) -> tuple[list, dict]:
     """Resolve the target rows before computing their versions."""
     allowed = {"set": _COPY_FIELDS, "propose": {"language", "form", "text"},
-               "approve": {"language", "form"}, "return": {"language", "form", "reason"}}
+               "approve": {"language", "form"}, "return": {"language", "form", "reason"}, **_DISCUSSION}
     rows, batch = {}, []
     for change in changes:
         if not isinstance(change, dict):
@@ -380,6 +416,7 @@ def _batch(changes: list, mode: str, known: dict) -> tuple[list, dict]:
         action = change.get("action", mode)
         if (not isinstance(action, str) or action not in allowed
                 or (mode == "decide" and action not in ("approve", "return"))
+                or (mode == "discuss" and action not in _DISCUSSION)
                 or (mode in ("set", "propose") and action != mode)):
             raise CopyInventoryError(f"Invalid copy action {action!r}")
         extra = set(change) - {"catalog", "key", "action", "version"} - allowed[action]
@@ -390,7 +427,9 @@ def _batch(changes: list, mode: str, known: dict) -> tuple[list, dict]:
                 or (catalog, key) not in known):
             raise CopyInventoryError(f"copy change names unknown catalog or key {catalog!r}/{key!r}")
         row = rows[catalog, key] = known[catalog, key]
-        if mode in ("page", "decide") or "version" in change:
+        if action in _DISCUSSION:
+            change = {field: value for field, value in change.items() if field != "version"}
+        elif mode in ("page", "decide") or "version" in change:
             if not isinstance(change.get("version"), str) or not change["version"]:
                 raise CopyInventoryError(f"{catalog}/{key} needs a version")
         batch.append(({**change, "action": action}, row))
@@ -424,7 +463,7 @@ def _write_locked(root, cfg, folder_fd, name, relative, changes, by, mode):
     if events:
         last = _parse_stamp(events[-1]["at"], "copy register")
         start = max(start, last + timedelta(microseconds=1))
-    additions, seen = [], set()
+    additions, seen, discussed = [], set(), set()
     for offset, (change, entry) in enumerate(batch):
         action = change["action"]
         event = {"id": secrets.token_hex(8), "by": by, "action": action,
@@ -432,9 +471,34 @@ def _write_locked(root, cfg, folder_fd, name, relative, changes, by, mode):
                  "catalog": entry["catalog"], "key": entry["key"]}
         if action == "set":
             event.update(fields=_fields(change, stories, seen), basis=digest(entry["text"]))
+        elif action in _DISCUSSION:
+            event.update({field: change.get(field) for field in _DISCUSSION[action]})
+            if event["language"] == source:
+                event["language"] = ""  # the text itself
+            language = event["language"]
+            if not isinstance(language, str):
+                raise CopyInventoryError("Discussion language is invalid")
+            if language and language not in cfg.get("interface_copy.languages"):
+                raise CopyInventoryError(f"Language {language!r} is not configured for review")
+            label = "/".join(part for part in (event["catalog"], event["key"], language) if part)
+            threads = entry.setdefault("discussion", {})
+            if action == "close":
+                event["note"] = change.get("note", "")
+            if action != "flag":
+                thread = threads.get(language, {})
+                if not thread.get("open"):
+                    raise CopyInventoryError(f"There is no open discussion for {label}.")
+                event["flag"] = change.get("flag", thread["id"])
         else:
             event.update(_word_change(change, entry, cfg, source, by, seen))
         additions.append(_validate_event(event, len(events) + offset + 1))
+        if action in _DISCUSSION:
+            if action != "flag" and event["flag"] != threads[language]["id"]:
+                raise CopyInventoryError("This discussion was closed and a new one was opened. Check it first.")
+            if (label, language) in discussed:
+                raise CopyInventoryError(f"Repeated discussion change for {label}.")
+            discussed.add((label, language))
+            _discuss(threads, event)
 
     if mode == "page":
         for key, row in rows.items():
