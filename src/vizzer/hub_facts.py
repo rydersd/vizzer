@@ -124,6 +124,9 @@ def shipped_recently(ledger, now: datetime) -> int | None:
 
 def story_route(page: bytes) -> str | None:
     """How this project's built map addresses one story; old builds cannot."""
+    # The page says so itself: its script is minified, so names in it do not last.
+    if b'<meta name="vizzer-story-route" content="#constellation?story=">' in page:
+        return "#constellation?story="
     if b"function openRequestedStory" in page:
         return "#dashboard?story="
     if b"function applyStoryRoute" in page:
