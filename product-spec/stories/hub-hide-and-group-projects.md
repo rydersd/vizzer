@@ -1,6 +1,6 @@
 # The hub hides resting projects and groups the rest by family
 
-> Status: building
+> Status: shipped
 > Deps: [project-hub](project-hub.md), [hub-master-dashboard](hub-master-dashboard.md)
 > Release: R1
 > Tags: hub, dashboard, navigation

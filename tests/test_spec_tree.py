@@ -135,6 +135,32 @@ def test_front_matter_release_is_honored(tmp_path):
     assert item.wave == "W1"
 
 
+def _one_story(tmp_path, text):
+    stories = tmp_path / "spec" / "cap" / "epics" / "ep" / "stories"
+    stories.mkdir(parents=True)
+    (stories / "a.md").write_text(text)
+    result = spec_tree.scan(cfg(), tmp_path)
+    [item] = [i for i in result.items if i.id == "story:a"]
+    return item, result.warnings
+
+
+def test_a_plain_status_line_in_the_header_is_read(tmp_path):
+    item, warnings = _one_story(
+        tmp_path, "# A\n\nStatus: specced\n\nSee the spec.\n\n## Story\n\nText.\n")
+    assert item.status == "specced"
+    assert not any("no status" in warning for warning in warnings)
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("# A\n\nStatus: draft\n\n> Status: shipped\n\n## Story\n", "shipped"),
+    ("# A\n\nIntro.\n\n## Example\n\nStatus: shipped\n", "unknown"),
+    ("# A\n\n```\nStatus: shipped\n```\n\n## Story\n", "unknown"),
+])
+def test_a_plain_status_line_never_overrides_or_comes_from_the_text(tmp_path, text, expected):
+    item, _ = _one_story(tmp_path, text)
+    assert item.status == expected
+
+
 @pytest.mark.parametrize("evidence", [
     "---\nstatus: shipped\ncompleted_on: 2026-08-08\n---\n# Story: A\n",
     "# Story: A\n\n> Status: shipped\n> Completed: 2026-08-08\n",

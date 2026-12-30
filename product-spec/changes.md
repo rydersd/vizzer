@@ -35,6 +35,7 @@ history; downstream changes enter here only after comparison.
 | One text size for every page, private theme and map label | This change | [Story](stories/text-size-everywhere.md) |
 | Hub source-question inventory and validated `vizzer ask` filing | Integrated | [Story](stories/hub-lists-every-question.md), [agent guide](../wiki/guides/owner-questions.md) |
 | Each project's map links back to the hub | This change | [Story](stories/back-to-all-projects.md) |
+| A story's `Status:` line is read without a leading `>` | This change | [Story](stories/plain-status-line.md) |
 
 ## Next work
 
