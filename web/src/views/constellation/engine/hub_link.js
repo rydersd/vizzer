@@ -1,3 +1,5 @@
+import "./panel.js"; // runs first
+
 // The hub is optional: the title links to it only while the service knows a running one.
 const HUB_LINK_POLL_MS=10000;
 let hubLinkAsking=false; // one question at a time, so an old answer never replaces a newer one

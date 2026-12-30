@@ -1,4 +1,4 @@
-import "./panel.js"; // runs first
+import { startHubLink } from "./hub_link.js"; // runs first
 import { C, RENDER_ID, currentView, hover, sel } from "./state.js";
 import { syncChromeMetrics } from "./chrome_layout.js";
 import { openStoryReader } from "./story_reader.js";
@@ -16,7 +16,6 @@ import { refreshRunnerStatus } from "./runners.js";
 import {
   refreshClusterLoad, renderClusterLoad, setClusterLoadPayload, startClusterLoad,
 } from "./cluster_load.js";
-import { startHubLink } from "./hub_link.js";
 import { P, frame, hullLabelFont, panX, panY, restZoom, rx, ry, setZoom, zoom } from "./canvas.js";
 import { startCyberGlitches } from "./fui.js";
 
