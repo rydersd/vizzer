@@ -13,10 +13,15 @@ const project = (name: string, family: string, openQuestions = 0) => ({
 });
 
 test("projects sit under their family, and a hidden one can be brought back", async ({ page }) => {
-  const projects = [project("Tin", "metal", 2), project("Zinc", "metal"), project("Alone", "")];
-  let works = true, holdNext = false;
+  const tin = { ...project("Tin", "metal", 2), questionError: "a folder could not be read" };
+  const projects = [tin, project("Zinc", "metal"), project("Alone", "")];
+  let works = true, holdNext = false, failNext = false;
   let release = () => {};
   await page.route("**/api/projects", async (route) => {
+    if (failNext) {
+      failNext = false;
+      return route.abort();
+    }
     const body = JSON.stringify({
       projects, addCommand: "", watchCommand: null, summary: {
         projects: projects.length, oldOrNoData: 0, openQuestions: { value: 2, projects: 3 },
@@ -59,7 +64,7 @@ test("projects sit under their family, and a hidden one can be brought back", as
   await expect(page.getByRole("status")).toBeEmpty();
   await expect(questions).not.toContainText("Tin");
   const fold = hidden.locator("summary");
-  await expect(fold).toHaveText("1 hidden project · 2 open questions");
+  await expect(fold).toHaveText("1 hidden project · at least 2 open questions");
   await expect(fold).toBeFocused();
   const late = page.waitForResponse("**/api/projects");
   release();
@@ -69,6 +74,7 @@ test("projects sit under their family, and a hidden one can be brought back", as
   await expect(fold).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(hidden.getByRole("listitem")).toContainText("Tin");
+  await expect(hidden.getByRole("listitem")).toContainText("a folder could not be read");
 
   // The list stays folded out while the page keeps itself up to date.
   projects[1].inProgress = 7;
@@ -80,4 +86,22 @@ test("projects sit under their family, and a hidden one can be brought back", as
   await show.press("Enter");
   await expect(hide).toBeFocused();
   await expect(hidden).toBeHidden();
+
+  // The change is saved but the list does not answer; the older answer still loses. Focus
+  // the reader moved meanwhile stays where they put it.
+  holdNext = true;
+  await expect.poll(() => holdNext, { timeout: 10_000 }).toBe(false);
+  let saved = () => {};
+  await page.route("**/api/projects/tin/hide", async (route) => {
+    await new Promise<void>((done) => { saved = done; });
+    failNext = true;
+    await route.fallback();
+  });
+  await hide.focus();
+  await page.keyboard.press("Enter");
+  await page.getByLabel("Theme").focus();
+  await expect.poll(() => { saved(); return failNext === false && tin.hidden; }).toBe(true);
+  release();
+  await expect(hide).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.getByLabel("Theme")).toBeFocused();
 });

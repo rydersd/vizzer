@@ -44,7 +44,7 @@ class _Checkout:
     cfg: Config
     activity_path: Path
     raw_questions: list
-    answer_ids: set[str]
+    answer_ids: set[str] | None  # None when the answers could not be read
     answered: set[tuple[str, str]]
     item_ids: set[str] | None
     aliases: dict[str, str]
@@ -166,6 +166,17 @@ class QuestionReader:
     def worktrees(self, root: Path) -> list[Path]:
         return self._roots(root)
 
+    @staticmethod
+    def _answers_path(root: Path, cfg: Config) -> Path:
+        return _inside(root, cfg.get("questions.answers_path"), "vizzer/question-answers.json")
+
+    def _only_answers(self, root: Path) -> set[tuple[str, str]]:
+        """The answers of a checkout whose list of questions is missing or broken."""
+        try:
+            return self._answers(self._answers_path(root, self._config(root)))[0]
+        except (OSError, UnicodeError, ValueError):
+            return set()
+
     def _answers(self, path: Path) -> tuple[set[tuple[str, str]], set[str], str]:
         if not path.exists():
             return set(), set(), ""
@@ -200,9 +211,7 @@ class QuestionReader:
         payload = self._ledger(activity_path)
         if not isinstance(payload, dict) or not isinstance(payload.get("questions", []), list):
             raise ValueError(f"{activity_path} must contain a questions array")
-        answers_path = _inside(root, cfg.get("questions.answers_path"),
-                               "vizzer/question-answers.json")
-        answered, answer_ids, answer_warning = self._answers(answers_path)
+        answered, answer_ids, answer_warning = self._answers(self._answers_path(root, cfg))
         warnings = [answer_warning] if answer_warning else []
 
         graph_path = root / "vizzer" / "vizzer-graph.json"
@@ -227,7 +236,8 @@ class QuestionReader:
                 warnings.extend(alias_warnings)
             except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
                 warnings.append(f"story not checked: built graph could not be read: {exc}")
-        return _Checkout(root, cfg, activity_path, payload.get("questions", []), answer_ids,
+        return _Checkout(root, cfg, activity_path, payload.get("questions", []),
+                         None if answer_warning else answer_ids,
                          answered, item_ids, aliases, historical, warnings)
 
     @staticmethod
@@ -349,27 +359,32 @@ class QuestionReader:
         except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
             return QuestionScan([], f"questions could not be read: {exc}", readable=False)
         sides = []
+        answered: set[tuple[str, str]] = set()
         for root in self._roots(project.root):
             if root == project.root.resolve():
                 continue
             try:
                 sides.append(self._checkout(root))
+                answered |= sides[-1].answered
             except FileNotFoundError:
+                answered |= self._only_answers(root)
                 continue  # A branch from before the project kept questions has none.
             except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+                answered |= self._only_answers(root)
                 errors.append(f"side checkout {root} could not be read: {exc}")
         # An answer often reaches one checkout long before the others. The same question
-        # answered in any of them is answered; the main folder's own record comes first.
-        answered = {answer for side in sides for answer in side.answered}
+        # answered in any of them is answered. The main folder's own record comes first, so
+        # nothing is closed on the word of another while that record cannot be read.
+        elsewhere = set() if main.answer_ids is None else {
+            entry for entry in answered if entry[0] not in main.answer_ids}
         questions: list[dict] = []
         seen_side: set[str] = set()
         questions.extend(self._entries(
             project.name, main, side=False, suppress_ids=set(), seen_ids=set(),
-            answered=main.answered | {(question_id, fingerprint) for question_id, fingerprint
-                                      in answered if question_id not in main.answer_ids}))
+            answered=main.answered | elsewhere))
         suppress = {raw.get("id") for raw in main.raw_questions
                     if isinstance(raw, dict) and isinstance(raw.get("id"), str)}
-        suppress.update(main.answer_ids)
+        suppress.update(main.answer_ids or ())
         errors.extend(main.warnings)
         for side in sides:
             questions.extend(self._entries(project.name, side, side=True,
@@ -398,7 +413,7 @@ class QuestionReader:
         question_id = raw.get("id")
         used = {entry["id"] for entry in main.raw_questions
                 if isinstance(entry, dict) and isinstance(entry.get("id"), str)}
-        used.update(main.answer_ids)
+        used.update(main.answer_ids or ())
         for root in self._roots(project.root):
             if root == project.root.resolve():
                 continue
@@ -406,7 +421,7 @@ class QuestionReader:
                 checkout = self._checkout(root)
                 used.update(entry["id"] for entry in checkout.raw_questions
                             if isinstance(entry, dict) and isinstance(entry.get("id"), str))
-                used.update(checkout.answer_ids)
+                used.update(checkout.answer_ids or ())
             except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
                 continue
         if question_id in used:

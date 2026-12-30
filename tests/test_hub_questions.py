@@ -169,3 +169,22 @@ def test_an_answer_in_any_checkout_closes_the_question(tmp_path):
     # Another wording is another question, and the main folder's own answers come first.
     assert [entry["id"] for entry in result.questions] == [
         "question:asked-again", "question:withdrawn"]
+
+
+def test_an_unreadable_file_never_decides_which_answers_count(tmp_path):
+    main, side = tmp_path / "main", tmp_path / "side"
+    asked = question("question:asked")
+    project = make_project(main, [asked])
+    make_project(side, [], [answer(asked)])
+
+    def listed():
+        return hub_questions.QuestionReader(worktrees=lambda root: [root, side]).read(project)
+
+    # The side folder's answers still count when its list of questions is broken or gone.
+    (side / "vizzer/active-work.json").write_text("{broken")
+    assert not listed().questions and "could not be read" in listed().error
+    (side / "vizzer/active-work.json").unlink()
+    assert not listed().questions
+    # Without the main folder's own record nothing can say the question is closed.
+    (main / "vizzer/question-answers.json").write_text("{broken")
+    assert [entry["id"] for entry in listed().questions] == ["question:asked"]

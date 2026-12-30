@@ -52,6 +52,7 @@ to the hub, and create a process so that all the other apps have an easy to foll
 - `tests/test_hub_questions.py::test_every_open_question_is_listed_with_the_reason_it_was_hidden`
 - `tests/test_hub_questions.py::test_a_worktree_only_question_is_listed_once`
 - `tests/test_hub_questions.py::test_an_answer_in_any_checkout_closes_the_question`
+- `tests/test_hub_questions.py::test_an_unreadable_file_never_decides_which_answers_count`
 - `tests/test_ask.py::test_ask_refuses_what_would_hide_a_question_and_files_the_rest`
 
 ## Note 2026-12-30: answered in another checkout
