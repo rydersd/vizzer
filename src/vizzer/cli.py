@@ -1407,7 +1407,7 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                     self._story_item_ids())
                 self._send_json(status, body)
                 return
-            if parsed.path == "/api/hub" and not parsed.query:
+            if parsed.path == "/api/project-hub" and not parsed.query:
                 self._send_json(200, {"url": hub_address.current()})
                 return
             if parsed.path.startswith("/api/open/"):

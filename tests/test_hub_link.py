@@ -22,7 +22,7 @@ def project(make_repo, tmp_path, monkeypatch):
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
     def linked():
-        with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/api/hub") as reply:
+        with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/api/project-hub") as reply:
             return json.load(reply)["url"]
 
     yield linked

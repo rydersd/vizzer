@@ -8,7 +8,7 @@ const HUB = "http://127.0.0.1:8099/";
 test("the map links back to the hub only while one is running", async ({ page }) => {
   let url = "";
   await openDeterministicConstellation(page, "/map-full.html", "dark");
-  await page.route("**/api/hub", (route) => route.fulfill({ json: { url } }));
+  await page.route("**/api/project-hub", (route) => route.fulfill({ json: { url } }));
   const link = page.locator("#title").getByRole("link", { name: "Projects", exact: true });
   await page.reload();
   await expect(page.locator("#title b")).toBeVisible();
