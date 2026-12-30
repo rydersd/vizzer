@@ -18,6 +18,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 from vizzer.config import Config, DEFAULTS  # noqa: E402
 from vizzer.model import ActiveWork, Graph, Group, Item  # noqa: E402
 from vizzer import radar as radar_engine  # noqa: E402
+from vizzer.hub_page import render_page  # noqa: E402
 from vizzer.release_guide import record_staged  # noqa: E402
 from vizzer.render.radar import render as render_radar, render_legacy as render_radar_legacy  # noqa: E402
 from vizzer.render.release_guide import render as render_release_guide  # noqa: E402
@@ -388,6 +389,7 @@ def main() -> int:
     (output_dir / "agent-ops-unavailable.html").write_text(agent_ops_unavailable, encoding="utf-8")
     (legacy_dir / "developer-flow.html").write_text(developer_flow_legacy, encoding="utf-8")
     (output_dir / "developer-flow.html").write_text(developer_flow, encoding="utf-8")
+    (output_dir / "hub.html").write_text(render_page("token"), encoding="utf-8")
     return 0
 
 

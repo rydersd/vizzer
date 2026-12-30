@@ -959,6 +959,14 @@ figures follow the project's own views; one that cannot be worked out reads as
 unknown. Progress data older than 7 days is dimmed and left out of progress totals;
 the source-backed question inventory is independent of graph age.
 
+Hide a project you are not working on with its Hide button. It moves to a folded list
+at the bottom, which still counts its open questions, and leaves the totals. Hiding
+stops nothing. To show related projects under one heading, give them a family:
+
+```bash
+python3 vizzer/engine hub family my-project Apps    # no family name takes it out
+```
+
 The Theme menu offers the same built-in and private themes as a project's map, and
 the hub remembers the choice. An edited private theme appears after a reload.
 

@@ -1,0 +1,66 @@
+import { expect, test } from "@playwright/test";
+
+// Story: product-spec/stories/hub-hide-and-group-projects.md
+const question = {
+  id: "question:q", storyId: "story:q", storyStatus: "known", prompt: "Which way?", options: [],
+  recommendation: {}, default: "", folder: "", reason: "", url: null, openedAt: null,
+};
+const project = (name: string, family: string, openQuestions = 0) => ({
+  id: name.toLowerCase(), name, family, hidden: false, root: `/code/${name}`, engineVersion: "1.0",
+  state: "stopped", url: null, detail: "", data: "fresh", ageDays: 0, lastRefreshed: null, watch: true,
+  release: null, shipped: 1, total: 2, inProgress: 0, blocked: 0, bugs: 0, shippedRecently: 0,
+  openQuestions, questions: Array(openQuestions).fill(question), questionError: "", questionUrl: null, refreshError: "",
+});
+
+test("projects sit under their family, and a hidden one can be brought back", async ({ page }) => {
+  const projects = [project("Tin", "metal", 2), project("Zinc", "metal"), project("Alone", "")];
+  let works = true;
+  await page.route("**/api/projects", (route) => route.fulfill({ json: {
+    projects, addCommand: "", watchCommand: null, summary: {
+      projects: projects.length, oldOrNoData: 0, openQuestions: { value: 2, projects: 3 },
+      inProgress: { value: 0, projects: 3 }, shippedRecently: { value: 0, projects: 3 },
+    } } }));
+  await page.route("**/api/projects/*/*", (route) => {
+    const [id, action] = new URL(route.request().url()).pathname.split("/").slice(-2);
+    if (!works) return route.fulfill({ status: 500, json: { error: "The change could not be saved: full disk" } });
+    projects.find((item) => item.id === id)!.hidden = action === "hide";
+    return route.fulfill({ json: { hidden: action === "hide" } });
+  });
+  await page.goto("/hub.html");
+  const list = page.locator("#projects"), hidden = page.locator("#hidden"), questions = page.locator("#questions");
+  const family = (name: string) => list.locator(".family", { has: page.getByRole("heading", { name, exact: true }) });
+  await expect(list.getByRole("heading")).toHaveText(["metal family", "Other projects"]);
+  await expect(family("metal family").locator(".project")).toHaveCount(2);
+  await expect(family("Other projects").locator(".project")).toHaveCount(1);
+  await expect(hidden).toBeHidden();
+  await expect(questions).toContainText("Tin");
+
+  const hide = page.getByRole("button", { name: "Hide Tin", exact: true });
+  works = false;
+  await hide.click();
+  await expect(page.getByRole("status")).toHaveText("The change could not be saved: full disk");
+  await expect(hide).toBeVisible();
+
+  works = true;
+  await hide.focus();
+  await page.keyboard.press("Enter");
+  await expect(hide).toHaveCount(0);
+  await expect(page.getByRole("status")).toBeEmpty();
+  await expect(questions).not.toContainText("Tin");
+  const fold = hidden.locator("summary");
+  await expect(fold).toHaveText("1 hidden project · 2 open questions");
+  await expect(fold).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(hidden.getByRole("listitem")).toContainText("Tin");
+
+  // The list stays folded out while the page keeps itself up to date.
+  projects[1].inProgress = 7;
+  await expect(list).toContainText("7 in progress", { timeout: 10_000 });
+  const show = hidden.getByRole("button", { name: "Show Tin", exact: true });
+  await expect(show).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await show.press("Enter");
+  await expect(hide).toBeFocused();
+  await expect(hidden).toBeHidden();
+});

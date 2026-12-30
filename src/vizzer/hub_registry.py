@@ -25,6 +25,8 @@ class Project:
     root: Path
     watch: bool = True
     engine: str = "own"  # or "shared": the hub's Vizzer
+    family: str = ""  # projects shown together
+    hidden: bool = False  # kept, but folded away on the hub
 
 
 def registry_path() -> Path:
@@ -54,12 +56,15 @@ def _read_projects(path: Path) -> list[Project]:
             root = entry["root"]
             watch = entry.get("watch", True)
             engine = entry.get("engine", "own")
+            family = entry.get("family", "")
+            hidden = entry.get("hidden", False)
             if (not isinstance(project_id, str) or not project_id
                     or not isinstance(name, str) or not name
                     or not isinstance(root, str) or not root
-                    or not isinstance(watch, bool) or engine not in ("own", "shared")):
+                    or not isinstance(watch, bool) or engine not in ("own", "shared")
+                    or not isinstance(family, str) or not isinstance(hidden, bool)):
                 raise ValueError("invalid project entry")
-            projects.append(Project(project_id, name, Path(root), watch, engine))
+            projects.append(Project(project_id, name, Path(root), watch, engine, family, hidden))
         return projects
     except (OSError, UnicodeError, ValueError, TypeError, KeyError) as exc:
         raise HubError(f"could not read hub registry: {exc}") from exc
@@ -95,7 +100,8 @@ def _write_projects(path: Path, projects: list[Project]) -> None:
         "schema": 1,
         "projects": [
             {"id": project.id, "name": project.name, "root": str(project.root),
-             "watch": project.watch, "engine": project.engine}
+             "watch": project.watch, "engine": project.engine,
+             "family": project.family, "hidden": project.hidden}
             for project in projects
         ],
     }
@@ -181,17 +187,29 @@ def remove(name_or_id) -> Project:
     return _update(mutate)
 
 
-def set_watch(name_or_id, on: bool) -> Project:
-    if not isinstance(on, bool):
-        raise HubError("watch must be on or off")
-
+def _set(name_or_id, **fields) -> Project:
     def mutate(projects):
         project = _find(projects, name_or_id)
-        updated = replace(project, watch=on)
+        updated = replace(project, **fields)
         projects[projects.index(project)] = updated
         return updated, updated != project
 
     return _update(mutate)
+
+
+def set_watch(name_or_id, on: bool) -> Project:
+    if not isinstance(on, bool):
+        raise HubError("watch must be on or off")
+    return _set(name_or_id, watch=on)
+
+
+def set_family(name_or_id, family: str) -> Project:
+    """Show a project under a family heading; an empty family takes it out."""
+    return _set(name_or_id, family=family.strip())
+
+
+def set_hidden(name_or_id, hidden: bool) -> Project:
+    return _set(name_or_id, hidden=hidden)
 
 
 def set_engine(name_or_id, engine: str, *, drop_local_changes: bool = False) -> Project:

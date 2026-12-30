@@ -174,13 +174,13 @@ class Hub:
         Each project is read in its own thread and shown as soon as it is read,
         so a slow disk or a huge graph delays only its own row.
         """
-        try:
-            projects = self._projects()
-        except Exception:
-            return
-        known = {project.id: project for project in projects}
         with self._lock:
-            self._known = known
+            try:
+                projects = self._projects()
+            except Exception:
+                return
+            # Read under the lock, so an older list never replaces a change just made.
+            known = self._known = {project.id: project for project in projects}
             self._facts = {i: fact for i, fact in self._facts.items() if i in known}
             idle = [project for project in projects if project.id not in self._reading]
             self._reading.update(project.id for project in idle)
@@ -217,6 +217,11 @@ class Hub:
         """The registry decides what may be opened, not what the page last showed."""
         return next((p for p in self._projects() if p.id == project_id), None)
 
+    def set_hidden(self, project_id: str, hidden: bool) -> None:
+        with self._lock:
+            project = hub_registry.set_hidden(project_id, hidden)
+            self._known = {**self._known, project.id: project}
+
     def payload(self) -> dict:
         with self._lock:
             known, facts = dict(self._known), dict(self._facts)
@@ -242,6 +247,7 @@ class Hub:
                 questions.append(question)
             rows.append({
                 "id": project.id, "name": project.name, "root": str(project.root),
+                "family": project.family, "hidden": project.hidden,
                 "engineVersion": fact.get("engineVersion"), "state": state,
                 "url": url, "detail": detail,
                 **{key: fact.get(key) for key in hub_facts.FIGURES},
@@ -259,11 +265,13 @@ class Hub:
                 "refreshError": watch.error, "refreshErrorAt": watch.error_at,
                 "retryAt": watch.retry_at,
             })
-        rows.sort(key=lambda row: (row["name"].lower(), row["id"]))
-        return {"schema": 1, "projects": rows, "summary": hub_facts.summary(rows),
+        rows.sort(key=lambda row: (not row["family"], row["family"].lower(), row["family"],
+                                   row["name"].lower(), row["id"]))
+        shown = [row for row in rows if not row["hidden"]]
+        return {"schema": 1, "projects": rows, "summary": hub_facts.summary(shown),
                 "addCommand": command("hub", "add") + " <folder>",
                 # Quoted, so a name with spaces works once it replaces the placeholder.
-                "watchCommand": (None if all(row["watch"] for row in rows)
+                "watchCommand": (None if all(row["watch"] for row in shown)
                                  else command("hub", "watch") + " '<project name>' on")}
 
 
@@ -345,12 +353,12 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
                 return
             parsed = urlsplit(self.path)
             prefix = "/api/projects/"
-            suffix = "/open"
-            if (parsed.query or not parsed.path.startswith(prefix)
-                    or not parsed.path.endswith(suffix)):
+            path, _, action = parsed.path.rpartition("/")
+            if (parsed.query or not path.startswith(prefix)
+                    or action not in ("open", "hide", "show")):
                 self._send_json(404, {"error": "not found"})
                 return
-            project_id = unquote(parsed.path[len(prefix):-len(suffix)])
+            project_id = unquote(path[len(prefix):])
             if not project_id or "/" in project_id:
                 self._send_json(404, {"error": "not found"})
                 return
@@ -360,6 +368,14 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
             project = hub.project(project_id)
             if project is None:
                 self._send_json(404, {"error": "not found"})
+                return
+            if action != "open":
+                try:
+                    hub.set_hidden(project.id, action == "hide")
+                except (OSError, ValueError) as exc:
+                    self._send_json(500, {"error": f"The change could not be saved: {exc}"})
+                    return
+                self._send_json(200, {"hidden": action == "hide"})
                 return
             status = hub.supervisor.open(project)
             self._send_json(202, {"state": status.state, "url": status.url,
