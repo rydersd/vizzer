@@ -21,8 +21,9 @@ to find the hub's tab or type its address.
   of the map.
 - It works for a project the hub started and for one with its own startup service.
   The hub records its address for this user while it runs.
-- Without a running hub there is no link, rather than one that leads nowhere. A
-  project page opened as a file has none either.
+- Without a running hub there is no link, rather than one that leads nowhere, even
+  after a hub crashed or another program took its port. A map left on screen follows
+  within 10 seconds. A project page opened as a file has no link.
 - Only an address on this computer is ever linked.
 - The link can be reached and followed with the keyboard, and stays visible in a
   narrow window.

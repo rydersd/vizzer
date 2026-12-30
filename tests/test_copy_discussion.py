@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 import json
-from unittest.mock import patch
 
 import pytest
 
+from vizzer import hub_address
 from vizzer.cli import main
 from vizzer.copy_inventory import CopyInventoryError
 from vizzer.copy_register import write_copy_changes
@@ -208,32 +208,19 @@ def test_discuss_and_list_report_only_open_threads(repo, tmp_path, capsys):
     assert "Verb or adjective?" not in output
 
 
-def test_only_local_hub_addresses_are_exposed_and_any_author_can_discuss(repo, monkeypatch):
+def test_only_local_hub_addresses_are_exposed_and_any_author_can_discuss(repo):
     with _served(repo) as port:
         for url in ("http://127.0.0.1:8123/", "http://localhost:8470"):
-            monkeypatch.setenv("VIZZER_HUB_URL", url)
-            status, page = _call(port, "GET")
+            with hub_address.recorded(url):
+                status, page = _call(port, "GET")
             assert status == 200 and page["hubUrl"] == url
         for url in ("", "https://localhost:8470/", "http://localhost.example:8470/", "http://localhost:8470/map",
-                    "http://localhost:8470@elsewhere.example/", "http://127.0.0.1:80\n", "http://localhost/"):
-            monkeypatch.setenv("VIZZER_HUB_URL", url)
-            status, page = _call(port, "GET")
+                    "http://localhost:8470@elsewhere.example/", "http://localhost/"):
+            with hub_address.recorded(url):
+                status, page = _call(port, "GET")
             assert status == 200 and "hubUrl" not in page
         status, result = _call(port, "POST", {"by": "guest", "changes": [_change()]}, token=page["csrfToken"])
         assert status == 200 and result["entries"][0]["discussion"][""]["notes"][0]["by"] == "guest"
-
-
-def test_the_hub_passes_its_bound_port_to_project_servers(tmp_path, monkeypatch):
-    from vizzer import hub, hub_servers
-
-    monkeypatch.setattr(hub.Hub, "scan_themes", lambda self: None)
-    supervisor = hub_servers.Supervisor(lambda: [])
-    with hub.make_server(0, hub.Hub(supervisor, None)) as server:
-        with patch.object(hub_servers.subprocess, "Popen") as popen:
-            supervisor._start_child(tmp_path, 8123, tmp_path / "server.log", tmp_path / "engine")
-        env = popen.call_args.kwargs["env"]
-        assert env["VIZZER_HUB_URL"] == f"http://127.0.0.1:{server.server_port}/"
-        assert "PYTHONPATH" not in env
 
 
 def test_percentages_in_prose_and_space_flags_in_format_strings():

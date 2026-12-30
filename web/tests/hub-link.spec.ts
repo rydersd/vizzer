@@ -10,12 +10,16 @@ test("the map links back to the hub only while one is running", async ({ page })
   await openDeterministicConstellation(page, "/map-full.html", "dark");
   await page.route("**/api/project-hub", (route) => route.fulfill({ json: { url } }));
   const link = page.locator("#title").getByRole("link", { name: "Projects", exact: true });
-  await page.reload();
-  await expect(page.locator("#title b")).toBeVisible();
+  const answered = () => page.waitForResponse("**/api/project-hub").then((response) => response.finished());
+  await Promise.all([answered(), page.reload()]);
   await expect(link).toHaveCount(0);
 
-  url = HUB;
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  // A map that stays on screen follows the hub as it starts, stops and starts again.
+  for (const [now, count] of [[HUB, 1], ["", 0], [HUB, 1]] as const) {
+    url = now;
+    await Promise.all([answered(), page.clock.runFor(10_000)]);
+    await expect(link).toHaveCount(count);
+  }
   await expect(link).toHaveAttribute("href", HUB);
   await page.setViewportSize({ width: 390, height: 800 });
   const box = (await link.boundingBox())!;

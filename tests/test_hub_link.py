@@ -1,18 +1,21 @@
 """A project page links back to the hub. Story: back-to-all-projects.md"""
 import json
+import os
+from pathlib import Path
+import subprocess
+import sys
 import threading
 import urllib.request
 
 import pytest
 
-from vizzer import cli, hub, hub_address
+from vizzer import cli, hub, hub_address, local_themes
 from vizzer.cli import main
 
 
 @pytest.fixture
-def project(make_repo, tmp_path, monkeypatch):
+def project(make_repo, tmp_path):
     """A served project that the hub did not start."""
-    monkeypatch.delenv("VIZZER_HUB_URL", raising=False)
     root = make_repo(tmp_path, "mixed_proj")
     for verb in ("sync", "render"):
         assert main([verb, "--root", str(root)]) == 0
@@ -44,18 +47,22 @@ def test_a_project_finds_the_running_hub(project, monkeypatch):
     assert project() == ""
 
 
-def test_a_stopped_or_foreign_hub_is_never_linked(project, monkeypatch, _closed_loopback_port):
+def test_a_stopped_or_foreign_hub_is_never_linked(project):
     assert project() == ""
-    hub_address.record(f"http://127.0.0.1:{_closed_loopback_port}/")  # a hub that crashed
+    crash = "import os, sys; from vizzer import hub_address as h\n" \
+            "with h.recorded(sys.argv[1]): print('up', flush=True); sys.stdin.read(1); os._exit(9)"
+    source = str(Path(hub_address.__file__).parents[1])
+    hub_process = subprocess.Popen(
+        [sys.executable, "-c", crash, "http://127.0.0.1:8123/"], stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE, env={**os.environ, "PYTHONPATH": source})
+    assert hub_process.stdout.readline() == b"up\n"
+    assert project() == "http://127.0.0.1:8123/"
+    hub_process.communicate(b"x")  # ends without tidying up, as a crash does
+    assert (local_themes.home() / "hub-address").read_text() == "http://127.0.0.1:8123/\n"
     assert project() == ""
-    monkeypatch.setattr(hub_address, "_answers", lambda port: True)
-    assert project() == f"http://127.0.0.1:{_closed_loopback_port}/"
     for url in ("https://127.0.0.1:8470/", "http://elsewhere.example:8470/",
                 "http://localhost:8470@elsewhere.example/", "javascript:alert(1)", ""):
-        hub_address.record(url)
-        assert project() == ""
-        monkeypatch.setenv("VIZZER_HUB_URL", url or "http://elsewhere.example:1/")
-        assert project() == ""
-        monkeypatch.delenv("VIZZER_HUB_URL")
-    monkeypatch.setenv("VIZZER_HUB_URL", "http://localhost:8123/")
-    assert project() == "http://localhost:8123/"
+        with hub_address.recorded(url):
+            assert project() == ""
+    with hub_address.recorded("http://localhost:8123/"):  # a shorter address replaces the last
+        assert project() == "http://localhost:8123/"

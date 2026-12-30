@@ -365,9 +365,7 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
             self._send_json(202, {"state": status.state, "url": status.url,
                                   "detail": status.detail})
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    hub.supervisor.hub_url = f"http://127.0.0.1:{server.server_address[1]}/"
-    return server
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 
 
 def serve(port: int, open_browser: bool) -> int:
@@ -416,11 +414,7 @@ def _serve_alone(port: int, open_browser: bool) -> int:
     threads.append(threading.Thread(target=themes, daemon=True))
     for thread in threads:
         thread.start()
-    address = supervisor.hub_url
-    try:
-        hub_address.record(address)
-    except OSError as exc:  # only the links back from projects need it
-        print(f"hub serve: could not record the address: {exc}", flush=True)
+    address = f"http://127.0.0.1:{server.server_address[1]}/"
     print(address, flush=True)
     if open_browser:
         webbrowser.open(address)
@@ -434,10 +428,10 @@ def _serve_alone(port: int, open_browser: bool) -> int:
     for signum in (signal.SIGINT, signal.SIGTERM):
         previous[signum] = signal.signal(signum, halt)
     try:
-        server.serve_forever()
+        with hub_address.recorded(address):
+            server.serve_forever()
     finally:
         stop.set()
-        hub_address.forget()
         server.server_close()
         supervisor.close()  # closes the shared refresher too, so the threads can end
         deadline = time.monotonic() + 15
