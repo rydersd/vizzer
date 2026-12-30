@@ -99,6 +99,8 @@ function installResponsiveToolbar(root){
     row.replaceChildren(...controls.slice(0,shown));menu.replaceChildren(...controls.slice(shown));more.hidden=shown===controls.length;if(more.hidden)closeMenu();
     for(const control of controls){const action=control.matches('button')?control:control.querySelector('button');action?.setAttribute('role',control.parentElement===menu||control.parentElement?.parentElement===menu?'menuitem':'button');}
     if(focused&&focused!==document.activeElement)focused.focus({preventScroll:true});
+    // That control may now be hidden: go to "…", or to the row when "…" itself is gone.
+    if(focused&&!bar.contains(document.activeElement))(more.hidden?row.querySelector('button'):more)?.focus({preventScroll:true});
   };
   // The individual dimensions are cached once; ResizeObserver supplies only
   // the changing container width while the dossier handle is dragged.

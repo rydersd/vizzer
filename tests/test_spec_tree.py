@@ -155,6 +155,9 @@ def test_a_plain_status_line_in_the_header_is_read(tmp_path):
     ("# A\n\nStatus: draft\n\n> Status: shipped\n\n## Story\n", "shipped"),
     ("# A\n\nIntro.\n\n## Example\n\nStatus: shipped\n", "unknown"),
     ("# A\n\n```\nStatus: shipped\n```\n\n## Story\n", "unknown"),
+    ("# A\n\n  ```\nStatus: shipped\n  ```\n\n## Story\n", "unknown"),
+    ("# A\n\n  ## Example\n\nStatus: shipped\n", "unknown"),
+    ("# A\n\nStatus:\nDraft text follows.\n\n## Story\n", "unknown"),
 ])
 def test_a_plain_status_line_never_overrides_or_comes_from_the_text(tmp_path, text, expected):
     item, _ = _one_story(tmp_path, text)
