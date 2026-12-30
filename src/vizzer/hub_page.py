@@ -84,7 +84,7 @@ def render_page(csrf_token: str) -> str:
   let opening = new Set();
   let openingQuestion = new Map();
   const unfolded = new Set();
-  let focusNext = "";
+  let asked = 0, answered = 0;
   let drawn = "";
   const relative = value => {{
     if (!value) return "not refreshed";
@@ -217,7 +217,7 @@ def render_page(csrf_token: str) -> str:
     fold.hidden = !projects.length;
     const questions = projects.reduce((sum, project) => sum + (project.openQuestions || 0), 0);
     const unknown = projects.some(project => project.openQuestions == null);
-    const summary = element("summary", counted(projects.length, "hidden project") + " \u00b7 " + (unknown && !questions ? "questions unknown" : counted(questions, "open question")));
+    const summary = element("summary", counted(projects.length, "hidden project") + " \u00b7 " + (!unknown ? counted(questions, "open question") : questions ? "at least " + counted(questions, "open question") : "questions unknown"));
     summary.dataset.focus = "hidden";
     const kept = element("ul", "", "rows");
     projects.forEach(project => {{
@@ -276,8 +276,10 @@ def render_page(csrf_token: str) -> str:
       if (detail) row.append(element("div", detail, "error"));
       place.append(row);
     }});
-    const target = focusNext || focused; focusNext = "";
-    if (target) {{ const next = document.querySelector('[data-focus="' + CSS.escape(target) + '"]'); if (next) next.focus(); }}
+    if (focused) focusOn(focused);
+  }}
+  function focusOn(key) {{
+    const next = document.querySelector('[data-focus="' + CSS.escape(key) + '"]'); if (next) next.focus();
   }}
   async function setHidden(project, hidden) {{
     const notice = document.getElementById("notice");
@@ -288,8 +290,8 @@ def render_page(csrf_token: str) -> str:
       if (!response.ok) problem = (await response.json()).error;
     }} catch (_) {{ problem = "The change could not be saved: the hub does not answer."; }}
     if (problem) {{ notice.textContent = problem; return; }}
-    focusNext = hidden ? "hidden" : project.id + ":Hide";
     await refresh();
+    focusOn(hidden ? "hidden" : project.id + ":Hide");
   }}
   async function open(project, question) {{
     if (question) openingQuestion.set(project.id, question.id);
@@ -299,7 +301,8 @@ def render_page(csrf_token: str) -> str:
   }}
   async function refresh() {{
     if (document.hidden) return;
-    try {{ const response = await fetch("/api/projects", {{cache:"no-store"}}); if (response.ok) {{ const payload = await response.json(); rows = payload.projects || []; totals = payload.summary || null; addCommand = payload.addCommand || ""; watchCommand = payload.watchCommand || ""; for (const project of rows) {{ if (opening.has(project.id) && project.state === "running" && project.url) {{ const questionId = openingQuestion.get(project.id); const question = (project.questions || []).find(value => value.id === questionId); location.assign((question && question.url) || project.url); return; }} if (project.state === "failed" || project.state === "missing") {{ opening.delete(project.id); openingQuestion.delete(project.id); }} }} draw(); }} }} catch (_) {{}}
+    const turn = ++asked;
+    try {{ const response = await fetch("/api/projects", {{cache:"no-store"}}); if (response.ok) {{ const payload = await response.json(); if (turn < answered) return; /* an older answer, arrived late */ answered = turn; rows = payload.projects || []; totals = payload.summary || null; addCommand = payload.addCommand || ""; watchCommand = payload.watchCommand || ""; for (const project of rows) {{ if (opening.has(project.id) && project.state === "running" && project.url) {{ const questionId = openingQuestion.get(project.id); const question = (project.questions || []).find(value => value.id === questionId); location.assign((question && question.url) || project.url); return; }} if (project.state === "failed" || project.state === "missing") {{ opening.delete(project.id); openingQuestion.delete(project.id); }} }} draw(); }} }} catch (_) {{}}
   }}
   document.addEventListener("visibilitychange", refresh);
   refresh(); setInterval(refresh, 3000);

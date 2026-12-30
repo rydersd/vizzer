@@ -293,7 +293,8 @@ class QuestionReader:
         return entry
 
     def _entries(self, project_name: str, checkout: _Checkout, *, side: bool,
-                 suppress_ids: set[str], seen_ids: set[str]) -> list[dict]:
+                 suppress_ids: set[str], seen_ids: set[str],
+                 answered: set[tuple[str, str]]) -> list[dict]:
         entries = []
         local_seen: set[str] = set()
         earlier = set(seen_ids)  # other checkouts' copies; two in this one are both listed
@@ -302,7 +303,7 @@ class QuestionReader:
             if not isinstance(question_id, str):
                 question_id = ""
             repaired, fingerprint, invalid = self._reason(raw)
-            if fingerprint and (question_id, fingerprint) in checkout.answered:
+            if fingerprint and (question_id, fingerprint) in answered:
                 continue
             if side and question_id and (question_id in suppress_ids or question_id in earlier):
                 continue
@@ -347,27 +348,34 @@ class QuestionReader:
             main = self._checkout(project.root)
         except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
             return QuestionScan([], f"questions could not be read: {exc}", readable=False)
-        questions: list[dict] = []
-        seen_side: set[str] = set()
-        questions.extend(self._entries(project.name, main, side=False,
-                                       suppress_ids=set(), seen_ids=set()))
-        suppress = {raw.get("id") for raw in main.raw_questions
-                    if isinstance(raw, dict) and isinstance(raw.get("id"), str)}
-        suppress.update(main.answer_ids)
-        errors.extend(main.warnings)
+        sides = []
         for root in self._roots(project.root):
             if root == project.root.resolve():
                 continue
             try:
-                side = self._checkout(root)
-                questions.extend(self._entries(project.name, side, side=True,
-                                               suppress_ids=suppress,
-                                               seen_ids=seen_side))
-                errors.extend(side.warnings)
+                sides.append(self._checkout(root))
             except FileNotFoundError:
                 continue  # A branch from before the project kept questions has none.
             except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
                 errors.append(f"side checkout {root} could not be read: {exc}")
+        # An answer often reaches one checkout long before the others. The same question
+        # answered in any of them is answered; the main folder's own record comes first.
+        answered = {answer for side in sides for answer in side.answered}
+        questions: list[dict] = []
+        seen_side: set[str] = set()
+        questions.extend(self._entries(
+            project.name, main, side=False, suppress_ids=set(), seen_ids=set(),
+            answered=main.answered | {(question_id, fingerprint) for question_id, fingerprint
+                                      in answered if question_id not in main.answer_ids}))
+        suppress = {raw.get("id") for raw in main.raw_questions
+                    if isinstance(raw, dict) and isinstance(raw.get("id"), str)}
+        suppress.update(main.answer_ids)
+        errors.extend(main.warnings)
+        for side in sides:
+            questions.extend(self._entries(project.name, side, side=True,
+                                           suppress_ids=suppress, seen_ids=seen_side,
+                                           answered=answered))
+            errors.extend(side.warnings)
         return QuestionScan(questions, "; ".join(dict.fromkeys(errors)))
 
     def validate_new(self, project, raw: object) -> str:

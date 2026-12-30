@@ -116,6 +116,7 @@ class Hub:
         self._lock = threading.Lock()
         self._facts = {}
         self._known = {}
+        self._changes = 0  # changes this hub made to the project list
         self._files = {}  # (root, kind) -> (identity, value); large files are read once
         self._reading = set()  # ids whose facts are being read now
         self._themes = (None, {})  # (signature, served name -> content)
@@ -168,19 +169,30 @@ class Hub:
     def theme_file(self, name: str) -> bytes | None:
         return self._themes[1].get(name)
 
+    def _read_projects(self) -> list:
+        """Read the list without holding up the page. One read before a change that this
+        hub has made since is read again, so it never replaces the newer one."""
+        while True:
+            with self._lock:
+                before = self._changes
+            projects = self._projects()
+            with self._lock:
+                if before == self._changes:
+                    self._known = {project.id: project for project in projects}
+                    return projects
+
     def scan_facts(self) -> None:
         """Refresh file-derived facts. HTTP rendering only uses this cache.
 
         Each project is read in its own thread and shown as soon as it is read,
         so a slow disk or a huge graph delays only its own row.
         """
+        try:
+            projects = self._read_projects()
+        except Exception:
+            return
+        known = {project.id for project in projects}
         with self._lock:
-            try:
-                projects = self._projects()
-            except Exception:
-                return
-            # Read under the lock, so an older list never replaces a change just made.
-            known = self._known = {project.id: project for project in projects}
             self._facts = {i: fact for i, fact in self._facts.items() if i in known}
             idle = [project for project in projects if project.id not in self._reading]
             self._reading.update(project.id for project in idle)
@@ -218,9 +230,10 @@ class Hub:
         return next((p for p in self._projects() if p.id == project_id), None)
 
     def set_hidden(self, project_id: str, hidden: bool) -> None:
+        hub_registry.set_hidden(project_id, hidden)
         with self._lock:
-            project = hub_registry.set_hidden(project_id, hidden)
-            self._known = {**self._known, project.id: project}
+            self._changes += 1
+        self._read_projects()
 
     def payload(self) -> dict:
         with self._lock:

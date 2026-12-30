@@ -172,9 +172,11 @@ def add(folder, *, name=None, allow_worktree=False) -> Project:
 
 
 def _find(projects: list[Project], name_or_id: str) -> Project:
-    for project in projects:
-        if project.name == name_or_id or project.id == name_or_id:
-            return project
+    # An id names one project for good, so another project's name never stands in for it.
+    for field in ("id", "name"):
+        for project in projects:
+            if getattr(project, field) == name_or_id:
+                return project
     raise HubError(f"unknown project: {name_or_id}")
 
 

@@ -14,12 +14,20 @@ const project = (name: string, family: string, openQuestions = 0) => ({
 
 test("projects sit under their family, and a hidden one can be brought back", async ({ page }) => {
   const projects = [project("Tin", "metal", 2), project("Zinc", "metal"), project("Alone", "")];
-  let works = true;
-  await page.route("**/api/projects", (route) => route.fulfill({ json: {
-    projects, addCommand: "", watchCommand: null, summary: {
-      projects: projects.length, oldOrNoData: 0, openQuestions: { value: 2, projects: 3 },
-      inProgress: { value: 0, projects: 3 }, shippedRecently: { value: 0, projects: 3 },
-    } } }));
+  let works = true, holdNext = false;
+  let release = () => {};
+  await page.route("**/api/projects", async (route) => {
+    const body = JSON.stringify({
+      projects, addCommand: "", watchCommand: null, summary: {
+        projects: projects.length, oldOrNoData: 0, openQuestions: { value: 2, projects: 3 },
+        inProgress: { value: 0, projects: 3 }, shippedRecently: { value: 0, projects: 3 },
+      } });
+    if (holdNext) {
+      holdNext = false;
+      await new Promise<void>((done) => { release = done; });
+    }
+    await route.fulfill({ contentType: "application/json", body });
+  });
   await page.route("**/api/projects/*/*", (route) => {
     const [id, action] = new URL(route.request().url()).pathname.split("/").slice(-2);
     if (!works) return route.fulfill({ status: 500, json: { error: "The change could not be saved: full disk" } });
@@ -41,7 +49,10 @@ test("projects sit under their family, and a hidden one can be brought back", as
   await expect(page.getByRole("status")).toHaveText("The change could not be saved: full disk");
   await expect(hide).toBeVisible();
 
+  // An answer from before the change arrives last and does not bring the project back.
   works = true;
+  holdNext = true;
+  await expect.poll(() => holdNext, { timeout: 10_000 }).toBe(false);
   await hide.focus();
   await page.keyboard.press("Enter");
   await expect(hide).toHaveCount(0);
@@ -49,6 +60,12 @@ test("projects sit under their family, and a hidden one can be brought back", as
   await expect(questions).not.toContainText("Tin");
   const fold = hidden.locator("summary");
   await expect(fold).toHaveText("1 hidden project · 2 open questions");
+  await expect(fold).toBeFocused();
+  const late = page.waitForResponse("**/api/projects");
+  release();
+  await (await late).finished();
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await expect(hide).toHaveCount(0);
   await expect(fold).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(hidden.getByRole("listitem")).toContainText("Tin");

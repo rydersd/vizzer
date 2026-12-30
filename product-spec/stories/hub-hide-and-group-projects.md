@@ -46,4 +46,6 @@ projects that are not hidden.
 - `tests/test_hub_families.py::test_a_hidden_project_leaves_the_list_and_its_totals`
 - `tests/test_hub_families.py::test_only_the_hub_page_can_hide_a_project`
 - `tests/test_hub_families.py::test_projects_are_ordered_by_family`
+- `tests/test_hub_families.py::test_the_list_answers_while_a_change_waits_to_be_saved`
+- `tests/test_hub_families.py::test_a_list_read_before_a_change_never_replaces_it`
 - `web/tests/hub-families.spec.ts` "projects sit under their family, and a hidden one can be brought back"

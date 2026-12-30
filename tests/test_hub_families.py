@@ -1,12 +1,14 @@
 """Hiding projects on the hub and grouping them. Story: hub-hide-and-group-projects.md."""
 import json
 import threading
+import time
 
 import pytest
 
 from test_hub import ask, figures_project, work, write_headers
 from vizzer import hub, hub_registry, hub_servers, hub_watch
 from vizzer.cli import main
+from vizzer.file_lock import exclusive_file_lock
 
 
 @pytest.fixture
@@ -51,6 +53,49 @@ def test_a_hidden_project_leaves_the_list_and_its_totals(tmp_path, served):
     assert {p.name: p.hidden for p in hub_registry.load()} == {"Busy": False, "Resting": True}
     assert ask(port, route + "show", "POST", "", write_headers(port))[0] == 200
     assert listed(port)[0]["summary"]["inProgress"]["value"] == 3
+
+
+def test_the_list_answers_while_a_change_waits_to_be_saved(tmp_path, served):
+    made, port = served
+    figures_project(tmp_path, "Slow", work("building"))
+    # Another project's name never stands in for the id the page sends.
+    wanted = hub_registry.load()[0].id
+    path = hub_registry.registry_path()
+    document = json.loads(path.read_text())
+    document["projects"].insert(0, {**document["projects"][0], "id": "other", "name": wanted})
+    path.write_text(json.dumps(document))
+    made.scan_facts()
+    answers = []
+    change = threading.Thread(target=lambda: answers.append(
+        ask(port, f"/api/projects/{wanted}/hide", "POST", "", write_headers(port))[0]))
+    with exclusive_file_lock(path.with_name(".hub.lock")):
+        change.start()
+        time.sleep(0.3)
+        started = time.monotonic()
+        assert not listed(port)[1]["Slow"]["hidden"]
+        assert time.monotonic() - started < 1
+        assert not answers
+    change.join(10)
+    assert answers == [200]
+    assert {p.id: p.hidden for p in hub_registry.load()} == {"other": False, wanted: True}
+
+
+def test_a_list_read_before_a_change_never_replaces_it(tmp_path, served):
+    made, port = served
+    figures_project(tmp_path, "Busy", work("building"))
+    made.scan_facts()
+    project_id = hub_registry.load()[0].id
+    real, changed = made._projects, []
+
+    def read_then_change():
+        projects = real()
+        if not changed:
+            changed.append(True)
+            made.set_hidden(project_id, True)
+        return projects
+    made._projects = read_then_change
+    made.scan_facts()
+    assert listed(port)[1]["Busy"]["hidden"]
 
 
 def test_only_the_hub_page_can_hide_a_project(tmp_path, served, monkeypatch):

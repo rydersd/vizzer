@@ -147,3 +147,25 @@ def test_a_worktree_only_question_is_listed_once(tmp_path):
     assert side["location"] == "side checkout"
     assert side["folder"] == str(side_one)
     assert "in a side checkout" in side["reason"]
+
+
+def test_an_answer_in_any_checkout_closes_the_question(tmp_path):
+    main, side_one, side_two = (tmp_path / name for name in ("main", "side-one", "side-two"))
+    stale = question("question:answered-elsewhere")
+    asked_again = question("question:asked-again")
+    waiting = question("question:side-answered-elsewhere")
+    withdrawn = question("question:withdrawn")
+    project = make_project(
+        main, [stale, {**asked_again, "prompt": "A new choice?"}, withdrawn],
+        [answer({**withdrawn, "prompt": "An older wording?"})])
+    make_project(side_one, [waiting])
+    make_project(side_two, [], [answer(stale), answer(asked_again, 2), answer(waiting, 3),
+                                answer(withdrawn, 4)])
+
+    result = hub_questions.QuestionReader(
+        worktrees=lambda root: [root, side_one, side_two],
+    ).read(project)
+
+    # Another wording is another question, and the main folder's own answers come first.
+    assert [entry["id"] for entry in result.questions] == [
+        "question:asked-again", "question:withdrawn"]
