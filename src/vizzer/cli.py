@@ -9,7 +9,6 @@ import http.server
 import json
 import os
 import plistlib
-import re
 import secrets
 import sqlite3
 import stat as stat_module
@@ -41,6 +40,7 @@ from .activity import (
     unresolved_blocker_records,
 )
 from .config import Config, ConfigError
+from . import hub_address
 from .friction import friction_signals
 from .friction_patterns import friction_patterns, record_patterns, unavailable_signals
 from .session_history import HISTORY_DATABASE, history_cache_dir
@@ -944,8 +944,8 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                 if not writing:
                     live = Config.load(root)
                     props = copy_props(root, live)
-                    hub_url = os.environ.get("VIZZER_HUB_URL", "")
-                    if re.fullmatch(r"http://(?:127\.0\.0\.1|localhost):[0-9]+/?", hub_url):
+                    hub_url = hub_address.current()
+                    if hub_url:
                         props["hubUrl"] = hub_url
                     self._send_json(200, {**props, "csrfToken": csrf_token,
                                           "reviewers": live.get("copy_reviewer", []),
@@ -1406,6 +1406,9 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                     root, cfg, unquote(parsed.path[len(question_story_prefix):]).rstrip("/"),
                     self._story_item_ids())
                 self._send_json(status, body)
+                return
+            if parsed.path == "/api/project-hub" and not parsed.query:
+                self._send_json(200, {"url": hub_address.current()})
                 return
             if parsed.path.startswith("/api/open/"):
                 self._send_json(405, {"error": "POST required"})

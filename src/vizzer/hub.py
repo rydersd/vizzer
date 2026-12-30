@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from . import __version__, hub_facts, hub_questions, hub_registry, local_themes
+from . import __version__, hub_address, hub_facts, hub_questions, hub_registry, local_themes
 from .hub_page import _nonce, render_page
 
 
@@ -365,9 +365,7 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
             self._send_json(202, {"state": status.state, "url": status.url,
                                   "detail": status.detail})
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    hub.supervisor.hub_url = f"http://127.0.0.1:{server.server_address[1]}/"
-    return server
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 
 
 def serve(port: int, open_browser: bool) -> int:
@@ -416,7 +414,7 @@ def _serve_alone(port: int, open_browser: bool) -> int:
     threads.append(threading.Thread(target=themes, daemon=True))
     for thread in threads:
         thread.start()
-    address = supervisor.hub_url
+    address = f"http://127.0.0.1:{server.server_address[1]}/"
     print(address, flush=True)
     if open_browser:
         webbrowser.open(address)
@@ -430,7 +428,8 @@ def _serve_alone(port: int, open_browser: bool) -> int:
     for signum in (signal.SIGINT, signal.SIGTERM):
         previous[signum] = signal.signal(signum, halt)
     try:
-        server.serve_forever()
+        with hub_address.recorded(address):
+            server.serve_forever()
     finally:
         stop.set()
         server.server_close()

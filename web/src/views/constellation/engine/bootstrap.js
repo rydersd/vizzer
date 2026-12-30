@@ -1,4 +1,4 @@
-import "./panel.js"; // runs first
+import { startHubLink } from "./hub_link.js"; // runs first
 import { C, RENDER_ID, currentView, hover, sel } from "./state.js";
 import { syncChromeMetrics } from "./chrome_layout.js";
 import { openStoryReader } from "./story_reader.js";
@@ -88,6 +88,7 @@ if(SERVED){
   setInterval(refreshRunnerStatus,90000);
 }
 startClusterLoad();
+startHubLink();
 syncChromeMetrics();
 addEventListener('resize',syncChromeMetrics);
 if(typeof ResizeObserver==='function'){
