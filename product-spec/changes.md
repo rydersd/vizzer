@@ -34,6 +34,7 @@ history; downstream changes enter here only after comparison.
 | Stories open, read and save in one reader, straight to the project's own file | This change | [Story](stories/story-read-and-edit.md) |
 | One text size for every page, private theme and map label | This change | [Story](stories/text-size-everywhere.md) |
 | Hub source-question inventory and validated `vizzer ask` filing | Integrated | [Story](stories/hub-lists-every-question.md), [agent guide](../wiki/guides/owner-questions.md) |
+| Each project's map links back to the hub | This change | [Story](stories/back-to-all-projects.md) |
 
 ## Next work
 

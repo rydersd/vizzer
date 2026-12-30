@@ -1,0 +1,35 @@
+import { expect, test } from "@playwright/test";
+
+import { openDeterministicConstellation } from "./constellation-states";
+
+// Story: product-spec/stories/back-to-all-projects.md
+const HUB = "http://127.0.0.1:8099/";
+
+test("the map links back to the hub only while one is running", async ({ page }) => {
+  let url = "";
+  await openDeterministicConstellation(page, "/map-full.html", "dark");
+  await page.route("**/api/hub", (route) => route.fulfill({ json: { url } }));
+  const link = page.locator("#title").getByRole("link", { name: "Projects", exact: true });
+  await page.reload();
+  await expect(page.locator("#title b")).toBeVisible();
+  await expect(link).toHaveCount(0);
+
+  url = HUB;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await expect(link).toHaveAttribute("href", HUB);
+  await page.setViewportSize({ width: 390, height: 800 });
+  const box = (await link.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  expect(await link.evaluate((a) => {
+    const title = a.closest("#title")!.getBoundingClientRect(), own = a.getBoundingClientRect();
+    return own.right <= title.right + 1;
+  })).toBe(true);
+  await page.evaluate(() => { location.hash = "dashboard"; });
+  await expect(link).toBeVisible();
+
+  await page.route(HUB, (route) => route.fulfill({ contentType: "text/html", body: "<h1>Hub</h1>" }));
+  await link.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(HUB);
+});

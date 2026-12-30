@@ -16,6 +16,7 @@ import { refreshRunnerStatus } from "./runners.js";
 import {
   refreshClusterLoad, renderClusterLoad, setClusterLoadPayload, startClusterLoad,
 } from "./cluster_load.js";
+import { startHubLink } from "./hub_link.js";
 import { P, frame, hullLabelFont, panX, panY, restZoom, rx, ry, setZoom, zoom } from "./canvas.js";
 import { startCyberGlitches } from "./fui.js";
 
@@ -88,6 +89,7 @@ if(SERVED){
   setInterval(refreshRunnerStatus,90000);
 }
 startClusterLoad();
+startHubLink();
 syncChromeMetrics();
 addEventListener('resize',syncChromeMetrics);
 if(typeof ResizeObserver==='function'){

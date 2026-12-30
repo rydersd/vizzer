@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from . import __version__, hub_facts, hub_questions, hub_registry, local_themes
+from . import __version__, hub_address, hub_facts, hub_questions, hub_registry, local_themes
 from .hub_page import _nonce, render_page
 
 
@@ -417,6 +417,10 @@ def _serve_alone(port: int, open_browser: bool) -> int:
     for thread in threads:
         thread.start()
     address = supervisor.hub_url
+    try:
+        hub_address.record(address)
+    except OSError as exc:  # only the links back from projects need it
+        print(f"hub serve: could not record the address: {exc}", flush=True)
     print(address, flush=True)
     if open_browser:
         webbrowser.open(address)
@@ -433,6 +437,7 @@ def _serve_alone(port: int, open_browser: bool) -> int:
         server.serve_forever()
     finally:
         stop.set()
+        hub_address.forget()
         server.server_close()
         supervisor.close()  # closes the shared refresher too, so the threads can end
         deadline = time.monotonic() + 15
