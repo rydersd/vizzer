@@ -188,3 +188,17 @@ def test_an_unreadable_file_never_decides_which_answers_count(tmp_path):
     # Without the main folder's own record nothing can say the question is closed.
     (main / "vizzer/question-answers.json").write_text("{broken")
     assert [entry["id"] for entry in listed().questions] == ["question:asked"]
+
+
+def test_a_large_project_still_has_its_story_names_checked(tmp_path):
+    known, unknown = question("question:known"), question("question:unknown", "story:missing")
+    project = make_project(tmp_path / "large", [known, unknown])
+    graph = tmp_path / "large/vizzer/vizzer-graph.json"
+    graph.write_text(json.dumps({
+        "items": [{"id": "story:known", "status": "building"}], "padding": "x" * 18_000_000,
+    }))
+
+    result = hub_questions.QuestionReader(worktrees=lambda root: [root]).read(project)
+
+    assert "story not checked" not in repr(result)
+    assert "story:missing" in repr(result)

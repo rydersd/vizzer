@@ -53,6 +53,7 @@ to the hub, and create a process so that all the other apps have an easy to foll
 - `tests/test_hub_questions.py::test_a_worktree_only_question_is_listed_once`
 - `tests/test_hub_questions.py::test_an_answer_in_any_checkout_closes_the_question`
 - `tests/test_hub_questions.py::test_an_unreadable_file_never_decides_which_answers_count`
+- `tests/test_hub_questions.py::test_a_large_project_still_has_its_story_names_checked`
 - `tests/test_ask.py::test_ask_refuses_what_would_hide_a_question_and_files_the_rest`
 
 ## Note 2026-12-30: answered in another checkout
@@ -63,3 +64,8 @@ registered main folder included, had the question but not yet the answer. The sa
 question, with the same wording and options, answered in any checkout of a project is now
 answered on the hub. A question asked again with other wording is listed, and where the
 main folder has its own answer to that id, that record decides.
+
+## Note 2026-12-30: large projects
+
+A project whose map data passed 16 MB no longer had its questions' story names checked,
+and the hub showed a warning instead. The limit is now 64 MB.

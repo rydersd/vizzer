@@ -121,7 +121,12 @@ try{
       key(firstOption,'ArrowDown');const headingArrowStays=inSub()&&document.activeElement!==firstOption;
       key(document.activeElement,'Escape');await waitFrame();const subEscapeReturns=headingMenu.hidden&&document.activeElement===heading&&!menu.hidden;
       key(document.activeElement,'Escape');await waitFrame();const outerEscapeCloses=menu.hidden&&document.activeElement===more;
-      return {headingReached:reached,headingOpens,focusSurvivesResize,headingArrowStays,subEscapeReturns,outerEscapeCloses};
+      // Focus never vanishes: a button that moves into the closed menu hands it to "…", which hands it back.
+      const inRow=()=>bar.querySelector('.vizzer-markdown-toolbar-row').contains(document.activeElement);
+      const last=[...bar.querySelectorAll('.vizzer-markdown-toolbar-row .vizzer-markdown-control')].pop();last.focus();bar.style.width='calc(100% - 60px)';await waitFrame();await waitFrame();
+      const toMore=document.activeElement===more;more.focus();bar.style.width='1200px';await waitFrame();await waitFrame();
+      const focusNeverVanishes=toMore&&more.hidden&&inRow();bar.style.width='';await waitFrame();await waitFrame();
+      return {headingReached:reached,headingOpens,focusSurvivesResize,focusNeverVanishes,headingArrowStays,subEscapeReturns,outerEscapeCloses};
     };
     // A visible control shows the same active state as Crepe's own button.
     const activeState=async()=>{

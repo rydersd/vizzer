@@ -178,8 +178,8 @@ def _match_value(pattern: str, text: str) -> str | None:
 
 def _plain_status(text: str) -> str | None:
     """Read an unquoted ``Status:`` line, but only above the first section or code block."""
-    header = re.split(r"^(?:#{2,}\s|```|~~~)", text, maxsplit=1, flags=re.MULTILINE)[0]
-    return _match_value(r"^Status:\s*([a-zA-Z-]+)", header)
+    header = re.split(r"^ {0,3}(?:#{2,}\s|```|~~~)", text, maxsplit=1, flags=re.MULTILINE)[0]
+    return _match_value(r"^Status:[ \t]*([a-zA-Z-]+)", header)
 
 
 def _appetite_value(text: str) -> str | None:
