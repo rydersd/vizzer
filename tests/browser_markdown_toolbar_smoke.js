@@ -115,10 +115,13 @@ try{
       key(heading,'Enter');await new Promise(resolve=>setTimeout(resolve,50));await waitFrame();
       const headingMenu=bar.querySelector('.vizzer-markdown-heading-menu'),inSub=()=>headingMenu.contains(document.activeElement)&&document.activeElement.getAttribute('role')==='menuitem';
       const headingOpens=!headingMenu.hidden&&inSub(),firstOption=document.activeElement;
+      // A narrower toolbar moves controls into the menu; focus must stay where it was.
+      const fitted=controls(bar.querySelector('.vizzer-markdown-toolbar-row')).length;bar.style.width='calc(100% - 60px)';await waitFrame();await waitFrame();
+      const focusSurvivesResize=controls(bar.querySelector('.vizzer-markdown-toolbar-row')).length<fitted&&inSub()&&document.activeElement===firstOption;bar.style.width='';await waitFrame();await waitFrame();
       key(firstOption,'ArrowDown');const headingArrowStays=inSub()&&document.activeElement!==firstOption;
       key(document.activeElement,'Escape');await waitFrame();const subEscapeReturns=headingMenu.hidden&&document.activeElement===heading&&!menu.hidden;
       key(document.activeElement,'Escape');await waitFrame();const outerEscapeCloses=menu.hidden&&document.activeElement===more;
-      return {headingReached:reached,headingOpens,headingArrowStays,subEscapeReturns,outerEscapeCloses};
+      return {headingReached:reached,headingOpens,focusSurvivesResize,headingArrowStays,subEscapeReturns,outerEscapeCloses};
     };
     // A visible control shows the same active state as Crepe's own button.
     const activeState=async()=>{

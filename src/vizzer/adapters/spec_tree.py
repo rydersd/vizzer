@@ -176,6 +176,12 @@ def _match_value(pattern: str, text: str) -> str | None:
     return match.group(1) if match else None
 
 
+def _plain_status(text: str) -> str | None:
+    """Read an unquoted ``Status:`` line, but only above the first section or code block."""
+    header = re.split(r"^(?:#{2,}\s|```|~~~)", text, maxsplit=1, flags=re.MULTILINE)[0]
+    return _match_value(r"^Status:\s*([a-zA-Z-]+)", header)
+
+
 def _appetite_value(text: str) -> str | None:
     """Preserve the authored appetite label without swallowing its rationale.
 
@@ -463,7 +469,7 @@ def _scan_file(path: Path, root: Path, pattern: str, levels: list[str],
 
     status = front.get("status")
     if not isinstance(status, str) or not status:
-        status = _match_value(r"^>\s*Status:\s*([a-zA-Z-]+)", body)
+        status = _match_value(r"^>\s*Status:\s*([a-zA-Z-]+)", body) or _plain_status(body)
     if not status:
         status = "unknown"
         warnings.append(f"{relpath}: no status")

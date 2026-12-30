@@ -151,6 +151,7 @@ def test_overflow_menu_items_apply_same_formatting_and_keyboard_works(toolbar_sm
         assert theme["keyboard"] == {
             "opens": True, "firstItemFocused": True, "downMoves": True,
             "enterRuns": True, "escapeCloses": True, "returnsFocus": True,
-            "headingReached": True, "headingOpens": True, "headingArrowStays": True,
+            "headingReached": True, "headingOpens": True, "focusSurvivesResize": True,
+            "headingArrowStays": True,
             "subEscapeReturns": True, "outerEscapeCloses": True, "boldActive": True,
         }

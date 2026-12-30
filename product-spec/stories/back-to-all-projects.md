@@ -1,6 +1,6 @@
 # Every project links back to the hub
 
-> Status: building
+> Status: shipped
 > Deps: [project-hub](project-hub.md), [hub-master-dashboard](hub-master-dashboard.md)
 > Release: R1
 > Tags: hub, navigation
