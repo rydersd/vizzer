@@ -13,7 +13,7 @@ small functions, comments only for non-obvious reasons. No stubs, no TODOs. Loop
 - add refuses: not a folder, no `vizzer/vizzer.toml`, already registered, name taken (say to use --name), a linked git worktree unless allow_worktree (compare `git rev-parse --git-dir` with `--git-common-dir`; no git repo is fine).
 - `atomic_write(path, data, mode=None)` is the shared atomic-replace primitive; registry writes and `vizzer ask` use it. `is_linked_worktree(root)` is the shared bounded Git check.
 - Never writes inside the project.
-- CLI in cli.py: `hub add <folder> [--name N] [--worktree]`, `hub remove <name>`, `hub list`, `hub watch <name> on|off`, `hub serve [--port 8470] [--open]`. Exit 2 and print HubError text on failure. `hub serve` calls `vizzer.hub.serve(port, open_browser)`, imported lazily.
+- CLI in cli.py: `hub add <folder> [--name N] [--worktree]`, `hub remove <name>`, `hub list`, `hub watch <name> on|off`, `hub family <name> [<family>]`, `hub serve [--port 8470] [--open]`. Exit 2 and print HubError text on failure. `hub serve` calls `vizzer.hub.serve(port, open_browser)`, imported lazily.
 
 ## hub_refresh.py
 - `class Refresher`: the only code that runs a project's refresh, shared by the watcher and by opening. `run(root, *, join=False, timeout=600.0) -> str` never runs two refreshes of one project at once; `join=True` accepts the result of one under way. `close()` stops what is running (SIGTERM, then SIGKILL after 5 s) and refuses new ones.

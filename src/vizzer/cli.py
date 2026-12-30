@@ -3088,6 +3088,9 @@ def _hub(args: argparse.Namespace) -> int:
             print("{}: {} Vizzer".format(project.name, project.engine))
         elif args.hub_action == "watch":
             print(hub_registry.set_watch(args.name, args.state == "on").name)
+        elif args.hub_action == "family":
+            project = hub_registry.set_family(args.name, args.family)
+            print("{}: {}".format(project.name, project.family or "no family"))
         else:
             from .hub import serve
             return serve(args.port, args.open_browser)
@@ -3122,6 +3125,11 @@ def _parser() -> argparse.ArgumentParser:
     hub_watch.add_argument("name")
     hub_watch.add_argument("state", choices=("on", "off"))
     hub_watch.set_defaults(handler=_hub)
+    hub_family = hub_commands.add_parser(
+        "family", help="show a project under a family heading; leave the family out for none")
+    hub_family.add_argument("name")
+    hub_family.add_argument("family", nargs="?", default="")
+    hub_family.set_defaults(handler=_hub)
     hub_engine = hub_commands.add_parser(
         "engine", help="run a project with the hub's Vizzer, or with its own copy")
     hub_engine.add_argument("name")
