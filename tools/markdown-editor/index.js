@@ -76,7 +76,7 @@ function installResponsiveToolbar(root){
   heading.addEventListener('pointerdown',event=>{event.preventDefault();headingMenu.hidden?openHeading():closeHeading();});
   heading.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();headingMenu.hidden?openHeading({focusFirst:true}):closeHeading();}if(event.key==='Escape'&&!headingMenu.hidden){event.preventDefault();event.stopPropagation();closeHeading();}});
   row.append(...controls);
-  let widths=[],menuOpen=false;
+  let widths=[],menuOpen=false,placed=-1;
   const menuItems=()=>[...menu.querySelectorAll('.vizzer-markdown-control,[data-format-control] > .vizzer-markdown-control')];
   const closeMenu=({restoreFocus=false}={})=>{menuOpen=false;menu.hidden=true;more.setAttribute('aria-expanded','false');closeHeading();if(restoreFocus)more.focus();};
   const openMenu=()=>{if(!menu.childElementCount)return;menuOpen=true;menu.hidden=false;more.setAttribute('aria-expanded','true');menuItems()[0]?.focus();};
@@ -93,8 +93,12 @@ function installResponsiveToolbar(root){
     if(!widths.length)return;
     const allWidth=widths.reduce((sum,value)=>sum+value,0);let shown=controls.length;
     if(allWidth>width){const room=Math.max(0,width-36);let used=0;shown=0;while(shown<controls.length&&used+widths[shown]<=room)used+=widths[shown++];}
+    if(shown===placed)return;placed=shown;
+    // Moving a control drops keyboard focus. Opening the sub-menu can cause this by adding a scroll bar.
+    const focused=bar.contains(document.activeElement)?document.activeElement:null;
     row.replaceChildren(...controls.slice(0,shown));menu.replaceChildren(...controls.slice(shown));more.hidden=shown===controls.length;if(more.hidden)closeMenu();
     for(const control of controls){const action=control.matches('button')?control:control.querySelector('button');action?.setAttribute('role',control.parentElement===menu||control.parentElement?.parentElement===menu?'menuitem':'button');}
+    if(focused&&focused!==document.activeElement)focused.focus({preventScroll:true});
   };
   // The individual dimensions are cached once; ResizeObserver supplies only
   // the changing container width while the dossier handle is dragged.
