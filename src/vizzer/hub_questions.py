@@ -23,7 +23,7 @@ from .question_answers import _operative_answers, _validate_ledger
 from .story_aliases import load_story_aliases
 
 
-MAX_SOURCE_BYTES = 16 * 1024 * 1024
+MAX_SOURCE_BYTES = 64 * 1024 * 1024
 _ANSWER_FIELDS = {
     "revision", "questionId", "question", "fingerprint", "answeredAt",
     "answeredBy", "kind", "optionId", "text", "supersedes",
