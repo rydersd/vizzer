@@ -47,7 +47,7 @@ def test_a_project_finds_the_running_hub(project, monkeypatch):
     assert project() == ""
 
 
-def test_a_stopped_or_foreign_hub_is_never_linked(project):
+def test_a_stopped_or_foreign_hub_is_never_linked(project, monkeypatch):
     assert project() == ""
     crash = "import os, sys; from vizzer import hub_address as h\n" \
             "with h.recorded(sys.argv[1]): print('up', flush=True); sys.stdin.read(1); os._exit(9)"
@@ -66,3 +66,14 @@ def test_a_stopped_or_foreign_hub_is_never_linked(project):
             assert project() == ""
     with hub_address.recorded("http://localhost:8123/"):  # a shorter address replaces the last
         assert project() == "http://localhost:8123/"
+    # A hub that is starting never vouches for the address an earlier one left.
+    seen, lock = [], hub_address.fcntl.flock
+
+    def flock(number, how):
+        lock(number, how)
+        if how == hub_address.fcntl.LOCK_EX:
+            seen.append(project())
+
+    monkeypatch.setattr(hub_address.fcntl, "flock", flock)
+    with hub_address.recorded("http://localhost:8124/"):
+        assert seen == [""] and project() == "http://localhost:8124/"

@@ -21,6 +21,25 @@ test("the map links back to the hub only while one is running", async ({ page })
     await expect(link).toHaveCount(count);
   }
   await expect(link).toHaveAttribute("href", HUB);
+
+  // A slow answer holds back the next question, so answers cannot arrive out of order.
+  let asked = 0;
+  let answer = () => {};
+  await page.route("**/api/project-hub", async (route) => {
+    asked += 1;
+    await new Promise<void>((done) => { answer = done; });
+    await route.fulfill({ json: { url: "" } });
+  });
+  await page.clock.runFor(10_000);
+  await expect.poll(() => asked).toBe(1);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await page.evaluate(() => fetch("/local/themes.js")); // any second question would be out by now
+  expect(asked).toBe(1);
+  answer();
+  await expect(link).toHaveCount(0);
+  await page.unroute("**/api/project-hub");
+  await page.route("**/api/project-hub", (route) => route.fulfill({ json: { url: HUB } }));
+  await page.clock.runFor(10_000);
   await page.setViewportSize({ width: 390, height: 800 });
   const box = (await link.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);

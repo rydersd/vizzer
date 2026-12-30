@@ -28,8 +28,8 @@ def recorded(url: str):
     path = _record()
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a", encoding="utf-8") as handle:
+        handle.truncate(0)  # first: under the lock, an earlier hub's address would look live
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)  # a reader holds it only for an instant
-        handle.truncate(0)
         handle.write(url + "\n")
         handle.flush()
         yield
