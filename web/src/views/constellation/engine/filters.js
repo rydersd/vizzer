@@ -68,16 +68,21 @@ const filterActions={
     const state=chipState(kind);state[key]=!state[key];renderFilterChips();applyViewState(target);
   },
   resetAll(){
+    const pressed=document.activeElement;
     for(const key of Object.keys(filt))filt[key]=true;
     for(const key of RELS)rfilt[key]=true;
     for(const key of Object.keys(lens))lens[key]=true;
-    setRoleFocus(initialRole);if(sizeMode!=='time'){setSizeMode('time');layout();}renderFilterChips();applyViewState();
+    setRoleFocus(initialRole);if(sizeMode!=='time'){setSizeMode('time');layout();}renderFilterChips();applyViewState();keepHeaderFocus(pressed);
   },
   resetRelease(){for(const key of RELS)rfilt[key]=true;renderFilterChips();applyViewState(document.querySelector('#chips .clearx'));},
   role(key,target){setRoleFocus(key);renderFilterChips();applyViewState(target);},
   size(key){if(sizeMode===key)return;setSizeMode(key);renderFilterChips();layout();retarget();},
   lens(key){lens[key]=!lens[key];renderFilterChips();refreshDossier();}
 };
+// A button that goes quiet drops the focus; the menu that can bring it back takes it.
+function keepHeaderFocus(pressed){
+  if(pressed?.disabled)document.getElementById('filtermenu')?.querySelector?.('summary')?.focus();
+}
 function changedFilters(){
   return [...Object.values(filt),...Object.values(rfilt),...Object.values(lens)].filter(value=>!value).length
     +Number(roleFocus!==initialRole)+Number(sizeMode!=='time');
@@ -96,13 +101,14 @@ const searchActions={
 function updateVisibleCounts(){
   const tests=new Set(), reviews=new Set();
   DATA.nodes.forEach((n,i)=>{
-    if(n.foundation||(n.role||'delivery')!=='delivery')return;
+    if(n.foundation)return;
     const latest=nodeTestReviews(i).at(-1);
     if(latest&&!['finished','invalidated','cancelled'].includes(String(latest.state).toLowerCase()))tests.add(n.id);
     if(storyNeedsTestReview(n)||reviewStoryIds.has(n.id))reviews.add(n.id);
   });
   setWaitingStories(tests,reviews);
-  const metricNodes=deliveryNodes.filter(n=>passesMapFilters(n)&&passesHierarchyFocus(n));
+  // The counters follow every filter, the role too, so each one counts what it brings forward.
+  const metricNodes=itemNodes.filter(n=>passesMapFilters(n)&&passesHierarchyFocus(n));
   // Delivery health is about delivery items whatever role is on the map: catalog
   // rows, evidence, decisions and references are useful context, not stories.
   const progressNodes=deliveryNodes.filter(n=>filt[n.g]&&rfilt[relKey(n)]&&passesAreaFilters(n)
@@ -114,10 +120,14 @@ function updateVisibleCounts(){
   const completion=100*shipped/Math.max(1,progressNodes.length);
   currentQuestionCountLabel=`${questions} open owner question${questions===1?'':'s'} across ${questionStories} stor${questionStories===1?'y':'ies'}`;
   currentQuestionButtonLabel=`${questions} answer${questions===1?'':'s'} required · ${questionStories} blocked stor${questionStories===1?'y':'ies'}`;
-  const action=questionOnly?'Bring the rest of the map forward again':'Bring owner questions forward and fade everything else';
+  const action=questionOnly?chosenCounters.size>1?'Stop bringing owner questions forward':'Bring the rest of the map forward again':'Bring owner questions forward and fade everything else';
   drawTopRegion('meter',{completion:Number(completion.toFixed(0)),completionPrecise:completion.toFixed(1),shipped:`${shipped}/${progressNodes.length} delivery shipped`,defects:bugGaps?`${bugGaps} bug gap${bugGaps===1?'':'s'} open`:'',questionLabel:currentQuestionButtonLabel,questionOnly,questionDisabled:questions===0&&!questionOnly});
   const items=[['questions','Questions',questions,questionOnly],['tests','Tests',metricNodes.filter(n=>tests.has(n.id)).length,chosenCounters.has('tests')],['review','In review',metricNodes.filter(n=>reviews.has(n.id)).length,chosenCounters.has('review')]].map(([key,label,count,on])=>({key,label,count,on,disabled:count===0&&!on,title:key==='questions'?action:`${label}: ${count}`,ariaLabel:key==='questions'?`Questions. ${currentQuestionCountLabel}. ${action}`:`${label}: ${count} stories`}));
-  drawTopRegion('counters',{items},{toggle(key){if(key==='questions')setQuestionFilter(!questionOnly);else{toggleCounter(key);syncQuestionFocus();applyViewState();}}});
+  drawTopRegion('counters',{items},{toggle(key){
+    const pressed=document.activeElement;foldedInCounter.clear();
+    if(key==='questions')setQuestionFilter(!questionOnly);else{toggleCounter(key);syncQuestionFocus();applyViewState();}
+    keepHeaderFocus(pressed);
+  }});
   syncQuestionCountAttention(questions>0);
 }
 addEventListener('vizzer-review-stories',event=>{reviewStoryIds=new Set(event.detail||[]);updateViewStatus();});
@@ -178,8 +188,13 @@ const railStorageScope=`${String(DATA.projectId||DATA.title||'project')}|${Strin
 const railDisclosureKey=`vizzer.rail.expanded.${encodeURIComponent(railStorageScope)}`;
 let savedRailDisclosure={};
 if(DATA.projectIdConfigured){try{savedRailDisclosure=JSON.parse(sessionStorage.getItem(railDisclosureKey)||'{}');if(!savedRailDisclosure||typeof savedRailDisclosure!=='object'||Array.isArray(savedRailDisclosure))savedRailDisclosure={};}catch(_){savedRailDisclosure={};}}
-function railDisclosureOpen(id,fallback=false){return Object.prototype.hasOwnProperty.call(savedRailDisclosure,id)?Boolean(savedRailDisclosure[id]):fallback;}
-function saveRailDisclosure(id,open){savedRailDisclosure[id]=Boolean(open);if(DATA.projectIdConfigured){try{sessionStorage.setItem(railDisclosureKey,JSON.stringify(savedRailDisclosure));}catch(_){}}}
+function railDisclosureOpen(id,fallback=false){if(countersActive())return !foldedInCounter.has(id);return Object.prototype.hasOwnProperty.call(savedRailDisclosure,id)?Boolean(savedRailDisclosure[id]):fallback;}
+// A counter's list starts fully open. What is folded there is forgotten with the
+// counter, so the owner's own list comes back as it was.
+const foldedInCounter=new Set();
+function saveRailDisclosure(id,open,{reveal=false}={}){
+  if(countersActive()){if(open)foldedInCounter.delete(id);else foldedInCounter.add(id);if(!reveal)return;}
+  savedRailDisclosure[id]=Boolean(open);if(DATA.projectIdConfigured){try{sessionStorage.setItem(railDisclosureKey,JSON.stringify(savedRailDisclosure));}catch(_){}}}
 const capTail=id=>id.includes(':')?id.slice(id.indexOf(':')+1):id;
 function foundationalGroup(group,nodes=[]){
   const seen=new Set();let current=group;
@@ -314,6 +329,8 @@ function railRootGroup(capability){
 const railRootId=capability=>`root:${railRootGroup(capability)?.id||capability}`;
 let railPlanningAreaModels=[];
 function renderCapabilityModel(){
+  // With a counter on, the list holds that counter's stories and the groups they sit in.
+  const listed=countersActive()?new Set(deliveryNodes.filter(visible)):null,lists=node=>!listed||listed.has(node);
   const heading=DATA.clusterLevel?clusterLevelHeading(DATA.clusterLevel):(DATA.groups||[]).some(group=>!group.parent&&group.kind==='platform')?'Platforms':'Capabilities';
   const groups=DATA.groups||[];
   const capOrder=(a,b)=>DATA.caps[b].total-DATA.caps[a].total||a.localeCompare(b);
@@ -321,6 +338,7 @@ function renderCapabilityModel(){
   const capabilities=orderedCaps.map((capability,index)=>{
     const clusterGroups=railClusterGroups(capability),root=railRootGroup(capability);
     const summaryNodes=deliveryNodes.filter(node=>node.c===capability),rootRailId=railRootId(capability);
+    if(listed&&!summaryNodes.some(lists))return null;
     const clusterTitle=DATA.clusterTitles?.[capability]||root?.title||capability.replace(/-/g,' ')||'Project';
     const feedbackText=feedbackBadgeText(DATA.feedback[capability]);
     const kindOrder={platform:0,capability:1,epic:2,tool:3,subcapability:4,utility:5,assistance:6};
@@ -332,7 +350,7 @@ function renderCapabilityModel(){
     const renderGroup=(group,depth,label='')=>{
       const title=label||structuralTitle(group);
       const nodes=railGroupNodes(group.id);
-      if(!nodes.length)return null;
+      if(!nodes.some(lists))return null;
       railListedGroups.add(group.id);
       const childGroups=(childrenByParent.get(group.id)||[]).slice().sort(railGroupCompare(byKindThenTitle));
       const direct=deliveryNodes.filter(node=>node.group===group.id);
@@ -349,9 +367,9 @@ function renderCapabilityModel(){
         meter:railMeterModel(`${capability}\u0000${group.id}`,title,nodes,{kind:group.kind,foundational,rank}),
         all:railMeterModel(`all:${group.id}`,`All ${structuralKindLabel(group.kind)||'work'}`,nodes,{kind:group.kind,foundational}),
         selected:groupFocus===group.id,
-        children:[...childGroups.map(child=>renderGroup(child,depth+1)).filter(Boolean),...railSortStories(direct).map(railStoryModel)]};
+        children:[...childGroups.map(child=>renderGroup(child,depth+1)).filter(Boolean),...railSortStories(direct.filter(lists)).map(railStoryModel)]};
     };
-    const children=railSortStories(deliveryNodes.filter(node=>node.group===root?.id||(node.c===capability&&!node.group))).map(railStoryModel);
+    const children=railSortStories(deliveryNodes.filter(node=>lists(node)&&(node.group===root?.id||(node.c===capability&&!node.group)))).map(railStoryModel);
     if(clusterGroups.length>1){
       const byId=new Map(groups.map(group=>[group.id,group]));
       children.push(...clusterGroups.map(group=>renderGroup(group,1,structuralTitle(byId.get(group.parent)||group))).filter(Boolean));
@@ -362,7 +380,7 @@ function renderCapabilityModel(){
       meter:railMeterModel(`capability:${capability}`,clusterTitle,summaryNodes,{foundational,rank}),feedback:feedbackText,
       all:railMeterModel(`all:${capability}`,'All work',summaryNodes,{kind:'capability',foundational}),
       selected:capFocus===capability&&!groupFocus,children};
-  });
+  }).filter(Boolean);
   return{heading,capabilities};
 }
 // Where a story lives: its capability, the root group and the chain of nested
@@ -386,8 +404,8 @@ function revealNodeInRail(node,{scroll=true}={}){
   if(!node)return null;
   const path=nodeHierarchyPath(node);
   const rootId=railRootId(path.capability);
-  saveRailDisclosure(rootId,true);
-  for(const group of path.groups)saveRailDisclosure(`group:${group.id}`,true);
+  saveRailDisclosure(rootId,true,{reveal:true});
+  for(const group of path.groups)saveRailDisclosure(`group:${group.id}`,true,{reveal:true});
   const deepest=[...path.groups].reverse().find(group=>railListedGroups.has(group.id))||null;
   railContext={capability:path.capability,groupId:deepest?.id||null,storyId:node.id||null};
   renderRail();
@@ -437,7 +455,8 @@ const railActions={
     if(typeof questionEditor!=='undefined'&&questionEditor)return false;
     enterClusterFocus(capability);openHierarchyDetails(groupId);return true;
   },
-  disclosure:(id,open)=>saveRailDisclosure(id,open),
+  // Drawn again with a counter on: else the page would not know a fold it has to undo later.
+  disclosure:(id,open)=>{const changed=countersActive()&&foldedInCounter.has(id)===open;saveRailDisclosure(id,open);if(changed)renderRail();},
   openStory:index=>{if(index!==undefined)openNode(index);},
   checkStory:(id,checked,shift)=>railCheckStory(id,checked,shift),
   openMenu:(id,x,y)=>openRailMenu(id,x,y),

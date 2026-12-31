@@ -865,7 +865,7 @@ def test_constellation_uses_configured_lifecycle_roles(tmp_path):
 
     assert groups == {"a": "active", "b": "buggap", "c": "buggap", "d": "shipped"}
     assert "'in-flight':'active'" not in html
-    assert "const metricNodes=deliveryNodes.filter" in html
+    assert "const progressNodes=deliveryNodes.filter" in html
     assert "const bugGaps=progressNodes.filter(n=>n.st==='bug-gap').length" in html
     assert meter["defects"] == "1 bug gap open"
     assert '#meterlab .defectcount{color:var(--buggap)}' in html
@@ -1484,14 +1484,14 @@ def test_constellation_question_count_filters_explicit_records_independently_of_
     assert "refreshDossier();" in html
     assert "visibleQuestionCount+=(node.oq||[]).length" in html
     assert "No stories with owner questions match the current filters." in html
-    assert "questionOnly?'Bring the rest of the map forward again'" in html
+    assert "'Bring the rest of the map forward again':'Bring owner questions forward and fade everything else'" in html
     assert "filterActions={" in html
     assert "holdStart(kind,key,target,button)" in html
     assert "const alreadySelected=capFocus===capability&&groupFocus===groupId" in html
     assert "tip.style.display='none'" in html and "cv.classList.remove('hover-target')" in html
     assert "let currentQuestionCountLabel=''" in html
     assert "Questions. ${currentQuestionCountLabel}. ${action}" in html
-    assert "const metricNodes=deliveryNodes.filter" in html
+    assert "const progressNodes=deliveryNodes.filter" in html
     assert "capabilityMeters.set(key" in html
     assert 'id="dossier" aria-hidden="true"' in html
     assert "dossier.setAttribute('aria-hidden','false')" in html
@@ -1510,7 +1510,7 @@ def test_constellation_filters_recompute_global_and_capability_counts(tmp_path):
                       only={"constellation"})["constellation.html"])
     meter = _panel_model(html, "regionModels.meter")
 
-    assert "const metricNodes=deliveryNodes.filter" in html
+    assert "const progressNodes=deliveryNodes.filter" in html
     assert meter["shipped"] == "1/2 delivery shipped"
     assert meter["defects"] == ""  # nothing to say when there are none
     assert meter["completion"] == 50

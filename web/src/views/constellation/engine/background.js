@@ -46,9 +46,15 @@ import { backgroundPanelActions, backgroundPanelState, renderBackgroundPanel } f
     layer.style.opacity=String(backgroundPanelState.opacity/100);
     renderBackgroundPanel();syncVisibility();
   }
+  // Background sits in the Look menu, which steps aside for the panel and takes the focus back.
+  const menu=document.getElementById('lookmenu');
+  // Opening any menu puts the panel away, without taking the focus from that menu.
+  for(const id of ['filtermenu','lookmenu','viewmenu','exportmenu']){
+    const other=document.getElementById(id);
+    other?.addEventListener?.('toggle',()=>{if(other.open&&!panel.hidden){panel.hidden=true;open.setAttribute('aria-expanded','false');}});
+  }
   function toggle(show){
-    // Background sits in the Look menu, which steps aside for the panel and takes the focus back.
-    const menu=document.getElementById('lookmenu');if(show&&menu)menu.open=false;
+    if(show&&menu)menu.open=false;
     panel.hidden=!show;open.setAttribute('aria-expanded',String(show));
     if(show){const depth=document.getElementById('cyber-depth'),file=document.getElementById('background-file');(depth?.offsetWidth?depth:file)?.focus();}
     else (menu?.querySelector('summary')||open).focus();

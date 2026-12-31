@@ -83,6 +83,7 @@ if(SERVED){
     return body;
   }).catch(error=>{console.warn('Vizzer workstreams:',error.message||String(error));});
   requestAnimationFrame(()=>setTimeout(()=>globalThis.loadReviewContext?.(),0));
+  setInterval(()=>globalThis.refreshReviewContext?.(),60000);
   // Runner fleet indicators (opt-in [runners]); the server caches ~60s.
   refreshRunnerStatus();
   setInterval(refreshRunnerStatus,90000);

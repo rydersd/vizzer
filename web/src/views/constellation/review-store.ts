@@ -178,14 +178,19 @@ declare const RENDER_ID: string;
 
 let latestLoad = 0;
 
-export async function loadReviewContext() {
+let reviewIds = "";
+/** Quiet: a background refresh. It keeps what is shown when the service does not answer. */
+export async function loadReviewContext({ quiet = false } = {}) {
   // A slow reply must not replace a newer one: its token may be out of date.
   const load = ++latestLoad;
   const publishLatest = (change: Pick<ReviewState, "context" | "error">) => {
     if (load === latestLoad) {
       publish({ ...state, ...change });
       const ids = change.context?.plans?.flatMap(plan => plan.rows.filter(reviewAwaitsOwner).map(row => row.source.itemId)) || [];
-      window.dispatchEvent(new CustomEvent("vizzer-review-stories", { detail: ids }));
+      if (ids.join("\n") !== reviewIds) {
+        reviewIds = ids.join("\n");
+        window.dispatchEvent(new CustomEvent("vizzer-review-stories", { detail: ids }));
+      }
     }
   };
   try {
@@ -201,8 +206,13 @@ export async function loadReviewContext() {
       publishLatest({ context: body, error: "" });
     }
   } catch (error) {
-    publishLatest({ context: null, error: errorMessage(error) });
+    if (!quiet) publishLatest({ context: null, error: errorMessage(error) });
   }
+}
+
+/** Reviews recorded by an agent or in another window; a project without reviews is not asked again. */
+export async function refreshReviewContext() {
+  if (state.context && !document.hidden) await loadReviewContext({ quiet: true });
 }
 
 export function reviewVerdict(outcomes: string[]) {

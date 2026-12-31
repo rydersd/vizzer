@@ -224,8 +224,9 @@ async function interactionSamples(page: import("@playwright/test").Page, interac
     // An earlier search would leave one story to draw instead of 1,500.
     const searchBox = document.querySelector<HTMLInputElement>("#searchinput")!;
     if (searchBox.value) { searchBox.value = ""; searchBox.dispatchEvent(new InputEvent("input", { bubbles: true })); }
-    const menu = document.querySelector<HTMLDetailsElement>(kind === "status" || kind === "release" ? "#filtermenu" : kind === "theme" ? "#lookmenu" : "#viewmenu");
+    const menu = document.querySelector<HTMLDetailsElement>(kind === "status" || kind === "release" || kind === "filters-reset" ? "#filtermenu" : kind === "theme" ? "#lookmenu" : "#viewmenu");
     if (menu && (kind === "status" || kind === "release" || kind === "theme" || kind.startsWith("view:"))) menu.open = true;
+    if (kind === "filters-reset") click(document.querySelector("button[data-group]"));
     await rafs();
     await painted();
     const started = performance.now();
@@ -239,6 +240,8 @@ async function interactionSamples(page: import("@playwright/test").Page, interac
     } else if (kind === "question-next") click(document.querySelector("[data-question-nav-next]"));
     else if (kind === "status") click(document.querySelector("button[data-group]"));
     else if (kind === "release") click(document.querySelector("#chips .seg button"));
+    else if (kind.startsWith("counter:")) click(document.querySelector(`#${kind.slice(8)}filter`));
+    else if (kind === "filters-reset") click(document.querySelector(".filters-reset"));
     else if (kind === "search") {
       const input = document.querySelector<HTMLInputElement>("#searchinput");
       if (!input) throw new Error("missing search input");
@@ -291,7 +294,7 @@ test("interactions_within_60ms", async ({ page }) => {
   await expect(page.locator("#cv")).toBeAttached();
   const interactions = [
     "rail-open", "map-open", "question-next", "status", "release", "search", "rail-expand",
-    ...IN_APP_VIEWS.map((view) => `view:${view}`), "theme", "zoom", "orbit", "panel-resize", "panel-close",
+    ...IN_APP_VIEWS.map((view) => `view:${view}`), "theme", "counter:tests", "counter:question", "filters-reset", "zoom", "orbit", "panel-resize", "panel-close",
   ];
   const results: Measurement[] = [];
   for (const interaction of interactions) {
