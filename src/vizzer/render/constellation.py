@@ -605,6 +605,9 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     cluster_level = cfg.get("sources.spec_tree.cluster_level", "")
     cluster_titles: dict[str, str] = {}
     items = sorted(graph.items, key=lambda i: i.id)
+    size_items = graph.sizes.get("items", {})
+    has_sizes = any(isinstance(entry, dict) and type(entry.get("size")) is int
+                    and 1 <= entry["size"] <= 5 for entry in size_items.values())
     story_aliases, historical_question_ids, historical_questions, alias_warnings = \
         load_story_aliases(root, cfg, {item.id for item in items})
     provide_detail = object_detail_provider(root)
@@ -662,6 +665,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
             # codex-sequence-2026-08-08: visible canonical on-drive story link.
             "h": _source_href(root, cfg, it.source.get("path")),
             "w": round(0.72 + 0.36 * w, 2),
+            "size": size_items.get(it.id),
             # Activity comes from a checked-in file a human may have edited, and these
             # values are interpolated into the page — coerce to ints, never pass through.
             "ac": _int(it.activity.get("commits")),
@@ -713,6 +717,9 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
                 node["dl"] = defect.get("lineage", "story-only")
                 node["q"] += " " + str(defect.get("rationale", ""))
         nodes.append(node)
+        if has_sizes:
+            value = (node["size"] or {}).get("size")
+            node["w"] = {1: 0.7, 2: 1.0, 3: 1.4, 4: 2.0, 5: 2.8}.get(value, 1.4)
 
     # codex-sequence-2026-08-08: Foundation groups are explicit non-work nodes.  They deliberately have
     # no status, activity, hard edges, or priority; their only purpose is to
@@ -742,7 +749,8 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
             "stage": "",
             "p": source_path,
             "h": _source_href(root, cfg, source_path) if source_path else "",
-            "w": 1.35,
+            "w": 1.4 if has_sizes else 1.35,
+            "size": None,
             "ac": 0,
             "am": 0,
             "ts": 0,
@@ -1010,6 +1018,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
         rendered_groups.append(entry)
 
     data = {
+        "hasSizes": has_sizes,
         "projectId": project_identity(graph, cfg),
         "projectName": cfg.get("render.title", "") or cfg.get("project.name", "project"),
         "projectIdConfigured": project_identity_is_configured(cfg),

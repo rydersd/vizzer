@@ -612,6 +612,7 @@ class Graph:
     priority: dict = field(default_factory=dict)
     # Deterministic delivery profiles and feasible portfolio suggestions.
     assessment: dict = field(default_factory=dict)
+    sizes: dict = field(default_factory=dict)
     # codex-sequence-2026-08-08: switchable, timestamped agent-activity lens.
     active_work: list[ActiveWork] = field(default_factory=list)
     # Explicit researched decisions. Generic blocked work is not a question.
@@ -667,6 +668,8 @@ class Graph:
             result["priority"] = self.priority
         if self.assessment:
             result["assessment"] = self.assessment
+        if self.sizes:
+            result["sizes"] = self.sizes
         if self.active_work:
             result["active_work"] = []
             for work in sorted(
@@ -734,6 +737,7 @@ class Graph:
         vocab = d.get("vocab", {})
         priority = d.get("priority", {})
         assessment = d.get("assessment", {})
+        sizes = d.get("sizes", {})
         active_work = d.get("active_work", [])
         owner_questions = d.get("owner_questions", [])
         owner_decisions = d.get("owner_decisions", [])
@@ -754,6 +758,8 @@ class Graph:
             raise ValueError("graph priority must be an object")
         if not isinstance(assessment, dict):
             raise ValueError("graph assessment must be an object")
+        if not isinstance(sizes, dict):
+            raise ValueError("graph sizes must be an object")
         if not isinstance(active_work, list) or not all(
             isinstance(value, dict) for value in active_work
         ):
@@ -827,6 +833,7 @@ class Graph:
             vocab=dict(vocab),
             priority=dict(priority),
             assessment=dict(assessment),
+            sizes=dict(sizes),
             active_work=parsed_work,
             owner_questions=parsed_questions,
             owner_decisions=parsed_decisions,

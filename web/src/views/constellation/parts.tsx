@@ -57,9 +57,9 @@ export function viewMeta(node: Node, labels: Record<string, string>) {
     labels[role] || node.role,
     node.st,
     node.r || "unversioned",
-    node.assess?.band
-      ? `size ${node.assess.band}/${node.assess.uncertainty}`
-      : "size unassessed",
+    ...(node.size?.state === "known" && node.size.size != null
+      ? [`size ${node.size.size}`]
+      : node.g === "shipped" ? [] : ["size not recorded"]),
   ].join(" · ");
 }
 

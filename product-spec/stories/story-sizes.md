@@ -21,9 +21,9 @@ down further. (also for all views)" and "applies to the cluster view as well." O
   falls back to the number of stories that need it.
 - A model gives three ratings from 1 to 5: effort, complexity and risk. The size is the effort, and one step more when complexity
   or risk is at least two steps above it. So a small but risky story stands out, and the sizes still spread over the scale.
-- A size a person wrote in the story wins and is never overwritten. XS, S, M, L and XL are 1 to 5, and so are tiny, small, medium,
-  large and extra large. Of a range such as "small to medium" the larger one counts. Any other text is no size. The graph already
-  carries what a person wrote as `appetite`.
+- A size a person wrote in the story wins and is never overwritten. XS, S, M, L and XL are 1 to 5, and so are the usual
+  words for them, from tiny to extra large. Of a range such as "small to medium" the larger one counts. A number or any other text
+  is no size. The graph already carries what a person wrote as `appetite`.
 - A model rates each unfinished story that has no written size, with one line of reason. It reads the story once, and again
   only when its text changes. Until then the old estimate stays and is marked as out of date.
 - The details of a story show its size, the three ratings, the reason, and whether a person wrote it or a model estimated it.
@@ -37,7 +37,7 @@ down further. (also for all views)" and "applies to the cluster view as well." O
   hit at size 1, and names, lines and marks keep clear of a size 5.
 - As long as a project has no size at all, everything is drawn as before and the key says "sizes not recorded".
 - From its first size on, a story without one is drawn at size 3 with the mark for a missing size, and pointing at it says
-  "size not recorded".
+  "size not recorded". A finished story gets no mark, because it is not estimated.
 - The forest, peaks and gardens follow the same rules with their own marks, in their own stories.
 
 ## Acceptance: estimating

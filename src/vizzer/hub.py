@@ -558,6 +558,7 @@ def _serve_alone(port: int, open_browser: bool) -> int:
     from .hub_refresh import Refresher
     from .hub_servers import Supervisor
     from .hub_watch import Watcher
+    from . import hub_sizes
 
     shared = SharedEngine()
     refresher = Refresher(shared.for_root(hub_registry.load))
@@ -570,14 +571,23 @@ def _serve_alone(port: int, open_browser: bool) -> int:
         print("hub serve: could not bind port {}: {}".format(port, exc))
         return 2
     stop = threading.Event()
+    sizes_ready = threading.Event()
+
+    def size_projects():
+        projects = {project.id: project for project in hub_registry.load()}
+        return [projects[row["id"]] for row in made.payload()["projects"] if row["id"] in projects]
+
     threads = [
         threading.Thread(target=supervisor.run, args=(stop,), daemon=True),
         threading.Thread(target=watcher.run, args=(stop,), daemon=True),
+        threading.Thread(target=hub_sizes.run, args=(stop, size_projects, sizes_ready, shared.for_root(hub_registry.load)),
+                         daemon=True),
     ]
 
     def facts() -> None:
         while not stop.is_set():
             made.scan_facts()
+            sizes_ready.set()
             stop.wait(3.0)
 
     def themes() -> None:  # its own thread: a slow theme never delays the figures
@@ -596,6 +606,7 @@ def _serve_alone(port: int, open_browser: bool) -> int:
 
     def halt(signum, frame):
         stop.set()
+        sizes_ready.set()
         # shutdown() waits for serve_forever(), which this handler interrupted.
         threading.Thread(target=server.shutdown, daemon=True).start()
 
@@ -606,6 +617,7 @@ def _serve_alone(port: int, open_browser: bool) -> int:
             server.serve_forever()
     finally:
         stop.set()
+        sizes_ready.set()
         server.server_close()
         supervisor.close()  # closes the shared refresher too, so the threads can end
         deadline = time.monotonic() + 15
