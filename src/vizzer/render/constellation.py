@@ -665,7 +665,6 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
             # codex-sequence-2026-08-08: visible canonical on-drive story link.
             "h": _source_href(root, cfg, it.source.get("path")),
             "w": round(0.72 + 0.36 * w, 2),
-            "size": size_items.get(it.id),
             # Activity comes from a checked-in file a human may have edited, and these
             # values are interpolated into the page — coerce to ints, never pass through.
             "ac": _int(it.activity.get("commits")),
@@ -717,8 +716,10 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
                 node["dl"] = defect.get("lineage", "story-only")
                 node["q"] += " " + str(defect.get("rationale", ""))
         nodes.append(node)
+        if it.id in size_items:
+            node["size"] = size_items[it.id]
         if has_sizes:
-            value = (node["size"] or {}).get("size")
+            value = size_items.get(it.id, {}).get("size")
             node["w"] = {1: 0.7, 2: 1.0, 3: 1.4, 4: 2.0, 5: 2.8}.get(value, 1.4)
 
     # codex-sequence-2026-08-08: Foundation groups are explicit non-work nodes.  They deliberately have
@@ -750,7 +751,6 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
             "p": source_path,
             "h": _source_href(root, cfg, source_path) if source_path else "",
             "w": 1.4 if has_sizes else 1.35,
-            "size": None,
             "ac": 0,
             "am": 0,
             "ts": 0,
@@ -1018,7 +1018,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
         rendered_groups.append(entry)
 
     data = {
-        "hasSizes": has_sizes,
+        **({"hasSizes": True} if has_sizes else {}),
         "projectId": project_identity(graph, cfg),
         "projectName": cfg.get("render.title", "") or cfg.get("project.name", "project"),
         "projectIdConfigured": project_identity_is_configured(cfg),

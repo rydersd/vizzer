@@ -59,7 +59,7 @@ export function viewMeta(node: Node, labels: Record<string, string>) {
     node.r || "unversioned",
     ...(node.size?.state === "known" && node.size.size != null
       ? [`size ${node.size.size}`]
-      : node.g === "shipped" ? [] : ["size not recorded"]),
+      : node.g === "shipped" || (node.role || "delivery") !== "delivery" ? [] : ["size not recorded"]),
   ].join(" · ");
 }
 

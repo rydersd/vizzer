@@ -29,11 +29,11 @@ def _state(path, today):
         value = json.loads(path.read_text(encoding="utf-8"))
         if value.get("date") == today and type(value.get("count")) is int and value["count"] >= 0:
             return value["count"]
-        if value.get("date") != today and isinstance(value.get("date"), str):
+        if value.get("date") != today and datetime.fromisoformat(value["date"]):
             return 0
     except FileNotFoundError:
         return 0
-    except (OSError, UnicodeError, ValueError, AttributeError):
+    except (OSError, UnicodeError, ValueError, AttributeError, KeyError, TypeError):
         pass
     # An unreadable counter must not quietly reset the budget: today counts as spent.
     _write(path, today, daily_limit())
@@ -61,7 +61,7 @@ def run_project(project, limit, stop, engine=own_engine):
             except subprocess.TimeoutExpired:
                 if stop.is_set():
                     stop_groups([child])
-                    return 2, None
+                    return -1, None
         output.seek(0)
         try:
             result = json.loads(output.read().decode("utf-8").splitlines()[-1])
@@ -89,9 +89,17 @@ def run_day(projects, path, stop, runner=run_project, today=None, limit=None, sk
             count += asked
             _write(path, today, count)
             code, result = runner(project, asked, stop)
-            if isinstance(result, dict) and type(result.get("read")) is int and 0 <= result["read"] <= asked:
-                count -= asked - result["read"]
-                _write(path, today, count)
+            spent = asked
+            if code == 2 and result is None:  # nothing was started, or this Vizzer cannot estimate
+                spent = 0
+            elif isinstance(result, dict) and type(result.get("read")) is int and 0 <= result["read"] <= asked:
+                spent = result["read"]
+            count -= asked - spent
+            now = datetime.now().date().isoformat() if realtime else today
+            if now != today:  # asked before midnight, perhaps read after it: count it for the new day
+                _write(path, now, _state(path, now) + spent)
+                return False
+            _write(path, today, count)
             if code == 1 and isinstance(result, dict) and isinstance(result.get("error"), str) and result["error"].startswith("Codex"):
                 return True
             # Stories the model keeps answering badly stay in "left": without any progress, wait for tomorrow.

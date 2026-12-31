@@ -760,6 +760,9 @@ class Graph:
             raise ValueError("graph assessment must be an object")
         if not isinstance(sizes, dict):
             raise ValueError("graph sizes must be an object")
+        if sizes and not (isinstance(sizes.get("items"), dict)
+                          and all(isinstance(entry, dict) for entry in sizes["items"].values())):
+            raise ValueError("graph sizes.items must be an object of objects")
         if not isinstance(active_work, list) or not all(
             isinstance(value, dict) for value in active_work
         ):

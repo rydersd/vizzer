@@ -1124,7 +1124,7 @@ function draw(){
       ctx.globalAlpha=.72;ctx.strokeStyle=C.faint;ctx.lineWidth=1;ctx.setLineDash([2,2]);
       ctx.beginPath();ctx.arc(p.x,p.y,rr*1.42,0,7);ctx.stroke();ctx.setLineDash([]);
     }
-    if(missingSize(n)&&!dim){
+    if(sizeMode==='delivery'&&missingSize(n)&&!dim){
       ctx.globalAlpha=.8*focusAlpha;ctx.strokeStyle=col;ctx.lineWidth=1.5;ctx.setLineDash(missingSizeDash);
       ctx.beginPath();ctx.arc(p.x,p.y,rr+4,Math.PI*.15,Math.PI*.85);ctx.stroke();ctx.setLineDash(noDash);
     }

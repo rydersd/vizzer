@@ -44,6 +44,8 @@ down further. (also for all views)" and "applies to the cluster view as well." O
 
 - `vizzer size` in a project estimates what is missing or out of date, next steps first, and says how many it read and how many
   are left. `--limit` stops it earlier, and `--dry-run` only counts.
+- A story whose answer was unusable is not asked about again on the same day, unless its text changes.
+- The model has no tools: whatever a story says, it cannot make the model open files or reach the network.
 - Several stories go in one request. The model gets the story's own text, at most its first 12,000 characters, and nothing else
   from the project.
 - The instructions say what each step means in pull requests, not in days, and that only the work still to do counts.
@@ -92,6 +94,8 @@ Splitting a story, sizes for finished stories, and dates or durations.
 - `tests/test_story_sizes.py::test_without_the_model_everything_else_works`
 - `tests/test_story_sizes.py::test_a_risky_story_is_one_step_bigger_than_its_effort`
 - `tests/test_story_sizes.py::test_the_hub_stops_at_the_daily_number_and_skips_hidden_projects`
+- `tests/test_story_sizes.py::test_next_steps_are_estimated_first_and_the_story_text_stays_text`
+- `tests/test_story_sizes.py::test_a_project_with_sizes_passes_its_check_and_draws_them`
 - `web/tests/story-sizes.spec.ts::bigger_stories_are_drawn_bigger_in_every_cluster`
 - `web/tests/story-sizes.spec.ts::a_missing_size_is_marked_only_once_a_project_has_sizes`
 - `web/tests/story-sizes.spec.ts::the_details_say_where_a_size_comes_from`

@@ -1507,7 +1507,10 @@ def _build(cfg: Config, root: Path) -> Graph:
         (name, adapter.scan(cfg, root))
         for name, adapter in get_adapters(cfg)
     ]
-    return build_graph(cfg, root, scans)
+    graph = build_graph(cfg, root, scans)
+    from .story_sizes import apply_sizes
+    apply_sizes(graph, cfg, root)
+    return graph
 
 
 def _gitignored_source_directories(graph: Graph, root: Path) -> list[str]:
@@ -1640,52 +1643,66 @@ def _load_config(root: Path, command: str) -> Config | None:
 def _size_command(args) -> int:
     from . import story_sizes
     root = Path(args.root).resolve()
-    read = cannot = skipped = 0
+    read = cannot = skipped = left = 0
     error = None
-    left = 0
-    try:
+
+    def waiting(today=None):
         cfg = Config.load(root)
         graph = _read_graph(root)
         if graph is None:
             raise story_sizes.SizeError("refresh the project first")
-        data = story_sizes.load(cfg, root)
-        missing, stale = story_sizes.pending(graph, cfg, root, data["items"])
-        left = len(missing) + len(stale)
+        return cfg, story_sizes.pending(graph, cfg, root, story_sizes.load(cfg, root), today)
+
+    try:
         if args.limit is not None and args.limit < 0:
             raise story_sizes.SizeError("limit must not be negative")
         if args.dry_run:
-            print(f"size: {len(missing)} missing, {len(stale)} out of date")
-        elif not cfg.get("sizes.enabled"):
-            raise story_sizes.SizeError("estimating is turned off")
+            rows = waiting()[1]
+            left, stale = len(rows), sum(row[2] for row in rows)
+            print(f"size: {left - stale} missing, {stale} out of date")
         else:
-            candidates = (missing + stale)[:args.limit] if args.limit is not None else missing + stale
-            ids = {item.id for item in graph.items}
-            while candidates:
-                today = datetime.now().date().isoformat()
-                with _mutation_guard(root):
-                    data = story_sizes.load(cfg, root)
-                    allowance = cfg.get("sizes.daily_limit") - data["usage"].get(today, 0)
-                    if allowance <= 0:
-                        raise story_sizes.SizeError("today's allowance is used up")
-                    count = min(len(candidates), cfg.get("sizes.per_request"), allowance)
-                    batch, candidates = candidates[:count], candidates[count:]
-                    data["usage"] = {today: data["usage"].get(today, 0) + count}
-                    story_sizes.save(cfg, root, data, ids)
-                read += len(batch)
-                request, answers, bad = story_sizes.run_model(batch, cfg.get("sizes.model"))
-                skipped += bad
-                with _mutation_guard(root):
-                    data = story_sizes.load(cfg, root)
-                    for key, answer in answers.items():
-                        item, text = request[key]
-                        answer.update(sha256=story_sizes.text_hash(text), model=cfg.get("sizes.model"), date=today)
-                        data["items"][item.id] = answer
-                    story_sizes.save(cfg, root, data, ids)
-                cannot += sum(not answer["canTell"] for answer in answers.values())
-                left -= len(answers)
+            with story_sizes.estimate_lock(root):
+                try:
+                    # Settings, order and texts are read again for every request.
+                    while args.limit is None or read < args.limit:
+                        today = datetime.now().date().isoformat()
+                        cfg, rows = waiting(today)
+                        if not cfg.get("sizes.enabled"):
+                            raise story_sizes.SizeError("estimating is turned off")
+                        if not rows:
+                            break
+                        with _mutation_guard(root):
+                            data = story_sizes.load(cfg, root)
+                            allowance = cfg.get("sizes.daily_limit") - data["usage"].get(today, 0)
+                            if allowance <= 0:
+                                raise story_sizes.SizeError("today's allowance is used up")
+                            count = min(len(rows), cfg.get("sizes.per_request"), allowance)
+                            if args.limit is not None:
+                                count = min(count, args.limit - read)
+                            data["usage"] = {today: data["usage"].get(today, 0) + count}
+                            story_sizes.save(cfg, root, data)
+                        read += count
+                        request, answers, bad = story_sizes.run_model(rows[:count], cfg.get("sizes.model"))
+                        with _mutation_guard(root):
+                            data = story_sizes.load(cfg, root)
+                            data["failed"] = {key: entry for key, entry in data["failed"].items()
+                                              if entry["date"] == today}
+                            for key, (item, text) in request.items():
+                                digest = story_sizes.text_hash(text)
+                                if key in answers:
+                                    data["items"][item.id] = {**answers[key], "sha256": digest,
+                                                              "model": cfg.get("sizes.model"), "date": today}
+                                    data["failed"].pop(item.id, None)
+                                else:
+                                    data["failed"][item.id] = {"sha256": digest, "date": today}
+                            story_sizes.save(cfg, root, data)
+                        skipped += bad
+                        cannot += sum(not answer["canTell"] for answer in answers.values())
+                finally:
+                    left = len(waiting()[1])
     except (story_sizes.SizeError, ConfigError, OSError, UnicodeError, ValueError) as exc:
         error = str(exc)
-    if read:
+    if read and error != story_sizes.STOPPED:
         with redirect_stdout(sys.stderr):
             refreshed = _refresh(root, lambda: _mutation_guard(root))
         if refreshed and not error:
@@ -1814,8 +1831,6 @@ def _build_fresh_graph(root: Path, command: str) -> tuple[Config, Graph, Progres
         return None
     try:
         graph = _build(cfg, root)
-        from .story_sizes import apply_sizes
-        apply_sizes(graph, cfg, root)
     # Adapters are project extensions.  A broken adapter must make the command
     # fail cleanly, rather than emit a traceback after possibly doing work.
     except Exception as exc:
