@@ -8,7 +8,8 @@
 ## Origin
 
 Ryder, 31 Dec 2026: "the constellation will need different visualization options to allow me to get to the forest, peaks
-or zen garden view." Then: "constellation gets a submenu i htink".
+or zen garden view." Then: "constellation gets a submenu i htink". And: "each
+project should remember the users last view."
 
 ## Outcome
 
@@ -26,8 +27,10 @@ main list of pages.
   service and from a file, and with the browser's back button.
 - Changing the drawing keeps the search, the filters, the theme, the selected story and its open panel. A drawing that
   cannot show the selected story says so and does not clear the selection.
-- Opening a project without an address shows the drawing last used for that project in that browser. The first time, that
-  is Map. A link to a story or a question opens Map, where questions are answered, and does not change what is remembered.
+- Opening a project without an address shows the view last used for that project in that browser: any page in the Views
+  menu, Dashboard and Roadmap included, not only the drawings. The first time, that is Map. If that page no longer
+  exists, it is Map. A link to a story or a question opens Map, where questions are answered, and does not change what
+  is remembered.
 - The hub offers one Constellation link for each project, not one for each drawing.
 - A press answers within 60 ms. A drawing that needs longer shows that it is loading.
 - The submenu works by keyboard, by touch and at 390 px wide.
@@ -51,15 +54,16 @@ The drawings themselves, and showing two at once.
 - `web/tests/constellation-submenu.spec.ts::one_drawing_leaves_a_plain_entry`
 - `web/tests/constellation-submenu.spec.ts::changing_the_drawing_keeps_selection_search_filters_and_theme`
 - `web/tests/constellation-submenu.spec.ts::address_and_back_button_choose_the_drawing`
-- `web/tests/constellation-submenu.spec.ts::last_drawing_is_remembered_for_the_project`
+- `web/tests/constellation-submenu.spec.ts::last_view_is_remembered_for_the_project`
 - `web/tests/constellation-submenu.spec.ts::a_story_link_opens_the_map_and_is_not_remembered`
 - `web/tests/constellation-submenu.spec.ts::keyboard_and_narrow_screen`
 
 ## Decided here, not by Ryder
 
-The names of the entries, the submenu being always open instead of flying out, remembering the last drawing, and links to
-stories opening the map.
+The names of the entries, the submenu being always open instead of flying out, and links to stories opening the map.
 
 ## Approval
 
-- 2026-12-31: Ryder asked for the submenu (see Origin). Ryder has not confirmed the wording above or the points decided here.
+- 2026-12-31: Ryder asked for the submenu (see Origin). Ryder has not confirmed the wording above or the points decided
+  here.
+- 2026-12-31, afterwards: Ryder asked for the last view to be remembered for each project.

@@ -11,13 +11,18 @@ Part of [the forest epic](forest-view.md), which holds the rulings that apply he
 
 Ryder, 31 Dec 2026: "when a capability is selected, the links to the dependencies should be drawn as lines connecting to
 the related capabilities, simple bracket shapes showing where other dependencies are, displaying to the right of the
-list."
+list." Later the same day, for all views: "when i click on a story, keep the relationships visible".
 
 ## Acceptance
 
 - Pointing at a leaf names the story, its status, and each unfinished story it needs, with that story's grove when it is
   another one. The rest of the forest fades, and lines join the leaf to the stories it needs.
-- Clicking a leaf opens the story panel the map uses. Closing it returns to the same angle and grove.
+- Clicking a leaf selects its story, without moving the view, and opens the story panel the map uses. Closing it returns
+  to the same angle and grove.
+- While a story is selected, its links stay drawn at full strength: to what it needs, ending in a dot, and to what needs
+  it, in a thinner line. They stay while the view turns or zooms, inside a grove, in another grove, and while another
+  leaf is pointed at. Where an end is out of sight, the line leaves toward it, and its name stands where the line leaves
+  the map. Several ends in one grove out of sight share a name, such as "3 in Lending".
 - A story selected on the map is selected when the forest opens, and the other way round.
 - Selecting a grove draws a bracket beside the list: a ring at the grove, and an arm to each grove it needs. A solid arm
   means those stories are finished, a dashed one that some are not. The needed groves have hollow discs on the land.
@@ -31,12 +36,15 @@ list."
 
 ## Not included
 
-What waits for a story. The panel's Impact tab lists that.
+What waits for a story that is only pointed at.
 
 ## Named tests (planned)
 
 - `web/tests/forest.spec.ts::pointing_at_a_leaf_names_what_it_waits_for`
 - `web/tests/forest.spec.ts::clicking_a_leaf_opens_the_story_panel_and_closing_returns`
+- `web/tests/forest.spec.ts::links_of_the_selected_story_stay_while_turning_and_zooming`
+- `web/tests/forest.spec.ts::another_grove_keeps_the_selected_story_and_its_links`
+- `web/tests/forest.spec.ts::a_link_to_a_story_out_of_sight_says_where_it_goes`
 - `web/tests/forest.spec.ts::selection_is_shared_with_the_map`
 - `web/tests/forest.spec.ts::brackets_match_the_dependencies_between_groves`
 - `web/tests/forest.spec.ts::filters_and_counters_fade_leaves`
@@ -54,3 +62,5 @@ dependencies. Go through one grove with VoiceOver.
 - 2026-12-31: Ryder approved the drawing ("forrest is good … otherwise ship it") and asked for the epic and its Stories
   ("create the epic and stories").
 - 2026-12-31: Ryder confirmed the wording: "Yes, build as written" (`question:forest-stories-approval`).
+- 2026-12-31, afterwards: Ryder asked for the relationships to stay visible. Not decided by Ryder: also drawing what
+  needs the story, and keeping it selected when another grove is chosen.

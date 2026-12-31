@@ -44,6 +44,9 @@ dependencies that build it as a tree (as a kind of forest sim)", and to "see whi
 | "just draw the streams with dotted lines, sparse dots, create clean intersections (join at connections)" | one line of blue dots for each stream; a side stream bends into the main one and ends exactly on it. The single line was replaced the same day |
 | "the rivers should have a few separate dot paths, and should have borders that define the mask for the topographic lines" | each river is a channel with a bank line on both sides. Contours and grove edges are cut exactly at the bank. Three paths of dots in the main river and two in side rivers, each at its own pace; they close up to one where the river is narrow on screen. Side rivers join at the first water they meet |
 | "water dots shouldn't be aligned and they should have currents / eddies" | the dot paths were replaced by a current that carries each dot. It is fastest in mid-river and in the narrows, wanders from bank to bank, and turns back in small eddies inside bends and below each join. Dots keep a little apart and never form rows |
+| "it should look more even" (the water), without being "super taxing" on the processor | dots are now placed by their distance on screen, one distance for all rivers, and a new one appears where the water is emptiest. At most about 1,500 dots |
+| "orbit around selected when user clicks a story" | a click on a leaf selects it, and the land turns about it. Escape or a click on the ground lets go. A grove is entered by its number, or by its ground while nothing is selected |
+| "when i click on a story, keep the relationships visible" | lines to what the story needs, and thinner ones to what needs it, stay while turning, zooming and in another grove. A line that leaves the map says where it goes |
 | "the forest adapts to the theme" | a theme menu and a light/dark button. Everything on the page takes the theme's colours and fonts; see below |
 | "there is a slight wind shuffling the leaves" | leaves sway and flutter in gusts that cross the land, so one grove stirs after another. Willow and birch move most, valley oak least. Leaves hold still while one is being read, and when the system asks for reduced motion |
 
@@ -73,6 +76,7 @@ dependencies that build it as a tree (as a kind of forest sim)", and to "see whi
 - **Limbs drawn as jointed tubes.** They looked like pipes, and turned to dark blobs when faded. Each limb is now one shape.
 - **Streams as a moving wire mesh with drawn banks.** Too much line beside the contours. Dots do the same job with less.
 - **Streams as one line of dots without banks.** The contours either side still read through them, so the water had no shape.
+- **Dots counted in lanes, three at most.** Wide rivers looked empty, and turning the view removed dots at one end only.
 - **See-through contour ink.** It made a dark dot at every joint. Greys are now solid colours.
 
 ## Measured
@@ -94,6 +98,13 @@ stands still when the system asks for reduced motion.
 With the wind blowing and the map at rest, 140 and 1,327 stories both run at 16.7 ms a frame, slowest 5% included (one run). The leaves
 are redrawn 30 times a second, at 0.2 and 1.8 ms each time. Changing theme takes about 17 ms, or up to 214 ms (140 stories) and
 300 ms (1,327) when the new theme has another line roughness, because the ground is drawn again. That is over the 60 ms rule.
+
+Water after 50 simulated seconds, in five projects, whole and inside a grove (one run): at most 0.8% of it was further than 1.5
+dot distances from a dot. Moving it takes 0.1 to 0.5 ms a frame for a whole forest and up to 3 ms inside a grove (slowest 5%: 5 ms), more than
+before because more dots are drawn. Frames were not timed again.
+
+A selected leaf stays in place within 0.01 px in all 12 projects while dragging, with arrow keys, and from above and the side. Selecting
+takes under 1 ms, and drawing one step of a turn 18 ms with 1,327 stories, the same as without a selection (busy machine).
 
 Reading a leaf took under 1 ms. The slowest click on a capability took 23 to 45 ms, before its half-second flight.
 

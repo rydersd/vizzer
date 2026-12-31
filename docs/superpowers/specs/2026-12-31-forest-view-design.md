@@ -40,6 +40,10 @@ the capability at the ground, its stories above it as leaves, and shows waiting 
   - *view*: list, brackets, key and buttons, in React.
 - **Kept apart from the trees:** land and contours, camera, numbered list, key, and the background worker know nothing
   about trees or leaves, so another drawing could use them. Drafts for Peaks plan to. Nothing is built for Peaks here.
+- **Turning** is the camera's own part. It takes a point to turn about, and shifts the view by what the turn would have moved
+  that point, so the point stays where it is. The forest gives it the selected leaf. Another drawing gives it its own.
+- **Size of a story:** the model carries one value for each story, from 1 to 5 or unknown, and the trees read it. It is
+  unknown for all until Ryder decides where it comes from.
 - **Speed:** land and trees are made in a background worker that starts from the page's own text, because a page opened
   from a file cannot load a worker file. If the browser refuses the worker, the same work runs in short pieces.
 - **Seeds:** the project's id, unless the owner chose New land or New trees. The place of a grove depends on the

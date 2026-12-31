@@ -44,12 +44,16 @@ water and wind can follow in any order. The epic ships when every child has, and
 - "all using line art". Labels never sit on the contours: numbered discs on the land, names in the list.
 - Red, or the theme's attention color, is only for what is selected.
 - Kind of tree, shape of the land, rivers and wind carry no meaning. Ryder approved them as drawn. The key says so.
+- "scale objects by the complexity / risk / effort, things that are ginormous probably need to be broken down further. (also
+  for all views)": a leaf's size will show how big its story is. All views share one value for each story, from 1 to 5 or
+  unknown, and unknown looks unknown, not small. Where the value comes from is Ryder's to decide
+  (`question:where-story-sizes-come-from`). Until then every leaf has its kind's own size. No child covers this yet.
 - The present map stays, and stays the first view. The forest is an addition.
 
 ## Not included
 
 - Trees that grow as time is played back.
-- Height of the land, or kind of tree, showing priority, age or effort.
+- Height of the land, or kind of tree, showing priority, age or effort. Effort shows in the size of a leaf, as ruled above.
 - Changing a story from the forest. The story panel does that.
 - The forest on the hub's own page, and the other two map mockups.
 
