@@ -226,14 +226,14 @@ def _discuss(threads: dict, event: dict) -> None:
 
 class _ReviewHistory:
     def __init__(self):
-        self.proposer = {}
+        self.proposers = {}
         self.decided = set()
 
     def record(self, event: dict) -> None:
-        # Events arrive in register order. Only a proposal changes authorship.
+        # Everyone who proposed this wording stays its author, whoever proposes it next.
         wording = (event["catalog"], event["key"], event["language"], event["form"], event["text"])
         if event["action"] == "propose":
-            self.proposer[wording] = event["by"]
+            self.proposers.setdefault(wording, set()).add(event["by"])
         elif not is_automated_reviewer(event["by"]):
             self.decided.add(wording)
 
@@ -396,7 +396,7 @@ def _check_verdict(change: dict, entry: dict, english: dict, by: str, label: str
     wording = (entry["catalog"], entry["key"], language, form, current["text"])
     if wording in history.decided:
         raise CopyInventoryError(f"A person has already decided {label}.")
-    if history.proposer.get(wording) == by:
+    if by in history.proposers.get(wording, ()):
         raise CopyInventoryError(f"{by} cannot review its own proposal for {label}.")
     threads = entry.get("discussion", {})
     if any(threads.get(code, {}).get("open") for code in ("", language)):
@@ -437,6 +437,10 @@ def _word_change(change: dict, entry: dict, cfg: Config, source: str, by: str, s
         use_review = (current["state"] == "proposed" or is_automated_reviewer(current["by"])
                       or (action == "return" and current["waiting"]))
         text = current["text"] if use_review else current["inApp"]
+        # A page from before automated reviews shows the app's text here.
+        if (history is None and current["state"] == "sent back" and is_automated_reviewer(current["by"])
+                and text != current["inApp"] and change.get("reviewed") is not True):
+            raise CopyInventoryError(f"This page shows an older text for {label}. Reload it first.")
         if not text:
             raise CopyInventoryError(f"{label} has no text to review")
     _check_text(text, label)
@@ -458,6 +462,9 @@ def _batch(changes: list, mode: str, known: dict) -> tuple[list, dict]:
     actions = {"set": ("set",), "propose": ("propose",), "discuss": _DISCUSSION,
                "decide": ("approve", "return"), "review": ("approve", "return"), "page": allowed}
     inputs = {"text", "english"} if mode == "review" else {"version"}
+    if mode in ("page", "decide"):
+        allowed["approve"].add("reviewed")
+        allowed["return"].add("reviewed")
     rows, batch = {}, []
     for change in changes:
         if not isinstance(change, dict):

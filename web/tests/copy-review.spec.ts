@@ -169,7 +169,7 @@ test("only_a_reviewer_of_the_language_can_approve", async ({ page }) => {
   await editor(page).getByRole("button", { name: "Approve German" }).click();
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0]!.changes).toEqual([
-    { action: "approve", catalog: "mac", key: "Dry", language: "de", form: "", version: "mac-Dry-1" }]);
+    { action: "approve", catalog: "mac", key: "Dry", language: "de", form: "", reviewed: true, version: "mac-Dry-1" }]);
 });
 
 test("a_typed_text_is_saved_before_it_can_be_approved", async ({ page }) => {

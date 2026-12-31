@@ -278,7 +278,7 @@ export function Editor({
               type="button"
               disabled={!!approvalNote}
               title={approvalNote}
-              onClick={() => send([{ action: "approve", language, form }])}
+              onClick={() => send([{ action: "approve", language, form, reviewed: true }])}
             >
               Approve {label}
             </button>
@@ -306,7 +306,7 @@ export function Editor({
                 type="button"
                 disabled={!!why || !reason.trim()}
                 onClick={async () => {
-                  if (await send([{ action: "return", language, form, reason: reason.trim() }])) {
+                  if (await send([{ action: "return", reviewed: true, language, form, reason: reason.trim() }])) {
                     const reasons = { ...draft.reasons };
                     delete reasons[target];
                     remember({ reasons });

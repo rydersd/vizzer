@@ -35,7 +35,7 @@ automated, so nobody mistakes it for a person's.
    checked against. If either is not the current text, the batch is refused and
    the text is named. One bad verdict refuses the batch and writes nothing.
 4. A reviewer cannot approve or send back wording it proposed itself, also after
-   another reviewer has decided it.
+   another reviewer has decided it or someone else has proposed the same.
 5. An automated reviewer cannot decide wording that a person has approved or sent
    back, even when the same wording is proposed again or the English changes. It
    cannot decide a text with an open discussion for that language or for the
@@ -44,7 +44,8 @@ automated, so nobody mistakes it for a person's.
    acting, and refuses a decision sent under that name.
 7. On the page, a text decided this way reads "Approved by automated review" or
    "Sent back by automated review", with the reviewer's name. A person can still
-   approve it, send it back or propose other wording.
+   approve it, send it back or propose other wording. A page that cannot show the
+   reviewed wording is told to reload.
 8. The register's format does not change.
 
 ## Approval

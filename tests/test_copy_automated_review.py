@@ -117,8 +117,23 @@ def test_another_verdict_does_not_change_who_proposed_the_wording(repo):
     # Removing the other reviewer cannot turn its verdicts into a person's.
     config = repo / "vizzer/vizzer.toml"
     config.write_text(config.read_text().replace("checker.auto", "new.auto"))
+    # Nor can another author's identical proposal hide who wrote it first.
     _propose(repo, "de", "Trocknen", by="translator")
-    assert _file(repo, [APPROVE]) == 0
+    with pytest.raises(CopyInventoryError, match="own proposal"):
+        write_copy_changes(repo, [APPROVE], by="reader.auto", mode="review")
+    assert _file(repo, [APPROVE], by="new.auto") == 0
+
+
+def test_a_page_that_showed_the_app_text_cannot_decide_the_reviewed_wording(repo):
+    _propose(repo, "de", "Trocknen", by="translator")
+    assert _file(repo, [RETURN]) == 0
+    before = (repo / REGISTER).read_bytes()
+    for action, extra in (("approve", {}), ("return", {"reason": "No."}), ("approve", {"reviewed": 1})):
+        with pytest.raises(CopyInventoryError, match="Reload"):
+            _decide(repo, action, "de", by="Sam", **extra)
+    assert (repo / REGISTER).read_bytes() == before
+    _decide(repo, "approve", "de", by="Sam", reviewed=True)
+    assert _review(repo, "de")["text"] == "Trocknen" and _review(repo, "de")["state"] == "approved"
 
 
 def test_a_person_or_an_open_discussion_takes_precedence(repo):
@@ -129,9 +144,9 @@ def test_a_person_or_an_open_discussion_takes_precedence(repo):
         assert "Dry" in str(error.value)
         assert (repo / REGISTER).read_bytes() == before
 
-    _propose(repo, "de", "Trocknen", by="reader.auto")
-    refuse(APPROVE, "own proposal")
-    refuse(RETURN, "own proposal")
+    _propose(repo, "de", "Trockne", by="reader.auto")
+    refuse(dict(APPROVE, text="Trockne"), "own proposal")
+    refuse(dict(RETURN, text="Trockne"), "own proposal")
     _propose(repo, "de", "Trocknen", by="translator")
     for language in ("de", ""):
         flag = {**DRY, "language": language, "action": "flag", "topic": "meaning", "note": "Verb?"}
@@ -154,7 +169,7 @@ def test_a_person_or_an_open_discussion_takes_precedence(repo):
     _propose(repo, "de", "Jetzt trocknen")
     updated = dict(RETURN, english="Dry now", text="Jetzt trocknen")
     assert _file(repo, [updated]) == 0
-    _decide(repo, "return", "de", by="Sam", reason="Too long.")
+    _decide(repo, "return", "de", by="Sam", reason="Too long.", reviewed=True)
     assert _review(repo, "de")["text"] == "Jetzt trocknen"
     refuse(updated, "person")
     refuse(dict(APPROVE, english="Dry now", text="Jetzt trocknen"), "person")
