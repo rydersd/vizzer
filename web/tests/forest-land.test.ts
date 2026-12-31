@@ -4,8 +4,9 @@ import { expect, test } from "vitest";
 import { KIND_ORDER } from "../src/views/constellation/forest/kinds";
 import { addDryLine, heightAt, isWet, makeLand, type Post, type Site } from "../src/views/constellation/forest/land";
 import { finish, type Point3 } from "../src/views/constellation/forest/numbers";
+import { inPieces, plant, type Planted } from "../src/views/constellation/forest/plant";
 import { growTree } from "../src/views/constellation/forest/tree";
-import { sampleTree } from "./forest-sample";
+import { sampleForest, sampleTree } from "./forest-sample";
 
 test("the_seven_kinds_branch_differently", () => {
   const habits = [...new Set(KIND_ORDER)].map((kind) => {
@@ -56,4 +57,57 @@ test("land_for_one_grove_works", () => {
   const made = land("a", [{ x: 0, y: 0, radius: 60, wet: false }], []);
   expect(made.heights.every(Number.isFinite)).toBe(true);
   expect(Number.isFinite(heightAt(made, 1e6, -1e6))).toBe(true);
+});
+
+const grown = (sizes: number[], seeds = { land: "a", trees: "a" }) => finish(plant(sampleForest(sizes), seeds));
+
+test("a_status_change_moves_nothing", () => {
+  const before = sampleForest([30, 12, 5]), after = structuredClone(before);
+  after.groves[0]!.trees[0]!.leaves[1]!.state = "done";
+  after.groves[0]!.waiting = 0;
+  const places = (made: Planted) => ({
+    land: made.land, groves: made.groves.map(({ grove, ...place }) => place),
+    trees: made.trees.map(({ grown: { tree, leaves, ...wood }, ...place }) => ({ place, wood, leaves: leaves.map(({ leaf, art, ...spot }) => spot) })),
+  });
+  const seeds = { land: "a", trees: "a" };
+  expect(places(finish(plant(after, seeds)))).toEqual(places(finish(plant(before, seeds))));
+});
+
+test("new_land_and_new_trees_change_only_their_own", () => {
+  const first = grown([30, 12, 5]), land = grown([30, 12, 5], { land: "b", trees: "a" }), trees = grown([30, 12, 5], { land: "a", trees: "b" });
+  const shapes = (made: Planted) => made.trees.map(({ grown: tree }) => tree);
+  const inGrove = (made: Planted) => made.trees.map(({ grove, x, y }) => [x - made.groves[grove]!.x, y - made.groves[grove]!.y].map((v) => v.toFixed(6)));
+  expect(shapes(land)).toEqual(shapes(first));
+  expect(inGrove(land)).toEqual(inGrove(first));
+  expect(land.land.heights).not.toEqual(first.land.heights);
+  expect(shapes(trees)).not.toEqual(shapes(first));
+});
+
+test("groves_do_not_overlap", () => {
+  for (const sizes of [[400], Array.from({ length: 40 }, (_, i) => 1 + ((i * 17) % 60))]) {
+    const { groves, trees, land: ground } = grown(sizes);
+    groves.forEach((a, i) => {
+      expect(Math.abs(a.x) + a.radius).toBeLessThanOrEqual(ground.width / 2);
+      expect(Math.abs(a.y) + a.radius).toBeLessThanOrEqual(ground.depth / 2);
+      for (const b of groves.slice(i + 1)) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(a.radius + b.radius);
+    });
+    for (const tree of trees) {
+      const grove = groves[tree.grove]!;
+      expect(Math.hypot(tree.x - grove.x, tree.y - grove.y)).toBeLessThan(grove.radius);
+      expect(isWet(ground, tree.x, tree.y)).toBe(false);
+    }
+  }
+}, 20_000);
+
+test("work_in_pieces_gives_the_same_forest_and_can_be_stopped", async () => {
+  const seeds = { land: "a", trees: "a" }, forest = sampleForest([30, 12, 5]);
+  expect(await inPieces(plant(forest, seeds), new AbortController().signal, 1)).toEqual(finish(plant(forest, seeds)));
+
+  const stop = new AbortController();
+  let steps = 0;
+  function* counted(): Generator<void, void> { for (;;) { steps += 1; if (steps === 3) stop.abort(new Error("newer choice")); yield; } }
+  await expect(inPieces(counted(), stop.signal, 1)).rejects.toThrow("newer choice");
+  const after = steps;
+  await new Promise((done) => setTimeout(done, 30));
+  expect(steps).toBe(after);
 });
