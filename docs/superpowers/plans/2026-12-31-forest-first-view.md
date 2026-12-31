@@ -79,7 +79,7 @@ Rules the tests pin, beyond the Story:
 - An epic is `ek` when it is not empty; otherwise the nearest group of kind `epic` above `node.group` in `data.groups`. Stories without one form a tree for each set joined by edges inside the grove. Such a tree's id is its first leaf id.
 - `parent`: go through a tree's leaves in id order. The parent is the first dependent in id order in the same tree that does not have this leaf among its own parents.
 
-- [ ] **Step 1: Write the failing tests.** A helper `project(stories, groups?)` builds `ConstellationData` from `{ id, status, cluster, epic?, needs? }`.
+- [x] **Step 1: Write the failing tests.** A helper `project(stories, groups?)` builds `ConstellationData` from `{ id, status, cluster, epic?, needs? }`.
 
 ```ts
 test("every_delivery_story_is_one_leaf")          // a reference, a foundation and 3 stories: leaves are the 3, once each
@@ -96,10 +96,10 @@ test("counts_come_from_all_stories_and_ties_go_to_the_first_grove") // 1 of 2 in
 test("a_changed_status_keeps_the_order_and_the_parents") // same input, one status shipped: ids, numbers, parents equal
 ```
 
-- [ ] **Step 2:** Run `cd web && npx vitest run tests/forest-model.test.ts`. Expected: fails, module not found.
-- [ ] **Step 3:** Implement `buildForest`.
-- [ ] **Step 4:** Run it again. Expected: 12 passed.
-- [ ] **Step 5:** Commit: `Turn a project's stories into groves, trees and leaves`.
+- [x] **Step 2:** Run `cd web && npx vitest run tests/forest-model.test.ts`. Expected: fails, module not found.
+- [x] **Step 3:** Implement `buildForest`.
+- [x] **Step 4:** Run it again. Expected: 13 passed, one more for dependencies across epics.
+- [x] **Step 5:** Commit: `Turn a project's stories into groves, trees and leaves`.
 
 ### Task 2: Seven kinds of tree
 

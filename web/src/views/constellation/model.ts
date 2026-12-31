@@ -14,6 +14,9 @@ export interface Node {
   role?: string;
   group?: string;
   c?: string;
+  /** The epic's title, and its id where the project names a cluster level. */
+  e?: string;
+  ek?: string;
   rec?: boolean;
   foundation?: boolean;
   oq?: unknown[];
