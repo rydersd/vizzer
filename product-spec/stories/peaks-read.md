@@ -29,9 +29,10 @@ keep the relationships visible ... (also for all views)".
 - With nothing selected, the view turns about its own centre: inside a peak, about that peak. Letting go of a Story does
   not move the view.
 - The selected Story's links stay drawn at full strength while the view turns and zooms, and are drawn as in
-  [the forest](forest-read-a-story.md): to what it needs, in the attention color and ending in a dot; to what needs it, in
+  [the forest](forest-select-a-story.md): to what it needs, in the attention color and ending in a dot; to what needs it, in
   a thinner line in ink. A line is dashed while the needed Story is not finished. Where an end is out of sight, the line leaves
-  toward it, and its name stands where the line leaves the map. No line runs through a name.
+  toward it and ends in a small arrowhead with its name, where it leaves the map. Two or more such ends in one peak share a
+  name, such as "3 in Lending". No line runs through a name.
 - Going into another peak keeps the Story selected, and the view still turns about its stone.
 - Clicking the stone again, clicking bare ground, or Escape lets go of the Story. Escape again goes out of the peak.
 - A capability in the list opens to its epics and Stories, unfinished ones first, one capability at a time. Without epics it
