@@ -105,7 +105,7 @@ from .vision import load_vision
 
 
 GRAPH_RELPATH = Path("vizzer/vizzer-graph.json")
-_PROCESS_MUTATION_LOCK = threading.RLock()
+_PROCESS_MUTATION_LOCKS: dict[str, threading.RLock] = {}  # one for each project
 _CAPTURED_AT_IMPORT = process_render_id()
 
 
@@ -402,8 +402,8 @@ def _schedule_background_refresh(root: Path) -> None:
 @contextmanager
 def _mutation_guard(root: Path):
     """Serialize accepted owner mutations across threads and, on Unix, processes."""
-    with _PROCESS_MUTATION_LOCK:
-        digest = hashlib.sha256(str(root.resolve()).encode("utf-8")).hexdigest()[:24]
+    digest = hashlib.sha256(str(root.resolve()).encode("utf-8")).hexdigest()[:24]
+    with _PROCESS_MUTATION_LOCKS.setdefault(digest, threading.RLock()):
         lock_path = Path(tempfile.gettempdir()) / f"vizzer-mutation-{digest}.lock"
         flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
         descriptor = os.open(lock_path, flags, 0o600)
@@ -1630,6 +1630,28 @@ def _load_config(root: Path, command: str) -> Config | None:
     except (ConfigError, OSError, UnicodeError) as exc:
         print(f"{command}: configuration error: {exc}")
         return None
+
+
+def _next(root: Path, as_json: bool, limit: int) -> int:
+    from . import hub, hub_facts, planning
+    root = root.resolve()
+    graph = hub._parsed(root / "vizzer" / "vizzer-graph.json", 1 << 26, json.loads)
+    if not isinstance(graph, dict) or not isinstance(graph.get("items"), list):
+        print("next: no readable graph; refresh the project first")
+        return 1
+    raw = hub._parsed(root / "vizzer" / "vizzer.toml", 1 << 20, hub_facts.settings)
+    cfg = Config(raw or {})
+    overlay, warnings = planning.read_overlay(cfg, root, strict=False)
+    if warnings:
+        print("next: " + " ".join(warnings), file=sys.stderr)
+    rows = hub_facts.next_steps(graph, raw, overlay["state"] if overlay else None)[:limit]
+    rows = [{key: row[key] for key in ("id", "title", "reason")} for row in rows]
+    if as_json:
+        print(json.dumps(rows, ensure_ascii=False))
+    else:
+        for row in rows:
+            print(f"{row['id']}  {row['title']}  {row['reason']}")
+    return 0
 
 
 def _friction(root: Path) -> int:
@@ -3192,6 +3214,12 @@ def _parser() -> argparse.ArgumentParser:
     refresh.add_argument("--root", default=".")
     refresh.set_defaults(handler=lambda args: _refresh(
         Path(args.root), lambda: _mutation_guard(Path(args.root))))
+
+    next_parser = subparsers.add_parser("next", help="show the owner's next steps")
+    next_parser.add_argument("--root", default=".")
+    next_parser.add_argument("--json", action="store_true")
+    next_parser.add_argument("--limit", type=int, default=12)
+    next_parser.set_defaults(handler=lambda args: _next(Path(args.root), args.json, max(0, args.limit)))
 
     friction = subparsers.add_parser("friction", help="show persisted project friction signals")
     friction.add_argument("--root", default=".")

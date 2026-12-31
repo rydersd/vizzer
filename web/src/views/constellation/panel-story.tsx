@@ -144,9 +144,9 @@ function StoryAccordion({ section }: { section: PlainRecord }) {
   return <section className={section.className}><button type="button" data-story-accordion={section.key} aria-expanded={open} onClick={toggle}>{section.title}</button><div data-story-accordion-panel={section.key} hidden={!open}>{contents}</div></section>;
 }
 
-function Dependencies({ groups }: { groups: PlainRecord[] }) {
+function Dependencies({ groups, ...place }: { groups: PlainRecord[]; id?: string; className?: string }) {
   const actions = usePanelActions();
-  return <div id="deps">{groups.map((group) => <Fragment key={group.label}><h4>{group.label}</h4>{group.items.map((item: PlainRecord) => <button data-j={item.index} key={`${group.label}-${item.index}-${item.text}`} onClick={() => actions.openNode(item.index)}><i style={{ background: `var(--${item.group},var(--faint))` }} />{item.text}</button>)}</Fragment>)}</div>;
+  return <div {...place}>{groups.map((group) => <Fragment key={group.label}><h4>{group.label}</h4>{group.items.map((item: PlainRecord) => <button data-j={item.index} key={`${group.label}-${item.index}-${item.text}`} onClick={() => actions.openNode(item.index)}><i style={{ background: `var(--${item.group},var(--faint))` }} />{item.text}</button>)}</Fragment>)}</div>;
 }
 
 function StoryLinks({ links }: { links: PlainRecord[] }) {
@@ -182,7 +182,7 @@ function NormalStory({ model }: { model: StoryPanelModel }) {
       <DeepLink value={model.deepLink} />
       {model.sections.map((section) => section.accordion ? <StoryAccordion section={section} key={section.key} /> : <StorySection section={section} key={section.key} />)}
       <StoryLinks links={model.links} />
-      <Dependencies groups={model.dependencies} />
+      <Dependencies id="deps" groups={model.dependencies} />
     </>
   );
 }
@@ -205,6 +205,7 @@ export function StoryBody({ model }: { model: StoryPanelModel }) {
   return (
     <>
       {model.reference ? null : <OpenQuestions model={model} />}
+      {model.linkList.length ? <section data-selected-link-list=""><Dependencies className="selectedlinklist" groups={[{ label: "Related stories off the map", items: model.linkList }]} /></section> : null}
       {model.node.canEdit ? <button className="story" type="button" data-edit-story={model.node.id} onClick={(event) => actions.editStory(model.index, event.currentTarget)}>Edit story</button> : null}
       <Insight insight={model.insight} />
       <Journeys links={model.journeys} />

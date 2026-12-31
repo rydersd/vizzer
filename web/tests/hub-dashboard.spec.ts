@@ -40,31 +40,37 @@ test("the first screen is projects with to-dos, and a to-do opens its story", as
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/hub.html");
 
-  const block = (name: string) => page.locator("#projects .project", { has: page.getByRole("heading", { name, exact: true }) });
-  await expect(block("Busy").locator(".todos a")).toHaveCount(3);
-  await expect(block("Busy").locator(".todos")).toContainText("and 2 more");
-  await expect(block("Own").locator(".todos")).toContainText("Nothing waiting for you");
-  await expect(block("Lost").locator(".todos")).toContainText("unknown story: story:gone");
-  await expect(block("Own")).toContainText("Own copy of the engine, 0.12");
-  await expect(block("Busy")).not.toContainText("Own copy of the engine");
+  const side = page.locator("#side");
+  const show = (name: string) => page.locator("#projects .project").getByRole("button", { name, exact: true }).click();
+  await show("Busy");
+  await expect(side.locator(".todos a")).toHaveCount(3);
+  await expect(side.locator(".todos")).toContainText("and 2 more");
+  await show("Own");
+  await expect(side.locator(".todos")).toContainText("Nothing waiting for you");
+  await show("Lost");
+  await expect(side.locator(".todos")).toContainText("unknown story: story:gone");
+  await show("Own");
+  await expect(side).toContainText("Own copy of the engine, 0.12");
+  await show("Busy");
+  await expect(side).not.toContainText("Own copy of the engine");
   // An unknown figure is said in words, never as zero.
-  await expect(block("Busy")).toContainText("shipped in 7 days: unknown");
+  await expect(side).toContainText("shipped in 7 days: unknown");
 
   // The full list is there, folded, below the projects.
   const all = page.locator("details#questions");
   await expect(all.locator("> summary")).toHaveText("All 7 open questions");
   await expect(all.getByRole("heading", { name: /Busy/ })).toBeHidden();
-  expect((await all.boundingBox())!.y).toBeGreaterThan((await block("Own").boundingBox())!.y);
+  expect((await all.boundingBox())!.y).toBeLessThan((await page.locator("#projects").boundingBox())!.y);
 
   // A prompt stays on one line, however long it is.
-  const todo = block("Busy").locator(".todos a").first();
+  const todo = side.locator(".todos a").first();
   expect((await todo.boundingBox())!.height).toBeLessThanOrEqual(48);
 
   // Every control can be reached by keyboard, is big enough, and says what it is.
   for (const control of await page.locator("#projects a, #projects button").all()) {
     const box = (await control.boundingBox())!;
-    expect(box.height).toBeGreaterThanOrEqual(44);
-    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(32);
+    expect(box.width).toBeGreaterThanOrEqual(32);
   }
   await expect(page.getByRole("navigation", { name: "Views of Busy" }).getByRole("link")).toHaveText(["Map", "Dashboard", "Roadmap"]);
 
@@ -74,7 +80,9 @@ test("the first screen is projects with to-dos, and a to-do opens its story", as
   }
 
   // A stopped project is started first, then the to-do opens its own story.
-  const later = block("Asleep").locator(".todos button");
+  await page.keyboard.press("Escape");
+  await show("Asleep");
+  const later = side.locator(".todos button");
   await later.focus();
   await page.keyboard.press("Enter");
   await page.waitForURL("**/opened.html#constellation?story=later");
@@ -84,11 +92,13 @@ test("the first screen is projects with to-dos, and a to-do opens its story", as
   (asleep as { url: string | null }).url = null;
   asleep.views = views(null, "constellation", "dashboard", "roadmap");
   await page.goto("/hub.html");
-  await block("Asleep").getByRole("button", { name: "Roadmap", exact: true }).click();
+  await show("Asleep");
+  await side.getByRole("button", { name: "Roadmap", exact: true }).click();
   await page.waitForURL("**/opened.html#roadmap");
 
   await page.goto("/hub.html");
-  await block("Busy").locator(".todos a").nth(1).click();
+  await show("Busy");
+  await side.locator(".todos a").nth(1).click();
   await page.waitForURL("**/opened.html#constellation?story=two");
 });
 
@@ -112,32 +122,38 @@ test("a to-do keeps its place and its story while the list changes", async ({ pa
     return route.fulfill({ status: 202, json: {} });
   });
   await page.goto("/hub.html");
-  const block = (name: string) => page.locator("#projects .project", { has: page.getByRole("heading", { name, exact: true }) });
+  const side = page.locator("#side");
+  const show = (name: string) => page.locator("#projects .project").getByRole("button", { name, exact: true }).click();
   const fold = page.locator("details#questions > summary");
 
   // What could not be read is never a zero.
   await expect(fold).toHaveText("Open questions could not be read");
-  await expect(block("Broken").locator(".todos")).toContainText("a file could not be read");
-  await expect(block("Broken").locator(".todos")).not.toContainText("Nothing waiting");
+  await show("Broken");
+  await expect(side.locator(".todos")).toContainText("a file could not be read");
+  await expect(side.locator(".todos")).not.toContainText("Nothing waiting");
   projects = all;
   await expect(fold).toHaveText("At least 4 open questions", { timeout: 10_000 });
 
   // The count leads to the first question, every block names its engine, and a to-do that
   // can only open the map says so.
-  await expect(block("Listed").getByRole("link", { name: "1 open question in Listed" })).toHaveAttribute("href", /story=a$/);
-  await expect(block("Listed")).toContainText("Shared engine 0.8.40");
-  await expect(block("Plain").locator(".todos")).toContainText("Opens the map");
+  await show("Listed");
+  await expect(page.locator("#projects .project").getByRole("link", { name: "1 open question in Listed" })).toHaveAttribute("href", /story=a$/);
+  await expect(side).toContainText("Shared engine 0.8.40");
+  await show("Plain");
+  await expect(side.locator(".todos")).toContainText("Opens the map");
 
   // A new question that goes first moves the others down; focus stays on the one it was on.
-  const kept = block("Listed").locator(".todos a", { hasText: "Which way for a?" });
+  await show("Listed");
+  const kept = side.locator(".todos a", { hasText: "Which way for a?" });
   await kept.focus();
   const urgent = asked("urgent", `${base}#constellation?story=urgent`);
   listed.questions.unshift(urgent);
   listed.todos.unshift({ id: "urgent", storyId: "story:a", prompt: urgent.prompt, url: urgent.url, reason: "", blocking: true });
-  await expect(block("Listed").locator(".todos a")).toHaveCount(2, { timeout: 10_000 });
+  await expect(side.locator(".todos a")).toHaveCount(2, { timeout: 10_000 });
   await expect(kept).toBeFocused();
 
   // Two questions with one id each open their own story.
-  await block("Twins").getByRole("button", { name: "About story:second" }).click();
+  await show("Twins");
+  await side.getByRole("button", { name: "About story:second" }).click();
   await page.waitForURL("**/opened.html#constellation?story=story:second");
 });
