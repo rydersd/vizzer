@@ -474,9 +474,8 @@ def test_constellation_preserves_group_hierarchy_for_structure_navigation(tmp_pa
     assert "Facets describe cross-project membership" in html
     assert "let capFocus = null, groupFocus = null" in html
     assert "nodeBelongsToGroup" in html
-    assert "grid-template-rows:32px 28px auto" in html
-    assert "#meter{grid-column:1 / -1;grid-row:2" in html
-    assert "#chips{grid-column:1 / -1;grid-row:3" in html
+    assert '<details id="filtermenu">' in html
+    assert "#top #chips{display:flex;gap:8px 6px;flex-wrap:wrap" in html
 
 
 def test_a_foundation_group_marked_foundational_renders(tmp_path):
@@ -875,7 +874,7 @@ def test_constellation_uses_configured_lifecycle_roles(tmp_path):
     assert "currentQuestionButtonLabel=`${questions} answer${questions===1?'':'s'} required" in html
     assert meter["questionOnly"] is False
     assert meter["questionDisabled"] is True
-    assert '#meterlab .questioncount:focus-visible' in html
+    assert '#top :is(button,summary,select):focus-visible' in html
 
 
 def test_constellation_exposes_interactive_views_and_separate_markdown_exports(tmp_path):
@@ -1450,7 +1449,7 @@ def test_constellation_question_blocker_is_explicit_and_actionable(tmp_path):
     assert model["text"] == "1 owner decision must be resolved before this story is dispatchable. Select an option below or suggest something else."
     assert "questionblocker" in react and "Blocked — answer required" in react
     assert "blocked stor${questionStories===1?'y':'ies'}" in html
-    assert '#meterlab .questioncount{border:1px solid var(--owner-override)' in html
+    assert '#counters .questioncount:not(:disabled){border-color:var(--owner-override)' in html
 
 
 def test_constellation_question_count_filters_explicit_records_independently_of_activity_lens(tmp_path):
@@ -1513,7 +1512,7 @@ def test_constellation_filters_recompute_global_and_capability_counts(tmp_path):
 
     assert "const metricNodes=deliveryNodes.filter" in html
     assert meter["shipped"] == "1/2 delivery shipped"
-    assert meter["defects"] == "0 bug gaps open"
+    assert meter["defects"] == ""  # nothing to say when there are none
     assert meter["completion"] == 50
     everything = _panel_model(html, "regionModels.rail")["hierarchy"]["capabilities"][0]["all"]
     assert everything["count"] == "1/2"
@@ -1750,7 +1749,7 @@ def test_constellation_physical_option_click_keeps_dossier_open_and_enables_answ
         "responsive": {
             "viewport": [360, 320], "pageFits": True,
             "headerFits": True, "navOneRow": True,
-            "countsSecond": True, "chipsAfterCounts": True,
+            "countsSecond": True, "filtersBesideCounts": True,
             "panelMoved": True, "panelScrollable": True,
             "canvasHidden": True, "panelVisible": True,
             "wideCard": {
@@ -2042,8 +2041,7 @@ def test_constellation_routed_views_own_vertical_scroll_and_do_not_leave_canvas_
     assert "#bgcv{pointer-events:none}" in html
     assert "#bgcv,#cv{position:fixed;inset:0;width:100vw;height:100vh}" in html
     assert "viewBackdrop.hidden=currentView!=='constellation'" in html
-    assert "#top{position:fixed;top:var(--cluster-load-height);left:0;right:0;display:grid" in html
-    assert "#chips{grid-column:1 / -1;grid-row:3;display:flex;gap:6px;flex-wrap:wrap" in html
+    assert "#top{position:fixed;top:var(--cluster-load-height);left:0;right:0;display:flex" in html
     assert "overflow-x:auto" in html
 
 

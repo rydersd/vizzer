@@ -111,12 +111,12 @@ try{
   await send('Input.dispatchMouseEvent',{type:'mouseWheel',x:180,y:wheelY,deltaX:0,deltaY:180});
   const responsive=await waitFor(async()=>{
     const value=await evaluate(`(()=>{const top=document.getElementById('top').getBoundingClientRect();
-      const nav=[document.getElementById('title'),viewMenu,exportMenu].map(e=>e.getBoundingClientRect());
-      const counts=document.getElementById('meter').getBoundingClientRect(),chips=document.getElementById('chips').getBoundingClientRect();
+      const nav=['title','viewmenu','exportmenu'].map(id=>document.getElementById(id)).map(e=>e.getBoundingClientRect());
+      const counts=document.getElementById('counters').getBoundingClientRect(),filters=document.getElementById('filtermenu').getBoundingClientRect();
       return{viewport:[innerWidth,innerHeight],pageFits:document.documentElement.scrollWidth<=innerWidth,
         headerFits:top.left>=0&&top.right<=innerWidth&&top.top>=0,
-        navOneRow:Math.max(...nav.map(r=>r.top))-Math.min(...nav.map(r=>r.top))<2,
-        countsSecond:counts.top>Math.max(...nav.map(r=>r.top)),chipsAfterCounts:chips.top>counts.top,
+        navOneRow:Math.max(...nav.map(r=>r.top+r.bottom))-Math.min(...nav.map(r=>r.top+r.bottom))<4,
+        countsSecond:counts.top>Math.max(...nav.map(r=>r.top)),filtersBesideCounts:Math.abs(filters.top-counts.top)<2&&filters.left>counts.left,
         panelMoved:viewPanel.scrollTop>0,panelScrollable:viewPanel.scrollHeight>viewPanel.clientHeight,
         canvasHidden:cv.hidden&&bgcv.hidden,panelVisible:!viewPanel.hidden,wideCard:${JSON.stringify(wideCard)}}})()`);
     return value.panelMoved&&value;
