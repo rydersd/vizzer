@@ -23,7 +23,8 @@ sessions follow my order" (`question:next-steps-order-guides-sessions`).
   uses, with its revision, history and lock. So both show one order. Stories the owner has not placed follow in the
   suggested order. Stories deferred there are left out.
 - If the file changed meanwhile, or cannot be written, nothing is lost: the page says so and shows the current order.
-- Placed stories that ship or disappear leave the list by themselves and cause no error.
+- Placed stories that ship or disappear leave the list by themselves and cause no error, here or in the constellation.
+- Without a choice of its own, a browser shows "my order" once the owner has placed a story.
 - `vizzer next` in a project prints its next steps in this order, with story id, title and reason, and `--json` for tools.
   It changes nothing. Sessions use it to choose work.
 - Reading 14 projects stays inside the hub's three-second refresh, off the request thread; a press answers within 60 ms.
@@ -39,6 +40,9 @@ Sizing stories, and proposing steps that are not stories.
 - `tests/test_hub_next_steps.py::test_the_order_is_saved_in_the_projects_planning_file`
 - `tests/test_hub_next_steps.py::test_a_stale_or_unwritable_file_changes_nothing`
 - `tests/test_hub_next_steps.py::test_next_prints_the_owners_order`
+- `tests/test_hub_next_steps.py::test_a_placed_story_that_is_gone_breaks_nothing`
+- `tests/test_hub_next_steps.py::test_a_save_never_uses_settings_that_changed_meanwhile`
+- `web/tests/hub-one-screen.spec.ts::the_saved_order_shows_in_a_new_browser`
 - `web/tests/hub-one-screen.spec.ts::moving_a_step_switches_to_my_order`
 
 ## Approval

@@ -251,16 +251,29 @@ def set_engine(name_or_id, engine: str, *, drop_local_changes: bool = False) -> 
     return _update(mutate)
 
 
-def place_projects(ids: list[str]) -> None:
+def move_project(project_id: str, after: str | None, shown: list[str]) -> list[str]:
+    """Put one project right after another, or first, and return the whole order.
+
+    ``shown`` is the order without the owner's own places. A move that names its neighbour
+    keeps every other move, also one from a second page or around a hidden project.
+    """
     def mutate(projects):
-        if (not isinstance(ids, list) or not all(isinstance(i, str) for i in ids)
-                or len(set(ids)) != len(ids) or not set(ids) <= {p.id for p in projects}):
-            raise ValueError("unknown or repeated project id")
-        selected = set(ids)
-        earlier = sorted((p for p in projects if p.place is not None and p.id not in selected),
-                         key=lambda p: p.place)
-        ranks = {item: index for index, item in enumerate(ids + [p.id for p in earlier])}
+        known = {project.id for project in projects}
+        if (not isinstance(project_id, str) or project_id not in known or after == project_id
+                or after is not None and (not isinstance(after, str) or after not in known)):
+            raise ValueError("unknown project id")
+        placed = [project.id for project in sorted(
+            (project for project in projects if project.place is not None),
+            key=lambda project: project.place)]
+        order = list(dict.fromkeys(
+            placed + [item for item in shown if item in known] + [project.id for project in projects]))
+        order.remove(project_id)
+        order.insert(0 if after is None else order.index(after) + 1, project_id)
+        # Only the moved project and those before the last placed one get a place.
+        last = max(order.index(item) for item in [*placed, project_id])
+        ranks = {item: index for index, item in enumerate(order[:last + 1])}
         for index, project in enumerate(projects):
             projects[index] = replace(project, place=ranks.get(project.id))
-        return None, bool(ids)
-    _update(mutate)
+        return order, True
+
+    return _update(mutate)

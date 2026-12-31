@@ -15,6 +15,12 @@ function project(n: number) {
     nextSteps: { total: 15, revision: 1, error: "", lists: { suggested: steps, mine: steps, unblocks: [...steps].reverse(), name: steps } },
   };
 }
+type Move = { project: string; after: string | null };
+function move<T extends { id: string }>(items: T[], { project: id, after }: Move) {
+  const rest = items.filter(item => item.id !== id);
+  rest.splice(after ? rest.findIndex(item => item.id === after) + 1 : 0, 0, items.find(item => item.id === id)!);
+  return rest;
+}
 const first = <T extends { id: string }>(items: T[], ids: string[]) =>
   [...ids.map(id => items.find(item => item.id === id)!), ...items.filter(item => !ids.includes(item.id))];
 
@@ -23,8 +29,8 @@ async function setup(page: Page, count = 14) {
   await page.route("**/api/projects", route => route.fulfill({ json: { projects: hub.projects, summary: null, addCommand: "", watchCommand: "" } }));
   await page.route("**/api/order", route => {
     if (hub.refuse) return route.fulfill({ status: 500, json: { error: hub.refuse } });
-    hub.projects = first(hub.projects, route.request().postDataJSON().projects);
-    return route.fulfill({ json: { ordered: true } });
+    hub.projects = move(hub.projects, route.request().postDataJSON());
+    return route.fulfill({ json: { projects: hub.projects.map(item => item.id) } });
   });
   await page.route("**/api/projects/*/next-steps", route => {
     const { order } = route.request().postDataJSON(), id = new URL(route.request().url()).pathname.split("/")[3];
@@ -140,7 +146,7 @@ test("a_refresh_keeps_the_sidebar_and_a_drag", async ({ page }) => {
   await expect(card(page, 1)).not.toContainText("11 bugs");
   const saved = page.waitForRequest("**/api/order");
   await page.mouse.up();
-  expect((await saved).postDataJSON()).toEqual({ projects: ["p1", "p2", "p0"] });
+  expect((await saved).postDataJSON()).toEqual({ project: "p0", after: "p2" });
   await expect.poll(() => cardOrder(page)).toEqual(["p1", "p2", "p0", "p3", "p4"]);
   await expect(card(page, 1)).toContainText("11 bugs");
   await expect(side).toBeVisible(); // letting go is not a click
@@ -152,7 +158,7 @@ test("cards_can_be_ordered_without_dragging", async ({ page }) => {
   const saved = page.waitForRequest("**/api/order");
   await move("First").focus();
   await page.keyboard.press("Enter");
-  expect((await saved).postDataJSON()).toEqual({ projects: ["p2"] });
+  expect((await saved).postDataJSON()).toEqual({ project: "p2", after: null });
   await expect.poll(() => cardOrder(page)).toEqual(["p2", "p0", "p1", "p3", "p4"]);
   await expect(move("First")).toBeFocused();
   await move("Later").click();
@@ -229,4 +235,104 @@ test("a_press_answers_at_once", async ({ page }) => {
     return Math.max(...times);
   });
   expect(worst).toBeLessThan(60);
+});
+
+test("a_failed_move_never_stays_on_the_page", async ({ page }) => {
+  const hub = await setup(page, 3), notice = page.locator("#notice");
+  await openCard(page, 0);
+  const press = (...titles: string[]) => page.evaluate(names => {
+    for (const name of names) document.querySelector<HTMLElement>(`[aria-label="Move to top: ${name}"]`)!.click();
+  }, titles);
+
+  // Someone else changed the order: the second move was made on an order that never existed.
+  const bodies: unknown[] = [];
+  page.on("request", request => { if (request.method() === "POST") bodies.push(request.postDataJSON()); });
+  hub.refuse = "The order changed elsewhere.";
+  await press("Story 5", "Story 6");
+  await expect(notice).toHaveText("The order changed elsewhere.");
+  await expect.poll(async () => (await stepOrder(page))[0]).toBe("story:0");
+  expect(bodies).toEqual([{ revision: 1, order: ["story:5"] }]);
+
+  // The hub is gone, so nothing can be asked again either.
+  await page.route("**/api/**", route => route.abort());
+  await press("Story 7");
+  await expect(notice).toContainText("the hub does not answer");
+  expect((await stepOrder(page))[0]).toBe("story:0");
+  await page.getByRole("button", { name: "Later: Project 0" }).click();
+  await expect(notice).toContainText("the hub does not answer");
+  expect(await cardOrder(page)).toEqual(["p0", "p1", "p2"]);
+});
+
+test("new_data_waits_for_a_press_and_one_save_holds_up_nothing_else", async ({ page }) => {
+  const hub = await setup(page, 4);
+  await openCard(page, 1);
+  // The order changes while Later is held down: the move is the one the owner saw.
+  const later = page.getByRole("button", { name: "Later: Project 1" });
+  await later.scrollIntoViewIfNeeded();
+  const box = (await later.boundingBox())!;
+  await page.mouse.move(box.x + 5, box.y + 5);
+  await page.mouse.down();
+  hub.projects = [hub.projects[3], ...hub.projects.slice(0, 3)];
+  for (let n = 0; n < 2; n += 1) await page.waitForResponse("**/api/projects");
+  expect(await cardOrder(page)).toEqual(["p0", "p1", "p2", "p3"]);
+  const saved = page.waitForRequest("**/api/order");
+  await page.mouse.up();
+  expect((await saved).postDataJSON()).toEqual({ project: "p1", after: "p2" });
+  await expect.poll(() => cardOrder(page)).toEqual(["p3", "p0", "p2", "p1"]);
+
+  // An open menu is not replaced, and closing it without a choice lets the page go on.
+  const sort = page.getByLabel("Sort next steps");
+  await sort.dispatchEvent("pointerdown");
+  await sort.dispatchEvent("pointerup");
+  hub.projects.find(item => item.id === "p1")!.bugs = 12;
+  await page.waitForResponse("**/api/projects");
+  await expect(card(page, 1)).not.toContainText("12 bugs");
+  await sort.dispatchEvent("keydown", { key: "Escape", bubbles: true });
+  await expect(card(page, 1)).toContainText("12 bugs");
+
+  // One project takes long to save; the others keep up to date meanwhile.
+  let finish = () => {};
+  await page.route("**/api/projects/p1/next-steps", async route => { await new Promise<void>(done => { finish = done; }); await route.fallback(); });
+  await openCard(page, 1);
+  if (!(await page.locator("#side").isVisible())) await openCard(page, 1);
+  await page.getByRole("button", { name: "Move to top: Story 3" }).click();
+  hub.projects.find(item => item.id === "p2")!.bugs = 13;
+  await expect(card(page, 2)).toContainText("13 bugs", { timeout: 6000 });
+  expect((await stepOrder(page))[0]).toBe("story:3");
+  finish();
+  await expect.poll(() => hub.projects.find(item => item.id === "p1")!.nextSteps.lists.mine[0].id).toBe("story:3");
+  expect((await stepOrder(page))[0]).toBe("story:3");
+});
+
+test("the_saved_order_shows_in_a_new_browser", async ({ page }) => {
+  const hub = await setup(page, 1);
+  hub.projects[0].nextSteps.lists.mine = [{ ...step(9), placed: true }, ...steps.filter(item => item.id !== "story:9")];
+  await page.reload();
+  await expect(card(page, 0).locator(".card-next li").first()).toHaveText("Story 9");
+  await openCard(page, 0);
+  await expect(page.getByLabel("Sort next steps")).toHaveValue("mine");
+  await page.getByLabel("Sort next steps").selectOption("suggested");
+  await expect(card(page, 0).locator(".card-next li").first()).toContainText("Story 0");
+});
+
+test("on_a_phone_everything_is_in_reach_over_the_details", async ({ page }) => {
+  const hub = await setup(page, 2);
+  const asked = [1, 2, 3, 4, 5].map(n => ({ id: `question:${n}`, storyId: "story:1", prompt: `Question ${n}?`, reason: "", options: [], url: "/opened#question" }));
+  Object.assign(hub.projects[1], { openQuestions: 5, questions: asked, todos: asked.slice(0, 3), moreQuestions: 2 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await card(page, 1).locator("h2 button").click();
+  // Tab stays in the details: nothing under them can be focused.
+  expect(await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("#projects button, #projects a, #themechoice")].filter(node => { node.focus(); return document.activeElement === node; }).length)).toBe(0);
+  await page.getByRole("button", { name: "2 more questions in Project 1" }).click();
+  const last = page.locator("#question-groups summary").last();
+  await expect(last).toBeVisible();
+  await last.click(); // refused if anything covers it
+  await expect(page.locator("#question-groups details").last()).toHaveAttribute("open");
+  await page.keyboard.press("Escape");
+  hub.refuse = "The disk is full.";
+  await page.getByRole("button", { name: "Move to top: Story 2" }).click();
+  const notice = page.locator("#notice");
+  await expect(notice).toHaveText("The disk is full.");
+  expect(await notice.evaluate(node => { const box = node.getBoundingClientRect(); return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === node; })).toBe(true);
 });

@@ -132,7 +132,9 @@ class Hub:
 
     def _figures(self, root: Path) -> dict:
         config_path = root / "vizzer" / "vizzer.toml"
-        config = self._cached((root, "config"), _identity(config_path),
+        # Taken once, before reading: a save later checks that these are still the files.
+        config_identity = _identity(config_path)
+        config = self._cached((root, "config"), config_identity,
                               lambda: _parsed(config_path, 1 << 20, hub_facts.settings))
         graph_path = root / "vizzer" / "vizzer-graph.json"
         identity = _identity(graph_path)
@@ -143,7 +145,7 @@ class Hub:
                 return None
             return hub_facts.graph_figures(graph, config)
 
-        figures = self._cached((root, "graph"), (identity, _identity(config_path)), read_graph)
+        figures = self._cached((root, "graph"), (identity, config_identity), read_graph)
 
         cfg = Config(config or {})
         try:
@@ -152,10 +154,10 @@ class Hub:
         except planning.PlanningError as exc:
             overlay_identity = ("invalid", str(exc))
         overlay, warnings = self._cached(
-            (root, "overlay"), (overlay_identity, _identity(config_path)),
+            (root, "overlay"), (overlay_identity, config_identity),
             lambda: planning.read_overlay(cfg, root, strict=False))
         steps = self._cached(
-            (root, "steps"), (identity, _identity(config_path), overlay_identity),
+            (root, "steps"), (identity, config_identity, overlay_identity),
             lambda: hub_facts.step_lists((figures or {}).get("_suggested", []), overlay,
                                          " ".join(warnings)))
         history = _inside(root, hub_facts.section(config, "progress").get("history_path"))
@@ -172,7 +174,9 @@ class Hub:
                 "hasGraph": identity is not None, "readable": figures is not None,
                 "lastRefreshed": _timestamp(graph_path) if identity else None,
                 "ledger": ledger, "route": route, "views": views,
-                "_config": cfg, "_configIdentity": _identity(config_path),
+                # Settings that cannot be read say nothing about where the order is kept.
+                "_config": None if config is None and config_identity else cfg,
+                "_configIdentity": config_identity,
                 "_graphIdentity": identity, "nextSteps": steps}
 
     def scan_themes(self) -> None:
@@ -255,14 +259,16 @@ class Hub:
             self._changes += 1
         self._read_projects()
 
-    def set_order(self, ids: list[str]) -> None:
+    def move_project(self, project_id, after) -> list[str]:
+        shown = [row["id"] for row in self.payload()["projects"]]
         try:
-            hub_registry.place_projects(ids)
+            order = hub_registry.move_project(project_id, after, shown)
         except hub_registry.HubError as exc:
             raise OSError(str(exc)) from exc
         with self._lock:
             self._changes += 1
         self._read_projects()
+        return order
 
     def set_next_steps(self, project, revision, order):
         from .cli import _mutation_guard
@@ -273,7 +279,7 @@ class Hub:
                 known = fact.get("_storyIds", set())
                 suggested = fact.get("_suggested", [])
             if cfg is None or "_storyIds" not in fact:
-                raise OSError("Project graph is not readable")
+                raise OSError("the project's settings or graph could not be read")
             if (fact.get("_configIdentity") != _identity(project.root / "vizzer" / "vizzer.toml")
                     or fact.get("_graphIdentity") != _identity(project.root / "vizzer" / "vizzer-graph.json")):
                 raise OSError("Project data changed; wait for the next refresh")
@@ -480,10 +486,9 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
                     if not isinstance(body, dict):
                         raise ValueError("body must be an object")
                     if parsed.path == "/api/order":
-                        if set(body) != {"projects"}:
-                            raise ValueError("projects required")
-                        hub.set_order(body["projects"])
-                        self._send_json(200, {"ordered": True})
+                        if set(body) != {"project", "after"}:
+                            raise ValueError("project and after required")
+                        self._send_json(200, {"projects": hub.move_project(body["project"], body["after"])})
                         return
                     project_id = unquote(parsed.path.split("/")[3])
                     project = hub.project(project_id)

@@ -235,3 +235,65 @@ def test_step_urls_require_a_running_project_and_story_route(tmp_path, served, m
         state="running", url="http://127.0.0.1:1234/", detail=""))
     url = listed(port)[1]["Steps"]["nextSteps"]["lists"]["mine"][0]["url"]
     assert url == "http://127.0.0.1:1234/#constellation?story=story%3Aone"
+
+
+def test_the_status_words_decide_not_their_pictures():
+    graph = {"vocab": {"statuses": [
+        {"name": "bug-gap", "role": "active", "emoji": "🔥"},
+        {"name": "building", "role": "active", "emoji": "🔨"},
+        {"name": "ready", "role": "ready", "emoji": "🟢"},
+        {"name": "idea", "role": "ready", "emoji": "✨"}]}, "items": [
+            story("a", "idea"), story("b", "ready"), story("c", "building"), story("d", "bug-gap")]}
+    assert [row["reason"] for row in hub_facts.next_steps(graph, {})] == [
+        "Bug", "In progress", "Ready to build", "Idea"]
+
+
+def test_a_placed_story_that_is_gone_breaks_nothing(tmp_path):
+    import pytest
+    from vizzer import planning
+    from vizzer.config import Config
+    from vizzer.model import Graph, Item
+    cfg, known = Config({}), {"story:one", "story:gone"}
+    planning.place_order(cfg, tmp_path, ["story:gone", "story:one"], known, expected_revision=0)
+    graph = Graph(items=[Item(id="story:one", title="One", status="ready")])
+    overlay, _ = planning.read_overlay(cfg, tmp_path, graph)
+    assert overlay["state"]["order"] == ["story:one"]
+    # What happened stays on record, and the map can save its next change.
+    assert overlay["history"][-1]["state"]["order"] == ["story:gone", "story:one"]
+    planning.place_order(cfg, tmp_path, ["story:one"], {"story:one"}, expected_revision=1)
+    assert planning.read_overlay(cfg, tmp_path, graph)[0]["revision"] == 2
+    # A list that is full never refuses the next move.
+    many = [f"story:{n}" for n in range(planning.MAX_ITEMS)]
+    planning.place_order(cfg, tmp_path, many, set(many), expected_revision=2)
+    overlay = planning.place_order(cfg, tmp_path, ["story:one"], {"story:one", *many[:-1]}, expected_revision=3)
+    assert overlay["state"]["order"] == ["story:one", *many[:-1]]
+    with pytest.raises(planning.PlanningError):
+        planning.place_order(cfg, tmp_path, ["story:gone"], {"story:one"}, expected_revision=4)
+
+
+def test_a_save_never_uses_settings_that_changed_meanwhile(tmp_path, served, monkeypatch):
+    from vizzer import hub, hub_registry
+    root = _project(tmp_path)
+    config = root / "vizzer/vizzer.toml"
+    made, port = served
+    original = hub._parsed
+
+    def changed_right_after(path, *args):
+        result = original(path, *args)
+        if path == config:
+            config.write_text(config.read_text() + '\n[planning]\noverlay_path = "vizzer/elsewhere.json"\n')
+        return result
+    monkeypatch.setattr(hub, "_parsed", changed_right_after)
+    made.scan_facts()
+    monkeypatch.setattr(hub, "_parsed", original)
+    project_id = hub_registry.load()[0].id
+    assert _post(port, project_id, 0, ["story:two"])[0] == 500
+    assert not (root / "vizzer/planning-overlay.json").exists()
+    made.scan_facts()
+    assert _post(port, project_id, 0, ["story:two"])[0] == 200
+    assert (root / "vizzer/elsewhere.json").exists()
+    # Settings that cannot be read do not send the order to the usual place either.
+    config.write_text("not toml")
+    made.scan_facts()
+    assert _post(port, project_id, 1, ["story:one"])[0] == 500
+    assert not (root / "vizzer/planning-overlay.json").exists()

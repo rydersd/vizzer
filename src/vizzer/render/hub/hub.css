@@ -144,6 +144,9 @@ nav button{border:0;padding:0 8px;margin:0 -8px;color:var(--active);text-decorat
   .card-head{flex:1 0 auto;max-width:60%;height:44px}
   .card-family,.card-next,.card-status:not(.bad),.card-progress .meta{display:none}
   .card-status.bad{flex:0 1 auto;min-width:0}
+  /* The questions and a failed save show over the details, which cover the page. */
+  .fold>:not(summary){z-index:6}
+  #notice:not(:empty){position:fixed;inset:auto 10px 10px;z-index:7;padding:10px 14px;background:var(--panel);border:1px solid var(--buggap);border-radius:10px}
   .project:has(.you) .card-head{max-width:50%}
   .card-progress{order:3;flex:0 0 56px;height:auto}
   .card-progress progress{flex:1 0 56px}

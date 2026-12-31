@@ -46,13 +46,13 @@ def render_page(csrf_token: str) -> str:
 {palette}
 {style}
 </style></head><body><main>
-<header><h1>Vizzer hub</h1><p id="summary"></p>
+<header id="top"><h1>Vizzer hub</h1><p id="summary"></p>
 <details id="questions" class="fold" hidden><summary id="question-summary"></summary><ul id="question-groups"></ul></details>
 <select id="themechoice" aria-label="Theme" title="Theme">{options}</select>
 <div id="typesize" role="group" aria-label="Text size"></div></header>
 <p id="notice" class="error" role="status"></p>
 <div id="stage"><ul id="projects" aria-label="Projects"></ul><aside id="side" aria-label="Project details" hidden></aside></div>
-<footer><details id="hidden" class="fold" hidden></details><details id="watch" class="fold" hidden></details></footer>
+<footer id="foot"><details id="hidden" class="fold" hidden></details><details id="watch" class="fold" hidden></details></footer>
 <p id="live" class="spoken" aria-live="polite"></p></main>
 <script nonce="{nonce}" src="local/themes.js"></script>
 <script nonce="{nonce}">

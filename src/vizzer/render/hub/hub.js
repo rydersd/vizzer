@@ -41,8 +41,9 @@
   let rows = [], totals = null, addCommand = "", watchCommand = "";
   let selected = null; // the project whose details are open
   let asked = 0, answered = 0; // an answer older than the last one used is dropped
-  let saving = 0, saves = Promise.resolve(); // moves are saved one after the other
-  let held = false, waiting = false; // a press or a drag puts redrawing off
+  const saves = new Map(); // "order" or a project id -> its moves still being saved
+  let held = false, waiting = false; // a press or a drag puts redrawing and new data off
+  let menu = 0; // the timer of an open menu
   const opening = new Set(), openingAt = new Map(); // project id -> the question, step or view to go to
   const unfolded = new Set(); // questions someone is reading
   const drawnAs = new Map(); // part of the page -> what it was last drawn from
@@ -129,8 +130,8 @@
     else line.append(element("strong", String(value)), " " + words);
     return line;
   }
-  function questionFigure(project) {
-    const control = goControl(project, "", project.questionUrl, {question: (project.todos || project.questions || [])[0]}, "questions");
+  function questionFigure(project, key = "questions") {
+    const control = goControl(project, "", project.questionUrl, {question: (project.todos || project.questions || [])[0]}, key);
     control.className = "you";
     control.setAttribute("aria-label", counted(project.openQuestions, "open question") + " in " + project.name);
     control.append(element("strong", String(project.openQuestions)), " for you");
@@ -167,7 +168,7 @@
       if (project.shippedRecently) figures.append(figureLine(project.shippedRecently, "shipped in 7 days"));
     }
     node.append(figures);
-    const steps = stepsOf(project).slice(0, 6);
+    const steps = stepsOf(project);
     if (steps.length) {
       const next = element("ol", "", "card-next");
       next.setAttribute("aria-label", "Next steps in " + project.name);
@@ -205,6 +206,10 @@
   // Columns for the room there is, then only figures and next steps that fit whole.
   function layout() {
     const count = shownRows().length, width = list.clientWidth, height = list.clientHeight;
+    // On a phone the details cover the page, so what is under them cannot be reached.
+    const phone = window.innerWidth <= 700, covered = phone && Boolean(selected);
+    list.inert = byId("foot").inert = covered;
+    byId("top").inert = covered && !questionFold.open;
     if (!count || !width) return;
     let best = 1, bestScore = Infinity;
     for (let columns = 2; columns <= Math.min(8, count) && width / columns >= 205; columns++) {
@@ -212,7 +217,7 @@
       const score = Math.abs(Math.log(shape / 1.25)) + (columns * across - count) * .02;
       if (score < bestScore) { bestScore = score; best = columns; }
     }
-    const phone = window.innerWidth <= 700, columns = String(phone ? 1 : best);
+    const columns = String(phone ? 1 : best);
     if (list.dataset.cols !== columns) list.dataset.cols = columns;
     for (const node of list.querySelectorAll("[data-tight]")) node.removeAttribute("data-tight");
     // Read every position first, then write: one layout pass however many cards there are.
@@ -230,13 +235,14 @@
   }
 
   // Next steps
+  // The order the owner chose to see; without a choice their own order, once there is one.
   function sortOf(id) {
     if (!sorts.has(id)) {
       let kept = null;
       try { kept = localStorage.getItem("vizzer-hub-sort:" + id); } catch (_) { /* storage refused */ }
-      sorts.set(id, SORTS.some(([value]) => value === kept) ? kept : "suggested");
+      sorts.set(id, SORTS.some(([value]) => value === kept) ? kept : "");
     }
-    return sorts.get(id);
+    return sorts.get(id) || (rowOf(id)?.nextSteps?.lists?.mine?.some(step => step.placed) ? "mine" : "suggested");
   }
   function setSort(id, value) {
     sorts.set(id, value);
@@ -282,48 +288,59 @@
     if (from < 0 || at === from) return null;
     next.splice(at, 0, item);
     live.textContent = (item.title || item.name) + " is now number " + (at + 1) + " of " + next.length;
-    // Only what the move needs gets a fixed place; the rest stays as suggested.
-    return {next, order: next.slice(0, at + 1).map(entry => entry.id)};
+    return {next, at};
   }
-  function save(path, body, use) {
-    saving += 1;
-    saves = saves.then(async () => {
-      let problem = "";
-      try {
-        const response = await fetch(path, {method: "POST", headers: {"X-Vizzer-CSRF": csrf, "Content-Type": "application/json"}, body: JSON.stringify(body())});
-        const data = await response.json();
-        use(data);
-        if (!response.ok) problem = data.error || "The change could not be saved.";
-      } catch (_) { problem = "The change could not be saved: the hub does not answer."; }
-      notice.textContent = problem;
-      saving -= 1;
-      if (saving) return;
+  // Moves of one list are saved one after the other. When one fails, those after it were made
+  // on an order that does not exist: they are dropped and what is saved comes back.
+  function save(key, path, confirmed, body, restore) {
+    notice.textContent = "";
+    const line = saves.get(key) || {left: 0, last: Promise.resolve(), confirmed, problem: ""};
+    saves.set(key, line);
+    line.left += 1;
+    line.last = line.last.then(async () => {
+      if (!line.problem) {
+        try {
+          const response = await fetch(path, {method: "POST", headers: {"X-Vizzer-CSRF": csrf, "Content-Type": "application/json"}, body: JSON.stringify(body(line.confirmed))});
+          const data = await response.json();
+          line.confirmed = data.nextSteps || data.projects || line.confirmed;
+          if (!response.ok) line.problem = data.error || "The change could not be saved.";
+        } catch (_) { line.problem = "The change could not be saved: the hub does not answer."; }
+      }
+      line.left -= 1;
+      if (line.left) return;
+      saves.delete(key);
+      restore(line.confirmed);
+      if (line.problem) notice.textContent = line.problem;
       answered = ++asked; // whatever was asked before the change is out of date now
+      draw();
       await refresh();
     });
   }
+  function orderRows(ids) {
+    const at = new Map(ids.map((id, i) => [id, i]));
+    rows = [...rows].sort((a, b) => (at.get(a.id) ?? ids.length) - (at.get(b.id) ?? ids.length));
+  }
   function moveProject(id, to) {
-    const result = moved(shownRows(), id, to);
+    const before = rows.map(project => project.id), result = moved(shownRows(), id, to);
     if (!result) return;
-    rows = [...result.next, ...rows.filter(project => project.hidden)];
+    const after = result.next[result.at - 1]?.id ?? null, order = before.filter(other => other !== id);
+    order.splice(after ? order.indexOf(after) + 1 : 0, 0, id);
+    orderRows(order);
     draw();
-    save("/api/order", () => ({projects: result.order}), () => {});
+    save("order", "/api/order", before, () => ({project: id, after}), orderRows);
   }
   function moveStep(projectId, id, to) {
     const project = rowOf(projectId), result = project && moved(stepsOf(project), id, to);
     if (!result) return;
-    project.nextSteps.lists.mine = result.next;
+    const before = project.nextSteps;
+    // Only what the move needs gets a fixed place; the rest stays as suggested.
+    const order = result.next.slice(0, result.at + 1).map(step => step.id);
+    project.nextSteps = {...before, lists: {...before.lists, mine: result.next}};
     setSort(projectId, "mine");
     draw();
-    save("/api/projects/" + encodeURIComponent(projectId) + "/next-steps",
-      () => ({revision: rowOf(projectId)?.nextSteps?.revision ?? 0, order: result.order}),
-      data => {
-        const row = rowOf(projectId);
-        if (!data.nextSteps || !row) return;
-        // A later move of this list is still on its way: take the revision, keep what is shown.
-        row.nextSteps = saving > 1 ? {...row.nextSteps, revision: data.nextSteps.revision} : data.nextSteps;
-        draw();
-      });
+    save(projectId, "/api/projects/" + encodeURIComponent(projectId) + "/next-steps", before,
+      confirmed => ({revision: confirmed.revision, order}),
+      confirmed => { const row = rowOf(projectId); if (row) row.nextSteps = confirmed; });
   }
 
   // Dragging, with a mouse at once and by touch after a short hold, so a swipe still scrolls.
@@ -374,30 +391,39 @@
   }, true);
 
   // A press is over before anything under it is replaced.
-  function letGo() { held = false; }
+  function letGo() { held = false; clearTimeout(menu); menu = 0; }
   function release() {
     letGo();
-    if (waiting) setTimeout(() => { if (!held) draw(); }, 0);
+    if (waiting) setTimeout(() => { if (!held) { draw(); refresh(); } }, 0);
   }
+  // An open menu holds the page too. Closing one without a choice is not always reported,
+  // so the hold also ends by itself.
+  const isMenu = node => Boolean(node?.closest?.("select"));
+  function holdMenu() { held = true; clearTimeout(menu); menu = setTimeout(release, 15000); }
   document.addEventListener("pointerdown", event => {
-    held = true;
+    if (isMenu(event.target)) holdMenu(); else { letGo(); held = true; }
     for (const fold of [questionFold, hiddenFold, watchFold]) if (fold.open && !fold.contains(event.target)) fold.open = false;
   }, true);
   document.addEventListener("pointerup", event => {
     endDrag(true);
-    if (event.target.closest?.("select")) return; // its menu is open now
-    release();
+    if (!isMenu(event.target)) release(); // else its menu is open now
   });
   document.addEventListener("pointercancel", () => { endDrag(false); release(); });
   document.addEventListener("keydown", event => {
-    if (event.key === " ") held = true;
+    if (isMenu(event.target)) {
+      if ([" ", "Enter", "ArrowUp", "ArrowDown"].includes(event.key)) holdMenu();
+      else if (menu) release();
+    } else if (event.key === " ") held = true;
     if (event.key !== "Escape" || event.defaultPrevented) return;
     if (drag?.active) { endDrag(false); return; }
     const fold = [questionFold, hiddenFold, watchFold].find(item => item.open);
     if (fold) { fold.open = false; fold.querySelector("summary").focus(); }
     else if (selected) choose(selected);
   });
-  document.addEventListener("keyup", event => { if (event.key === " ") release(); });
+  document.addEventListener("keyup", event => { if (event.key === " " && !isMenu(event.target)) release(); });
+  document.addEventListener("change", event => { if (isMenu(event.target)) release(); });
+  document.addEventListener("focusout", event => { if (menu && isMenu(event.target)) release(); });
+  window.addEventListener("blur", () => { if (!menu) { endDrag(false); release(); } });
 
   // Details
   function todoList(project) {
@@ -414,6 +440,7 @@
     if (project.moreQuestions) {
       const more = button("and " + project.moreQuestions + " more", project.id + ":more", () => {
         questionFold.open = true;
+        layout(); // on a phone the list was out of reach until now
         const group = [...questionGroups.children].find(item => item.dataset.project === project.id);
         if (group) { group.scrollIntoView(); group.querySelector("summary").focus({preventScroll: true}); }
       }, project.moreQuestions + " more questions in " + project.name);
@@ -432,7 +459,7 @@
     const problem = (project.refreshError && "Refresh failed: " + project.refreshError) || project.detail;
     if (problem) parts.push(element("p", problem, "error"));
     const figures = element("div", "", "figures");
-    figures.append(project.openQuestions ? questionFigure(project) : figureLine(project.openQuestions, project.openQuestions == null ? "questions" : "need your answer", "you"));
+    figures.append(project.openQuestions ? questionFigure(project, "side-questions") : figureLine(project.openQuestions, project.openQuestions == null ? "questions" : "need your answer", "you"));
     // No graph means no figures at all, rather than a row of zeros.
     if (hasData(project)) {
       figures.append(figureLine(project.inProgress, "in progress"), figureLine(project.bugs, project.bugs === 1 ? "bug" : "bugs", project.bugs ? "bugs" : ""),
@@ -590,7 +617,7 @@
     return (found && found.url) || project.url;
   }
   async function refresh() {
-    if (document.hidden || saving) return;
+    if (document.hidden) return;
     const turn = ++asked;
     let payload;
     try {
@@ -598,9 +625,16 @@
       if (!response.ok) return;
       payload = await response.json();
     } catch (_) { return; }
-    if (turn < answered || saving) return; // an older answer, arrived late, or a move is being saved
+    if (turn < answered) return; // an older answer, arrived late
+    // What someone is pressing or dragging acts on the order they see.
+    if (held || drag?.active) { waiting = true; return; }
     answered = turn;
-    rows = payload.projects || []; totals = payload.summary || null;
+    const before = rows;
+    rows = payload.projects || [];
+    if (saves.has("order")) orderRows(before.map(project => project.id));
+    for (const project of rows) {
+      if (saves.has(project.id)) project.nextSteps = before.find(row => row.id === project.id)?.nextSteps || project.nextSteps;
+    } totals = payload.summary || null;
     addCommand = payload.addCommand || ""; watchCommand = payload.watchCommand || "";
     for (const project of rows) {
       if (opening.has(project.id) && project.state === "running" && project.url) { location.assign(whereTo(project)); return; }
@@ -609,6 +643,7 @@
     draw();
   }
   document.addEventListener("visibilitychange", refresh);
+  questionFold.addEventListener("toggle", layout);
   window.addEventListener("resize", layout);
   refresh(); setInterval(refresh, 3000);
 })();

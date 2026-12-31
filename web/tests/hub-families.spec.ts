@@ -102,6 +102,7 @@ test("projects sit under their family, and a hidden one can be brought back", as
   });
   await hide.focus();
   await page.keyboard.press("Enter");
+  await page.setViewportSize({ width: 1200, height: 800 }); // on a phone the details cover the menu
   await page.getByLabel("Theme").focus();
   await expect.poll(() => { saved(); return failNext === false && tin.hidden; }).toBe(true);
   release();

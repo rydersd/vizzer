@@ -175,15 +175,14 @@ def next_steps(graph: dict, config: dict | None, state: dict | None = None) -> l
             continue
         role = vocabulary.status_role(status)
         meta = metadata[status]
-        bug = (role == "regression" or meta.get("emoji") == "🐛"
-               or status == "bug-gap" and "emoji" not in meta)
+        bug = role == "regression" or status == "bug-gap" or meta.get("emoji") == "🐛"
         if role not in ("active", "ready", "regression"):
             continue
         waiting = any(dep not in by_id or by_id[dep]["status"] not in done
                       for dep in dependencies(item))
         if waiting and not (bug or role == "active"):
             continue
-        idea = meta.get("emoji") == "💡" or (status == "idea" and "emoji" not in meta)
+        idea = status == "idea" or meta.get("emoji") == "💡"
         group = 0 if bug else 1 if role == "active" else 3 if idea else 2
         reason = ("Bug" if bug else "In progress" if role == "active" else
                   "Idea" if group == 3 else "Ready to build")
