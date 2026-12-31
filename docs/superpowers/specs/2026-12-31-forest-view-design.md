@@ -38,6 +38,8 @@ the capability at the ground, its stories above it as leaves, and shows waiting 
   - *drawing*: canvas, camera and what hides what. As in the map, drawing stays outside React.
   - *theme*: reads the page's color and font values once per change.
   - *view*: list, brackets, key and buttons, in React.
+- **Kept apart from the trees:** land and contours, camera, numbered list, key, and the background worker know nothing
+  about trees or leaves, so another drawing could use them. Drafts for Peaks plan to. Nothing is built for Peaks here.
 - **Speed:** land and trees are made in a background worker that starts from the page's own text, because a page opened
   from a file cannot load a worker file. If the browser refuses the worker, the same work runs in short pieces.
 - **Seeds:** the project's id, unless the owner chose New land or New trees. The place of a grove depends on the
