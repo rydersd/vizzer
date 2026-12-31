@@ -37,9 +37,10 @@ test("an answered question fades with the rest of the story", async ({ page }) =
     .not.toBe(await open.evaluate((node) => getComputedStyle(node).borderTopWidth));
 });
 
-declare const DATA: { nodes: { id: string; oq?: number[] }[] };
+declare const DATA: { nodes: { id: string; oq?: number[] }[]; questions: { id: string; n: number; problems?: string[] }[]; questionAttention?: string };
 declare function openNode(index: number): void;
 declare function refreshDossier(): void;
+declare function renderQuestionAttention(): void;
 declare function openHierarchyDetails(group: string): void;
 declare const P: { x: number; y: number }[];
 
@@ -83,7 +84,13 @@ test("data that arrives late leaves a panel closed that the zoom put away", asyn
   await page.evaluate(() => refreshDossier());
   await expect(page.locator('#dossier')).not.toHaveClass(/open/);
   expect(await focus(page)).toEqual([]);
-  await page.evaluate(() => openNode(DATA.nodes.findIndex((node) => node.id === 'story:full-03')));
+  // Asking for one of its questions does bring it back.
+  await page.evaluate(() => {
+    const n = DATA.nodes.findIndex((node) => node.id === 'story:full-03');
+    const question = DATA.questions.find((entry) => entry.n === n)!;
+    question.problems = ['repaired']; DATA.questionAttention ??= 'Questions'; renderQuestionAttention();
+    document.querySelector<HTMLElement>(`#questionattention [data-attention-open="${question.id}"]`)!.click();
+  });
   await expect(page.locator('#dossier')).toHaveClass(/open/);
 });
 

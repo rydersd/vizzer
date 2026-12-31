@@ -1,6 +1,6 @@
 import "./work_navigation.js"; // runs first
 import { ownerQuestions, questionNavFocusId, sel, setQuestionNavFocusId, syncQuestionFocus } from "./state.js";
-import { dbody, dossierIdentity, openNode, refreshDossier } from "./dossier.js";
+import { dbody, dossier, dossierIdentity, openNode, refreshDossier } from "./dossier.js";
 
 // ---- Previous | "N of M" | Next across open owner questions ----
 // Owner directive 2026-09-26: "when i start answering
@@ -45,7 +45,7 @@ function navigateOwnerQuestion(step){
 // option is still selected when a step comes back to its card.
 function showOwnerQuestion(target){
   setQuestionNavFocusId(target.id);
-  if(target.n!==sel)openNode(target.n);else refreshDossier();
+  if(target.n!==sel||!dossier.classList.contains('open'))openNode(target.n);else refreshDossier();
   [...dbody.querySelectorAll('form[data-question-id]')].find(form=>form.dataset.questionId===target.id)
     ?.scrollIntoView?.({block:'start'});
 }
