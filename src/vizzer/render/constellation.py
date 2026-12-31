@@ -35,6 +35,7 @@ FRONTEND_RESOURCES = (
     ("__VIZZER_REACT_JS__", "web/constellation.js"),
     ("__VIZZER_ENGINE_JS__", "web/constellation-engine.js"),
     ("__VIZZER_JOURNEYS_CSS__", "journeys.css"),
+    ("__VIZZER_FOREST_CSS__", "forest.css"),
     ("__VIZZER_RAIL_PRIORITY_CSS__", "rail_priority.css"),
     ("__VIZZER_NODE_MENU_CSS__", "node_menu.css"),
 )
@@ -1010,6 +1011,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
 
     data = {
         "projectId": project_identity(graph, cfg),
+        "projectName": cfg.get("render.title", "") or cfg.get("project.name", "project"),
         "projectIdConfigured": project_identity_is_configured(cfg),
         "storyAliases": story_aliases,
         "historicalQuestions": historical_question_payloads,

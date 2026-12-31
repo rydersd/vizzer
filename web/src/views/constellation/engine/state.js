@@ -368,7 +368,9 @@ let capFocus = null, groupFocus = null, sel = -1, hover = -1, questionOnly = fal
 // in a later fragment is in its dead zone until that fragment runs.
 let questionNavFocusId = '';
 let clusterFocus = null, clusterFocusReturnZoom = null;
-const ROUTE_VIEWS=new Set(['constellation','dashboard','velocity','journeys','roadmap','structure','features','completion','workstreams','reviews','ledgers']);
+// Names this project at this address, for what the browser remembers.
+const storageScope=`${String(DATA.projectId||DATA.title||'project')}|${String(location.pathname||'')}`;
+const ROUTE_VIEWS=new Set(['constellation','forest','dashboard','velocity','journeys','roadmap','structure','features','completion','workstreams','reviews','ledgers']);
 const requestedView=()=>{
   const candidate=location.hash.replace(/^#/,'').split('?')[0];
   return ROUTE_VIEWS.has(candidate)?candidate:'constellation';
@@ -747,7 +749,7 @@ function setHover(value){return hover=value;}
 function setDependencyFocus(value){return dependencyFocus=value;}
 
 export {
-  ACCEPTED_PLAN, C, GLAB, R, RELS, releaseLabel, RENDER_ID, REPO, RGB, ROLE_LABELS, ROUTE_VIEWS, actionableQuestion,
+  ACCEPTED_PLAN, C, GLAB, R, RELS, releaseLabel, RENDER_ID, REPO, RGB, ROLE_LABELS, ROUTE_VIEWS, actionableQuestion, storageScope,
   broughtForward, chosenCounters, countersActive, focusStory, setWaitingStories, toggleCounter, activeNode, ageDays, areaDefinitions, areaFocus, areaMode, availableRoles, canvasVisible, capFocus,
   capReach, caps, cc, clearDependencyFocus, clearDependencyPeriphery, clusterFocus, clusterSpread,
   clusterSpreadTarget, clusterTier, contrastNodeColor, ct, currentArea, currentView, dependencyClosure,

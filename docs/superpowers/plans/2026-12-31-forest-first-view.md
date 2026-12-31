@@ -1,6 +1,6 @@
 # Submenu and first forest view: implementation plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Any project can be opened as a forest from a submenu under Constellation, and each project reopens in the view last used.
 
@@ -130,7 +130,7 @@ export function growTree(tree: Tree, kind: Kind, salt: string): GrownTree;
 
 Port `rng`, `hash`, `resample`, `ink`, `dots`, the species table, `HABIT`, `leafArt` and `growTree` from the demo (lines 54 to 164). Two changes. Path text stays text here; the drawing makes `Path2D` from it. A leaf's outline takes its random numbers from `hash(leaf.id + salt + "art")` and its place from `hash(leaf.id + salt)`, so a status cannot shift any later number.
 
-- [ ] **Step 1: Write the failing tests.** Compare numbers after rounding to 6 places.
+- [x] **Step 1: Write the failing tests.** Compare numbers after rounding to 6 places.
 
 ```ts
 // forest-tree.test.ts, 40 leaves in 6 dependency chains
@@ -144,10 +144,10 @@ test("only_finished_leaves_are_filled")      // art.fill defined exactly for don
 test("the_seven_kinds_branch_differently")   // same 40 leaves: the 7 triples (limb count, mean limb rise, top/height), rounded to 2 places, are all different
 ```
 
-- [ ] **Step 2:** Run `npx vitest run tests/forest-tree.test.ts tests/forest-land.test.ts`. Expected: fails, module not found.
-- [ ] **Step 3:** Implement the three modules.
-- [ ] **Step 4:** Run again. Expected: 7 passed.
-- [ ] **Step 5:** Commit: `Grow the seven kinds of tree from a story list`.
+- [x] **Step 2:** Run `npx vitest run tests/forest-tree.test.ts tests/forest-land.test.ts`. Expected: fails, module not found.
+- [x] **Step 3:** Implement the three modules.
+- [x] **Step 4:** Run again. Expected: 7 passed.
+- [x] **Step 5:** Commit: `Grow the seven kinds of tree from a story list`.
 
 ### Task 3: The land
 
@@ -173,7 +173,7 @@ export function addDryLine(land: Land, from: Point3, to: Point3, style: number):
 
 Port `runWater` and `makeLand` (lines 166 to 219). `Land` is plain data, so a worker can return it later. `makeLand` yields after each river and after every 8 rows of contours.
 
-- [ ] **Step 1: Write the failing tests.** `land(seed)` runs the generator with 8 sites, 2 of them wet, and 30 posts.
+- [x] **Step 1: Write the failing tests.** `land(seed)` runs the generator with 8 sites, 2 of them wet, and 30 posts.
 
 ```ts
 test("rivers_run_downhill_and_side_rivers_end_on_another") // z never rises along a river; joins point is at the last point, within 0.01
@@ -183,10 +183,10 @@ test("the_same_seed_gives_the_same_land")                  // toEqual; another s
 test("land_without_sites_still_works")                     // one site, no posts: finite heights
 ```
 
-- [ ] **Step 2:** Run `npx vitest run tests/forest-land.test.ts`. Expected: the five fail.
-- [ ] **Step 3:** Implement `land.ts`.
-- [ ] **Step 4:** Run again. Expected: 6 passed.
-- [ ] **Step 5:** Commit: `Make land with contours and rivers from a seed`.
+- [x] **Step 2:** Run `npx vitest run tests/forest-land.test.ts`. Expected: the five fail.
+- [x] **Step 3:** Implement `land.ts`.
+- [x] **Step 4:** Run again. Expected: 6 passed.
+- [x] **Step 5:** Commit: `Make land with contours and rivers from a seed`.
 
 ### Task 4: Planting, in short pieces
 
@@ -205,7 +205,7 @@ export function inPieces<T>(work: Generator<void, T>, signal: AbortSignal, budge
 
 Port `build` (lines 220 to 236, without the list and links). A grove's kind is `KIND_ORDER[(no - 1) % 8]`. Trees in a grove are ordered by leaf count, then id. Willow groves are the wet sites. `plant` yields after each tree and each round of placing groves. `inPieces` runs until the budget is used, then continues from a `MessageChannel` message, because timers wait longer.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 test("a_status_change_moves_nothing")   // one story shipped: every x, y, z, limb and leaf place is equal; only art and state differ
@@ -216,10 +216,10 @@ test("work_in_pieces_gives_the_same_forest_and_can_be_stopped") // toEqual the d
 
 "Only the trees" follows the Story for shapes. Groves of another width need other room, so their sites can shift; the test does not claim otherwise.
 
-- [ ] **Step 2:** Run `npx vitest run tests/forest-land.test.ts`. Expected: the four fail.
-- [ ] **Step 3:** Implement `plant.ts`.
-- [ ] **Step 4:** Run again. Expected: 10 passed.
-- [ ] **Step 5:** Commit: `Place the trees and groves on the land`.
+- [x] **Step 2:** Run `npx vitest run tests/forest-land.test.ts`. Expected: the four fail.
+- [x] **Step 3:** Implement `plant.ts`.
+- [x] **Step 4:** Run again. Expected: 10 passed.
+- [x] **Step 5:** Commit: `Place the trees and groves on the land`.
 
 ### Task 5: Drawing
 
@@ -242,7 +242,7 @@ export function drawForest(context: CanvasRenderingContext2D, planted: Planted, 
 
 Port `px`, `py`, `far`, `fit`, `tone`, `wear`, `along`, `draw`, `drawTree`, `drawEdge`, `drawLabels` and `disc` (lines 243 to 382) without the wind, the focus on one grove and the traces. Order: land strips from far to near, each filled with paper so it hides what is behind it, then the trees that stand on it. Finished leaves are filled with ink at 14%. Rivers are two bank lines, with nothing drawn between them.
 
-- [ ] **Step 1: Write the failing tests.** A recording context (a `Proxy` that keeps calls and property values) stands in for the canvas.
+- [x] **Step 1: Write the failing tests.** A recording context (a `Proxy` that keeps calls and property values) stands in for the canvas.
 
 ```ts
 test("the_whole_land_fits_the_window")       // 1200x700, 420x700, 700x300: corners and tree tops inside the margins
@@ -251,10 +251,10 @@ test("finished_open_and_waiting_leaves_are_drawn_differently") // one tree each:
 test("drawing_twice_gives_the_same_calls")
 ```
 
-- [ ] **Step 2:** Run `npx vitest run tests/forest-draw.test.ts`. Expected: fails, module not found.
-- [ ] **Step 3:** Implement both modules.
-- [ ] **Step 4:** Run again. Expected: 4 passed.
-- [ ] **Step 5:** Commit: `Draw the forest on a canvas`.
+- [x] **Step 2:** Run `npx vitest run tests/forest-draw.test.ts`. Expected: fails, module not found.
+- [x] **Step 3:** Implement both modules.
+- [x] **Step 4:** Run again. Expected: 4 passed.
+- [x] **Step 5:** Commit: `Draw the forest on a canvas`.
 
 ### Task 6: The forest view
 
@@ -276,7 +276,7 @@ Layout and behaviour:
 
 New fixtures: `map-forest.html` (7 groves, all three states, a circle, a missing and a self dependency, two epics with one title, a reference document), `map-flat.html` (12 stories, no groups), `map-empty.html` (no items).
 
-- [ ] **Step 1: Write the failing tests** in `web/tests/forest.spec.ts`, opening `#forest` directly (Task 7 adds the menu):
+- [x] **Step 1: Write the failing tests** in `web/tests/forest.spec.ts`, opening `#forest` directly (Task 7 adds the menu):
 
 ```ts
 test("list_and_map_do_not_overlap")        // at 1440, 1000 and 390 px, with and without the story panel: rectangles do not intersect
@@ -291,10 +291,10 @@ test("leaving_before_it_is_drawn_stops_the_work") // to #dashboard at once: no c
 
 The canvas gets `data-ready="true"` after a finished drawing; tests wait for that. In `tests/test_hub_dashboard.py`, `test_a_project_with_a_forest_keeps_one_map_link` uses `page_with(root, "constellation", "forest", "dashboard")` and expects the views `Map` and `Dashboard` only.
 
-- [ ] **Step 2:** Add `tests/forest.spec.ts tests/constellation-submenu.spec.ts` to `test:parity`. Run `npm run build && npx playwright test tests/forest.spec.ts` in `web`. Expected: fails, no `.forest`.
-- [ ] **Step 3:** Implement. Draw the canvas in an effect; React never re-renders it.
-- [ ] **Step 4:** Run `npm run build && npx playwright test tests/forest.spec.ts`, then `uv run -q --python 3.12 --with pytest python -m pytest -q tests/test_hub_dashboard.py -k "forest or view_names"`. Expected: 8 and 2 passed. Look at both screenshots beside the demo before keeping them.
-- [ ] **Step 5:** Commit: `Add the forest as a view of the constellation page`.
+- [x] **Step 2:** Add `tests/forest.spec.ts tests/constellation-submenu.spec.ts` to `test:parity`. Run `npm run build && npx playwright test tests/forest.spec.ts` in `web`. Expected: fails, no `.forest`.
+- [x] **Step 3:** Implement. Draw the canvas in an effect; React never re-renders it.
+- [x] **Step 4:** Run `npm run build && npx playwright test tests/forest.spec.ts`, then `uv run -q --python 3.12 --with pytest python -m pytest -q tests/test_hub_dashboard.py -k "forest or view_names"`. Expected: 8 and 2 passed. Look at both screenshots beside the demo before keeping them.
+- [x] **Step 5:** Commit: `Add the forest as a view of the constellation page`.
 
 ### Task 7: Submenu and last view
 
