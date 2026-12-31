@@ -454,11 +454,57 @@ def top_map(root: Path) -> tuple[Graph, Config]:
     return graph, cfg
 
 
+def forest_map(root: Path) -> tuple[Graph, Config]:
+    """Seven capabilities whose stories are finished, open and waiting, with every awkward dependency."""
+    cfg = _config("forest fixture")
+    cfg.data["project"]["id"] = "forest-fixture"
+    names = ("Reading room", "Lending", "Catalogue", "Reservations", "Events", "Children's corner", "Archive")
+    groups, items = [], []
+    for place, name in enumerate(names):
+        slug = name.lower().replace("'", "").replace(" ", "-")
+        groups.append(Group(id=f"capability:{slug}", kind="capability", title=name))
+        epics = 1 + place % 3
+        # Two epics of one capability share a title on purpose.
+        groups += [Group(id=f"epic:{slug}-{epic}", kind="epic", parent=f"capability:{slug}",
+                         title=f"{name} basics" if epic < 2 else f"{name} extras") for epic in range(epics)]
+        for index in range(5 + place * 2):
+            before = f"story:{slug}-{index - epics:02d}"
+            items.append(Item(
+                id=f"story:{slug}-{index:02d}", title=f"{name} story {index:02d}",
+                status="shipped" if index < 2 + place else ("ready", "specced", "building")[index % 3],
+                release=f"R{index % 4}", group=f"epic:{slug}-{index % epics}",
+                deps=[before] if index >= epics and index % 4 else []))
+    by_id = {item.id: item for item in items}
+    by_id["story:lending-05"].deps = ["story:lending-05"]
+    by_id["story:lending-06"].deps = ["story:nowhere"]
+    by_id["story:archive-15"].deps = ["story:archive-16"]
+    by_id["story:archive-16"].deps = ["story:archive-15"]
+    items.append(Item(id="doc:rules", title="House rules", status="unknown", role="reference",
+                      source={"adapter": "docs", "path": "docs/rules.md"}))
+    return Graph(groups=groups, items=items, vocab=cfg.vocab), cfg
+
+
+def flat_map(root: Path) -> tuple[Graph, Config]:
+    """Twelve stories and no groups."""
+    cfg = _config("flat fixture")
+    items = [Item(id=f"story:flat-{index:02d}", title=f"Flat story {index:02d}", status=STATUSES[index % 5],
+                  deps=[f"story:flat-{index - 1:02d}"] if index % 3 else []) for index in range(12)]
+    return Graph(items=items, groups=[], vocab=cfg.vocab), cfg
+
+
+def empty_map(root: Path) -> tuple[Graph, Config]:
+    cfg = _config("empty fixture")
+    return Graph(items=[], groups=[], vocab=cfg.vocab), cfg
+
+
 FIXTURES = {
     "map-full.html": full_map,
     "map-panel.html": panel_map,
     "map-rail.html": rail_map,
     "map-top.html": top_map,
+    "map-forest.html": forest_map,
+    "map-flat.html": flat_map,
+    "map-empty.html": empty_map,
     "constellation.html": large_map,
 }
 

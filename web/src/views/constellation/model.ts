@@ -14,6 +14,9 @@ export interface Node {
   role?: string;
   group?: string;
   c?: string;
+  /** The epic's title, and its id where the project names a cluster level. */
+  e?: string;
+  ek?: string;
   rec?: boolean;
   foundation?: boolean;
   oq?: unknown[];
@@ -195,6 +198,7 @@ export interface ConstellationData {
   velocity?: Velocity;
   radar?: Radar;
   projectDocuments?: string[];
+  projectId?: string;
   assessment?: { portfolio?: Record<string, string[]> };
   workstreams?: Workstreams;
   sourceAreas?: SourceArea[];
@@ -216,6 +220,12 @@ export interface Snapshot {
   roleLabels: Record<string, string>;
   searchActive: boolean;
   served: boolean;
+  /** The selected story's place in the node list, or -1. */
+  selected: number;
+  /** Names this project at this address, for what the browser remembers. */
+  storageScope: string;
+  /** What the map calls a cluster. */
+  groveName(cluster: string): string;
   isFoundational(group: Group, nodes: Node[]): boolean;
 }
 

@@ -1,6 +1,6 @@
 <meta charset="utf-8">
 <meta name="vizzer-story-route" content="#constellation?story=">
-<meta name="vizzer-views" content="constellation dashboard velocity journeys roadmap structure features completion workstreams reviews ledgers">
+<meta name="vizzer-views" content="constellation forest dashboard velocity journeys roadmap structure features completion workstreams reviews ledgers">
 <title>__TITLE__</title>
 <link rel="stylesheet" href="milkdown.css">
 <style>
@@ -8,6 +8,7 @@ __VIZZER_TOKENS_CSS__
 __VIZZER_LAYOUT_CSS__
 __VIZZER_VIEWS_CSS__
 __VIZZER_JOURNEYS_CSS__
+__VIZZER_FOREST_CSS__
 __VIZZER_RAIL_PRIORITY_CSS__
 __VIZZER_NODE_MENU_CSS__
 __VIZZER_BACKGROUND_CSS__
@@ -40,8 +41,8 @@ __VIZZER_FUI_CSS__
   <button id="frictiontoggle" type="button" aria-pressed="false" hidden>Friction</button>
   <button id="restart-service" type="button" hidden></button>
   <span id="restart-service-status" role="status" aria-live="polite"></span>
-  <details id="viewmenu"><summary>Views</summary><div>
-    <a href="#constellation" data-view="constellation" aria-current="page">Constellation</a>
+  <details id="viewmenu"><summary id="viewsbutton">Views</summary><div>
+    <div id="drawings"><a href="#constellation" data-view="constellation" aria-current="page">Constellation</a></div>
     <a href="#dashboard" data-view="dashboard">Dashboard</a>
     <a href="#velocity" data-view="velocity">Velocity</a>
     <a href="#journeys" data-view="journeys">Journeys</a>

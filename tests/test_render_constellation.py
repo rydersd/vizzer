@@ -881,7 +881,7 @@ def test_constellation_exposes_interactive_views_and_separate_markdown_exports(t
     html = readable_page(render_all(_graph(), Config(data=DEFAULTS), tmp_path,
                       only={"constellation"})["constellation.html"])
 
-    assert '<details id="viewmenu"><summary>Views</summary>' in html
+    assert '<details id="viewmenu"><summary id="viewsbutton">Views</summary>' in html
     for route in ("constellation", "dashboard", "journeys", "roadmap", "features",
                   "completion", "ledgers"):
         assert f'href="#{route}" data-view="{route}"' in html
@@ -1310,7 +1310,7 @@ def test_owner_question_text_cannot_escape_script_or_dossier_html(tmp_path):
 
     assert data["questions"][0]["prompt"] == attack
     assert "</script><img src=x onerror=alert(1)>" not in html
-    assert "<\\/script><img src=x onerror=alert(1)>" in html
+    assert "\\u003c/script>\\u003cimg src=x onerror=alert(1)>" in html
     # On screen: web/tests/map-panel.spec.ts::question_text_stays_text
 
 

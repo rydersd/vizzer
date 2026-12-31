@@ -30,6 +30,8 @@ const START = new Date("2026-12-23T12:00:00.000Z");
 export async function openDeterministicConstellation(page: Page, path: string, theme: string): Promise<void> {
   await page.addInitScript((mode) => {
     localStorage.setItem("vizzer:color-mode", mode);
+    // A page opens on the view last used (constellation-submenu.spec.ts). Here every page starts on the map.
+    for (const key of Object.keys(localStorage)) if (key.startsWith("vizzer:last-view:")) localStorage.removeItem(key);
     let seed = 0x5eed1234;
     Math.random = () => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
