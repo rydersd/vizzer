@@ -27,7 +27,7 @@ def _theming() -> tuple[str, str, str]:
     others = ",".join(f'[data-theme="{name}"]' for name in sorted(BUILT_IN - {"system"}))
     fallback = (f":root[data-theme]:where(:not({others})){{--bg2:var(--bg);--mut:var(--ink);"
                 "--line:var(--ink);--active:var(--ink);--ready:var(--ink);--buggap:var(--ink);"
-                "--accent:var(--ink)}")
+                "--accent:var(--ink);--owner-override:var(--ink);--progress-fill:var(--ink)}")
     return read("tokens.css") + fallback, "", preference
 
 
@@ -42,8 +42,10 @@ def render_page(csrf_token: str) -> str:
 <style nonce="{nonce}">
 {palette}
 :root{{font:calc(16px*var(--type-scale,1))/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}}
-*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--ink)}}main{{max-width:1200px;margin:0 auto;padding:48px 24px}}header{{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}}h1{{font-size:1.1rem;font-weight:600;letter-spacing:.02em;margin:0}}h2{{font-size:1rem;margin:0}}select{{font:inherit;min-height:44px;min-width:44px;background:var(--bg2);color:var(--ink);border:1px solid var(--line);padding:0 8px}}select:focus-visible{{outline:2px solid var(--accent);outline-offset:3px}}#typesize{{display:flex}}#typesize button{{min-width:44px;min-height:44px;text-align:center}}#typesize button:nth-child(2){{font-size:1.17em}}#typesize button:nth-child(3){{font-size:1.33em}}#typesize button[aria-pressed="true"]{{font-weight:700;color:var(--ink)}}#summary{{color:var(--mut);margin:0 0 12px}}#question-groups,#projects,.rows{{list-style:none;margin:0;padding:0}}.family{{margin-bottom:28px}}.family>h2{{margin-bottom:8px}}.line{{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px}}.line button,.line a{{min-width:44px}}#hidden{{border-top:1px solid var(--line)}}#hidden summary{{cursor:pointer;min-height:44px;padding:11px 0;color:var(--mut)}}#hidden summary:focus-visible{{outline:2px solid var(--accent);outline-offset:3px}}#notice{{margin:0}}#questions{{margin-bottom:28px}}.question-group{{border-top:1px solid var(--line);padding:14px 0}}.question-group>h2{{margin-bottom:8px}}.question{{max-width:56rem;margin:0 0 4px}}.question summary{{cursor:pointer;min-height:44px;padding:9px 0;list-style-position:outside;margin-left:18px}}.question summary:focus-visible{{outline:2px solid var(--accent);outline-offset:3px}}.question summary .meta{{display:block}}.question-prompt{{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}}.question[open] .question-prompt{{-webkit-line-clamp:unset;font-weight:600}}.question dl,.question>a,.question>button{{margin-left:18px}}.question dl{{margin-top:0;margin-bottom:4px}}.question dt{{font-weight:600;margin-top:8px}}.question dd{{margin-left:0}}.question ul{{margin:4px 0;padding-left:22px}}.project{{display:grid;grid-template-columns:minmax(10rem,1.2fr) minmax(14rem,1.6fr) 7rem 8rem 8rem 8rem;gap:4px 16px;align-items:start;border-top:1px solid var(--line);padding:14px 0}}.project>*{{min-width:0;overflow-wrap:anywhere}}a,button{{color:var(--active);font:inherit;text-align:left}}button{{appearance:none;background:none;border:0;padding:11px 0;min-height:44px;cursor:pointer;text-decoration:underline}}a{{display:inline-block;padding:11px 0;min-height:44px;min-width:44px}}button:focus-visible,a:focus-visible{{outline:2px solid var(--accent);outline-offset:3px}}.cell{{display:flex;flex-direction:column;align-items:flex-start}}.cell>span{{display:block;padding:11px 0 0}}.cell>a+span,.cell>button+span,.cell>span+span{{padding-top:0}}.meta{{color:var(--mut);font-size:.84rem}}.questions.open{{color:var(--accent);font-size:1.25rem;font-weight:700}}a.questions{{text-decoration:underline}}progress{{appearance:none;width:100%;height:8px;margin:4px 0;border:1px solid var(--line);--track:color-mix(in srgb,var(--ink) 8%,var(--bg));background:var(--track)}}progress::-webkit-progress-bar{{background:var(--track)}}progress::-webkit-progress-value{{background:var(--active)}}progress::-moz-progress-bar{{background:var(--active)}}.old .figure,.old .figure .questions{{color:var(--mut);font-weight:400}}.old progress::-webkit-progress-value{{background:var(--mut)}}.old progress::-moz-progress-bar{{background:var(--mut)}}.age{{font-size:.9rem}}.old .age{{color:var(--accent)}}.state-running{{color:var(--ready)}}.state-failed,.state-missing{{color:var(--buggap)}}.secondary,.error{{grid-column:1/-1;font-size:.84rem}}.secondary,#watch{{color:var(--mut)}}#watch{{font-size:.84rem;border-top:1px solid var(--line);margin:0;padding-top:14px;overflow-wrap:anywhere}}#watch:empty{{display:none}}#watch code{{display:block;margin-top:4px}}.error{{color:var(--buggap)}}.empty{{color:var(--mut);padding:20px 0}}code{{font:inherit;color:var(--ink);user-select:all}}@media(max-width:1000px){{.project{{grid-template-columns:1fr 1fr 1fr}}}}@media(max-width:720px){{main{{padding:28px 18px}}.project{{grid-template-columns:1fr 1fr}}.progress{{grid-column:1/-1}}}}
-</style></head><body><main><header><h1>Vizzer hub</h1><select id="themechoice" aria-label="Theme" title="Theme">{options}</select><div id="typesize" role="group" aria-label="Text size"></div></header><p id="summary"></p><p id="notice" class="error" role="status"></p><section id="questions" aria-label="Owner questions"><ul id="question-groups"></ul></section><ul id="projects"></ul><details id="hidden" hidden></details><p id="watch"></p></main>
+*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--ink)}}main{{max-width:1200px;margin:0 auto;padding:48px 24px}}header{{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}}h1{{font-size:1.1rem;font-weight:600;letter-spacing:.02em;margin:0}}h2{{font-size:1rem;margin:0}}select{{font:inherit;min-height:44px;min-width:44px;background:var(--bg2);color:var(--ink);border:1px solid var(--line);padding:0 8px}}select:focus-visible{{outline:2px solid var(--accent);outline-offset:3px}}#typesize{{display:flex}}#typesize button{{min-width:44px;min-height:44px;text-align:center}}#typesize button:nth-child(2){{font-size:1.17em}}#typesize button:nth-child(3){{font-size:1.33em}}#typesize button[aria-pressed="true"]{{font-weight:700;color:var(--ink)}}#summary{{color:var(--mut);margin:0 0 12px}}#question-groups,#projects,.rows{{list-style:none;margin:0;padding:0}}.family{{margin-bottom:28px}}.family>h2{{margin-bottom:8px}}.line{{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px}}.line button,.line a{{min-width:44px}}#hidden summary{{cursor:pointer;min-height:44px;padding:11px 0;color:var(--mut)}}#hidden summary:focus-visible{{outline:2px solid var(--accent);outline-offset:3px}}#notice{{margin:0}}#questions{{margin-bottom:28px}}.question-group{{border-top:1px solid var(--line);padding:14px 0}}.question-group>h2{{margin-bottom:8px}}.question{{max-width:56rem;margin:0 0 4px}}.question summary{{cursor:pointer;min-height:44px;padding:9px 0;list-style-position:outside;margin-left:18px}}.question summary:focus-visible{{outline:2px solid var(--accent);outline-offset:3px}}.question summary .meta{{display:block}}.question-prompt{{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}}.question[open] .question-prompt{{-webkit-line-clamp:unset;font-weight:600}}.question dl,.question>a,.question>button{{margin-left:18px}}.question dl{{margin-top:0;margin-bottom:4px}}.question dt{{font-weight:600;margin-top:8px}}.question dd{{margin-left:0}}.question ul{{margin:4px 0;padding-left:22px}}.project{{display:grid;grid-template-columns:13rem 15rem minmax(0,1fr);gap:8px 28px;align-items:start;border-top:1px solid var(--line);padding:18px 0 10px}}.project>*{{min-width:0;overflow-wrap:anywhere}}a,button{{color:var(--active);font:inherit;text-align:left}}button{{appearance:none;background:none;border:0;padding:11px 0;min-height:44px;min-width:44px;cursor:pointer;text-decoration:underline}}a{{display:inline-block;padding:11px 0;min-height:44px;min-width:44px}}button:focus-visible,a:focus-visible{{outline:2px solid var(--accent);outline-offset:3px}}.cell{{display:flex;flex-direction:column;align-items:flex-start}}.meta{{color:var(--mut);font-size:.84rem}}progress{{appearance:none;width:100%;height:8px;margin:4px 0;border:1px solid var(--line);--track:color-mix(in srgb,var(--ink) 8%,var(--bg));background:var(--track)}}progress::-webkit-progress-bar{{background:var(--track)}}progress::-webkit-progress-value{{background:var(--progress-fill)}}progress::-moz-progress-bar{{background:var(--progress-fill)}}.old .figure,.old .figure strong{{color:var(--mut)}}.old progress::-webkit-progress-value{{background:var(--mut)}}.old progress::-moz-progress-bar{{background:var(--mut)}}.age{{font-size:.9rem}}.old .age{{color:var(--accent)}}.state-running{{color:var(--ready)}}.state-failed,.state-missing{{color:var(--buggap)}}.error{{grid-column:1/-1;font-size:.84rem}}#watch{{color:var(--mut);font-size:.84rem;border-top:1px solid var(--line);margin:0;padding-top:14px;overflow-wrap:anywhere}}#watch:empty{{display:none}}#watch code{{display:block;margin-top:4px}}.error{{color:var(--buggap)}}.empty{{color:var(--mut);padding:20px 0}}code{{font:inherit;color:var(--ink);user-select:all}}
+.project h2,.project h3{{margin:0;font-size:1.15rem}}.about>h2,.about>h3{{margin-top:-8px}}.project h2 a,.project h2 button,.project h3 a,.project h3 button{{color:var(--ink);font-weight:600}}.project .todos>h3{{font-size:.84rem;font-weight:600;color:var(--mut)}}.figures{{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;align-items:baseline}}.figures .wide{{grid-column:1/-1}}.figures strong{{font-size:1.3rem;color:var(--ink);margin-right:4px;font-variant-numeric:tabular-nums}}.figures .open a{{padding:0 8px 0 0;min-height:44px;line-height:44px}}.figures .open strong{{font-size:1.9rem;color:var(--owner-override)}}.figures .bugs strong{{color:var(--buggap)}}.todos{{gap:0}}.todos a,.todos button{{display:block;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--ink)}}.todos button.more{{color:var(--mut)}}.project nav{{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:0 18px}}.project nav a,.project nav button{{color:var(--ink);font-size:.92rem}}.project nav :first-child{{font-weight:700}}#questions,#hidden{{border-top:1px solid var(--line)}}#questions>summary{{cursor:pointer;min-height:44px;padding:11px 0}}#questions>summary:focus-visible{{outline:2px solid var(--accent);outline-offset:3px}}
+@media(max-width:760px){{main{{padding:28px 18px}}.project{{grid-template-columns:minmax(0,1fr)}}}}
+</style></head><body><main><header><h1>Vizzer hub</h1><select id="themechoice" aria-label="Theme" title="Theme">{options}</select><div id="typesize" role="group" aria-label="Text size"></div></header><p id="summary"></p><p id="notice" class="error" role="status"></p><ul id="projects"></ul><details id="questions" hidden><summary id="question-summary"></summary><ul id="question-groups"></ul></details><details id="hidden" hidden></details><p id="watch"></p></main>
 <script nonce="{nonce}" src="local/themes.js"></script>
 <script nonce="{nonce}">
 (() => {{
@@ -76,13 +78,14 @@ def render_page(csrf_token: str) -> str:
 {preference}
   const csrf = {token};
   const list = document.getElementById("projects");
+  const questionFold = document.getElementById("questions");
   const questionGroups = document.getElementById("question-groups");
   let rows = [];
   let totals = null;
   let addCommand = "";
   let watchCommand = "";
   let opening = new Set();
-  let openingQuestion = new Map();
+  let openingAt = new Map(); // project id -> the question or view to go to
   const unfolded = new Set();
   let asked = 0, answered = 0;
   let drawn = "";
@@ -96,7 +99,6 @@ def render_page(csrf_token: str) -> str:
   }};
   const element = (tag, text, className) => {{ const made = document.createElement(tag); if (className) made.className = className; if (text) made.textContent = text; return made; }};
   const counted = (count, noun) => count + " " + noun + (count === 1 ? "" : "s");
-  const known = (value, words) => value == null ? words + " unknown" : value + " " + words;
   function headline(summary) {{
     if (!summary || !summary.projects) return "";
     const current = summary.projects - summary.oldOrNoData;
@@ -111,12 +113,12 @@ def render_page(csrf_token: str) -> str:
     parts.push(summary.oldOrNoData ? summary.oldOrNoData + " of " + counted(summary.projects, "project") + " have old or no data, not counted" : "all data current");
     return parts.join(" \u00b7 ");
   }}
-  function bar(parent, label, shipped, total) {{
+  function bar(parent, label, shipped, total, only) {{
     if (shipped == null || total == null) {{ parent.append(element("span", label + ": " + (total == null ? "progress unknown" : "shipped unknown of " + total), "meta")); return; }}
     if (!total) {{ parent.append(element("span", label + ": no items", "meta")); return; }}
     const text = label + ": " + shipped + " of " + total + " shipped, " + Math.floor(100 * shipped / total) + "%";
     const meter = element("progress"); meter.max = total; meter.value = shipped; meter.setAttribute("aria-label", text);
-    parent.append(element("span", text), meter);
+    parent.append(element("span", only ? text.slice(label.length + 2) : text), meter);
   }}
   function cell(row, className) {{ const made = element("div", "", "cell " + className); row.append(made); return made; }}
   function age(project) {{
@@ -132,26 +134,73 @@ def render_page(csrf_token: str) -> str:
       control = element("button", project.name); control.type = "button";
       control.addEventListener("click", () => open(project));
     }}
+    control.title = project.root;
     control.dataset.focus = project.id + ":name";
     return control;
   }}
   function figures(row, project) {{
-    const progress = cell(row, "progress figure");
-    if (project.release) {{
-      bar(progress, "Toward " + project.release.label, project.release.shipped, project.release.total);
-      bar(progress, "All items", project.shipped, project.total);
-    }} else bar(progress, "All items", project.shipped, project.total);
-    questionFigure(row, project);
-    const work = cell(row, "figure");
-    work.append(element("span", known(project.inProgress, "in progress")), element("span", known(project.blocked, "blocked")), element("span", known(project.bugs, project.bugs === 1 ? "open bug" : "open bugs")));
-    cell(row, "figure").append(element("span", project.shippedRecently == null ? "shipped in 7 days unknown" : project.shippedRecently + " shipped in 7 days"));
+    const place = cell(row, "figures figure");
+    const add = (value, words, className) => {{
+      const line = element("span", "", "meta" + (className ? " " + className : ""));
+      if (value == null) line.append(words + ": unknown");
+      else line.append(element("strong", String(value)), " " + words);
+      place.append(line);
+    }};
+    add(project.openQuestions, project.openQuestions === 1 ? "needs your answer" : "need your answer", project.openQuestions ? "wide open" : "wide");
+    if (project.openQuestions && project.questionUrl) {{
+      const count = place.querySelector(".open strong"), link = element("a");
+      link.href = project.questionUrl;
+      link.dataset.focus = project.id + ":questions";
+      link.setAttribute("aria-label", counted(project.openQuestions, "open question") + " in " + project.name);
+      count.replaceWith(link);
+      link.append(count);
+    }}
+    // No graph means no figures at all, rather than a column of zeros.
+    if (project.data !== "fresh" && project.data !== "old") return;
+    add(project.inProgress, "in progress");
+    add(project.bugs, project.bugs === 1 ? "bug" : "bugs", project.bugs ? "bugs" : "");
+    add(project.blocked, "blocked", "wide");
+    add(project.shippedRecently, "shipped in 7 days", "wide");
   }}
-  function questionFigure(row, project) {{
-    const questions = cell(row, "figure");
-    const open = project.openQuestions > 0;
-    const count = element(project.questionUrl ? "a" : "span", project.openQuestions == null ? "questions unknown" : counted(project.openQuestions, "question"), "questions" + (open ? " open" : ""));
-    if (project.questionUrl) {{ count.href = project.questionUrl; count.dataset.focus = project.id + ":questions"; count.setAttribute("aria-label", counted(project.openQuestions, "open question") + " in " + project.name); }}
-    questions.append(count);
+  // A link while the project runs; otherwise a button that starts it and then goes there.
+  function goControl(project, label, url, at, key) {{
+    let control;
+    if (project.state === "running" && project.url) {{ control = element("a", label); control.href = url || project.url; }}
+    else {{ control = element("button", label); control.type = "button"; control.addEventListener("click", () => open(project, at)); }}
+    control.dataset.focus = project.id + ":" + key;
+    return control;
+  }}
+  function todoList(row, project) {{
+    const place = cell(row, "todos");
+    place.append(element("h3", "Your to-dos"));
+    const todos = project.todos || [];
+    todos.forEach(todo => {{
+      const text = todo.prompt || todo.id;
+      const control = goControl(project, text, todo.url, {{question: todo}}, "todo:" + todo.id + ":" + todo.storyId);
+      control.title = text;
+      place.append(control);
+      const why = todo.reason || (project.state === "running" && !todo.url ? "Opens the map: this project's pages cannot open one story yet" : "");
+      if (why) place.append(element("span", why, "meta"));
+    }});
+    if (project.moreQuestions) {{
+      const more = element("button", "and " + project.moreQuestions + " more", "more"); more.type = "button";
+      more.setAttribute("aria-label", project.moreQuestions + " more questions in " + project.name);
+      more.dataset.focus = project.id + ":more";
+      more.addEventListener("click", () => {{
+        questionFold.open = true;
+        const group = [...questionGroups.children].find(item => item.dataset.project === project.id);
+        if (group) {{ group.scrollIntoView(); group.querySelector("summary").focus({{preventScroll: true}}); }}
+      }});
+      place.append(more);
+    }}
+    if (project.questionError) place.append(element("span", project.questionError, "error"));
+    else if (!todos.length) place.append(element("span", project.openQuestions == null ? "Questions could not be read" : "Nothing waiting for you", "meta"));
+  }}
+  function viewLinks(row, project) {{
+    if (!(project.views || []).length) return;
+    const nav = element("nav"); nav.setAttribute("aria-label", "Views of " + project.name);
+    project.views.forEach(view => nav.append(goControl(project, view.label, view.url, {{view: view.id}}, "view:" + view.id)));
+    row.append(nav);
   }}
   function field(list, name, value) {{
     list.append(element("dt", name), element("dd", value || "(not provided)"));
@@ -161,7 +210,7 @@ def render_page(csrf_token: str) -> str:
     const label = "Answer in " + project.name;
     let control;
     if (target) {{ control = element("a", label); control.href = target; }}
-    else {{ control = element("button", label); control.type = "button"; control.addEventListener("click", () => open(project, question)); }}
+    else {{ control = element("button", label); control.type = "button"; control.addEventListener("click", () => open(project, {{question}})); }}
     control.dataset.focus = key + ":answer";
     return control;
   }}
@@ -171,6 +220,7 @@ def render_page(csrf_token: str) -> str:
       const questions = project.questions || [];
       if (!questions.length && !project.questionError) return;
       const group = element("li", "", "question-group");
+      group.dataset.project = project.id;
       group.append(element("h2", project.name + " · " + counted(questions.length, "question")));
       if (project.questionError) group.append(element("p", project.questionError, "error"));
       const repeats = new Map();
@@ -238,6 +288,11 @@ def render_page(csrf_token: str) -> str:
     drawQuestions();
     list.replaceChildren();
     const shown = rows.filter(row => !row.hidden);
+    const count = shown.reduce((sum, project) => sum + (project.questions || []).length, 0);
+    const unread = shown.some(project => project.questionError || project.openQuestions == null && project.data !== "none");
+    questionFold.hidden = !count && !unread;
+    document.getElementById("question-summary").textContent = unread ? (count ? "At least " + counted(count, "open question") : "Open questions could not be read")
+      : count === 1 ? "1 open question" : "All " + count + " open questions";
     drawHidden(rows.filter(row => row.hidden));
     const off = shown.filter(row => !row.watch).length;
     const help = document.getElementById("watch");
@@ -257,22 +312,24 @@ def render_page(csrf_token: str) -> str:
       }}
       const current = project.data === "fresh";
       const row = element("li", "", "project" + (current ? "" : " old"));
-      const name = cell(row, "");
+      const about = cell(row, "about figure");
+      const title = element(families ? "h3" : "h2");
+      title.append(nameControl(project));
+      about.append(title);
+      if (project.data === "fresh" || project.data === "old") {{
+        if (project.release) bar(about, "Toward " + project.release.label, project.release.shipped, project.release.total);
+        bar(about, "All items", project.shipped, project.total, !project.release);
+      }}
+      about.append(element("span", age(project), "meta age"));
+      if (!project.watch) about.append(element("span", "Automatic refresh off", "meta"));
+      const engine = project.engineVersion || "version unknown";
+      about.append(element("span", engine.startsWith("shared ") ? "Shared engine " + engine.slice(7) : "Own copy of the engine, " + engine, "meta"));
       const line = element("div", "", "line");
       line.append(element("span", opening.has(project.id) ? "starting" : project.state, "meta state-" + project.state), hideControl(project));
-      name.append(nameControl(project), line);
-      // No graph means no figures at all, rather than a row of zeros.
-      if (project.data === "fresh" || project.data === "old") figures(row, project);
-      else {{ cell(row, "progress"); questionFigure(row, project); cell(row, ""); cell(row, ""); }}
-      const when = cell(row, "");
-      when.append(element("span", age(project), "age"));
-      if (!project.watch) when.append(element("span", "Automatic refresh off", "meta"));
-      const folder = element("div", (project.engineVersion ? "Engine " + project.engineVersion : "Engine version unknown") + " \u00b7 ", "secondary");
-      const path = element("span");
-      // Break a long path after a slash, not inside a name.
-      for (const part of project.root.split(/(?<=[/])/)) path.append(part, element("wbr"));
-      folder.append(path);
-      row.append(folder);
+      about.append(line);
+      figures(row, project);
+      todoList(row, project);
+      viewLinks(row, project);
       const detail = (project.refreshError && "Refresh failed: " + project.refreshError) || project.detail;
       if (detail) row.append(element("div", detail, "error"));
       place.append(row);
@@ -296,16 +353,22 @@ def render_page(csrf_token: str) -> str:
     // Redrawing removed the button that was used; focus someone moved meanwhile stays put.
     if (!document.activeElement || document.activeElement === document.body) focusOn(hidden ? "hidden" : project.id + ":Hide");
   }}
-  async function open(project, question) {{
-    if (question) openingQuestion.set(project.id, question.id);
+  async function open(project, at) {{
+    if (at) openingAt.set(project.id, at); else openingAt.delete(project.id);
     opening.add(project.id); draw();
     try {{ await fetch("/api/projects/" + encodeURIComponent(project.id) + "/open", {{method:"POST",headers:{{"X-Vizzer-CSRF":csrf}}}}); }}
     finally {{ await refresh(); }}
   }}
+  function whereTo(project) {{
+    const at = openingAt.get(project.id) || {{}};
+    const found = at.view ? (project.views || []).find(view => view.id === at.view)
+      : (project.questions || []).find(question => at.question && question.id === at.question.id && question.storyId === at.question.storyId);
+    return (found && found.url) || project.url;
+  }}
   async function refresh() {{
     if (document.hidden) return;
     const turn = ++asked;
-    try {{ const response = await fetch("/api/projects", {{cache:"no-store"}}); if (response.ok) {{ const payload = await response.json(); if (turn < answered) return; /* an older answer, arrived late */ answered = turn; rows = payload.projects || []; totals = payload.summary || null; addCommand = payload.addCommand || ""; watchCommand = payload.watchCommand || ""; for (const project of rows) {{ if (opening.has(project.id) && project.state === "running" && project.url) {{ const questionId = openingQuestion.get(project.id); const question = (project.questions || []).find(value => value.id === questionId); location.assign((question && question.url) || project.url); return; }} if (project.state === "failed" || project.state === "missing") {{ opening.delete(project.id); openingQuestion.delete(project.id); }} }} draw(); }} }} catch (_) {{}}
+    try {{ const response = await fetch("/api/projects", {{cache:"no-store"}}); if (response.ok) {{ const payload = await response.json(); if (turn < answered) return; /* an older answer, arrived late */ answered = turn; rows = payload.projects || []; totals = payload.summary || null; addCommand = payload.addCommand || ""; watchCommand = payload.watchCommand || ""; for (const project of rows) {{ if (opening.has(project.id) && project.state === "running" && project.url) {{ location.assign(whereTo(project)); return; }} if (project.state === "failed" || project.state === "missing") {{ opening.delete(project.id); openingAt.delete(project.id); }} }} draw(); }} }} catch (_) {{}}
   }}
   document.addEventListener("visibilitychange", refresh);
   refresh(); setInterval(refresh, 3000);

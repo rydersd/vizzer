@@ -6,6 +6,7 @@ cannot be worked out; it is never shown as zero.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+import re
 from urllib.parse import quote
 
 from .config import Config, ConfigError, parse_toml_subset
@@ -15,6 +16,11 @@ from .velocity import lifecycle_transitions, parse_stamp
 FIGURES = ("total", "shipped", "inProgress", "blocked", "bugs", "release", "openQuestions")
 STALE_AFTER = timedelta(days=7)
 RECENT = timedelta(days=7)
+VIEWS = (("constellation", "Map"), ("dashboard", "Dashboard"), ("roadmap", "Roadmap"),
+         ("velocity", "Velocity"), ("workstreams", "Workstreams"), ("journeys", "Journeys"),
+         ("bugs", "Bug pulse"), ("structure", "Structure"), ("features", "Features"),
+         ("completion", "Completion"), ("reviews", "Reviews"), ("ledgers", "Ledgers"),
+         ("table", "Table"))
 
 
 def settings(data: bytes) -> dict | None:
@@ -91,6 +97,10 @@ def graph_figures(graph: dict, config: dict | None) -> dict:
     if vocabulary is None:
         return facts
     done = vocabulary.done_statuses()
+    gated = {gate["item"] for gate in _records((config or {}).get("gates"), "item")}
+    facts["blockingStories"] = {item["id"] for item in planned
+                                if vocabulary.status_role(item["status"]) == "active"
+                                or item["id"] in gated and item["status"] not in done}
     facts["shipped"] = sum(item["status"] in done for item in delivery)
     facts["inProgress"] = sum(
         vocabulary.status_role(item["status"]) == "active" for item in planned)
@@ -124,11 +134,33 @@ def shipped_recently(ledger, now: datetime) -> int | None:
 
 def story_route(page: bytes) -> str | None:
     """How this project's built map addresses one story; old builds cannot."""
+    if _named(page, b"vizzer-story-route") == b"#constellation?story=":
+        return "#constellation?story="
     if b"function openRequestedStory" in page:
         return "#dashboard?story="
     if b"function applyStoryRoute" in page:
         return "#story/"
     return None
+
+
+def _named(page: bytes, name: bytes) -> bytes | None:
+    """What a page of this engine says about itself, near its start."""
+    found = re.search(rb'<meta name="' + name + rb'" content="([^"<>]{0,500})">', page[:1 << 16])
+    return found and found.group(1)
+
+
+def page_views(page: bytes) -> set[str]:
+    """The views this project's built map has, of those the hub can name."""
+    known = {name for name, _ in VIEWS}
+    said = _named(page, b"vizzer-views")
+    if said is not None:
+        return known & set(said.decode("ascii", "ignore").split())
+    # Older engines do not say; their script holds the list. Bounded, so no page is slow.
+    for match in re.finditer(rb"new Set\(\[([^\[\]]{0,2000})\]\)", page):
+        names = {name.decode("ascii") for name in re.findall(rb"['\"`]([a-z]+)['\"`]", match.group(1))}
+        if "constellation" in names:
+            return known & names
+    return set()
 
 
 def question_url(url: str | None, route: str | None, story: str | None) -> str | None:
