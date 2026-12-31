@@ -6,6 +6,7 @@ import {
   syncDependencyPeriphery, zoom,
 } from "./canvas.js";
 import { dependencyExit, syncDependencyExit } from "./node_menu.js";
+import { firstView, storedView } from "./last_view.js";
 
 // DATA, SERVED and HISTORY_WINDOW_HOURS come from the script the page writes just before this bundle.
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -387,7 +388,10 @@ const requestedViewParams=()=>{
   }
   return {get:key=>values[key]||null};
 };
-let currentView=requestedView();
+const opening=firstView(location.hash||'',storedView(storageScope),ROUTE_VIEWS);
+// In place of the empty address, so that the back button leaves the page and does not ask again.
+if(opening.address){try{history.replaceState(history.state,'',opening.address);}catch(_){}}
+let currentView=opening.view;
 // codex-sequence-2026-08-08: every whitespace-delimited query token must occur
 // in the same renderer-built item index. Search dims; it never changes layout.
 let searchTerms = [];

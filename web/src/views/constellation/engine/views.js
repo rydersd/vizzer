@@ -7,6 +7,8 @@ import { openStoryReader } from "./story_reader.js";
 import { applyViewState, foundationalGroup, renderFilterChips, setQuestionFilter } from "./filters.js";
 import { openNode } from "./dossier.js";
 import { capabilityTitle } from "./canvas.js";
+import { rememberView } from "./last_view.js";
+import { DRAWINGS } from "../drawings.ts";
 
 // ---- routed interactive views ----
 // Every panel below reads the exact DATA object; React receives that object directly.
@@ -51,6 +53,10 @@ function switchView(view,focus=false){
   viewBackdrop.hidden=currentView!=='constellation';
   viewCanvas.hidden=currentView!=='constellation';
   document.getElementById('hint').hidden=currentView!=='constellation';
+  rememberView(storageScope,currentView,location.hash||'');
+  const menu={drawings:DRAWINGS,current:currentView};
+  globalThis.VizzerReact?.renderRegion?.('drawings',menu,{});
+  globalThis.VizzerReact?.renderRegion?.('viewsbutton',menu,{});
   viewMenu.querySelectorAll('[data-view]').forEach(link=>{
     const active=link.dataset.view===currentView;
     if(active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');

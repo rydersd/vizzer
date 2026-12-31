@@ -1,3 +1,6 @@
+import { writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+
 import { expect, test, type Page } from "@playwright/test";
 
 // Story: product-spec/stories/forest-map.md
@@ -17,6 +20,19 @@ const open = async (page: Page, path = "/map-forest.html") => {
 };
 const pixels = (page: Page) => canvas(page).evaluate((sheet: HTMLCanvasElement) => sheet.toDataURL());
 const seeds = (page: Page) => page.evaluate(() => localStorage.getItem(Object.keys(localStorage).find((key) => key.startsWith("vizzer:forest-seeds:")) ?? "none"));
+
+test("forest_opens_from_the_views_menu_and_from_a_file", async ({ page }, info) => {
+  const file = info.outputPath("forest.html");
+  writeFileSync(file, await (await page.request.get("/map-forest.html")).text());
+  for (const address of ["/map-forest.html", pathToFileURL(file).href]) {
+    await page.goto(address);
+    await page.locator("#viewsbutton").click();
+    await page.locator('#viewmenu [data-view="forest"]').click();
+    await drawn(page);
+    await expect(page.locator(".forest-list li")).toHaveCount(7);
+    await expect(page.locator(".forest-text")).toHaveText("“Archive” is the barest grove: 7 of 17 stories wait for something unfinished.");
+  }
+});
 
 test("list_and_map_do_not_overlap", async ({ page }) => {
   await open(page);
