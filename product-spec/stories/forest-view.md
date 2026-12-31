@@ -20,9 +20,9 @@ work is held up. Expected use: weekly, and daily in a project with many dependen
 
 ## What it is
 
-One more view in the constellation page, beside the map. Each capability is a grove, each epic a tree and each story a
-leaf, on land that can be turned and tilted. [The approved mockup and its decisions](../../wiki/themes/forest-view.md)
-are the reference for how it looks.
+One more view in the constellation page, beside the map. Each cluster of the map, mostly a capability, is a grove, each
+epic a tree and each story a leaf, on land that can be turned and tilted. [The approved mockup and its
+decisions](../../wiki/themes/forest-view.md) are the reference for how it looks.
 
 ## Children
 
@@ -42,18 +42,21 @@ water and wind can follow in any order. The epic ships when every child has, and
 ## Rulings that apply to every child
 
 - "all using line art". Labels never sit on the contours: numbered discs on the land, names in the list.
-- Red, or the theme's attention color, is only for what is selected.
+- Red, or the theme's attention color, is only for what is selected, with the lines to what it needs.
 - Kind of tree, shape of the land, rivers and wind carry no meaning. Ryder approved them as drawn. The key says so.
-- "scale objects by the complexity / risk / effort, things that are ginormous probably need to be broken down further. (also
-  for all views)": a leaf's size will show how big its story is. All views share one value for each story, from 1 to 5 or
-  unknown, and unknown looks unknown, not small. Where the value comes from is Ryder's to decide
-  (`question:where-story-sizes-come-from`). Until then every leaf has its kind's own size. No child covers this yet.
-- The present map stays, and stays the first view. The forest is an addition.
+- "scale objects by the complexity / risk / effort, things that are ginormous probably need to be broken down further.
+  (also for all views)": a leaf's size will show how big its story is. All views share one value for each story, from 1
+  to 5 or unknown, and unknown looks unknown, not small. Where the value comes from is Ryder's to decide
+  (`question:where-story-sizes-come-from`). Until then every leaf has its kind's own size. This epic does not cover it:
+  one shared story for all views will.
+- The present map stays. It is what opens the first time, and when nothing else is remembered. The forest is an
+  addition.
 
 ## Not included
 
 - Trees that grow as time is played back.
-- Height of the land, or kind of tree, showing priority, age or effort. Effort shows in the size of a leaf, as ruled above.
+- Height of the land, or kind of tree, showing priority, age or effort. Effort shows in the size of a leaf, as ruled
+  above.
 - Changing a story from the forest. The story panel does that.
 - The forest on the hub's own page, and the other two map mockups.
 

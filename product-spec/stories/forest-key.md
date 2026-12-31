@@ -16,10 +16,11 @@ meanigfully / visibably collapse into it's trigger affordance."
 
 - The first time someone opens the forest in a browser, the key is open: finished, unfinished, waiting. It says that the
   kind of tree, the land, the rivers and the wind have no meaning.
-- After about 9 seconds it folds: its leaves move into the **Show key** button and become its icon. It does not fold
-  while the pointer or the keyboard focus is in it.
+- After nine seconds it folds: its leaves move into the **Show key** button and become its icon. The count stops while
+  the pointer or the keyboard focus is in it, and while the page is hidden. A key opened by hand stays open until it is
+  closed by hand.
 - Show key and Hide key open and close it at any time, also during the movement. Later visits start with it closed.
-- With reduced motion it closes at once, without the movement.
+- With reduced motion it stays as long, and then closes without the movement.
 - The button's spoken name and state say whether the key is open. Nothing on the map moves when it opens or closes.
 
 ## Not included
@@ -31,7 +32,11 @@ A help page for the forest.
 - `web/tests/forest.spec.ts::key_is_open_once_then_folds_into_its_button`
 - `web/tests/forest.spec.ts::key_stays_while_pointed_at_or_focused`
 - `web/tests/forest.spec.ts::key_button_works_during_the_movement_and_says_its_state`
-- `web/tests/forest.spec.ts::key_closes_at_once_with_reduced_motion`
+- `web/tests/forest.spec.ts::key_closes_after_the_same_time_without_movement`
+- `web/tests/forest.spec.ts::key_explains_the_three_states_and_what_means_nothing`
+- `web/tests/forest.spec.ts::opening_the_key_moves_nothing_on_the_map`
+- `web/tests/forest.spec.ts::a_key_opened_by_hand_stays_open`
+- `web/tests/forest.spec.ts::the_count_stops_while_the_page_is_hidden`
 
 ## Test plan (RC, not automated)
 

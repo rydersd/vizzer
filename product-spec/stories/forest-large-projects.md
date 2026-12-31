@@ -9,12 +9,14 @@ Part of [the forest epic](forest-view.md), which holds the rulings that apply he
 
 ## Owner intent
 
-The owner's standing rule: every interaction completes in 60 ms. The mockup breaks it on 1,327 stories: it takes about
-290 ms to build the land and trees, and as long again when a theme has another line character.
+The owner's standing rule: every interaction answers within 60 ms, with its result or a sign that it is at work. The
+mockup breaks it on 1,327 stories: it takes about 290 ms to build the land and trees, and as long again when a theme has
+another line character.
 
 ## Acceptance
 
-Measured on the 1,500-story test project, as the map's own interactions are:
+Measured on the 1,500-story test project. Each limit holds for every sample, the first opening included, not for the
+middle one:
 
 - Opening the forest shows the list, the counts and the text within 60 ms. The drawing follows when it is ready, and
   nothing blocks the page for longer than 60 ms while it is made.
@@ -23,7 +25,8 @@ Measured on the 1,500-story test project, as the map's own interactions are:
 - A second choice while a drawing is being made replaces the first. The older one never appears.
 - Turning the land keeps the middle frame under 17 ms, and 95 of 100 frames under 34 ms.
 - Going back to a forest already drawn in this visit shows it within 60 ms.
-- Projects that never open the forest pay nothing for it: no work before the view is opened.
+- Projects that never open the forest pay nothing for it: before the view is opened nothing is computed and no worker
+  starts.
 
 ## Not included
 
@@ -36,6 +39,8 @@ Projects with more than 1,500 stories.
 - `web/tests/constellation-perf.spec.ts::forest_turns_smoothly_with_1500_stories`
 - `web/tests/forest.spec.ts::a_newer_choice_replaces_a_drawing_in_progress`
 - `web/tests/forest.spec.ts::nothing_is_drawn_before_the_view_is_opened`
+- `web/tests/constellation-perf.spec.ts::returning_to_a_drawn_forest_within_60ms`
+- `web/tests/forest.spec.ts::a_refused_worker_keeps_the_page_answering`
 
 ## Test plan (RC, not automated)
 

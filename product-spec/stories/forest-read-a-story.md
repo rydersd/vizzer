@@ -19,19 +19,23 @@ list." Later the same day, for all views: "when i click on a story, keep the rel
   another one. The rest of the forest fades, and lines join the leaf to the stories it needs.
 - Clicking a leaf selects its story, without moving the view, and opens the story panel the map uses. Closing it returns
   to the same angle and grove.
-- While a story is selected, its links stay drawn at full strength: to what it needs, in the attention color and
-  ending in a dot, and to what needs it, in a thinner line in ink. They stay while the view turns or zooms, inside a grove, in another grove, and while another
-  leaf is pointed at. Where an end is out of sight, the line leaves toward it, and its name stands where the line leaves
-  the map. Several ends in one grove out of sight share a name, such as "3 in Lending".
+- While a story is selected, its links stay drawn at full strength: to what it needs, in the attention color and ending
+  in a dot, and to what needs it, in a thinner line in ink. A line is dashed while the story at its needed end is not
+  finished. They stay while the view turns or zooms, inside a grove, in another grove, and while another leaf is pointed
+  at: pointing adds to what is drawn and removes nothing.
+- Where an end is out of sight, the line leaves toward it and ends in a small arrowhead with its name, where it leaves
+  the map. Two or more ends in one grove out of sight share a name, such as "3 in Lending". This is the look for every
+  view that draws a selected story's links.
 - A story selected on the map is selected when the forest opens, and the other way round.
 - Selecting a grove draws a bracket beside the list: a ring at the grove, and an arm to each grove it needs. A solid arm
-  means those stories are finished, a dashed one that some are not. The needed groves have hollow discs on the land.
+  means every story it directly needs there is finished, a dashed one that some are not. The needed groves have hollow
+  discs on the land.
 - Pointing at a grove in the list or on the land marks it in both places and joins the two with a line.
-- The header's filters, counters and search apply. A leaf they exclude is drawn faint and cannot be pointed at, but stays,
-  because a missing leaf would look like a story that does not exist. (On the map a filter removes the node.) The list
-  keeps its counts.
+- The header's filters, counters and search apply. A leaf they exclude is drawn faint and cannot be pointed at, but
+  stays, because a missing leaf would look like a story that does not exist. (On the map a filter removes the node.) The
+  list keeps its counts.
 - Every story can be reached and opened without a pointer: a grove in the list opens to its stories. Each entry's spoken
-  name has the title and whether it is finished, open or waiting.
+  name has the title and whether it is finished, open or waiting. Stories the filters exclude stay in it and say so.
 - When the list is longer than the window it scrolls, and an arm to a grove out of sight ends at the list's edge.
 
 ## Not included
@@ -51,6 +55,12 @@ What waits for a story that is only pointed at.
 - `web/tests/forest.spec.ts::pointing_at_a_grove_marks_it_in_the_list_and_on_the_land`
 - `web/tests/forest.spec.ts::a_long_list_scrolls_and_brackets_end_at_its_edge`
 - `web/tests/forest.spec.ts::every_story_opens_from_the_keyboard`
+- `web/tests/forest.spec.ts::pointing_elsewhere_keeps_the_links_in_both_directions`
+- `web/tests/forest.spec.ts::a_line_is_dashed_while_the_needed_story_is_unfinished`
+- `web/tests/forest.spec.ts::ends_out_of_sight_in_one_grove_share_a_name`
+- `web/tests/forest.spec.ts::an_arm_is_dashed_when_one_needed_story_is_unfinished`
+- `web/tests/forest.spec.ts::excluded_stories_stay_in_the_list_and_say_so`
+- `web/tests/forest.spec.ts::closing_a_story_returns_the_focus`
 
 ## Test plan (RC, not automated)
 

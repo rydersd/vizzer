@@ -16,17 +16,20 @@ around selected when user clicks a story".
 ## Acceptance
 
 - Dragging turns the land and tilts it, from side view to straight above. Scrolling or pinching zooms at the pointer.
-- With a story selected, the land turns and tilts about that leaf, not the foot of its tree. The leaf keeps its exact
-  place and size on screen, with drag, touch, arrow keys, From above and From the side alike, in a grove and when zoomed
-  in. This is [the map's own rule](orbit-about-selection.md).
+- With a story selected, the land turns and tilts about that leaf, not the foot of its tree. The leaf keeps its place,
+  within a hundredth of a pixel, and its size, with drag, touch, arrow keys, From above and From the side alike, in a
+  grove and when zoomed in. It turns about the story as [the map does](orbit-about-selection.md). The controls differ:
+  scrolling turns the map and zooms the forest.
 - Selecting a story does not move the view, and the first turn does not make it jump.
 - The same holds when the leaf is off the map, as on the present map.
+- The camera takes the point to turn about from the drawing. When nothing is selected, each drawing gives its own.
 - With nothing selected, the land turns about its own centre, or the grove's. Closing the story does not move the view.
 - **From above** and **From the side** go to those views. **Whole forest** returns to the start.
-- Choosing a grove in the list or its disc flies into it and fades the others. Escape and Whole forest fly out.
+- Choosing a grove in the list or its disc flies into it and fades the others. Whole forest flies out. So does Escape
+  when no story is open; when one is, Escape closes it first.
 - What stands behind a hill or a trunk is hidden from every angle.
-- With the keyboard: arrows turn and tilt, plus and minus zoom. Escape closes the story, and the next Escape goes out.
-  The map can take focus, shows it, and says in its spoken name what the keys do.
+- With the keyboard: arrows turn and tilt, plus and minus zoom, and Escape works as above. The map can take focus, shows
+  it, and says in its spoken name what the keys do.
 - One finger turns the land and two zoom on a phone or iPad. The page does not scroll while a finger is on the map.
 - With reduced motion, the view changes at once instead of flying.
 - Opening a story, changing a theme or changing the window size keeps the angle.
@@ -47,8 +50,14 @@ Moving the land sideways by hand, and saving an angle for later.
 - `web/tests/forest.spec.ts::two_fingers_zoom_and_the_page_does_not_scroll`
 - `web/tests/forest.spec.ts::angle_survives_theme_and_window_size`
 - `web/tests/forest.spec.ts::reduced_motion_jumps_instead_of_flying`
+- `web/tests/forest.spec.ts::every_way_of_turning_keeps_a_story_off_the_map_in_place`
+- `web/tests/forest.spec.ts::pinching_zooms_between_the_fingers`
+- `web/tests/forest.spec.ts::whole_forest_returns_to_the_start`
+- `web/tests/forest.spec.ts::the_map_shows_focus_and_names_its_keys`
 
 ## Test plan (RC, not automated)
+
+Until [reading a story](forest-read-a-story.md) ships, tests select a story on the map and then open the forest.
 
 On an iPad, turn and pinch with fingers. On a Mac, use a trackpad and a mouse wheel.
 

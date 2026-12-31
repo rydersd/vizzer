@@ -16,25 +16,34 @@ more accurate to the tree type"; the list "shouldn't conflict with the backgroun
 
 ## Acceptance
 
-- **Forest** is an entry in [the submenu under Constellation](constellation-submenu.md), after Map. It opens at `#forest`,
-  from the service and from a file. The hub keeps one Constellation link for each project.
-- Every delivery story is one leaf, once. Groves are the same clusters as on the map, with the same names, so a
-  project's `cluster_level` applies here too. References, documents and
-  the map's added foundation nodes are not leaves.
-- In a grove, a tree is an epic. Where stories have no epic, a tree is a set of stories joined by dependencies. A story
-  that another one in the same tree needs sits further out on that story's twig.
-- A story whose status counts as done is a leaf with outline, veins and a transparent fill. Any other story is an
-  outline. One that waits for an unfinished story is a dotted bud on a dotted twig, so its tree looks bare.
+- **Forest** is an entry in [the submenu under Constellation](constellation-submenu.md), after Map. It opens at
+  `#forest`, from the service and from a file. The hub's list of views does not change.
+- Every delivery story is one leaf, once. Groves are the map's own clusters, with the same names, so a project's
+  `cluster_level` applies here too. References, documents and the map's added foundation nodes are not leaves.
+- In a grove, a tree is an epic, told apart by its id, because two epics can have the same title. Stories without an
+  epic form trees by the dependencies that join them inside the grove. A story that another one in the same tree needs
+  sits further out on that story's twig.
+- A story that several others need still has one place: on the twig of the first of them in id order. The dependency
+  that would close a circle is left out of the placing. Every dependency still counts for waiting and is kept for the
+  links.
+- A story whose status counts as done is a leaf with outline, veins and a transparent fill, whatever it depends on. Any
+  other story is an outline. One that directly needs an unfinished story is a dotted bud on a dotted twig, so its tree
+  looks bare. A dependency that is missing, or on itself, makes nothing wait.
 - The seven kinds are oak, valley oak, sycamore, ash, ginkgo, birch and willow, each with its own way of branching. A
   grove has one kind. Shapes vary from tree to tree.
 - The land is drawn as ink contours with uneven weight, and hides what is behind it. No tree stands in a river, and no
   contour or grove edge crosses one.
-- Each grove has a numbered disc on the land. A list in its own column gives number, name and "finished of all". The map
-  never runs under the list. Text below names the grove with the largest share of waiting stories.
+- Each grove has a numbered disc on the land. A list in its own column gives number, name and "finished of all", counted
+  from all delivery stories. The map never runs under the list. Text below names the grove with the largest share of
+  waiting stories, the first in the list when shares are equal, or says that nothing waits.
 - The same project gives the same land and trees each time. A changed status changes that leaf and what waits for it;
-  nothing moves. **New land** and **New trees** make others, and the choice is kept for that project in that browser.
-- A project without capabilities is one grove. A project without stories says so, in the words the map uses.
+  nothing moves. **New land** changes only the land, and **New trees** only the trees. Both choices are kept for that
+  project in that browser.
+- A project without clusters is one grove. A project without stories says so, in the words the map uses. When filters
+  leave nothing, the message is the map's own for that.
 - A story that depends on itself, on a missing story or in a circle is still drawn once, and the view opens.
+- On the 1,500-story test project, opening the forest shows the list, the counts and the text within 60 ms, and the
+  drawing follows. [The story about large projects](forest-large-projects.md) holds the rest.
 
 ## Not included
 
@@ -56,12 +65,22 @@ Turning the view, reading a leaf, the key, other themes than the present one, an
 - `web/tests/forest.spec.ts::list_and_map_do_not_overlap`
 - `web/tests/forest.spec.ts::new_land_is_kept_for_the_project`
 - `web/tests/forest.spec.ts::projects_without_capabilities_or_stories_open`
-- `tests/test_hub_dashboard.py::test_the_hub_offers_one_constellation_link_for_a_project_with_a_forest`
+- `tests/test_hub_dashboard.py::test_a_project_with_a_forest_keeps_one_map_link`
+- `web/tests/forest-model.test.ts::a_story_needed_by_several_has_one_place`
+- `web/tests/forest-model.test.ts::finished_wins_over_waiting`
+- `web/tests/forest-model.test.ts::epics_with_the_same_title_stay_apart`
+- `web/tests/forest-model.test.ts::counts_come_from_all_stories_and_ties_go_to_the_first_grove`
+- `web/tests/forest-land.test.ts::new_land_and_new_trees_change_only_their_own`
+- `web/tests/forest-land.test.ts::the_seven_kinds_branch_differently`
+- `web/tests/forest.spec.ts::leaf_marks_match_the_status`
+- `web/tests/forest.spec.ts::filters_that_leave_nothing_say_so`
+- `web/tests/constellation-perf.spec.ts::forest_opens_with_list_and_counts_within_60ms`
 
 ## Test plan (RC, not automated)
 
 In Safari, open the forest for a project with epics, one with capabilities and no epics, and one with neither. Check that
-the seven kinds can be told apart, and that the barest grove named in the text looks barest.
+the seven kinds can be told apart, and that the barest grove named in the text looks barest. Compare one project with the
+approved mockup, side by side.
 
 ## Approval
 

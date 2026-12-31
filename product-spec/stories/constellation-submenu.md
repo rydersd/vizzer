@@ -18,8 +18,9 @@ main list of pages.
 
 ## Acceptance
 
-- In the Views menu, Constellation has a submenu, always open under it: Map, Forest, Peaks, Garden: sand, and
-  Garden: line drawing. Each has one short line that says what it is good for. The other pages stay below, as today.
+- In the Views menu, Constellation has a submenu, always open under it. It starts with Map and Forest. Peaks, Garden:
+  sand, and Garden: line drawing join when they are built. Each has one short line that says what it is good for. The
+  other pages stay below, as today.
 - Only drawings that exist are listed. While Map is the only one, Constellation is a plain entry, as today.
 - Ryder keeps both gardens (`question:which-garden-mockup`), so they are two entries.
 - The Views button names the drawing in use, and the submenu marks it.
@@ -27,11 +28,14 @@ main list of pages.
   service and from a file, and with the browser's back button.
 - Changing the drawing keeps the search, the filters, the theme, the selected story and its open panel. A drawing that
   cannot show the selected story says so and does not clear the selection.
-- Opening a project without an address shows the view last used for that project in that browser: any page in the Views
-  menu, Dashboard and Roadmap included, not only the drawings. The first time, that is Map. If that page no longer
-  exists, it is Map. A link to a story or a question opens Map, where questions are answered, and does not change what
-  is remembered.
-- The hub offers one Constellation link for each project, not one for each drawing.
+- Opening a project without an address shows the view last used for that project in that browser: any view that opens
+  inside this page, Dashboard and Roadmap included, not only the drawings. The first time, or if that view no longer
+  exists, it is Map. Pages with a file of their own, such as About Vizzer, are not remembered. Two projects with the
+  same name do not share what is remembered.
+- A link to a story or a question that names no view opens Map, where questions are answered. A link that names a view
+  keeps it, with everything else in the address, such as a journey's step. Neither changes what is remembered.
+- The hub keeps its one link to the constellation for each project, called Map as today, and offers no link for each
+  drawing.
 - A press answers within 60 ms. A drawing that needs longer shows that it is loading.
 - The submenu works by keyboard, by touch and at 390 px wide.
 
@@ -57,10 +61,18 @@ The drawings themselves, and showing two at once.
 - `web/tests/constellation-submenu.spec.ts::last_view_is_remembered_for_the_project`
 - `web/tests/constellation-submenu.spec.ts::a_story_link_opens_the_map_and_is_not_remembered`
 - `web/tests/constellation-submenu.spec.ts::keyboard_and_narrow_screen`
+- `web/tests/constellation-submenu.spec.ts::button_and_submenu_name_the_drawing_in_use`
+- `web/tests/constellation-submenu.spec.ts::a_drawing_without_the_selected_story_says_so_and_keeps_the_panel`
+- `web/tests/constellation-submenu.spec.ts::works_by_touch_at_390_px`
+- `web/tests/constellation-submenu.spec.ts::a_view_that_is_gone_falls_back_to_the_map`
+- `web/tests/constellation-submenu.spec.ts::a_journey_link_keeps_its_step`
+- `web/tests/constellation-submenu.spec.ts::projects_with_the_same_name_do_not_share_the_last_view`
+- `web/tests/constellation-perf.spec.ts::changing_the_drawing_answers_within_60ms`
 
 ## Decided here, not by Ryder
 
-The names of the entries, the submenu being always open instead of flying out, and links to stories opening the map.
+The names of the entries, the submenu being always open instead of flying out, links to stories opening the map, and
+not remembering pages with a file of their own.
 
 ## Approval
 
