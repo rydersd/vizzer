@@ -60,11 +60,12 @@ Testing                                             last build tested: 412
 
 ## Records
 
-### 1. Tests a story names (exists)
+### 1. Tests a story names (names exist, matching is new)
 
-Vizzer reads test names from the story's test and acceptance sections: a file path, a file path
-with a test name, or a class with a test name. It then looks for that name in the project's test
-files. A name marked "(planned)" is not a test yet.
+Stories already name their tests. New is that vizzer reads those names from the story's test and
+acceptance sections (a file path, a path with a test name, or a class with a test name) and
+looks for them in the project's test files. A name that fits several tests, or that vizzer cannot
+read, is shown as unknown. A name marked "(planned)" is not a test yet.
 
 ### 2. Test results (new)
 
@@ -83,64 +84,92 @@ vizzer results add <file> --commit <sha> --target <name>
 - The file is `vizzer/test-results.json`, outside git, because it changes with every run.
 - A project adds this one line to the end of its test script. That is the one-time change.
 
-### 3. The owner's verdicts (exists)
+### 3. The owner's verdicts (exists, gains two fields)
 
-Vizzer's review plans and run records, unchanged. The main jobs become one review plan per app.
-Only a verdict the owner gave counts as the owner's. An agent's run is shown as a machine result
-that covers that row.
+Vizzer's review plans and run records. A run record today does not say which build was tested,
+so it gains two optional fields: the build (number and commit) and the target. Records without
+them stay valid and show as "build not recorded".
+
+The main jobs become one review plan per app. Ten minutes of free use is one row in that plan:
+its notes become stories or fixes. Only a verdict the owner gave counts as the owner's.
 
 A project that keeps its verdicts in another form gets a reader for it. Vizzer never rewrites
 that project's record.
 
-### 4. Merged changes (exists)
+### 4. Merged changes (exists, with limits)
 
-Vizzer already records each merge with its stories, its files and whether it is visible to the
-user. This decides what changed since the last check.
+Vizzer records merges with their stories and files. Three limits, which the page must respect:
+
+- A merge may name no story. Such merges are counted on the page as "changes no story names".
+- "Visible" there means that the merge touched product source, not that a user can see it. It is
+  used as it is. A story can say `Visible: no` to leave the owner's list.
+- Old entries are dropped. When the record does not reach back to the check, the page says that
+  it cannot tell whether the check is still current.
 
 ## States of one story
 
+There are two states, always shown side by side, so neither can hide the other.
+
+**Machines**, per target (Mac and iPad are never mixed):
+
 | State | Rule, first match wins |
 |---|---|
-| Failed | The newest result of a named test, or the owner's newest verdict, is a fail |
-| Out of date | It passed, and later a merge that names the story landed or a named test's file changed |
-| You passed | The owner's newest verdict on it is a pass |
-| Waiting for you | Its named tests passed, and it has an open row in a review plan |
-| Machine passed | Every named test that exists has passed on at least one target |
-| Test exists | A named test is present, and at least one has no recorded result |
-| Not checked | No test is named, or none of the named tests exists |
+| Not checked | No test is named |
+| Test missing | At least one named test does not exist |
+| Failed | The newest result of a named test is a fail |
+| Not run | At least one named test has no result here, or was skipped |
+| Out of date | All passed, and later a merge naming the story landed or a named test's file changed |
+| Passed | All named tests passed |
 
-Machine and owner states are worked out separately and shown side by side, so one never hides
-the other.
+**You**:
+
+| State | Rule, first match wins |
+|---|---|
+| Nothing to judge | No review row covers it |
+| Failed | Your newest verdict is a fail |
+| Out of date | You passed it, and later a merge naming the story landed |
+| Passed | Your newest verdict is a pass |
+| Skipped | You skipped it |
+| Ready | You have not judged it, and the row can be offered (see the next list) |
+| Held | You have not judged it, and the row cannot be offered yet. The reason is shown |
 
 ## Blind spots, in this order
 
-1. Failed, with no note or no story that follows it up.
+1. A machine or owner fail with nothing recorded after it: no note and no follow-up. For a machine
+   fail this means that no newer run exists.
 2. Shipped, and no test is named.
 3. A test is named, and it does not exist.
-4. Shipped with a visible change since the owner's last session, and no review row covers it.
+4. Shipped with a merge that touched product source after the owner's newest verdict, and no
+   review row covers it.
 5. Checked, then changed.
 6. A test exists, and no run is recorded.
-7. A row has waited for the owner for more than 14 days.
+7. A row has been ready for the owner for more than 14 days. Vizzer writes down the day a row
+   first became ready.
 
-Number 6 stays folded into one line until the project has recorded its first results. Otherwise
-the first day would list every story.
+A story appears once, with all its reasons together. Until a project has recorded its first
+results, number 6 and machine fails are one line that says so. Otherwise the first day would
+list every story.
 
 ## The owner's next list
 
-Main jobs not passed on the current build come first, then visible changes with no verdict,
-newest first. It holds at most 10 rows; the rest waits and is counted. A row is offered only when
-its machine part has passed and nothing unbuilt or undecided is behind it. Mac and iPad are
-separate lists.
+Main jobs not passed on the current build come first, then product changes with no verdict,
+newest first. It holds at most 10 rows; the rest waits and is counted. Mac and iPad are separate
+lists.
+
+A row is offered when its named tests passed on that same target and nothing unbuilt or
+undecided is behind it. A row that only a person can judge names no test and says so
+(`Machine check: none, because ...`). It is offered as well, marked "no machine check".
 
 ## Order of building
 
 Each step is merged and usable before the next.
 
-1. The page with machine coverage from named tests, the owner's verdicts, and blind spots 1 to 5
-   and 7. No project has to change anything.
-2. `vizzer results add`, the results in the page, and blind spot 6. Vizzer's own test run is the
+1. The page with named tests, the owner's verdicts, and blind spots 2, 3, 4, 5 and 7, as far as
+   the records reach. Projects with reviews switched off see the machine half.
+2. `vizzer results add`, the machine states, and blind spots 1 and 6. Vizzer's own test run is the
    first to use it.
-3. The main jobs as review plans, and "Next for you".
+3. Build and target in the run record, the main jobs as review plans, and "Next for you". I draft
+   the main jobs for each app and the owner corrects them.
 4. One count on the hub's block for each project: rows waiting for the owner to test.
 5. Projects that run their own copy of the engine: the hub's engine reads their records and
    shows the page for them.
@@ -170,6 +199,7 @@ Each step is merged and usable before the next.
 
 - Results stay out of git. The cost: a run on another computer is not seen here until there is
   one hub for all computers, or its results file is copied over.
+- A row for the iPad needs its tests passed on the iPad. A pass on the Mac does not stand in.
 - "Out of date" follows merges that name the story. A change that breaks a feature without naming
   its story is not noticed by this rule; only the tests notice it.
 - 10 rows and 14 days are first guesses, to be adjusted after three sessions.
