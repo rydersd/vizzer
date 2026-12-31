@@ -79,6 +79,9 @@ down further. (also for all views)" and "applies to the cluster view as well." O
   came out as 4 or 5, which is why it is not the rule.
 - Of 12 more stories that people had marked "unscoped", it could not tell for 2, and both leave open what is to be built.
 - About 4,000 tokens a story, so 200 stories a day are about 0.8 million tokens.
+- The same 45 with Claude models, one run each: `claude-sonnet-5-5` at low effort rated 43, 39 within one step and 20 the same, neither
+  too high nor too low on average. `claude-haiku-5-5` rated 42, 33 within one step, and called 11 of the 15 large ones very large.
+- Ryder, 2026-12-31: "tone down the codex usage, lean on claude". So Sonnet is the default. The setting `sizes.model` also takes a Codex model.
 - The written sizes come from one project. How well the ratings fit other projects is not measured.
 
 ## Not included
@@ -96,6 +99,7 @@ Splitting a story, sizes for finished stories, and dates or durations.
 - `tests/test_story_sizes.py::test_the_hub_stops_at_the_daily_number_and_skips_hidden_projects`
 - `tests/test_story_sizes.py::test_next_steps_are_estimated_first_and_the_story_text_stays_text`
 - `tests/test_story_sizes.py::test_a_project_with_sizes_passes_its_check_and_draws_them`
+- `tests/test_story_sizes.py::test_a_second_estimate_is_refused_while_one_is_running`
 - `web/tests/story-sizes.spec.ts::bigger_stories_are_drawn_bigger_in_every_cluster`
 - `web/tests/story-sizes.spec.ts::a_missing_size_is_marked_only_once_a_project_has_sizes`
 - `web/tests/story-sizes.spec.ts::the_details_say_where_a_size_comes_from`

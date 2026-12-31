@@ -1,7 +1,7 @@
 """One quiet, bounded size worker for the whole hub."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import json
 import os
 from pathlib import Path
@@ -13,6 +13,7 @@ import time
 from .hub_engine import own_engine
 from .hub_refresh import engine_environment, stop_groups
 from .hub_registry import atomic_write, registry_path
+from .story_sizes import BUSY
 
 PER_DAY = 200
 
@@ -27,10 +28,9 @@ def daily_limit():
 def _state(path, today):
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-        if value.get("date") == today and type(value.get("count")) is int and value["count"] >= 0:
-            return value["count"]
-        if value.get("date") != today and datetime.fromisoformat(value["date"]):
-            return 0
+        day, count = value["date"], value["count"]
+        if type(count) is int and count >= 0 and date.fromisoformat(day).isoformat() == day:
+            return count if day == today else 0
     except FileNotFoundError:
         return 0
     except (OSError, UnicodeError, ValueError, AttributeError, KeyError, TypeError):
@@ -71,7 +71,7 @@ def run_project(project, limit, stop, engine=own_engine):
 
 
 def run_day(projects, path, stop, runner=run_project, today=None, limit=None, skipped=None):
-    """Spend at most the remaining budget, returning whether Codex needs a pause."""
+    """Spend at most the remaining budget, returning whether the model needs a pause."""
     realtime = today is None
     today = today or datetime.now().date().isoformat()
     limit = daily_limit() if limit is None else limit
@@ -100,8 +100,11 @@ def run_day(projects, path, stop, runner=run_project, today=None, limit=None, sk
                 _write(path, now, _state(path, now) + spent)
                 return False
             _write(path, today, count)
-            if code == 1 and isinstance(result, dict) and isinstance(result.get("error"), str) and result["error"].startswith("Codex"):
+            error = result.get("error") if isinstance(result, dict) else None
+            if code == 1 and isinstance(error, str) and error.startswith("the model"):
                 return True
+            if error == BUSY:  # somebody is estimating there right now: look again later
+                break
             # Stories the model keeps answering badly stay in "left": without any progress, wait for tomorrow.
             if (code != 0 or not isinstance(result, dict) or not result.get("left")
                     or result.get("read", 0) <= result.get("skipped", 0)):

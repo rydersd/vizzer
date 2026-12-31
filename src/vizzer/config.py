@@ -57,7 +57,7 @@ DEFAULT_STATUSES = [
 
 DEFAULTS = {
     "sizes": {"enabled": True, "path": "vizzer/story-sizes.json",
-              "model": "gpt-6.1-terra", "per_request": 15, "daily_limit": 200},
+              "model": "claude-sonnet-5-5", "per_request": 15, "daily_limit": 200},
     "radar": {"enabled": False},
     "project": {"name": "project", "id": ""},
     "vision": {"path": ""},

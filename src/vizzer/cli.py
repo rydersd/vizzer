@@ -1662,46 +1662,50 @@ def _size_command(args) -> int:
             print(f"size: {left - stale} missing, {stale} out of date")
         else:
             with story_sizes.estimate_lock(root):
-                try:
-                    # Settings, order and texts are read again for every request.
-                    while args.limit is None or read < args.limit:
-                        today = datetime.now().date().isoformat()
-                        cfg, rows = waiting(today)
-                        if not cfg.get("sizes.enabled"):
-                            raise story_sizes.SizeError("estimating is turned off")
-                        if not rows:
-                            break
-                        with _mutation_guard(root):
-                            data = story_sizes.load(cfg, root)
-                            allowance = cfg.get("sizes.daily_limit") - data["usage"].get(today, 0)
-                            if allowance <= 0:
-                                raise story_sizes.SizeError("today's allowance is used up")
-                            count = min(len(rows), cfg.get("sizes.per_request"), allowance)
-                            if args.limit is not None:
-                                count = min(count, args.limit - read)
-                            data["usage"] = {today: data["usage"].get(today, 0) + count}
-                            story_sizes.save(cfg, root, data)
-                        read += count
-                        request, answers, bad = story_sizes.run_model(rows[:count], cfg.get("sizes.model"))
-                        with _mutation_guard(root):
-                            data = story_sizes.load(cfg, root)
-                            data["failed"] = {key: entry for key, entry in data["failed"].items()
-                                              if entry["date"] == today}
-                            for key, (item, text) in request.items():
-                                digest = story_sizes.text_hash(text)
-                                if key in answers:
-                                    data["items"][item.id] = {**answers[key], "sha256": digest,
-                                                              "model": cfg.get("sizes.model"), "date": today}
-                                    data["failed"].pop(item.id, None)
-                                else:
-                                    data["failed"][item.id] = {"sha256": digest, "date": today}
-                            story_sizes.save(cfg, root, data)
-                        skipped += bad
-                        cannot += sum(not answer["canTell"] for answer in answers.values())
-                finally:
-                    left = len(waiting()[1])
+                # Settings, order and texts are read again for every request.
+                while args.limit is None or read < args.limit:
+                    today = datetime.now().date().isoformat()
+                    cfg, rows = waiting(today)
+                    if not cfg.get("sizes.enabled"):
+                        raise story_sizes.SizeError("estimating is turned off")
+                    if not rows:
+                        break
+                    with _mutation_guard(root):
+                        if datetime.now().date().isoformat() != today:
+                            continue  # midnight passed while waiting: count for the new day
+                        data = story_sizes.load(cfg, root)
+                        allowance = cfg.get("sizes.daily_limit") - data["usage"].get(today, 0)
+                        if allowance <= 0:
+                            raise story_sizes.SizeError("today's allowance is used up")
+                        count = min(len(rows), cfg.get("sizes.per_request"), allowance)
+                        if args.limit is not None:
+                            count = min(count, args.limit - read)
+                        data["usage"] = {today: data["usage"].get(today, 0) + count}
+                        story_sizes.save(cfg, root, data)
+                    read += count
+                    request, answers, bad = story_sizes.run_model(rows[:count], cfg.get("sizes.model"))
+                    with _mutation_guard(root):
+                        data = story_sizes.load(cfg, root)
+                        data["failed"] = {key: entry for key, entry in data["failed"].items()
+                                          if entry["date"] == today}
+                        for key, (item, text) in request.items():
+                            digest = story_sizes.text_hash(text)
+                            if key in answers:
+                                data["items"][item.id] = {**answers[key], "sha256": digest,
+                                                          "model": cfg.get("sizes.model"), "date": today}
+                                data["failed"].pop(item.id, None)
+                            else:
+                                data["failed"][item.id] = {"sha256": digest, "date": today}
+                        story_sizes.save(cfg, root, data)
+                    skipped += bad
+                    cannot += sum(not answer["canTell"] for answer in answers.values())
     except (story_sizes.SizeError, ConfigError, OSError, UnicodeError, ValueError) as exc:
         error = str(exc)
+    if not args.dry_run and error not in (story_sizes.STOPPED, story_sizes.BUSY):
+        try:
+            left = len(waiting()[1])
+        except (story_sizes.SizeError, ConfigError, OSError, UnicodeError, ValueError) as exc:
+            error = error or str(exc)
     if read and error != story_sizes.STOPPED:
         with redirect_stdout(sys.stderr):
             refreshed = _refresh(root, lambda: _mutation_guard(root))

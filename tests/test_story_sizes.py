@@ -29,6 +29,14 @@ response = json.loads(os.environ["SIZE_RESPONSE"])
 pathlib.Path(sys.argv[sys.argv.index("-o") + 1]).write_text(json.dumps(response))
 ''', encoding="utf-8")
     codex.chmod(0o755)
+    claude = bin_dir / "claude"
+    claude.write_text('''#!/usr/bin/env python3
+import json, os, pathlib, sys
+assert sys.argv[sys.argv.index("--tools") + 1] == ""
+pathlib.Path(os.environ["SIZE_PROMPT"]).write_text(sys.stdin.read())
+print(json.dumps({"structured_output": json.loads(os.environ["SIZE_RESPONSE"])}))
+''', encoding="utf-8")
+    claude.chmod(0o755)
     monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
     monkeypatch.setenv("SIZE_PROMPT", str(tmp_path / "prompt"))
     monkeypatch.setenv("SIZE_RESPONSE", json.dumps({"stories": [answer or valid_answer()]}))
@@ -104,10 +112,10 @@ def test_cannot_tell_names_what_is_open_and_gives_no_number(tmp_path, monkeypatc
 
 def test_without_the_model_everything_else_works(tmp_path, monkeypatch, capsys):
     root, cfg, graph, item = setup_project(tmp_path, monkeypatch)
-    (tmp_path / "bin" / "codex").unlink()
+    (tmp_path / "bin" / "claude").unlink()
     monkeypatch.setenv("PATH", str(tmp_path / "bin"))
     assert command(root) == 1
-    assert "Codex" in capsys.readouterr().out
+    assert "the model is not available" in capsys.readouterr().out
     story_sizes.apply_sizes(graph, cfg, root)
     assert not graph.sizes
     assert command(root, dry=True) == 0
@@ -152,7 +160,7 @@ def test_the_hub_stops_at_the_daily_number_and_skips_hidden_projects(tmp_path):
                       today="2027-01-01", limit=20)
     assert json.loads(path.read_text())["count"] == 15
 
-    path.write_text('{"date": "damaged", "count": 0}', encoding="utf-8")
+    path.write_text('{"date": "2027-01-02T00:00", "count": 0}', encoding="utf-8")
     assert not hub_sizes.run_day(projects, path, threading.Event(), runner=runner, today="2027-01-02", limit=20)
     calls.clear()
     hub_sizes.run_day(projects, path, threading.Event(), runner=runner, today="2027-01-03", limit=20)
@@ -169,8 +177,28 @@ def test_next_steps_are_estimated_first_and_the_story_text_stays_text(tmp_path, 
     data["items"]["story:two"] = {"sha256": "0" * 64}
     assert [(row[0].id, row[2]) for row in story_sizes.pending(graph, cfg, root, data)] == [
         ("story:two", True), ("story:one", False)]
-    story_sizes.run_model(story_sizes.pending(graph, cfg, root, data)[:1], "model")
-    assert (tmp_path / "prompt").read_text(encoding="utf-8").count("</story>") == 1
+    for model in ("claude-sonnet-5-5", "gpt-6.1-terra"):
+        _, answers, bad = story_sizes.run_model(story_sizes.pending(graph, cfg, root, data)[:1], model)
+        assert (tmp_path / "prompt").read_text(encoding="utf-8").count("</story>") == 1
+        assert answers["s0"]["effort"] == 2 and bad == 0
+
+
+def test_a_second_estimate_is_refused_while_one_is_running(tmp_path, monkeypatch, capsys):
+    root, cfg, graph, item = setup_project(tmp_path, monkeypatch)
+    with story_sizes.estimate_lock(root):
+        assert command(root) == 1
+    assert story_sizes.BUSY in capsys.readouterr().out
+    assert not story_sizes.load(cfg, root)["items"]
+    assert command(root) == 0
+    # The hub looks again later instead of giving the project up for the day.
+    skipped, calls = set(), []
+    projects = [Project("first", "First", tmp_path), Project("second", "Second", tmp_path)]
+    def busy(project, limit, stop):
+        calls.append(project.id)
+        return 1, {"read": 0, "skipped": 0, "left": 0, "error": story_sizes.BUSY}
+    assert not hub_sizes.run_day(projects, tmp_path / "usage.json", threading.Event(), runner=busy,
+                                 today="2026-12-31", limit=20, skipped=skipped)
+    assert calls == ["first", "second"] and not skipped
 
 
 def test_a_project_with_sizes_passes_its_check_and_draws_them(tmp_path):

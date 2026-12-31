@@ -761,8 +761,10 @@ class Graph:
         if not isinstance(sizes, dict):
             raise ValueError("graph sizes must be an object")
         if sizes and not (isinstance(sizes.get("items"), dict)
-                          and all(isinstance(entry, dict) for entry in sizes["items"].values())):
-            raise ValueError("graph sizes.items must be an object of objects")
+                          and all(isinstance(entry, dict) and (entry.get("size") is None
+                                                               or type(entry["size"]) is int and 1 <= entry["size"] <= 5)
+                                  for entry in sizes["items"].values())):
+            raise ValueError("graph sizes.items must hold sizes from 1 to 5 or none")
         if not isinstance(active_work, list) or not all(
             isinstance(value, dict) for value in active_work
         ):

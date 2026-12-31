@@ -35,8 +35,8 @@ async function fixture(page: Page, hasSizes: boolean) {
       const caps = Object.keys(data.caps);
       if (caps.length < 2) throw new Error("fixture needs two clusters");
       const entries = [known(1), known(2), known(3), known(4), known(5), null,
-        known(1), known(2), known(3, "estimated"), { ...known(4, "estimated"), stale: true }, known(5), cannotTell];
-      data.nodes = entries.map((size, index) => ({ ...original, id: `story:size-${index}`, t: `Story ${index}`, q: `story ${index}`, c: caps[index < 6 ? 0 : 1], e: "", ek: "", group: "", facets: {}, g: "active", st: "active", role: "delivery", foundation: false, oq: [], aw: [], size: hasSizes ? size : null, w: hasSizes ? weights[(size?.size || 3) - 1] : 1 }));
+        known(1), known(2), known(3, "estimated"), { ...known(4, "estimated"), stale: true }, known(5), cannotTell, null];
+      data.nodes = entries.map((size, index) => ({ ...original, id: `story:size-${index}`, t: `Story ${index}`, q: `story ${index}`, c: caps[index < 6 ? 0 : 1], e: "", ek: "", group: "", facets: {}, g: index === 12 ? "shipped" : "active", st: index === 12 ? "shipped" : "active", role: "delivery", foundation: false, oq: [], aw: [], size: hasSizes ? size : null, w: hasSizes ? weights[(size?.size || 3) - 1] : 1 }));
       data.hasSizes = hasSizes;
       data.edges = []; data.work = []; data.groups = []; data.areas = [];
       return `const DATA=${JSON.stringify(data).replaceAll("</", "<\\/")};`;
@@ -70,6 +70,7 @@ test("bigger_stories_are_drawn_bigger_in_every_cluster", async ({ page }) => {
 test("a_missing_size_is_marked_only_once_a_project_has_sizes", async ({ page }) => {
   await fixture(page, true);
   const marked = await page.evaluate(() => window.sizeArcs.filter(arc => Math.abs(arc.start - Math.PI * .15) < 0.001 && Math.abs(arc.end - Math.PI * .85) < 0.001 && arc.dash.join() === "2,2").map(arc => arc.index));
+  // The finished story, number 12, has no size either, but nothing is missing there.
   expect(new Set(marked)).toEqual(new Set([5, 11]));
   await page.locator("#filtermenu summary").click();
   await expect(page.getByText("Short dashed arc: size not recorded")).toBeVisible();
