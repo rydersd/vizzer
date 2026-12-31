@@ -80,7 +80,7 @@ test("a_missing_size_is_marked_only_once_a_project_has_sizes", async ({ page }) 
   expect(absent).toHaveLength(0);
   await page.locator("#filtermenu summary").click();
   await expect(page.getByText("sizes not recorded", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "size: recent activity" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "size: time" })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("the_details_say_where_a_size_comes_from", async ({ page }) => {

@@ -42,7 +42,7 @@ function filterChipsModel(){
     lifecycle:Object.keys(GLAB).map(key=>({key,label:GLAB[key],on:Boolean(filt[key]),dot:key!=='shipped'&&key!=='buggap',title:`Click to toggle ${GLAB[key]}; hold to show only ${GLAB[key]}`})),
     releases:RELS.map(key=>({key,label:releaseLabel(key),on:Boolean(rfilt[key]),title:`Click to toggle ${releaseLabel(key)}; hold to show only ${releaseLabel(key)}`})),
     roles:['all',...orderedRoles].map(key=>({key,label:ROLE_LABELS[key]||key,on:roleFocus===key})),
-    sizes:[['time','size: recent activity'],['delivery','size: story size']].map(([key,label])=>({key,label,on:sizeMode===key})),
+    sizes:[['time',DATA.hasSizes?'size: recent activity':'size: time'],['delivery',DATA.hasSizes?'size: story size':'size: delivery']].map(([key,label])=>({key,label,on:sizeMode===key})),
     splitCount, splitOnly, hasSizes:Boolean(DATA.hasSizes),
     lenses:[['delivery','Delivery'],['activity','Activity'],['structure','Structure'],['progress','Progress']].map(([key,label])=>({key,label,on:Boolean(lens[key])}))
   };

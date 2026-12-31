@@ -29,7 +29,7 @@ down further. (also for all views)" and "applies to the cluster view as well." O
 - The details of a story show its size, the three ratings, the reason, and whether a person wrote it or a model estimated it.
 - A story of size 5 says "may need splitting". One filter shows all of them.
 - The model may answer "can't tell". It then names what the story leaves open and gives no number.
-- No size, not read yet, and "can't tell" are three different things in the details. In a view they look the same: size missing.
+- In a project with sizes, no size, not read yet, and "can't tell" are three different things in the details. In a view they look the same: size missing.
 
 ## Acceptance: how the views draw it
 

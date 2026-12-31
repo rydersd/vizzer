@@ -268,7 +268,7 @@ function storyFactModels(i,n){
     if(size.reason)facts.push(['why this size',size.reason]);
     facts.push(['size from','estimated by a model']);
     if(size.stale)facts.push(['', 'out of date: the story changed since']);
-  }else if(n.g!=='shipped'&&(n.role||'delivery')==='delivery')facts.push(['size','Size not estimated yet']);
+  }else if(DATA.hasSizes&&n.g!=='shipped'&&(n.role||'delivery')==='delivery')facts.push(['size','Size not estimated yet']);
   const assessment=n.assess;
   if(assessment){
     const range=assessment.range?assessment.range.filter(Boolean).join('–'):'?';

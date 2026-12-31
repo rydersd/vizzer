@@ -8,8 +8,10 @@ const RENAMED = [["Sidebar text size", "Text size"], ["pixel sidebar text", "pix
 export const outline = (page: Page, selector = "#viewpanel") => page.locator(selector).evaluate((root, renamed) => {
   const lines: string[] = [];
   const walk = (node: Element, depth: number) => {
-    if (node.matches(".filters-reset")) return;
-    const attributes = node.getAttributeNames().filter((name) => !["style", "selected"].includes(name) && (name !== "class" || node.className !== "")
+    // New on purpose (story-sizes): the key says whether sizes are recorded, and the size buttons announce which one is on.
+    if (node.matches(".filters-reset, .size-key")) return;
+    const unannounced = node.matches("#chips > .chip:not([data-group])");
+    const attributes = node.getAttributeNames().filter((name) => !["style", "selected"].includes(name) && !(unannounced && name === "aria-pressed") && (name !== "class" || node.className !== "")
         && (name !== "value" || !(node instanceof HTMLInputElement))).sort()
       .map((name) => `${name}=${node.getAttribute(name)}`);
     if (node instanceof HTMLElement && node.style.cssText) attributes.push(`style=${node.style.cssText}`);
