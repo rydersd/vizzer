@@ -13,7 +13,7 @@ const project = (name: string, questions: ReturnType<typeof asked>[], url: strin
   data: "fresh", ageDays: 0, lastRefreshed: null, watch: true, release: null, shipped: 1, total: 4, inProgress: 2,
   blocked: 0, bugs: 1, shippedRecently: null, openQuestions: questions.length, questions, questionError: "",
   questionUrl: null, refreshError: "", moreQuestions: Math.max(0, questions.length - 3),
-  todos: questions.slice(0, 3).map(({ id, prompt, url, reason }) => ({ id, prompt, url, reason, blocking: false })),
+  todos: questions.slice(0, 3).map(({ id, storyId, prompt, url, reason }) => ({ id, storyId, prompt, url, reason, blocking: false })),
   views: views(url, "constellation", "dashboard", "roadmap"),
 });
 
@@ -90,4 +90,54 @@ test("the first screen is projects with to-dos, and a to-do opens its story", as
   await page.goto("/hub.html");
   await block("Busy").locator(".todos a").nth(1).click();
   await page.waitForURL("**/opened.html#constellation?story=two");
+});
+
+test("a to-do keeps its place and its story while the list changes", async ({ page }) => {
+  const base = "/opened.html";
+  const same = (story: string, url: string | null) => ({ ...asked("same", url), storyId: story, prompt: `About ${story}` });
+  const twins = project("Twins", [same("story:first", null), same("story:second", null)], null);
+  const plain = project("Plain", [{ ...asked("mapped", null) }], base);
+  const broken = { ...project("Broken", [], base), openQuestions: null, moreQuestions: null, questionError: "a file could not be read" };
+  const listed = { ...project("Listed", [asked("a", `${base}#constellation?story=a`)], base), questionUrl: `${base}#constellation?story=a` };
+  const all = [twins, plain, broken, listed];
+  let projects: unknown[] = [broken];
+  await page.route("**/opened.html", (route) => route.fulfill({ contentType: "text/html", body: "<h1>opened</h1>" }));
+  await page.route("**/api/projects", (route) => route.fulfill({ json: { projects, addCommand: "", watchCommand: null, summary: null } }));
+  await page.route("**/api/projects/twins/open", (route) => {
+    twins.state = "running";
+    (twins as { url: string | null }).url = base;
+    twins.questions.forEach((question, nth) => {
+      question.url = twins.todos[nth].url = `${base}#constellation?story=${question.storyId}`;
+    });
+    return route.fulfill({ status: 202, json: {} });
+  });
+  await page.goto("/hub.html");
+  const block = (name: string) => page.locator("#projects .project", { has: page.getByRole("heading", { name, exact: true }) });
+  const fold = page.locator("details#questions > summary");
+
+  // What could not be read is never a zero.
+  await expect(fold).toHaveText("Open questions could not be read");
+  await expect(block("Broken").locator(".todos")).toContainText("a file could not be read");
+  await expect(block("Broken").locator(".todos")).not.toContainText("Nothing waiting");
+  projects = all;
+  await expect(fold).toHaveText("At least 4 open questions", { timeout: 10_000 });
+
+  // The count leads to the first question, every block names its engine, and a to-do that
+  // can only open the map says so.
+  await expect(block("Listed").getByRole("link", { name: "1 open question in Listed" })).toHaveAttribute("href", /story=a$/);
+  await expect(block("Listed")).toContainText("Shared engine 0.8.40");
+  await expect(block("Plain").locator(".todos")).toContainText("Opens the map");
+
+  // A new question that goes first moves the others down; focus stays on the one it was on.
+  const kept = block("Listed").locator(".todos a", { hasText: "Which way for a?" });
+  await kept.focus();
+  const urgent = asked("urgent", `${base}#constellation?story=urgent`);
+  listed.questions.unshift(urgent);
+  listed.todos.unshift({ id: "urgent", storyId: "story:a", prompt: urgent.prompt, url: urgent.url, reason: "", blocking: true });
+  await expect(block("Listed").locator(".todos a")).toHaveCount(2, { timeout: 10_000 });
+  await expect(kept).toBeFocused();
+
+  // Two questions with one id each open their own story.
+  await block("Twins").getByRole("button", { name: "About story:second" }).click();
+  await page.waitForURL("**/opened.html#constellation?story=story:second");
 });

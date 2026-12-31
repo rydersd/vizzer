@@ -43,7 +43,7 @@ def render_page(csrf_token: str) -> str:
 {palette}
 :root{{font:calc(16px*var(--type-scale,1))/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}}
 *{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--ink)}}main{{max-width:1200px;margin:0 auto;padding:48px 24px}}header{{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}}h1{{font-size:1.1rem;font-weight:600;letter-spacing:.02em;margin:0}}h2{{font-size:1rem;margin:0}}select{{font:inherit;min-height:44px;min-width:44px;background:var(--bg2);color:var(--ink);border:1px solid var(--line);padding:0 8px}}select:focus-visible{{outline:2px solid var(--accent);outline-offset:3px}}#typesize{{display:flex}}#typesize button{{min-width:44px;min-height:44px;text-align:center}}#typesize button:nth-child(2){{font-size:1.17em}}#typesize button:nth-child(3){{font-size:1.33em}}#typesize button[aria-pressed="true"]{{font-weight:700;color:var(--ink)}}#summary{{color:var(--mut);margin:0 0 12px}}#question-groups,#projects,.rows{{list-style:none;margin:0;padding:0}}.family{{margin-bottom:28px}}.family>h2{{margin-bottom:8px}}.line{{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px}}.line button,.line a{{min-width:44px}}#hidden summary{{cursor:pointer;min-height:44px;padding:11px 0;color:var(--mut)}}#hidden summary:focus-visible{{outline:2px solid var(--accent);outline-offset:3px}}#notice{{margin:0}}#questions{{margin-bottom:28px}}.question-group{{border-top:1px solid var(--line);padding:14px 0}}.question-group>h2{{margin-bottom:8px}}.question{{max-width:56rem;margin:0 0 4px}}.question summary{{cursor:pointer;min-height:44px;padding:9px 0;list-style-position:outside;margin-left:18px}}.question summary:focus-visible{{outline:2px solid var(--accent);outline-offset:3px}}.question summary .meta{{display:block}}.question-prompt{{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}}.question[open] .question-prompt{{-webkit-line-clamp:unset;font-weight:600}}.question dl,.question>a,.question>button{{margin-left:18px}}.question dl{{margin-top:0;margin-bottom:4px}}.question dt{{font-weight:600;margin-top:8px}}.question dd{{margin-left:0}}.question ul{{margin:4px 0;padding-left:22px}}.project{{display:grid;grid-template-columns:13rem 15rem minmax(0,1fr);gap:8px 28px;align-items:start;border-top:1px solid var(--line);padding:18px 0 10px}}.project>*{{min-width:0;overflow-wrap:anywhere}}a,button{{color:var(--active);font:inherit;text-align:left}}button{{appearance:none;background:none;border:0;padding:11px 0;min-height:44px;min-width:44px;cursor:pointer;text-decoration:underline}}a{{display:inline-block;padding:11px 0;min-height:44px;min-width:44px}}button:focus-visible,a:focus-visible{{outline:2px solid var(--accent);outline-offset:3px}}.cell{{display:flex;flex-direction:column;align-items:flex-start}}.meta{{color:var(--mut);font-size:.84rem}}progress{{appearance:none;width:100%;height:8px;margin:4px 0;border:1px solid var(--line);--track:color-mix(in srgb,var(--ink) 8%,var(--bg));background:var(--track)}}progress::-webkit-progress-bar{{background:var(--track)}}progress::-webkit-progress-value{{background:var(--progress-fill)}}progress::-moz-progress-bar{{background:var(--progress-fill)}}.old .figure,.old .figure strong{{color:var(--mut)}}.old progress::-webkit-progress-value{{background:var(--mut)}}.old progress::-moz-progress-bar{{background:var(--mut)}}.age{{font-size:.9rem}}.old .age{{color:var(--accent)}}.state-running{{color:var(--ready)}}.state-failed,.state-missing{{color:var(--buggap)}}.error{{grid-column:1/-1;font-size:.84rem}}#watch{{color:var(--mut);font-size:.84rem;border-top:1px solid var(--line);margin:0;padding-top:14px;overflow-wrap:anywhere}}#watch:empty{{display:none}}#watch code{{display:block;margin-top:4px}}.error{{color:var(--buggap)}}.empty{{color:var(--mut);padding:20px 0}}code{{font:inherit;color:var(--ink);user-select:all}}
-.project h2,.project h3{{margin:0;font-size:1.15rem}}.about>h2,.about>h3{{margin-top:-8px}}.project h2 a,.project h2 button,.project h3 a,.project h3 button{{color:var(--ink);font-weight:600}}.project .todos>h3{{font-size:.84rem;font-weight:600;color:var(--mut)}}.figures{{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;align-items:baseline}}.figures .wide{{grid-column:1/-1}}.figures strong{{font-size:1.3rem;color:var(--ink);margin-right:4px;font-variant-numeric:tabular-nums}}.figures .open strong{{font-size:1.9rem;color:var(--owner-override)}}.figures .bugs strong{{color:var(--buggap)}}.todos{{gap:0}}.todos a,.todos button{{display:block;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--ink)}}.todos button.more{{color:var(--mut)}}.project nav{{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:0 18px}}.project nav a,.project nav button{{color:var(--ink);font-size:.92rem}}.project nav :first-child{{font-weight:700}}#questions,#hidden{{border-top:1px solid var(--line)}}#questions>summary{{cursor:pointer;min-height:44px;padding:11px 0}}#questions>summary:focus-visible{{outline:2px solid var(--accent);outline-offset:3px}}
+.project h2,.project h3{{margin:0;font-size:1.15rem}}.about>h2,.about>h3{{margin-top:-8px}}.project h2 a,.project h2 button,.project h3 a,.project h3 button{{color:var(--ink);font-weight:600}}.project .todos>h3{{font-size:.84rem;font-weight:600;color:var(--mut)}}.figures{{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;align-items:baseline}}.figures .wide{{grid-column:1/-1}}.figures strong{{font-size:1.3rem;color:var(--ink);margin-right:4px;font-variant-numeric:tabular-nums}}.figures .open a{{padding:0 8px 0 0;min-height:44px;line-height:44px}}.figures .open strong{{font-size:1.9rem;color:var(--owner-override)}}.figures .bugs strong{{color:var(--buggap)}}.todos{{gap:0}}.todos a,.todos button{{display:block;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--ink)}}.todos button.more{{color:var(--mut)}}.project nav{{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:0 18px}}.project nav a,.project nav button{{color:var(--ink);font-size:.92rem}}.project nav :first-child{{font-weight:700}}#questions,#hidden{{border-top:1px solid var(--line)}}#questions>summary{{cursor:pointer;min-height:44px;padding:11px 0}}#questions>summary:focus-visible{{outline:2px solid var(--accent);outline-offset:3px}}
 @media(max-width:760px){{main{{padding:28px 18px}}.project{{grid-template-columns:minmax(0,1fr)}}}}
 </style></head><body><main><header><h1>Vizzer hub</h1><select id="themechoice" aria-label="Theme" title="Theme">{options}</select><div id="typesize" role="group" aria-label="Text size"></div></header><p id="summary"></p><p id="notice" class="error" role="status"></p><ul id="projects"></ul><details id="questions" hidden><summary id="question-summary"></summary><ul id="question-groups"></ul></details><details id="hidden" hidden></details><p id="watch"></p></main>
 <script nonce="{nonce}" src="local/themes.js"></script>
@@ -147,6 +147,14 @@ def render_page(csrf_token: str) -> str:
       place.append(line);
     }};
     add(project.openQuestions, project.openQuestions === 1 ? "needs your answer" : "need your answer", project.openQuestions ? "wide open" : "wide");
+    if (project.openQuestions && project.questionUrl) {{
+      const count = place.querySelector(".open strong"), link = element("a");
+      link.href = project.questionUrl;
+      link.dataset.focus = project.id + ":questions";
+      link.setAttribute("aria-label", counted(project.openQuestions, "open question") + " in " + project.name);
+      count.replaceWith(link);
+      link.append(count);
+    }}
     // No graph means no figures at all, rather than a column of zeros.
     if (project.data !== "fresh" && project.data !== "old") return;
     add(project.inProgress, "in progress");
@@ -166,12 +174,13 @@ def render_page(csrf_token: str) -> str:
     const place = cell(row, "todos");
     place.append(element("h3", "Your to-dos"));
     const todos = project.todos || [];
-    todos.forEach((todo, nth) => {{
+    todos.forEach(todo => {{
       const text = todo.prompt || todo.id;
-      const control = goControl(project, text, todo.url, {{question: todo.id}}, "todo:" + nth + ":" + todo.id);
+      const control = goControl(project, text, todo.url, {{question: todo}}, "todo:" + todo.id + ":" + todo.storyId);
       control.title = text;
       place.append(control);
-      if (todo.reason) place.append(element("span", todo.reason, "meta"));
+      const why = todo.reason || (project.state === "running" && !todo.url ? "Opens the map: this project's pages cannot open one story yet" : "");
+      if (why) place.append(element("span", why, "meta"));
     }});
     if (project.moreQuestions) {{
       const more = element("button", "and " + project.moreQuestions + " more", "more"); more.type = "button";
@@ -201,7 +210,7 @@ def render_page(csrf_token: str) -> str:
     const label = "Answer in " + project.name;
     let control;
     if (target) {{ control = element("a", label); control.href = target; }}
-    else {{ control = element("button", label); control.type = "button"; control.addEventListener("click", () => open(project, {{question: question.id}})); }}
+    else {{ control = element("button", label); control.type = "button"; control.addEventListener("click", () => open(project, {{question}})); }}
     control.dataset.focus = key + ":answer";
     return control;
   }}
@@ -280,8 +289,10 @@ def render_page(csrf_token: str) -> str:
     list.replaceChildren();
     const shown = rows.filter(row => !row.hidden);
     const count = shown.reduce((sum, project) => sum + (project.questions || []).length, 0);
-    questionFold.hidden = !count && !shown.some(project => project.questionError);
-    document.getElementById("question-summary").textContent = count === 1 ? "1 open question" : "All " + count + " open questions";
+    const unread = shown.some(project => project.questionError || project.openQuestions == null && project.data !== "none");
+    questionFold.hidden = !count && !unread;
+    document.getElementById("question-summary").textContent = unread ? (count ? "At least " + counted(count, "open question") : "Open questions could not be read")
+      : count === 1 ? "1 open question" : "All " + count + " open questions";
     drawHidden(rows.filter(row => row.hidden));
     const off = shown.filter(row => !row.watch).length;
     const help = document.getElementById("watch");
@@ -311,7 +322,8 @@ def render_page(csrf_token: str) -> str:
       }}
       about.append(element("span", age(project), "meta age"));
       if (!project.watch) about.append(element("span", "Automatic refresh off", "meta"));
-      if (!(project.engineVersion || "").startsWith("shared ")) about.append(element("span", "Own copy of the engine, " + (project.engineVersion || "version unknown"), "meta"));
+      const engine = project.engineVersion || "version unknown";
+      about.append(element("span", engine.startsWith("shared ") ? "Shared engine " + engine.slice(7) : "Own copy of the engine, " + engine, "meta"));
       const line = element("div", "", "line");
       line.append(element("span", opening.has(project.id) ? "starting" : project.state, "meta state-" + project.state), hideControl(project));
       about.append(line);
@@ -350,7 +362,7 @@ def render_page(csrf_token: str) -> str:
   function whereTo(project) {{
     const at = openingAt.get(project.id) || {{}};
     const found = at.view ? (project.views || []).find(view => view.id === at.view)
-      : (project.questions || []).find(question => question.id === at.question);
+      : (project.questions || []).find(question => at.question && question.id === at.question.id && question.storyId === at.question.storyId);
     return (found && found.url) || project.url;
   }}
   async function refresh() {{

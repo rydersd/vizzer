@@ -134,7 +134,7 @@ def shipped_recently(ledger, now: datetime) -> int | None:
 
 def story_route(page: bytes) -> str | None:
     """How this project's built map addresses one story; old builds cannot."""
-    if _meta(page, b"vizzer-story-route") == b"#constellation?story=":
+    if _named(page, b"vizzer-story-route") == b"#constellation?story=":
         return "#constellation?story="
     if b"function openRequestedStory" in page:
         return "#dashboard?story="
@@ -143,25 +143,23 @@ def story_route(page: bytes) -> str | None:
     return None
 
 
-def _meta(page: bytes, name: bytes) -> bytes | None:
-    for tag in re.finditer(rb"<meta\b[^>]*>", page, re.I):
-        attrs = dict((key.lower(), value) for key, _, value in re.findall(
-            rb"([\w-]+)\s*=\s*(['\"])(.*?)\2", tag.group(), re.S))
-        if attrs.get(b"name", b"").lower() == name:
-            return attrs.get(b"content")
-    return None
+def _named(page: bytes, name: bytes) -> bytes | None:
+    """What a page of this engine says about itself, near its start."""
+    found = re.search(rb'<meta name="' + name + rb'" content="([^"<>]{0,500})">', page[:1 << 16])
+    return found and found.group(1)
 
 
 def page_views(page: bytes) -> set[str]:
+    """The views this project's built map has, of those the hub can name."""
     known = {name for name, _ in VIEWS}
-    meta = _meta(page, b"vizzer-views")
-    if meta is not None:
-        return {name for name in meta.decode("ascii", "ignore").split() if name in known}
-    for match in re.finditer(rb"new\s+Set\s*\(\s*\[([^\]]*)\]\s*\)", page):
-        names = {value.decode("ascii") for _, value in re.findall(
-            rb"(['\"`])([a-z]+)\1", match.group(1))}
+    said = _named(page, b"vizzer-views")
+    if said is not None:
+        return known & set(said.decode("ascii", "ignore").split())
+    # Older engines do not say; their script holds the list. Bounded, so no page is slow.
+    for match in re.finditer(rb"new Set\(\[([^\[\]]{0,2000})\]\)", page):
+        names = {name.decode("ascii") for name in re.findall(rb"['\"`]([a-z]+)['\"`]", match.group(1))}
         if "constellation" in names:
-            return names & known
+            return known & names
     return set()
 
 

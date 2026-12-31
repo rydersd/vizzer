@@ -41,7 +41,8 @@ constellation."
   inside each family.
 - The full question list stays, folded, below the projects. Every rule of
   [hub-lists-every-question](hub-lists-every-question.md) about never dropping a question
-  still holds: one that cannot open in its project is a to-do that says why.
+  still holds: one that cannot open in its project is a to-do that says why, and so is one
+  that can only open the map because the project's pages cannot address a story.
 - A block names the engine it runs and, when it is not the shared one, says so.
 - Pressing any control responds within 60 ms, and it works by keyboard and at 760 px wide.
 
@@ -62,7 +63,9 @@ constellation."
 - `tests/test_hub_dashboard.py::test_the_view_names_this_engine_writes_are_the_ones_its_page_opens`
 - `tests/test_hub_dashboard.py::test_a_question_that_cannot_open_says_why`
 - `tests/test_hub_dashboard.py::test_projects_that_need_the_owner_come_first`
+- `tests/test_hub_dashboard.py::test_reading_a_broken_page_stays_quick`
 - `web/tests/hub-dashboard.spec.ts`: "the first screen is projects with to-dos, and a to-do opens its story"
+- `web/tests/hub-dashboard.spec.ts`: "a to-do keeps its place and its story while the list changes"
 
 ## Approval
 

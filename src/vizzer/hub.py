@@ -269,7 +269,7 @@ class Hub:
                 return (question.get("canonicalStoryId", question.get("storyId")) not in blocking,
                         date is None, date or now)
             ordered = sorted(questions, key=todo_order)
-            todos = [{key: question.get(key) for key in ("id", "prompt", "url", "reason")}
+            todos = [{key: question.get(key) for key in ("id", "storyId", "prompt", "url", "reason")}
                      | {"blocking": question.get("canonicalStoryId", question.get("storyId")) in blocking}
                      for question in ordered[:3]]
             rows.append({

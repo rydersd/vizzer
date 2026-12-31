@@ -1,5 +1,6 @@
 """The hub opens on each project's figures and to-dos. Story: hub-project-dashboard.md."""
 import json
+import time
 
 import pytest
 
@@ -145,3 +146,12 @@ def test_projects_that_need_the_owner_come_first(tmp_path, served, families, exp
         hub_registry.set_family(name, family)
 
     assert list(rows_of(made)[0]) == expected
+
+
+def test_reading_a_broken_page_stays_quick():
+    """A page is up to 128 MB of someone else's text; nothing in it may stall the hub."""
+    for broken in (b"<meta " + b"a" * 200_000, b"new Set([" * 40_000,
+                   b"<meta " * 40_000, b'<meta name="vizzer-views" content="' + b"a " * 100_000):
+        started = time.monotonic()
+        assert hub_facts.page_views(broken) == set() and hub_facts.story_route(broken) is None
+        assert time.monotonic() - started < 0.5, broken[:20]
