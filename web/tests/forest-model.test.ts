@@ -51,6 +51,13 @@ test("trees_are_epics_or_stories_joined_by_dependencies", () => {
   expect(flat.groves[0]!.trees.find((tree) => tree.leaves.length === 2)!.title).toBe("Epic X");
 });
 
+test("a_group_that_is_no_epic_makes_no_tree", () => {
+  // Without an epic level the page names a story's own group in the place of its epic.
+  const groups: Group[] = [{ id: "area:x", kind: "area", title: "X" }, { id: "tool:x", kind: "tool", title: "Tool", parent: "area:x" }];
+  const made = forest([{ id: "1", epic: "tool:x", group: "tool:x", needs: ["2"] }, { id: "2", epic: "tool:x", group: "tool:x" }, { id: "3", epic: "tool:x", group: "tool:x" }], groups);
+  expect(treeIds(made).sort()).toEqual([["1", "2"], ["3"]]);
+});
+
 test("a_dependency_joins_no_trees_across_epics_or_groves", () => {
   const made = forest([{ id: "1", epic: "epic:e", needs: ["2"] }, { id: "2" }, { id: "3", cluster: "b", needs: ["2"] }]);
   expect(treeIds(made).sort()).toEqual([["1"], ["2"], ["3"]]);

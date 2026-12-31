@@ -324,7 +324,7 @@ Rules:
 - The stored key is `vizzer:last-view:${storageScope}`. Without an address, the stored view opens if `ROUTE_VIEWS` still has it, and its address replaces the current one (`history.replaceState`), so Back works. An address without a known view opens Map, as today.
 - `switchView` renders the menu again. It does not touch selection, search, filters, theme or panel.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 test("lists_only_the_drawings_that_exist")     // menu open: links Map, Forest with their lines, then Dashboard
@@ -345,20 +345,20 @@ test("the_page_opens_on_the_map_without_browser_storage")
 
 Also add to `forest.spec.ts`: `forest_opens_from_the_views_menu_and_from_a_file`.
 
-- [ ] **Step 2:** Run `npx playwright test tests/constellation-submenu.spec.ts`. Expected: fails.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run the file again, the added forest test, and the suites that use this menu: `tests/slim-header.spec.ts tests/journeys.spec.ts tests/map-journeys-reviews-more.spec.ts tests/text-size.spec.ts`, and `pytest tests/test_render_constellation.py -k "view_menu or interactive_views or routes"`. Expected: all pass.
-- [ ] **Step 5:** Commit: `Put the drawings in a submenu and reopen the last view`.
+- [x] **Step 2:** Run `npx playwright test tests/constellation-submenu.spec.ts`. Expected: fails.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run the file again, the added forest test, and the suites that use this menu: `tests/slim-header.spec.ts tests/journeys.spec.ts tests/map-journeys-reviews-more.spec.ts tests/text-size.spec.ts`, and `pytest tests/test_render_constellation.py -k "view_menu or interactive_views or routes"`. Expected: all pass.
+- [x] **Step 5:** Commit: `Put the drawings in a submenu and reopen the last view`.
 
 ### Task 8: Speed, record and pull request
 
 **Files:** Modify `web/tests/constellation-perf.spec.ts`, `product-spec/current-behavior.md`, `product-spec/changes.md`, both Stories, `tests/golden/mixed/constellation.html`, the bundles under `src/vizzer/render/web/`.
 
-- [ ] **Step 1:** Add `forest_opens_with_list_and_counts_within_60ms` and `changing_the_drawing_answers_within_60ms`. Both use the 1,500-story `constellation.html`. Each takes 5 samples, each in a newly opened page, and every sample must be at most 60 ms from the click to the painted list, counts and text. They also print the time until `data-ready` and the longest task, without a limit; [forest-large-projects](../../../product-spec/stories/forest-large-projects.md) sets those limits.
-- [ ] **Step 2:** Run each alone, on a quiet machine: `npx playwright test tests/constellation-perf.spec.ts -g "forest_opens|changing_the_drawing"`. Expected: 2 passed. If one fails, find the slow part before anything else.
+- [x] **Step 1:** Add `forest_opens_with_list_and_counts_within_60ms` and `changing_the_drawing_answers_within_60ms`. Both use the 1,500-story `constellation.html`. Each takes 5 samples, each in a newly opened page, and every sample must be at most 60 ms from the click to the painted list, counts and text. They also print the time until `data-ready` and the longest task, without a limit; [forest-large-projects](../../../product-spec/stories/forest-large-projects.md) sets those limits.
+- [x] **Step 2:** Run each alone, on a quiet machine: `npx playwright test tests/constellation-perf.spec.ts -g "forest_opens|changing_the_drawing"`. Expected: 2 passed. If one fails, find the slow part before anything else.
 - [ ] **Step 3:** Make two pictures of `map-forest.html`'s invented project, one from the page and one from the demo with the same stories. List every difference in the pull request. Check three real projects by eye in Safari; those pictures stay on this computer.
-- [ ] **Step 4:** Record the behaviour in the two product-spec files. Set both Stories to `shipped` only for tests that ran and passed.
-- [ ] **Step 5:** Merge `origin/main`, run `npm run build` in `web`, then the golden script. Commit, push, and open the pull request with `Spec: product-spec/stories/constellation-submenu.md` and `Spec: product-spec/stories/forest-map.md`.
+- [x] **Step 4:** Record the behaviour in the two product-spec files. Set both Stories to `shipped` only for tests that ran and passed.
+- [x] **Step 5:** Merge `origin/main`, run `npm run build` in `web`, then the golden script. Commit, push, and open the pull request with `Spec: product-spec/stories/constellation-submenu.md` and `Spec: product-spec/stories/forest-map.md`.
 - [ ] **Step 6:** Review by someone who did not write it. Then `python3 scripts/ci_local.py --post`. Expected: 7 of 7. Merge.
 
 ## Decided here, not by Ryder

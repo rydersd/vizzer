@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import { KIND_ORDER } from "../src/views/constellation/forest/kinds";
 import { addDryLine, heightAt, isWet, makeLand, type Post, type Site } from "../src/views/constellation/forest/land";
 import { finish, type Point3 } from "../src/views/constellation/forest/numbers";
+import type { Forest } from "../src/views/constellation/forest/model";
 import { inPieces, plant, type Planted } from "../src/views/constellation/forest/plant";
 import { growTree } from "../src/views/constellation/forest/tree";
 import { sampleForest, sampleTree } from "./forest-sample";
@@ -48,6 +49,19 @@ test("contours_and_grove_edges_stop_at_the_banks", () => {
   }
 });
 
+test("a_line_from_bank_to_bank_leaves_the_water_free", () => {
+  const made = land("a"), river = made.rivers[0]!.points[Math.floor(made.rivers[0]!.points.length / 2)]!;
+  made.byRow.forEach((row) => row.splice(0));
+  const side = (k: number): Point3 => [river.x + river.nx * k, river.y + river.ny * k, river.z];
+  expect([isWet(made, ...between(side(-1), side(1), 0.5)), isWet(made, side(-river.width)[0], side(-river.width)[1])]).toEqual([true, false]);
+  addDryLine(made, side(-river.width), side(river.width), 5);
+  const lines = made.byRow.flat();
+  expect(lines).toHaveLength(2);
+  for (const [x1, y1, z1, x2, y2, z2] of lines) {
+    for (const t of [0, 0.25, 0.5, 0.75, 1]) expect(isWet(made, ...between([x1, y1, z1], [x2, y2, z2], t), 0.48)).toBe(false);
+  }
+});
+
 test("the_same_seed_gives_the_same_land", () => {
   expect(land("a")).toEqual(land("a"));
   expect(land("b").heights).not.toEqual(land("a").heights);
@@ -81,6 +95,8 @@ test("new_land_and_new_trees_change_only_their_own", () => {
   expect(inGrove(land)).toEqual(inGrove(first));
   expect(land.land.heights).not.toEqual(first.land.heights);
   expect(shapes(trees)).not.toEqual(shapes(first));
+  expect(trees.land).toEqual(first.land);
+  expect(trees.trees.map(({ x, y, z }) => [x, y, z])).toEqual(first.trees.map(({ x, y, z }) => [x, y, z]));
 });
 
 test("groves_do_not_overlap", () => {
@@ -97,6 +113,23 @@ test("groves_do_not_overlap", () => {
       expect(isWet(ground, tree.x, tree.y)).toBe(false);
     }
   }
+}, 20_000);
+
+test("a_large_tree_and_a_large_grove_grow_in_small_pieces", () => {
+  // Before the work was cut up, the grove of single trees took one piece of four seconds.
+  const longest = (forest: Forest) => {
+    let most = 0;
+    for (const work = plant(forest, { land: "a", trees: "a" }); ;) {
+      const started = performance.now(), { done } = work.next();
+      most = Math.max(most, performance.now() - started);
+      if (done) return most;
+    }
+  };
+  const one = sampleForest([1000]), many = sampleForest([1000]);
+  one.groves[0]!.trees = [sampleTree(1000)];
+  many.groves[0]!.trees = sampleTree(1000).leaves.map((leaf) => ({ id: leaf.id, title: leaf.title, leaves: [{ ...leaf, parent: null }] }));
+  // Far above what a piece takes on a quiet computer, and far below one uncut step.
+  for (const forest of [one, many]) expect(longest(forest)).toBeLessThan(250);
 }, 20_000);
 
 test("work_in_pieces_gives_the_same_forest_and_can_be_stopped", async () => {

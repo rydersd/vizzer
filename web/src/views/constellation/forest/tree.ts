@@ -1,6 +1,6 @@
 import { crownAt, HABITS, leafArt, speciesOf, type Kind, type LeafArt } from "./kinds";
 import type { Leaf, Tree } from "./model";
-import { add, clamp, distance, hash, lerp, mix, random, TAU, unit, type Point, type Point3, type Random } from "./numbers";
+import { add, clamp, distance, finish, hash, lerp, mix, random, TAU, unit, type Point, type Point3, type Random } from "./numbers";
 
 /** One tree in three dimensions. z is up and the foot of the trunk is at 0,0,0. */
 
@@ -128,7 +128,9 @@ function barkMarks(kind: Kind, top: number, next: Random): GrownTree["bark"] {
   return marks;
 }
 
-export function growTree(tree: Tree, kind: Kind, salt: string): GrownTree {
+export const growTree = (tree: Tree, kind: Kind, salt: string): GrownTree => finish(growInPieces(tree, kind, salt));
+
+export function* growInPieces(tree: Tree, kind: Kind, salt: string): Generator<void, GrownTree> {
   const species = speciesOf(kind), habit = HABITS[kind], next = random(hash(tree.id + salt));
   const count = tree.leaves.length, young = count < 3, room = species.space;
   const height = heightFor(count) * species.tall;
@@ -276,9 +278,10 @@ export function growTree(tree: Tree, kind: Kind, salt: string): GrownTree {
     hangLeaves(rest, limb, parts.length ? 0.72 : 0.36, angle);
   });
 
-  settle(spots, { room, clear, crown, ceiling: height - species.leafSize, centre: [leanX * 0.6, leanY * 0.6], widthAt });
+  yield* settle(spots, { room, clear, crown, ceiling: height - species.leafSize, centre: [leanX * 0.6, leanY * 0.6], widthAt });
 
-  const leaves = spots.map((spot): DrawnLeaf => {
+  const leaves: DrawnLeaf[] = [];
+  for (const spot of spots) {
     const { twig, at } = spot, own = twig.random;
     const from = spot.parent ? spot.parent.base : jointOf(spot);
     let way = unit(add(at, from, -1));
@@ -290,8 +293,9 @@ export function growTree(tree: Tree, kind: Kind, salt: string): GrownTree {
     const bend = mix(from, base, 0.5).map((v) => v + (own() - 0.5) * 4) as Point3;
     // The outline has numbers of its own, so a status can never move a leaf.
     const art = leafArt(kind, size, twig.leaf.state, random(hash(`${twig.leaf.id}${salt}art`)));
-    return { leaf: twig.leaf, at, base, from, bend, direction, turn: own() * TAU, size, art };
-  });
+    leaves.push({ leaf: twig.leaf, at, base, from, bend, direction, turn: own() * TAU, size, art });
+    if (leaves.length % 64 === 0) yield;
+  }
   const trunk = Array.from({ length: STEPS + 1 }, (_, i) => ({
     at: trunkAt((top * i) / STEPS),
     width: wood * (1 - ((young ? 0.92 : habit.taper) * i) / STEPS) * (i === 0 ? 1.5 : i === 1 ? 1.12 : 1),
@@ -324,7 +328,7 @@ interface Crown {
 }
 
 /** Pushes leaves apart until each has room, while they stay near their twig and inside the crown. */
-function settle(spots: Spot[], { room, clear, crown, ceiling, centre, widthAt }: Crown): void {
+function* settle(spots: Spot[], { room, clear, crown, ceiling, centre, widthAt }: Crown): Generator<void, void> {
   for (let round = 0; round < 130; round += 1) {
     const cool = 1 - round / 160;
     for (let i = 0; i < spots.length; i += 1) {
@@ -348,5 +352,6 @@ function settle(spots: Spot[], { room, clear, crown, ceiling, centre, widthAt }:
         at[1] = lerp(at[1], centre[1] + (y * width) / away, 0.5);
       }
     }
+    yield;
   }
 }

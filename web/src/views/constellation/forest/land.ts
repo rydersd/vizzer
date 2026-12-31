@@ -92,19 +92,22 @@ export function isWet(land: Pick<Land, "rivers" | "riverWidth">, x: number, y: n
   return false;
 }
 
-/** The dry part of a short line that may run into a river, or null when it lies in one. */
-function dryPart<P extends Point | Point3>(land: Pick<Land, "rivers" | "riverWidth">, from: P, to: P, share = 0.5): [P, P] | null {
+/** The dry parts of a short line that may run into a river or cross it. */
+function dryParts<P extends Point | Point3>(land: Pick<Land, "rivers" | "riverWidth">, from: P, to: P, share = 0.5): [P, P][] {
   const starts = !isWet(land, from[0], from[1], share), ends = !isWet(land, to[0], to[1], share);
-  if (!starts && !ends) return null;
-  if (starts && ends) return [from, to];
+  if (!starts && !ends) return [];
   const at = (t: number) => from.map((v, m) => lerp(v, to[m]!, t)) as P;
+  if (starts && ends) {
+    const inside = [0.5, 0.25, 0.75].map(at).find(([x, y]) => isWet(land, x, y, share));
+    return inside ? [...dryParts(land, from, inside, share), ...dryParts(land, inside, to, share)] : [[from, to]];
+  }
   let dry = starts ? 0 : 1, wet = starts ? 1 : 0;
   for (let k = 0; k < 7; k += 1) {
     const middle = (dry + wet) / 2, [x, y] = at(middle);
     if (isWet(land, x, y, share)) wet = middle;
     else dry = middle;
   }
-  return starts ? [from, at(dry)] : [at(dry), to];
+  return [starts ? [from, at(dry)] : [at(dry), to]];
 }
 
 /** Smooths a line and keeps its ends; `from` leaves the part before it alone. */
@@ -137,6 +140,7 @@ function* layRivers(ground: Ground, rise: number, noise: Noise, sites: Site[], p
     for (const site of sites) if (Math.hypot(x - site.x, y - site.y) < site.radius) price += site.wet ? 0.8 : 5;
     for (const post of clear) if (Math.hypot(x - post.x, y - post.y) < post.by) { price += 70; blocked[n] = 1; }
     cost[n] = price * (0.45 + (1.5 * old.heights[n]!) / rise);
+    if (n % line === columns) yield;
   }
 
   /** The cheapest way from one grid point to the first that fits the goal. Uphill is dear. */
@@ -369,7 +373,7 @@ function waterPieces(land: Land): Land["water"] {
         const [from, to] = side ? [corners[3], corners[2]] : [corners[0], corners[1]];
         // No bank along the edge of the land, or where a tight bend folds it back on itself.
         const folds = (to[0] - from[0]) * (b.x - a.x) + (to[1] - from[1]) * (b.y - a.y) <= 0;
-        const piece: BankPiece = { corners, at, side, bank: (onRim(from) && onRim(to)) || folds ? null : dryPart(land, from, to, 0.492) };
+        const piece: BankPiece = { corners, at, side, bank: (onRim(from) && onRim(to)) || folds ? null : dryParts(land, from, to, 0.492)[0] ?? null };
         const inRows = corners.map((v) => clamp(Math.floor((v[1] + depth / 2) / sy), 0, rows - 1));
         const inColumns = corners.map((v) => clamp(Math.floor((v[0] + width / 2) / sx), 0, columns - 1));
         water.rowLow[Math.min(...inRows)]!.push(piece);
@@ -393,8 +397,7 @@ function addLine(land: Land, line: Contour): void {
 
 /** Lays a short line on the ground and stops it at the banks. */
 export function addDryLine(land: Land, from: Point3, to: Point3, style: number): void {
-  const dry = dryPart(land, from, to);
-  if (dry) addLine(land, [...dry[0], ...dry[1], style]);
+  for (const [start, end] of dryParts(land, from, to)) addLine(land, [...start, ...end, style]);
 }
 
 export function* makeLand(width: number, depth: number, seed: string, sites: Site[], posts: Post[]): Generator<void, Land> {
@@ -427,10 +430,7 @@ export function* makeLand(width: number, depth: number, seed: string, sites: Sit
     x + (noise(x * fast + 11, y * fast + 5) - 0.5) * sx * 0.5 * ROUGHNESS, y + (noise(x * fast + 3, y * fast + 17) - 0.5) * sy * 0.5 * ROUGHNESS];
   const roughLine = (from: Point, to: Point, h: number, major: boolean) => {
     const points = [fray(from), fray([(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]), fray(to)];
-    for (let k = 0; k < 2; k += 1) {
-      const dry = dryPart(land, points[k]!, points[k + 1]!);
-      if (!dry) continue;
-      const [[x, y], end] = dry;
+    for (const [[x, y], end] of [...dryParts(land, points[0]!, points[1]!), ...dryParts(land, points[1]!, points[2]!)]) {
       const press = noise(x * slow + h * 0.7 + 20, y * slow + 20) * 0.78 + noise(x * fast * 1.9 + 2, y * fast * 1.9 + h) * 0.3 - 0.04;
       if (press < (major ? 0.09 : 0.2) * ROUGHNESS || next() < (major ? 0.006 : 0.012) * ROUGHNESS) continue;
       const heavy = clamp(Math.floor((press - (major ? 0.09 : 0.2)) * (major ? 5.6 : 6.4)), 0, 3), weight = Math.round(lerp(1, heavy, ROUGHNESS));

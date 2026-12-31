@@ -2,7 +2,7 @@ import { KIND_ORDER, type Kind } from "./kinds";
 import { addDryLine, heightAt, makeLand, STYLE, type Land } from "./land";
 import type { Forest, Grove } from "./model";
 import { clamp, hash, random, TAU, type Point3, type Random } from "./numbers";
-import { growTree, type GrownTree } from "./tree";
+import { growInPieces, type GrownTree } from "./tree";
 
 /** Grows a forest's trees, gives each grove its place, and lays the land under them. */
 
@@ -28,9 +28,23 @@ const SHAPE = 1.55;
 interface Stand { grove: Grove; kind: Kind; trees: { grown: GrownTree; x: number; y: number }[]; radius: number; x: number; y: number }
 
 /** Sets a grove's trees around the largest, each as near as its room allows. */
-function arrange(grove: Grove, kind: Kind, grown: GrownTree[], next: Random): Stand {
+function* arrange(grove: Grove, kind: Kind, grown: GrownTree[], next: Random): Generator<void, Stand> {
   const byCount = [...grown].sort((a, b) => b.leaves.length - a.leaves.length || (a.tree.id < b.tree.id ? -1 : 1));
   const trees: Stand["trees"] = [];
+  // Trees by the cell they stand in. A cell is as wide as the room two trees can need, so only neighbours count.
+  const cell = 2 * 0.86 * Math.max(...grown.map((tree) => tree.foot)), cells = new Map<string, Stand["trees"]>();
+  const place = (x: number, y: number) => [Math.floor(x / cell), Math.floor(y / cell)] as const;
+  const isFree = (x: number, y: number, foot: number) => {
+    const [column, row] = place(x, y);
+    for (let a = -1; a < 2; a += 1) {
+      for (let b = -1; b < 2; b += 1) {
+        for (const other of cells.get(`${column + a} ${row + b}`) ?? []) {
+          if (Math.hypot(other.x - x, other.y - y) <= (other.grown.foot + foot) * 0.86) return false;
+        }
+      }
+    }
+    return true;
+  };
   for (const tree of byCount) {
     let x = 0, y = 0;
     if (trees.length) {
@@ -38,10 +52,14 @@ function arrange(grove: Grove, kind: Kind, grown: GrownTree[], next: Random): St
       for (let step = 0; ; step += 1) {
         x = Math.cos(start + step * 0.55) * step * 1.7;
         y = Math.sin(start + step * 0.55) * step * 1.7;
-        if (trees.every((other) => Math.hypot(other.x - x, other.y - y) > (other.grown.foot + tree.foot) * 0.86)) break;
+        if (isFree(x, y, tree.foot)) break;
       }
     }
-    trees.push({ grown: tree, x, y });
+    const standing = { grown: tree, x, y }, key = place(x, y).join(" "), near = cells.get(key);
+    trees.push(standing);
+    if (near) near.push(standing);
+    else cells.set(key, [standing]);
+    yield;
   }
   const middle = (axis: "x" | "y") => trees.reduce((sum, tree) => sum + tree[axis] * tree.grown.leaves.length, 0) / grove.total;
   const mx = middle("x"), my = middle("y");
@@ -101,10 +119,11 @@ export function* plant(forest: Forest, seeds: Seeds): Generator<void, Planted> {
   for (const grove of forest.groves) {
     const kind = KIND_ORDER[(grove.no - 1) % KIND_ORDER.length]!, grown: GrownTree[] = [];
     for (const tree of grove.trees) {
-      grown.push(growTree(tree, kind, grove.id + seeds.trees));
+      grown.push(yield* growInPieces(tree, kind, grove.id + seeds.trees));
       yield;
     }
-    stands.push(arrange(grove, kind, grown, random(hash(`${grove.id}${seeds.trees}grove`))));
+    // A tree's room comes from its number of stories, so new trees stand where the old ones stood.
+    stands.push(yield* arrange(grove, kind, grown, random(hash(`${grove.id}grove`))));
   }
   const next = random(hash(`sites${seeds.land}`));
   const { width, depth } = yield* placeGroves(stands, next);

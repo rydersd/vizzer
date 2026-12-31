@@ -51,9 +51,9 @@ Turning the view, reading a leaf, the key, other themes than the present one, an
 
 ## Decided here, not by Ryder
 
-The numbered list takes the place of the story list on the left. Groves are listed by name. The active-work box is
-hidden while the forest is open, because it would cover groves. Leaves have no colour until
-[the themes Story](forest-themes.md).
+The numbered list takes the place of the story list on the left. Groves are listed by name; stories without a
+capability form the last grove. The active-work box is hidden while the forest is open, because it would cover groves.
+Leaves have no colour until [the themes Story](forest-themes.md).
 
 ## Named tests
 
@@ -78,6 +78,9 @@ hidden while the forest is open, because it would cover groves. Leaves have no c
 - `web/tests/forest-model.test.ts::counts_come_from_all_stories_and_ties_go_to_the_first_grove`
 - `web/tests/forest-land.test.ts::new_land_and_new_trees_change_only_their_own`
 - `web/tests/forest-land.test.ts::the_seven_kinds_branch_differently`
+- `web/tests/forest-model.test.ts::a_group_that_is_no_epic_makes_no_tree`
+- `web/tests/forest-land.test.ts::a_line_from_bank_to_bank_leaves_the_water_free`
+- `web/tests/forest-land.test.ts::a_large_tree_and_a_large_grove_grow_in_small_pieces`
 - `web/tests/forest.spec.ts::leaf_marks_match_the_status`
 - `web/tests/forest.spec.ts::filters_that_leave_nothing_say_so`
 - `web/tests/constellation-perf.spec.ts::forest_opens_with_list_and_counts_within_60ms`

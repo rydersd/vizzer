@@ -50,7 +50,8 @@ function pushTo<Key, Value>(lists: Map<Key, Value[]>, key: Key, value: Value): v
 function epicFinder(data: ConstellationData): (node: Node) => { id: string; title: string } | null {
   const groups = new Map((data.groups ?? []).map((group) => [group.id, group]));
   return (node) => {
-    if (node.ek) return { id: node.ek, title: node.e || groups.get(node.ek)?.title || node.ek };
+    // Without an epic level the page puts a story's own group here, which is no epic.
+    if (node.ek && (groups.get(node.ek)?.kind ?? "epic") === "epic") return { id: node.ek, title: node.e || groups.get(node.ek)?.title || node.ek };
     const seen = new Set<string>();
     let group = groups.get(node.group ?? "");
     while (group && !seen.has(group.id)) {
