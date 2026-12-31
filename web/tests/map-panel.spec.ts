@@ -594,6 +594,7 @@ for (const [name, path] of Object.entries(PAGES)) {
       await details.locator("[data-revise-submit]").evaluate((node) => (node as HTMLElement).click());
       await expect.poll(() => service.sent.length).toBe(2);
       expect(service.sent[1].body.supersedes).toBe(4);
+      await page.unrouteAll({ behavior: "wait" });  // the stand-in service is still answering
     });
 
     test("own_words_in_the_panel_are_shown_whole", async ({ page }) => {

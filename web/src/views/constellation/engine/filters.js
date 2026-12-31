@@ -71,7 +71,7 @@ const filterActions={
     for(const key of Object.keys(filt))filt[key]=true;
     for(const key of RELS)rfilt[key]=true;
     for(const key of Object.keys(lens))lens[key]=true;
-    setRoleFocus(initialRole);setSizeMode('time');layout();renderFilterChips();applyViewState();
+    setRoleFocus(initialRole);if(sizeMode!=='time'){setSizeMode('time');layout();}renderFilterChips();applyViewState();
   },
   resetRelease(){for(const key of RELS)rfilt[key]=true;renderFilterChips();applyViewState(document.querySelector('#chips .clearx'));},
   role(key,target){setRoleFocus(key);renderFilterChips();applyViewState(target);},
