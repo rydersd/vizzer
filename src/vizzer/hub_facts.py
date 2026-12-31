@@ -6,6 +6,7 @@ cannot be worked out; it is never shown as zero.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+import re
 from urllib.parse import quote
 
 from .config import Config, ConfigError, parse_toml_subset
@@ -15,6 +16,11 @@ from .velocity import lifecycle_transitions, parse_stamp
 FIGURES = ("total", "shipped", "inProgress", "blocked", "bugs", "release", "openQuestions")
 STALE_AFTER = timedelta(days=7)
 RECENT = timedelta(days=7)
+VIEWS = (("constellation", "Map"), ("dashboard", "Dashboard"), ("roadmap", "Roadmap"),
+         ("velocity", "Velocity"), ("workstreams", "Workstreams"), ("journeys", "Journeys"),
+         ("bugs", "Bug pulse"), ("structure", "Structure"), ("features", "Features"),
+         ("completion", "Completion"), ("reviews", "Reviews"), ("ledgers", "Ledgers"),
+         ("table", "Table"))
 
 
 def settings(data: bytes) -> dict | None:
@@ -91,6 +97,10 @@ def graph_figures(graph: dict, config: dict | None) -> dict:
     if vocabulary is None:
         return facts
     done = vocabulary.done_statuses()
+    gated = {gate["item"] for gate in _records((config or {}).get("gates"), "item")}
+    facts["blockingStories"] = {item["id"] for item in planned
+                                if vocabulary.status_role(item["status"]) == "active"
+                                or item["id"] in gated and item["status"] not in done}
     facts["shipped"] = sum(item["status"] in done for item in delivery)
     facts["inProgress"] = sum(
         vocabulary.status_role(item["status"]) == "active" for item in planned)
@@ -124,11 +134,35 @@ def shipped_recently(ledger, now: datetime) -> int | None:
 
 def story_route(page: bytes) -> str | None:
     """How this project's built map addresses one story; old builds cannot."""
+    if _meta(page, b"vizzer-story-route") == b"#constellation?story=":
+        return "#constellation?story="
     if b"function openRequestedStory" in page:
         return "#dashboard?story="
     if b"function applyStoryRoute" in page:
         return "#story/"
     return None
+
+
+def _meta(page: bytes, name: bytes) -> bytes | None:
+    for tag in re.finditer(rb"<meta\b[^>]*>", page, re.I):
+        attrs = dict((key.lower(), value) for key, _, value in re.findall(
+            rb"([\w-]+)\s*=\s*(['\"])(.*?)\2", tag.group(), re.S))
+        if attrs.get(b"name", b"").lower() == name:
+            return attrs.get(b"content")
+    return None
+
+
+def page_views(page: bytes) -> set[str]:
+    known = {name for name, _ in VIEWS}
+    meta = _meta(page, b"vizzer-views")
+    if meta is not None:
+        return {name for name in meta.decode("ascii", "ignore").split() if name in known}
+    for match in re.finditer(rb"new\s+Set\s*\(\s*\[([^\]]*)\]\s*\)", page):
+        names = {value.decode("ascii") for _, value in re.findall(
+            rb"(['\"`])([a-z]+)\1", match.group(1))}
+        if "constellation" in names:
+            return names & known
+    return set()
 
 
 def question_url(url: str | None, route: str | None, story: str | None) -> str | None:

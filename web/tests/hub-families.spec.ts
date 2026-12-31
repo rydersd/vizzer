@@ -42,7 +42,7 @@ test("projects sit under their family, and a hidden one can be brought back", as
   await page.goto("/hub.html");
   const list = page.locator("#projects"), hidden = page.locator("#hidden"), questions = page.locator("#questions");
   const family = (name: string) => list.locator(".family", { has: page.getByRole("heading", { name, exact: true }) });
-  await expect(list.getByRole("heading")).toHaveText(["metal family", "Other projects"]);
+  await expect(list.locator(".family > h2")).toHaveText(["metal family", "Other projects"]);
   await expect(family("metal family").locator(".project")).toHaveCount(2);
   await expect(family("Other projects").locator(".project")).toHaveCount(1);
   await expect(hidden).toBeHidden();
