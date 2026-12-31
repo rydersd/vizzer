@@ -30,15 +30,19 @@ ev(`sel=-1;questionOnly=false`);out.plain=ev(`frame()`);
 ev(`questionOnly=true`);out.filtered=ev(`frame()`);
 ev(`filt.ready=false`);out.lifecycle=ev(`frame()`);ev(`filt.ready=true`);
 ev(`DATA.nodes[${asks}].g='parked';filt.parked=false`);out.offscreen=ev(`frame()`);ev(`DATA.nodes[${asks}].g='ready';filt.parked=true`);
-ev(`questionOnly=false;sel=${asks}`);out.answering=ev(`frame()`);out.active=ev(`questionFocusActive()`);
+ev(`questionOnly=false;sel=${asks};dossier.classList.add('open')`);out.answering=ev(`frame()`);out.active=ev(`questionFocusActive()`);
 ev(`searchTerms=['zzz'];searchMatches=DATA.nodes.map(()=>false)`);out.searching=ev(`frame()`);
 ev(`searchTerms=[];searchMatches=DATA.nodes.map(()=>true)`);
+ev(`dossier.classList.remove('open')`);out.panelHidden=ev(`questionFocusActive()`);ev(`dossier.classList.add('open')`);
+ev(`DATA.nodes[${asks}].role='reference'`);out.reference=ev(`questionFocusActive()`);ev(`DATA.nodes[${asks}].role='delivery'`);
 ev(`sel=${other}`);out.otherSelected=ev(`questionFocusActive()`);
 ev(`globalThis.pick=()=>{project();P.forEach(p=>{p.on=false;});
   for(const [i,d] of [[${asks},20],[${other},-20]])Object.assign(P[i],{x:400,y:300,d,s:8,on:true,distant:false});
   updatePointerState(400+nodePaintRadius(${asks})*.95,300);return hover;}`);
 ev(`sel=-1;questionOnly=false`);out.pickPlain=ev(`pick()`);
 ev(`questionOnly=true`);out.pickFiltered=ev(`pick()`);
+// A prerequisite pulled to the edge of the map is in front of everything else.
+ev(`Object.assign(P[${other}],{d:-Infinity});updatePointerState(400+nodePaintRadius(${asks})*.95,300)`);out.pickPulled=ev(`hover`);
 process.stdout.write(JSON.stringify(out));
 '''
 
@@ -102,6 +106,15 @@ def test_faded_stories_do_not_glare_over_the_question(frames):
 def test_question_story_takes_the_pointer_from_a_nearer_faded_story(frames):
     assert frames['pickPlain'] == frames['other']
     assert frames['pickFiltered'] == frames['asks']
+
+
+def test_question_story_takes_the_pointer_from_a_pulled_prerequisite(frames):
+    assert frames['pickPulled'] == frames['asks']
+
+
+def test_focus_ends_when_the_panel_is_hidden_or_cannot_show_the_question(frames):
+    assert frames['panelHidden'] is False
+    assert frames['reference'] is False
 
 
 def test_focus_follows_a_shown_story_only_when_it_asks_something(frames):

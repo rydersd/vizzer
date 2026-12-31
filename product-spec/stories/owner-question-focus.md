@@ -34,6 +34,10 @@ The owner chose "The new hub page, and questions first in the constellation" on 
   stays readable while the card cannot be answered.
 - Pointing at or tabbing into a faded part of the page restores it. With reduced
   motion the change is immediate.
+- Story text beside the question stays readable (at least 4.5 to 1) without pointing at
+  it. A touch screen fades nothing further than that, and forced colours turn fading off.
+- Question focus ends with the last answer, when the panel closes or shows something
+  else, and when a phone-sized page hides the panel.
 
 ## Decisions taken (reversible)
 

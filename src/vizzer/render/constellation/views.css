@@ -122,9 +122,16 @@
 .structurebody>.structuregroup{margin-left:24px}.foundationchip{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;margin-left:6px;padding:0 8px;border:1px solid currentColor;border-radius:4px;color:var(--foundation);background:var(--panel);font:700 11px/1 ui-monospace,monospace;vertical-align:middle;letter-spacing:0}.caplabel>span{overflow-wrap:anywhere}
 /* Answering owner questions: the question is prominent and the rest is knocked
    back, not removed. Pointing at or tabbing into a faded part restores it. */
+/* Text that explains the story stays readable (4.5 to 1 in every built-in theme) without pointing at it.
+   A touch screen cannot point, so nothing fades further there. */
+html{--question-fade:.45}
+@media (hover:none){html{--question-fade:.82}}
 /* Floating boxes fade their contents only, so the map does not show through. */
-html.question-focus :is(#workqueue>*,#historydock>*,#hint,#fui-field,#cluster-background,.path-caption,#top>:not(#meter)),
-html.question-answering :is(#rail,#search,#viewpanel,#dbody>:not(form.questioncard):not(.questionblocker):not(.questioneditor)){opacity:.45;transition:opacity .15s}
+html.question-focus :is(#workqueue>*,#historydock>*,#hint,#fui-field,.path-caption,#top>:not(#meter)),
+html.question-answering :is(#rail,#search,#viewpanel){opacity:var(--question-fade);transition:opacity .15s}
+html.question-answering #dbody>:not(form.questioncard):not(.questionblocker):not(.questioneditor){opacity:.82;transition:opacity .15s}
+/* The owner sets this picture's strength on the element itself; fade from there. */
+html.question-focus #cluster-background{filter:opacity(.45)}
 html.question-focus :is(#workqueue,#historydock):is(:hover,:focus-within)>*,
 html.question-focus :is(.path-caption,#top>*):is(:hover,:focus-within),
 html.question-answering :is(#rail,#search,#viewpanel,#dbody>*):is(:hover,:focus-within){opacity:1!important}
@@ -138,3 +145,4 @@ html.question-answering form.questioncard :is(strong,em,code,button,textarea){fo
 html.question-answering form.questioncard fieldset:disabled .questionoption{opacity:1}
 html.question-answering .questionblocker span{font-size:14px}
 @media (prefers-reduced-motion:reduce){html.question-focus *{transition:none!important}}
+@media (forced-colors:active){html{--question-fade:1}html.question-answering #dbody>*{opacity:1!important}}

@@ -11,10 +11,9 @@ import {
   nodeHasOwnerQuestions, openCapabilityDependencyPeriphery, passesAreaFilters, passesHierarchyFocus,
   questionOnly, reducedMotion, relKey, retarget, rfilt, roleFocus, searchMatches, searchTerms, setAreaFocus,
   setAreaMode, setCapFocus, setGroupFocus, setQuestionOnly, setRoleFocus, setSearchMatches, setSearchTerms,
-  setSizeMode, sizeMode, visible,
+  setSizeMode, sizeMode, visible, syncQuestionFocus,
 } from "./state.js";
 import { syncChromeMetrics } from "./chrome_layout.js";
-import { syncQuestionFocus } from "./question_navigation.js";
 import { syncQuestionCountAttention } from "./attention.js";
 import { renderCurrentView, switchView } from "./views.js";
 import { questionEditor } from "./questions.js";

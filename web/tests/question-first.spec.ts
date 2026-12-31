@@ -12,10 +12,17 @@ test("a hub story link puts the open question first without scrolling", async ({
       const body = document.querySelector('#dbody')!;
       const rect = element.getBoundingClientRect(), bodyRect = body.getBoundingClientRect();
       const children = [...body.children];
-      return { scroll: body.scrollTop, top: rect.top, bodyTop: bodyRect.top,
+      // The panel's footer covers what lies below the body, so a card on screen can still be unreadable.
+      const seen = (selector: string) => {
+        const part = element.querySelector(selector)!.getBoundingClientRect();
+        return part.height > 0 && part.top >= bodyRect.top && part.bottom <= bodyRect.bottom;
+      };
+      return { question: seen('h3'),
+        // A phone shows the whole question; its options start just below.
+        option: innerWidth < 760 || seen('.questionoption'), scroll: body.scrollTop, top: rect.top, bodyTop: bodyRect.top,
         preceding: children.slice(0, children.indexOf(element)).map((item) => item.className) };
     });
-    if (position.scroll !== 0 || position.top < position.bodyTop || position.top >= viewport.height ||
+    if (position.scroll !== 0 || position.top < position.bodyTop || !position.question || !position.option ||
         position.preceding.some((name) => !String(name).includes('questionblocker'))) {
       failures.push(`${viewport.width}x${viewport.height}: ${JSON.stringify(position)}`);
     }

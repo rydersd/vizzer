@@ -2,14 +2,14 @@ import "./planning.js"; // runs first
 import {
   ROUTE_VIEWS, clearDependencyFocus, clearDependencyPeriphery, clusterFocus, currentView, dependencyFocus,
   dependencyPeriphery, openDependencyPeriphery, openGroupDependencyPeriphery, questionTargetsStory, sel,
-  setSel,
+  setSel, syncQuestionFocus,
 } from "./state.js";
 import { clearRailContext, renderRail, revealNodeInRail, setRailPlanningAreaModels } from "./filters.js";
 import {
   discussionContext, openCommentPanels, preflightDiscussionAuthority, questionEditor,
 } from "./questions.js";
 import {
-  announceOwnerQuestion, syncQuestionFocus, leaveOwnerQuestions, navigateOwnerQuestion, questionNavigatorState,
+  announceOwnerQuestion, leaveOwnerQuestions, navigateOwnerQuestion, questionNavigatorState,
 } from "./question_navigation.js";
 import { cv, leaveNodeZoom, zoomPickedNode, zoomReturn } from "./canvas.js";
 import { applyAreaData, areaViews, drawPanel, scheduleAreaPoll } from "./panel.js";
@@ -127,6 +127,7 @@ function dismissDossier({focusCanvas=true}={}){
   dossier.classList.remove('open');
   dossier.setAttribute('aria-hidden','true');
   document.documentElement.classList.remove('dossier-open');
+  syncQuestionFocus();
   window.VizzerReact?.clearPanel?.();
   if(focusCanvas)cv.focus();
 }
@@ -189,6 +190,8 @@ function openNode(i,{inPlace=false}={}){
   if(!inPlace&&typeof revealNodeInRail==='function')revealNodeInRail(n);
   dbody.querySelector('[data-scroll-preserver]')?.remove();
   // Before drawing: question styling changes heights, and a step to a question scrolls to its card at once.
+  dossier.classList.add('open');dossier.setAttribute('aria-hidden','false');
+  document.documentElement.classList.add('dossier-open');
   syncQuestionFocus();
   drawPanel('story',i);
   // Reconciliation can replace long question forms with compact answer cards.
@@ -201,8 +204,6 @@ function openNode(i,{inPlace=false}={}){
     spacer.style.pointerEvents='none';dbody.appendChild(spacer);
   }
   dbody.scrollTop=previousScroll;
-  dossier.classList.add('open');dossier.setAttribute('aria-hidden','false');
-  document.documentElement.classList.add('dossier-open');
   // Announce after the panel is exposed: a live region inside a hidden
   // subtree is not heard.
   requestAnimationFrame(announceOwnerQuestion);

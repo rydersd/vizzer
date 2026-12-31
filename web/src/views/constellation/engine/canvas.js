@@ -4,7 +4,7 @@ import {
   clusterFocus, clusterSpread, clusterSpreadTarget, clusterTier, contrastNodeColor, ct, dependencyFocus,
   dependencyPeriphery, drawsHollowCircle, esc, focusBackground, freshWork, groupFocus, hover, icon,
   inDependencyFocus, lens, mapFont, mixA, nbr, nodeColor, nodeProgress, outsideCluster, ownerCourse,
-  ownerCourseText, ownerQuestions, questionFocusActive, QUESTION_KNOCKBACK, progressEvents, progressOpacity, progressText, puntImpactLinks, puntedBy,
+  ownerCourseText, ownerQuestions, questionFocusActive, QUESTION_KNOCKBACK, syncQuestionFocus, progressEvents, progressOpacity, progressText, puntImpactLinks, puntedBy,
   reducedMotion, relNbr, rgbCss, rgbOf, searchMatches, searchTerms, sel, setCc, setCt, setHover, sizeMode,
   spreadPos, stall, stepClusterSpread, versionChannelName, versionOpacity, visible,
 } from "./state.js";
@@ -1235,7 +1235,7 @@ function updatePointerState(x,y){
     questionGlyphDepth=Infinity;
   let questionCenterBest=-1,questionCenterDistanceBest=Infinity,
     questionCenterPaintDistanceBest=Infinity,questionCenterDepth=Infinity;
-  let paintBest=-1,paintDepth=Infinity;
+  let paintBest=-1,paintDepth=Infinity,paintAsks=false;
   // Question stories paint over the faded map, so they take the pointer there too.
   const questionMode=questionFocusActive();
   for(let i=0;i<P.length;i++){
@@ -1247,9 +1247,9 @@ function updatePointerState(x,y){
     const distance=Math.hypot(p.x-x,p.y-y), hitRadius=nodeHitRadius(i);
     p.near=Math.max(0,1-Math.max(0,distance-hitRadius)/32);
     if(distance<=hitRadius&&(distance<bestDistance-.25||(Math.abs(distance-bestDistance)<=.25&&p.d<bestDepth))){best=i;bestDistance=distance;bestDepth=p.d;}
-    const paintOrder=questionMode&&ownerQuestions(i).length?p.d-1e9:p.d;
-    if(distance<=nodePaintRadius(i)&&paintOrder<paintDepth){
-      paintBest=i;paintDepth=paintOrder;
+    const asks=questionMode&&ownerQuestions(i).length>0;
+    if(distance<=nodePaintRadius(i)&&(asks===paintAsks?p.d<paintDepth:asks)){
+      paintBest=i;paintDepth=p.d;paintAsks=asks;
     }
     if(ownerQuestions(i).length){
       const glyphPaintDistance=questionGlyphPaintDistance(i,x,y);
@@ -1375,7 +1375,7 @@ function zoomPickedNode(i,{magnify=true}={}){
   // while retaining the selected story, so Escape still restores the view.
   if(bounds.right<=bounds.left&&W<=760){
     dossier.classList.remove('open');dossier.setAttribute('aria-hidden','true');
-    document.documentElement.classList.remove('dossier-open');
+    document.documentElement.classList.remove('dossier-open');syncQuestionFocus();
     Object.assign(bounds,hullLabelBounds());
     cv.focus();
   }

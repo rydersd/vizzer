@@ -645,8 +645,15 @@ const activeNode = i => lens.activity && (DATA.nodes[i].aw||[]).some(wi=>freshWo
 const ownerQuestions = i =>
   (DATA.nodes[i].oq||[]).map(qi=>(DATA.questions||[])[qi]).filter(Boolean);
 const QUESTION_KNOCKBACK=.4;
-const questionPanelActive = () => sel>=0&&nodeHasOwnerQuestions(DATA.nodes[sel]);
+// Only while the panel really shows an open question: a phone-sized page hides the panel but
+// keeps the selection, and a reference document has no answer form.
+const questionPanelActive = () => sel>=0&&nodeHasOwnerQuestions(DATA.nodes[sel])
+  &&DATA.nodes[sel].role!=='reference'&&document.getElementById('dossier').classList.contains('open');
 const questionFocusActive = () => questionOnly||questionPanelActive();
+function syncQuestionFocus(){
+  document.documentElement.classList.toggle("question-focus",questionFocusActive());
+  document.documentElement.classList.toggle("question-answering",questionPanelActive());
+}
 const questionStopsWork = i => (DATA.nodes[i].aw||[]).some(wi=>DATA.work[wi]?.state==='blocked');
 // A pulse is an interrupt, not decoration: reserve it for an unresolved owner
 // decision that is stopping current work or sits on the recommended next item.
@@ -742,7 +749,7 @@ export {
   mixA, nbr, nodeAreaValues, nodeBelongsToGroup, nodeById, nodeColor, nodeHasOwnerQuestions, nodeProgress,
   openCapabilityDependencyPeriphery, openDependencyPeriphery, openGroupDependencyPeriphery, outsideCluster,
   ownerCourse, ownerCourseText, ownerDecisions, ownerDeferred, ownerImpactText, ownerOrdered, ownerPromoted,
-  ownerQuestions, questionFocusActive, questionPanelActive, QUESTION_KNOCKBACK, passesAreaFilters, passesHierarchyFocus, progressEvents, progressOpacity, progressText,
+  ownerQuestions, questionFocusActive, syncQuestionFocus, QUESTION_KNOCKBACK, passesAreaFilters, passesHierarchyFocus, progressEvents, progressOpacity, progressText,
   puntImpactLinks, puntedBy, questionNavFocusId, questionOnly, questionTargetsStory, recolor, reducedMotion,
   relKey, relNbr, requestedView, requestedViewParams, retarget, rfilt, rgbCss, rgbOf, roleFocus,
   searchMatches, searchTerms, sel, setAreaFocus, setAreaMode, setCapFocus, setCc, setCt, setCurrentView,

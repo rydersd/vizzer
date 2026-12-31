@@ -232,6 +232,7 @@ for (const [name, path] of Object.entries(PAGES)) {
       await open(page, "story:full-03");
       const submit = page.locator("[data-question-submit]");
       await expect(page.locator("form[data-question-id]")).toHaveCount(2);
+      if (path === PAGES.now) await expect(page.locator("html")).toHaveClass(/question-answering/);
       await expect(submit).toBeDisabled();
       await press(page, 'form[data-question-id="question:synthetic-01"] [data-question-option]');
       await expect(page.locator("[data-question-queue-status]")).toHaveText("1 selected · 1 remaining");
@@ -249,6 +250,8 @@ for (const [name, path] of Object.entries(PAGES)) {
       await open(page, "story:full-03");
       await expect(page.locator(".questioncard.answered")).toHaveCount(2);
       await expect(page.locator("form[data-question-id]")).toHaveCount(0);
+      // The last answer brings the rest of the page forward again.
+      await expect(page.locator("html")).not.toHaveClass(/question-(focus|answering)/);
       const [request] = service.sent;
       expect(request).toMatchObject({ path: "/api/questions/answers", token: "token-1", body: { expectedRevision: 7 } });
       expect(request.body.answers.map((entry: any) => entry.answer)).toEqual([
