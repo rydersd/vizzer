@@ -22,22 +22,28 @@ further. (also for all views)"
 - Stones settle on the ones below, so courses come out uneven and nothing floats.
 - The outline says finished or not for every sort. An unfinished stone has no pores or creases, only its dotted outline.
 - The sort of a stone follows from the project and the choice of stones, never from its Story. A changed status keeps it.
-- The size of a stone shows its Story's size: one value from 1 to 5, or unknown, which all views share. It is read, never
+- The size of a stone shows its Story's size: one value from 1 to 5, or none, which all views share. It is read, never
   worked out here. Bigger means bigger for every sort, so a slab of size 2 never looks larger than a cobble of size 4.
-- A stone of unknown size looks unknown, not small and not middling, and pointing at it says "size not recorded".
+- As long as a project has no size at all, every stone is bare and takes the room of a 3, and the key says "sizes not recorded".
+- From the project's first size on, a stone without one takes the room of a 3 and has snow on top. The key explains the snow,
+  and pointing at the stone says "size not recorded".
 - A Story of size 5 stands out in the whole range, and pointing at it says that it may need splitting.
 - A cairn still holds: what is needed lies lower, whatever its size, and every stone rests on the ones below.
 
 ## To settle first
 
-- Where sizes come from: `question:where-story-sizes-come-from`. Until there are any, every stone has the unknown look.
-- The unknown look, and when it is shown: `question:unknown-size-look`. Drawn and proposed: snow lies on top of the stone, which
-  takes the room of a 3. Scree at one side tangled with the next stone's outline, and an open outline looked like a stone
-  behind another. It is not built before Ryder has answered.
-- If it is snow, two things need a drawing first. Slate is so thin that snow hides much of its thick outline, so finished
+- Sizes come from the shared Story `story-sizes`. It is not on main yet; once it is, it belongs in the Deps above.
+- The snow needs a drawing first, for two reasons. Slate is so thin that snow hides much of its thick outline, so finished
   is hard to see. And snow has the same pale color as [the mist](peaks-mist.md), so the two must be told apart.
 - With about 1,300 Stories neither the snow nor a size 5 stands out until one goes closer. How a 5 is found from the whole
   range is open.
+
+## Settled
+
+- 2026-12-31: a model estimates each unfinished Story, and a size a person wrote wins (`question:where-story-sizes-come-from`).
+- 2026-12-31: a missing size is marked "Once a project has its first size" (`question:unknown-size-look`). The question
+  proposed snow for the peaks and linked its drawing. Scree at one side tangled with the next stone's outline, and an open
+  outline looked like a stone behind another.
 
 ## Named tests (planned)
 
@@ -46,7 +52,8 @@ further. (also for all views)"
 - `web/tests/peaks-stones.test.ts::sort_never_changes_with_status`
 - `web/tests/peaks-stones.test.ts::a_bigger_story_is_a_bigger_stone_for_every_sort`
 - `web/tests/peaks-stones.test.ts::cairns_hold_with_any_mix_of_sizes`
-- `web/tests/peaks.spec.ts::unknown_size_looks_and_reads_as_unknown`
+- `web/tests/peaks.spec.ts::snow_lies_only_on_stones_without_a_size_once_a_project_has_sizes`
+- `web/tests/peaks.spec.ts::without_any_sizes_every_stone_is_bare_and_the_key_says_so`
 - `web/tests/peaks.spec.ts::unfinished_stones_are_outline_only_for_every_sort`
 
 ## Owner check
