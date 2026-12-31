@@ -2,7 +2,7 @@
 import { expect, test } from "vitest";
 
 import { KIND_ORDER } from "../src/views/constellation/forest/kinds";
-import { addDryLine, heightAt, isWet, makeLand, type Post, type Site } from "../src/views/constellation/forest/land";
+import { addDryLine, heightAt, isWet, makeLand, waterPieces, type Post, type Site } from "../src/views/constellation/forest/land";
 import { finish, type Point3 } from "../src/views/constellation/forest/numbers";
 import type { Forest } from "../src/views/constellation/forest/model";
 import { inPieces, plant, type Planted } from "../src/views/constellation/forest/plant";
@@ -60,6 +60,23 @@ test("a_line_from_bank_to_bank_leaves_the_water_free", () => {
   for (const [x1, y1, z1, x2, y2, z2] of lines) {
     for (const t of [0, 0.25, 0.5, 0.75, 1]) expect(isWet(made, ...between([x1, y1, z1], [x2, y2, z2], t), 0.48)).toBe(false);
   }
+});
+
+test("a_long_line_and_a_bank_stop_at_every_river_they_cross", () => {
+  const made = land("a"), nothing = { nx: 0, ny: 1, z: 0 };
+  // A wide river with far apart points, crossed near its start by a narrow one.
+  const crossing = Array.from({ length: 41 }, (_, k) => ({ x: 8, y: k - 20, nx: 1, ny: 0, z: 0, width: 2 }));
+  const rivers = [
+    { ...made.rivers[0]!, points: [{ ...nothing, x: 0, y: 0, width: 10 }, { ...nothing, x: 100, y: 0, width: 10 }] },
+    { ...made.rivers[0]!, points: crossing },
+  ];
+  const crossed = { ...made, rivers, riverWidth: 10 };
+  crossed.byRow = made.byRow.map(() => []);
+  addDryLine(crossed, [-20, 15, 0], [80, 15, 0], 5);
+  const pieces = crossed.byRow.flat().map(([x1, , , x2]) => [x1, x2].map(Math.round));
+  expect(pieces).toEqual([[-20, 7], [9, 80]]);
+  const bank = waterPieces(crossed).rowLow.flat().find((piece) => piece.banks.length && piece.corners[1][0] === 100 && !piece.side)!;
+  expect(bank.banks.map(([from, to]) => [from[0], to[0]].map(Math.round))).toEqual([[0, 7], [9, 100]]);
 });
 
 test("the_same_seed_gives_the_same_land", () => {

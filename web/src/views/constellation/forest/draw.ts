@@ -191,11 +191,9 @@ function drawBanks({ context, view, paint }: Scene, pieces: BankPiece[], color: 
   for (let weight = 0; weight < 3; weight += 1) {
     context.beginPath();
     for (const piece of pieces) {
-      if (!piece.bank) continue;
       const press = Math.sin(piece.at * 0.23 + piece.side * 2) + Math.sin(piece.at * 0.71 + piece.side) * 0.6;
       if ((press < -0.4 ? 0 : press < 0.7 ? 1 : 2) !== weight) continue;
-      context.moveTo(...at(piece.bank[0]));
-      context.lineTo(...at(piece.bank[1]));
+      for (const [from, to] of piece.banks) { context.moveTo(...at(from)); context.lineTo(...at(to)); }
     }
     context.lineWidth = lerp(1.4, [0.9, 1.4, 2.1][weight]!, ROUGHNESS) * pen;
     context.stroke();

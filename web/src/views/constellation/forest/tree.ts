@@ -78,11 +78,13 @@ function twigsOf(tree: Tree, salt: string): Twig[] {
 
 /** Shares the twigs out so that every limb carries about as much, the heaviest limb first. */
 function shareOut(roots: Twig[], count: number): Twig[][] {
-  const limbs = Array.from({ length: count }, (): Twig[] => []);
-  for (const twig of [...roots].sort((a, b) => load([b]) - load([a]))) {
-    limbs.reduce((light, limb) => (load(light) <= load(limb) ? light : limb)).push(twig);
+  const limbs = Array.from({ length: count }, () => ({ twigs: [] as Twig[], load: 0 }));
+  for (const { twig, size } of roots.map((root) => ({ twig: root, size: load([root]) })).sort((a, b) => b.size - a.size)) {
+    const light = limbs.reduce((least, limb) => (least.load <= limb.load ? least : limb));
+    light.twigs.push(twig);
+    light.load += size;
   }
-  return limbs.filter((limb) => limb.length).sort((a, b) => load(b) - load(a));
+  return limbs.filter((limb) => limb.twigs.length).sort((a, b) => b.load - a.load).map((limb) => limb.twigs);
 }
 
 function barkMarks(kind: Kind, top: number, next: Random): GrownTree["bark"] {

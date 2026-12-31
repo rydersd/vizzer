@@ -17,7 +17,7 @@ export type Contour = [x1: number, y1: number, z1: number, x2: number, y2: numbe
 /** Styles: a dot of low ground, a grove's edge, a fray, then four weights each for major and minor contours. */
 export const STYLE = { low: 4, edge: 5, fray: 8, major: 6, minor: 10 } as const;
 
-export interface BankPiece { corners: [Point3, Point3, Point3, Point3]; bank: [Point3, Point3] | null; at: number; side: 0 | 1 }
+export interface BankPiece { corners: [Point3, Point3, Point3, Point3]; banks: [Point3, Point3][]; at: number; side: 0 | 1 }
 
 export interface Ground { width: number; depth: number; columns: number; rows: number; heights: number[] }
 
@@ -67,8 +67,8 @@ function makeNoise(next: () => number): Noise {
 const wetCells = new WeakMap<River[], { size: number; cells: Map<number, RiverPoint[]> }>();
 const cellKey = (x: number, y: number, size: number) => (Math.floor(x / size) + 5000) * 10000 + Math.floor(y / size) + 5000;
 
-/** Whether a place is in a river; `share` is how much of the river's width counts, 0.5 from bank to bank. */
-export function isWet(land: Pick<Land, "rivers" | "riverWidth">, x: number, y: number, share = 0.5): boolean {
+/** The river points whose water can reach a box, with a margin of one cell. */
+function riverPointsNear(land: Pick<Land, "rivers" | "riverWidth">, west: number, south: number, east: number, north: number): RiverPoint[] {
   const size = 2 * land.riverWidth;
   let index = wetCells.get(land.rivers);
   if (!index) {
@@ -82,32 +82,43 @@ export function isWet(land: Pick<Land, "rivers" | "riverWidth">, x: number, y: n
     }
     wetCells.set(land.rivers, index);
   }
-  for (let a = -1; a < 2; a += 1) {
-    for (let b = -1; b < 2; b += 1) {
-      for (const point of index.cells.get(cellKey(x + a * size, y + b * size, size)) ?? []) {
-        if (Math.hypot(point.x - x, point.y - y) < point.width * share) return true;
-      }
+  const near: RiverPoint[] = [];
+  for (let i = Math.floor(west / size) - 1; i <= Math.floor(east / size) + 1; i += 1) {
+    for (let j = Math.floor(south / size) - 1; j <= Math.floor(north / size) + 1; j += 1) {
+      const cell = index.cells.get(cellKey(i * size, j * size, size));
+      if (cell) near.push(...cell);
     }
   }
-  return false;
+  return near;
 }
 
-/** The dry parts of a short line that may run into a river or cross it. */
+/** Whether a place is in a river; `share` is how much of the river's width counts, 0.5 from bank to bank. */
+export const isWet = (land: Pick<Land, "rivers" | "riverWidth">, x: number, y: number, share = 0.5): boolean =>
+  riverPointsNear(land, x, y, x, y).some((point) => Math.hypot(point.x - x, point.y - y) < point.width * share);
+
+/** The dry parts of a line: what is left after every stretch inside a river is taken out. */
 function dryParts<P extends Point | Point3>(land: Pick<Land, "rivers" | "riverWidth">, from: P, to: P, share = 0.5): [P, P][] {
-  const starts = !isWet(land, from[0], from[1], share), ends = !isWet(land, to[0], to[1], share);
-  if (!starts && !ends) return [];
+  const [x, y] = from, dx = to[0] - x, dy = to[1] - y, square = dx * dx + dy * dy;
+  if (!square) return isWet(land, x, y, share) ? [] : [[from, to]];
+  const wet: Point[] = [];
+  for (const point of riverPointsNear(land, Math.min(x, to[0]), Math.min(y, to[1]), Math.max(x, to[0]), Math.max(y, to[1]))) {
+    // Where the line enters and leaves the round piece of water at this point.
+    const ax = x - point.x, ay = y - point.y, along = ax * dx + ay * dy, radius = point.width * share;
+    const inside = along * along - square * (ax * ax + ay * ay - radius * radius);
+    if (inside <= 0) continue;
+    const enters = (-along - Math.sqrt(inside)) / square, leaves = (-along + Math.sqrt(inside)) / square;
+    if (leaves > 0 && enters < 1) wet.push([enters, leaves]);
+  }
+  if (!wet.length) return [[from, to]];
   const at = (t: number) => from.map((v, m) => lerp(v, to[m]!, t)) as P;
-  if (starts && ends) {
-    const inside = [0.5, 0.25, 0.75].map(at).find(([x, y]) => isWet(land, x, y, share));
-    return inside ? [...dryParts(land, from, inside, share), ...dryParts(land, inside, to, share)] : [[from, to]];
+  const dry: [P, P][] = [];
+  let start = 0;
+  for (const [enters, leaves] of wet.sort((a, b) => a[0] - b[0])) {
+    if (enters > start) dry.push([at(start), at(enters)]);
+    start = Math.max(start, leaves);
   }
-  let dry = starts ? 0 : 1, wet = starts ? 1 : 0;
-  for (let k = 0; k < 7; k += 1) {
-    const middle = (dry + wet) / 2, [x, y] = at(middle);
-    if (isWet(land, x, y, share)) wet = middle;
-    else dry = middle;
-  }
-  return [starts ? [from, at(dry)] : [at(dry), to]];
+  if (start < 1) dry.push([at(start), to]);
+  return dry;
 }
 
 /** Smooths a line and keeps its ends; `from` leaves the part before it alone. */
@@ -359,7 +370,7 @@ function* layRivers(ground: Ground, rise: number, noise: Noise, sites: Site[], p
 }
 
 /** The rivers cut into short pieces, each with its bank, kept by the strips of ground they touch. */
-function waterPieces(land: Land): Land["water"] {
+export function waterPieces(land: Land): Land["water"] {
   const { width, depth, columns, rows, rivers } = land, sx = cellX(land), sy = cellY(land);
   const water: Land["water"] = { rowLow: lists(rows), rowHigh: lists(rows), columnLow: lists(columns), columnHigh: lists(columns) };
   const beside = (q: RiverPoint, k: number): Point3 => [
@@ -373,7 +384,7 @@ function waterPieces(land: Land): Land["water"] {
         const [from, to] = side ? [corners[3], corners[2]] : [corners[0], corners[1]];
         // No bank along the edge of the land, or where a tight bend folds it back on itself.
         const folds = (to[0] - from[0]) * (b.x - a.x) + (to[1] - from[1]) * (b.y - a.y) <= 0;
-        const piece: BankPiece = { corners, at, side, bank: (onRim(from) && onRim(to)) || folds ? null : dryParts(land, from, to, 0.492)[0] ?? null };
+        const piece: BankPiece = { corners, at, side, banks: (onRim(from) && onRim(to)) || folds ? [] : dryParts(land, from, to, 0.492) };
         const inRows = corners.map((v) => clamp(Math.floor((v[1] + depth / 2) / sy), 0, rows - 1));
         const inColumns = corners.map((v) => clamp(Math.floor((v[0] + width / 2) / sx), 0, columns - 1));
         water.rowLow[Math.min(...inRows)]!.push(piece);
