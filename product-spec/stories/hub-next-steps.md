@@ -27,7 +27,8 @@ sessions follow my order" (`question:next-steps-order-guides-sessions`).
 - Without a choice of its own, a browser shows "my order" once the owner has placed a story.
 - `vizzer next` in a project prints its next steps in this order, with story id, title and reason, and `--json` for tools.
   It changes nothing. Sessions use it to choose work.
-- Reading 14 projects stays inside the hub's three-second refresh, off the request thread; a press answers within 60 ms.
+- Reading the next steps of 14 projects stays inside the hub's three-second refresh, off the request thread; a press answers
+  within 60 ms.
 
 ## Not included
 
