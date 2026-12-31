@@ -17,6 +17,7 @@ export type Step<Service> = [
 const FILTER_WORDING = [
   ["Show only stories with explicit owner questions", "Bring owner questions forward and fade everything else"],
   ["Remove owner-question filter", "Bring the rest of the map forward again"],
+  ["aria-label=Sidebar text size", "aria-label=Text size"],
 ] as const;
 
 /** Puts the old page's open questions where today's page has them. */
@@ -32,22 +33,32 @@ export async function questionsFirst(page: Page): Promise<void> {
 export async function seen(page: Page, areas: readonly string[]): Promise<string> {
   await questionsFirst(page);
   const parts: string[] = [];
-  for (const area of areas) {
+  // The header's containers and counter wording changed deliberately. Compare
+  // the unchanged controls individually, including their order and state.
+  const comparable = areas.flatMap(area => area === "#top" ? ["#title", "#shippedcount", "#defectcount", "#chips", "#themepick", "#sidebartype", "#frictiontoggle", "#restart-service", "#restart-service-status", "#viewmenu", "#exportmenu"] : [area]);
+  for (const area of comparable) {
     const root = page.locator(area);
     if (!await root.count() || await root.evaluate((node) => (node as HTMLElement).hidden)) { parts.push(`${area}: not shown`); continue; }
     const own = await root.evaluate((node) => {
       const live = [...node.querySelectorAll("input, select"), node].flatMap((field) =>
         field instanceof HTMLInputElement ? [`${field.id}=${field.type === "checkbox" ? field.checked : field.value}`]
           : field instanceof HTMLSelectElement ? [`${field.id}=${field.value}`] : []);
-      return `${node.getAttributeNames().sort().map((name) => `${name}=${node.getAttribute(name)}`).join(" ")} [${live.join(", ")}]`;
+      const value = node.matches("#shippedcount, #defectcount") ? ` text=${node.textContent}` : "";
+      // A card or menu opens beside its control, and the slimmer header moved those up.
+      const placed = node.matches("#railmenu, #runnercard");
+      return `${node.getAttributeNames().sort().map((name) => `${name}=${placed && name === "style" ? "placed" : node.getAttribute(name)}`).join(" ")} [${live.join(", ")}]${value}`;
     });
+    // Today's page says nothing about bug gaps when there are none.
+    if (area === "#defectcount" && own.endsWith("text=0 bug gaps open")) { parts.push(`${area}: not shown`); continue; }
     parts.push(`${area}: ${own}\n${await outline(page, area)}`);
   }
   const { root, id, focus, page: html } = await page.evaluate(() => {
     const at = document.activeElement;
     const html = document.documentElement;
     return { root: DATA.root, id: RENDER_ID, page: `${[...html.classList].filter((name) => !/^question-(focus|answering)$/.test(name)).join(" ")} ${html.dataset.theme} ${html.dataset.view}`,
-      focus: at ? `${at.tagName} #${at.id} .${at.className} ${at.textContent!.replace(/\s+/g, "").slice(0, 80)}` : "" };
+      focus: at?.id === "questionfilter" ? "questionfilter"
+        // Background moved into the Look menu, whose own button takes the focus back.
+        : at?.id === "background-open" || at?.matches("#lookmenu > summary") ? "background" : at ? `${at.tagName} #${at.id} .${at.className} ${at.textContent!.replace(/\s+/g, "").slice(0, 80)}` : "" };
   });
   const text = FILTER_WORDING.reduce((all, [old, today]) => all.replaceAll(old, today),
     [`focus: ${focus}`, `page: ${html}`, ...parts].join("\n----\n"));

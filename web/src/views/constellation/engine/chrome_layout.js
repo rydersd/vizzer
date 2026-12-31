@@ -10,7 +10,9 @@ function chromeMetrics(topBottom,searchHeight){
 function syncChromeMetrics(){
   const top=document.getElementById('top'),search=document.getElementById('search');
   if(!top||typeof top.getBoundingClientRect!=='function')return null;
-  const topBottom=top.getBoundingClientRect().bottom||0;
+  // The runner strip sits under the header; everything else starts below both.
+  const runners=document.getElementById('runners')?.getBoundingClientRect?.();
+  const topBottom=Math.max(top.getBoundingClientRect().bottom||0,runners?.height?runners.bottom:0);
   const searchHeight=search&&typeof search.getBoundingClientRect==='function'
     ?search.getBoundingClientRect().height||0:0;
   const metrics=chromeMetrics(topBottom,searchHeight),root=document.documentElement;

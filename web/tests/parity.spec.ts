@@ -10,7 +10,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 
-import { CONSTELLATION_STATES, MAP_THEMES, captureConstellationState, pixelDifference } from "./constellation-states";
+import { CONSTELLATION_STATES, MAP_THEMES, captureConstellationState, pixelDifference, setHeaderAside } from "./constellation-states";
 
 const THEMES = ["dark", "light", "cyber", "orange", "rez", "slate"] as const;
 const VIEWS = {
@@ -105,6 +105,7 @@ test.describe("constellation", () => {
         const shots: Buffer[] = [];
         for (const path of ["/legacy/map-full.html", "/map-full.html"]) {
           const page = await context.newPage();
+          await setHeaderAside(page);
           shots.push(await captureConstellationState(page, state, theme, path));
           await page.close();
         }

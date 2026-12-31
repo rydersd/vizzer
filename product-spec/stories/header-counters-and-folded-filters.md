@@ -49,8 +49,9 @@ of waiting work has its own count and list."
 - Bug gaps and the completion percentage are still readable: the bug gaps beside the
   progress when there are any, the percentage in the progress bar's spoken name and tooltip.
 - On a phone-sized screen (760 px or narrower) the header has at most two rows: title,
-  Views and Export first; progress, counters, Filters and Look in a second row that can be
-  swiped. Every control is at least 32 px high there.
+  Look, Views and Export first; counters, Filters and progress in a second row that can be
+  swiped. Between a phone and a laptop (up to 1100 px) the bar alone shows progress, with
+  the figures in its tooltip, so that no control leaves the screen. Every control is at least 32 px high there.
 - Works from a file, without the service. Every control has a name, a visible focus ring and
   at least 8 px of padding at its sides. Changing a filter or counter takes at most 60 ms on
   a project with 325 stories.

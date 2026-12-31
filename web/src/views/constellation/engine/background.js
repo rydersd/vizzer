@@ -47,9 +47,11 @@ import { backgroundPanelActions, backgroundPanelState, renderBackgroundPanel } f
     renderBackgroundPanel();syncVisibility();
   }
   function toggle(show){
+    // Background sits in the Look menu, which steps aside for the panel and takes the focus back.
+    const menu=document.getElementById('lookmenu');if(show&&menu)menu.open=false;
     panel.hidden=!show;open.setAttribute('aria-expanded',String(show));
     if(show){const depth=document.getElementById('cyber-depth'),file=document.getElementById('background-file');(depth?.offsetWidth?depth:file)?.focus();}
-    else open.focus();
+    else (menu?.querySelector('summary')||open).focus();
   }
   backgroundPanelActions.close=()=>toggle(false);
   backgroundPanelActions.file=async selected=>{

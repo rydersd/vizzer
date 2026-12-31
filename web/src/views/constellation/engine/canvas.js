@@ -1,10 +1,10 @@
 import { frictionMarkedIds } from "./friction.js";
 import {
-  C, R, RGB, actionableQuestion, activeNode, ageDays, canvasVisible, capFocus, capReach, caps, cc,
+  C, R, RGB, focusStory, actionableQuestion, activeNode, ageDays, canvasVisible, capFocus, capReach, caps, cc,
   clusterFocus, clusterSpread, clusterSpreadTarget, clusterTier, contrastNodeColor, ct, dependencyFocus,
   dependencyPeriphery, drawsHollowCircle, esc, focusBackground, freshWork, groupFocus, hover, icon,
   inDependencyFocus, lens, mapFont, mixA, nbr, nodeColor, nodeProgress, outsideCluster, ownerCourse,
-  ownerCourseText, ownerQuestions, questionFocusActive, QUESTION_KNOCKBACK, syncQuestionFocus, progressEvents, progressOpacity, progressText, puntImpactLinks, puntedBy,
+  ownerCourseText, ownerQuestions, questionPanelActive, questionFocusActive, QUESTION_KNOCKBACK, syncQuestionFocus, progressEvents, progressOpacity, progressText, puntImpactLinks, puntedBy,
   reducedMotion, relNbr, rgbCss, rgbOf, searchMatches, searchTerms, sel, setCc, setCt, setHover, sizeMode,
   spreadPos, stall, stepClusterSpread, versionChannelName, versionOpacity, visible,
 } from "./state.js";
@@ -770,6 +770,8 @@ function draw(){
   // an explicit relatedStoryIds overlay below is what actually pulses.
   const questionMode=questionFocusActive();
   const asksOwner=i=>(DATA.nodes[i].oq||[]).length>0;
+  const answering=questionPanelActive();
+  const forward=i=>focusStory(DATA.nodes[i],answering);
   // Searching for something else never fades the question being answered.
   const searchFaded=i=>searchTerms.length>0&&!searchMatches[i]&&!inDependencyFocus(i)&&!(i===sel&&asksOwner(i));
   // Faded stories keep their trails; outside question focus a filter still hides them.
@@ -866,7 +868,7 @@ function draw(){
   ctx.globalAlpha = 1;
   // nodes, painter-sorted
   const order = DATA.nodes.map((_,i)=>i).filter(i=>P[i].on).sort((a,b)=>
-    (questionMode?Number(asksOwner(a))-Number(asksOwner(b)):0)||P[b].d-P[a].d);
+    (questionMode?Number(forward(a))-Number(forward(b)):0)||P[b].d-P[a].d);
   // Find the transition while painting, without an additional story scan.
   let knockAt=questionMode?order.length:-1;
   const frictionMarked=frictionMarkedIds();
@@ -875,7 +877,7 @@ function draw(){
   // instead of relying on every future hit-test author to remember it.
   for(let position=0;position<order.length;position++){
     const i=order[position];
-    if(questionMode&&knockAt===order.length&&asksOwner(i))knockAt=position;
+    if(questionMode&&knockAt===order.length&&forward(i))knockAt=position;
     if(position===knockAt)knockBack(ctx);
     if(P[i].distant){paintDefocused(i);continue;}
     const p=P[i],n=DATA.nodes[i],rr=nodeRadius(i);
@@ -1057,18 +1059,18 @@ function draw(){
   const dimmed=i=>(!questionMode&&sel>=0&&!selSet.has(i))||outsideCluster(DATA.nodes[i])||
     searchFaded(i)||(focusBackground(i)&&!inDependencyFocus(i));
   // Glare and names paint after the knock-back, so only question stories get them.
-  const lit=order.filter(i=>!P[i].distant&&!dimmed(i)&&(!questionMode||asksOwner(i)));
+  const lit=order.filter(i=>!P[i].distant&&!dimmed(i)&&(!questionMode||forward(i)));
   drawOverlapGlare(lit);
   // Behind the glass a node is ambient light, so selection does not dim it.
   const behind=P.flatMap((p,i)=>p.behind&&!outsideCluster(DATA.nodes[i])&&!focusBackground(i)
     &&!(searchTerms.length&&!searchMatches[i])?[i]:[]);
   for(const i of behind){
-    ctx.globalAlpha=.9*(questionMode&&!asksOwner(i)?QUESTION_KNOCKBACK:1);
+    ctx.globalAlpha=.9*(questionMode&&!forward(i)?QUESTION_KNOCKBACK:1);
     const p=P[i],r=nodeRadius(i);ctx.fillStyle=rgbCss(nodeColor(DATA.nodes[i]));
     if(DATA.nodes[i].g==='shipped')trianglePath(p.x,p.y,r);else{ctx.beginPath();ctx.arc(p.x,p.y,r,0,7);}
     ctx.fill();
   }
-  syncPanelFlares(lit.concat(questionMode?behind.filter(asksOwner):behind));
+  syncPanelFlares(lit.concat(questionMode?behind.filter(forward):behind));
   // Owner decisions use one centered, static X on a dedicated top layer.
   // Pulses and offset badges made the signal look like a neighboring Story;
   // letting ordinary nodes paint over the X made its advertised target lie.
@@ -1237,7 +1239,7 @@ function updatePointerState(x,y){
     questionCenterPaintDistanceBest=Infinity,questionCenterDepth=Infinity;
   let paintBest=-1,paintDepth=Infinity,paintAsks=false;
   // Question stories paint over the faded map, so they take the pointer there too.
-  const questionMode=questionFocusActive();
+  const questionMode=questionFocusActive(), answering=questionPanelActive();
   for(let i=0;i<P.length;i++){
     const p=P[i];
     // In capability focus the rest of the constellation is scenery. It stays
@@ -1247,7 +1249,7 @@ function updatePointerState(x,y){
     const distance=Math.hypot(p.x-x,p.y-y), hitRadius=nodeHitRadius(i);
     p.near=Math.max(0,1-Math.max(0,distance-hitRadius)/32);
     if(distance<=hitRadius&&(distance<bestDistance-.25||(Math.abs(distance-bestDistance)<=.25&&p.d<bestDepth))){best=i;bestDistance=distance;bestDepth=p.d;}
-    const asks=questionMode&&ownerQuestions(i).length>0;
+    const asks=questionMode&&focusStory(DATA.nodes[i],answering);
     if(distance<=nodePaintRadius(i)&&(asks===paintAsks?p.d<paintDepth:asks)){
       paintBest=i;paintDepth=p.d;paintAsks=asks;
     }

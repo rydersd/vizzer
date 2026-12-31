@@ -224,6 +224,8 @@ async function interactionSamples(page: import("@playwright/test").Page, interac
     // An earlier search would leave one story to draw instead of 1,500.
     const searchBox = document.querySelector<HTMLInputElement>("#searchinput")!;
     if (searchBox.value) { searchBox.value = ""; searchBox.dispatchEvent(new InputEvent("input", { bubbles: true })); }
+    const menu = document.querySelector<HTMLDetailsElement>(kind === "status" || kind === "release" ? "#filtermenu" : kind === "theme" ? "#lookmenu" : "#viewmenu");
+    if (menu && (kind === "status" || kind === "release" || kind === "theme" || kind.startsWith("view:"))) menu.open = true;
     await rafs();
     await painted();
     const started = performance.now();

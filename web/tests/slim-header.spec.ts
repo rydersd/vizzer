@@ -11,7 +11,7 @@ const open = async (page: Page, width = 1440, height = 900) => {
   await expect(page.locator("#counters")).toBeVisible();
 };
 
-for (const width of [1280, 1440, 1920]) {
+for (const width of [800, 1000, 1280, 1440, 1920]) {
   test(`the header is one row at ${width} px`, async ({ page }) => {
     await open(page, width);
     const header = await page.locator("#top").evaluate((top) => {

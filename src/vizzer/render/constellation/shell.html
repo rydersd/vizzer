@@ -29,9 +29,14 @@ __VIZZER_FUI_CSS__
 <div id="clusterload" role="status" aria-live="polite" hidden></div>
 <div id="top">
   <div id="title"><b>__TITLE__</b><small>v__ENGINE_VERSION__</small></div>
-  <div id="sidebartype" class="seg typeseg" role="group" aria-label="Text size"></div>
-  <div id="themepick"></div>
-  <button id="background-open" type="button" aria-expanded="false" aria-controls="background-panel">Background</button>
+  <div id="meter"></div>
+  <div id="counters"></div>
+  <details id="filtermenu"><summary>Filters <span id="filterchanges"></span></summary><div id="chips"></div></details>
+  <details id="lookmenu"><summary>Look</summary><div>
+    <div id="themepick"></div>
+    <div id="sidebartype" class="seg typeseg" role="group" aria-label="Text size"></div>
+    <button id="background-open" type="button" aria-expanded="false" aria-controls="background-panel">Background</button>
+  </div></details>
   <button id="frictiontoggle" type="button" aria-pressed="false" hidden>Friction</button>
   <button id="restart-service" type="button" hidden></button>
   <span id="restart-service-status" role="status" aria-live="polite"></span>
@@ -63,12 +68,8 @@ __VIZZER_COPY_LINK__
     <a href="discussion-queue.md" download>Discussion queue Markdown</a>
     <a href="manifest.json" download>Graph manifest JSON</a>
   </div></details>
-  <div id="meter"></div>
-  <div id="chips"></div>
-  <!-- Served-only runner fleet: its own header row under the chips, never
-       inside the scrolling meter row (an off-screen alarm is no alarm). -->
-  <div id="runners" role="group" aria-label="CI runners" hidden></div>
 </div>
+<div id="runners" role="group" aria-label="CI runners" hidden></div>
 <section id="background-panel" aria-label="Cluster background" hidden></section>
 <!-- codex-sequence-2026-08-08: local search is native page state; file:// needs no service. -->
 <form id="search" role="search"></form>

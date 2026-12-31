@@ -36,6 +36,11 @@ export interface ReviewRow {
   latest: { agent?: ReviewEvent; owner?: ReviewEvent };
 }
 
+export function reviewAwaitsOwner(row: ReviewRow) {
+  const { agent, owner } = row.latest;
+  return Boolean(agent && !(owner && owner.revision > agent.revision));
+}
+
 export interface ReviewPlan {
   id: string;
   title: string;
@@ -177,7 +182,11 @@ export async function loadReviewContext() {
   // A slow reply must not replace a newer one: its token may be out of date.
   const load = ++latestLoad;
   const publishLatest = (change: Pick<ReviewState, "context" | "error">) => {
-    if (load === latestLoad) publish({ ...state, ...change });
+    if (load === latestLoad) {
+      publish({ ...state, ...change });
+      const ids = change.context?.plans?.flatMap(plan => plan.rows.filter(reviewAwaitsOwner).map(row => row.source.itemId)) || [];
+      window.dispatchEvent(new CustomEvent("vizzer-review-stories", { detail: ids }));
+    }
   };
   try {
     const response = await fetch("/api/reviews", { cache: "no-store" });

@@ -15,40 +15,51 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
 #cv.hover-target{cursor:pointer}
 .mono{font-family:ui-monospace,"SF Mono",Menlo,monospace}
 #clusterload{position:fixed;top:0;left:0;right:0;z-index:6;display:flex;align-items:center;gap:6px;min-height:28px;padding:4px 8px;overflow:hidden;background:var(--bg);border-bottom:1px solid var(--line);color:var(--ink);font:11px/1 ui-monospace,"SF Mono",Menlo,monospace;white-space:nowrap}#clusterload[hidden]{display:none}#clusterload .cluster-machine{flex:none;padding:2px 8px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}#clusterload .cluster-state{color:var(--buggap);font-weight:700}#clusterload .cluster-more{flex:none;padding:2px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg2);color:var(--ink);font:inherit;cursor:pointer}#clusterload details{position:relative}#clusterload summary{list-style:none}#clusterload summary::-webkit-details-marker{display:none}#clusterload details>div{position:fixed;right:8px;top:28px;z-index:7;max-width:calc(100vw - 16px);padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);white-space:normal}
-#top{position:fixed;top:var(--cluster-load-height);left:0;right:0;display:grid;grid-template-columns:minmax(0,1fr) repeat(4,max-content);grid-template-rows:32px 28px auto;align-items:center;gap:4px 14px;padding:8px 16px 6px;
-  background:linear-gradient(to bottom,var(--bg) 30%,transparent);z-index:5;pointer-events:none}
+/* One row. Its menus float above every work surface, so nothing below moves when one opens. */
+#top{position:fixed;top:var(--cluster-load-height);left:0;right:0;display:flex;align-items:center;gap:8px;box-sizing:border-box;height:48px;padding:6px 12px;
+  background:linear-gradient(to bottom,var(--bg) 30%,transparent);z-index:30;pointer-events:none}
 #top>*{pointer-events:auto}
-#title{line-height:24px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut)}
+#title{flex:1 1 100px;line-height:24px;min-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut)}
 #title b{color:var(--ink);font-weight:600}
 #hublink{padding:0 8px;color:var(--mut);text-underline-offset:3px}#hublink:hover{color:var(--ink)}#hublink:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #hublink+b::before{content:"/";content:"/" / "";margin:0 .6em 0 0;color:var(--mut);font-weight:400}
-#title small{margin-left:8px;color:var(--mut);font-size:9px;letter-spacing:.06em}
-#viewmenu{position:relative;font:11px/1.2 ui-monospace,"SF Mono",Menlo,monospace;color:var(--mut)}
-#viewmenu summary{box-sizing:border-box;height:var(--toolbar-control-height);list-style:none;border:1px solid var(--line);border-radius:6px;padding:4px 8px;background:var(--panel);cursor:pointer;color:var(--ink)}
-#viewmenu summary::-webkit-details-marker{display:none}
-#viewmenu summary::after{content:' ▾';color:var(--mut)}
-#viewmenu[open] summary{border-color:var(--accent)}
-#viewmenu>div{position:absolute;top:calc(100% + 5px);right:0;max-height:calc(100dvh - 60px);overflow-y:auto;display:grid;min-width:150px;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);backdrop-filter:blur(10px);box-shadow:0 10px 28px #0006}
-#viewmenu a{padding:6px 8px;border-radius:5px;color:var(--mut);text-decoration:none;white-space:nowrap}
-#viewmenu a:hover,#viewmenu a:focus-visible{color:var(--ink);background:var(--bg2);outline:none}
-#viewmenu a[aria-current="page"]{color:var(--accent);font-weight:700}
-#exportmenu{position:relative;font:11px/1.2 ui-monospace,"SF Mono",Menlo,monospace;color:var(--mut)}
-#exportmenu summary{box-sizing:border-box;height:var(--toolbar-control-height);list-style:none;border:1px solid var(--line);border-radius:6px;padding:4px 8px;background:var(--panel);cursor:pointer;color:var(--mut)}
-#exportmenu summary::-webkit-details-marker{display:none}
-#exportmenu summary::after{content:' ▾';color:var(--mut)}
-#exportmenu[open] summary{color:var(--ink);border-color:var(--mut)}
-#exportmenu>div{position:absolute;top:calc(100% + 5px);left:0;display:grid;min-width:190px;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);backdrop-filter:blur(10px);box-shadow:0 10px 28px #0006}
-#exportmenu a{padding:6px 8px;border-radius:5px;color:var(--mut);text-decoration:none;white-space:nowrap}
-#exportmenu a:hover,#exportmenu a:focus-visible{color:var(--ink);background:var(--bg2);outline:none}
-#meter{grid-column:1 / -1;grid-row:2;display:flex;align-items:center;justify-self:stretch;gap:8px;min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:thin}
+#title small{margin-left:8px;color:var(--mut);font-size:11px;letter-spacing:.06em}
+#top details{position:relative;flex:none;font:11px/1.2 ui-monospace,"SF Mono",Menlo,monospace;color:var(--mut)}
+#top summary{box-sizing:border-box;display:flex;align-items:center;gap:4px;height:32px;list-style:none;border:1px solid var(--line);border-radius:6px;padding:4px 8px;background:var(--panel);cursor:pointer;color:var(--ink)}
+#top summary::-webkit-details-marker{display:none}
+#top summary::after{content:'▾';color:var(--mut)}
+#top details[open]>summary{border-color:var(--accent)}
+#top details>div{position:absolute;top:calc(100% + 5px);right:0;box-sizing:border-box;max-height:calc(100dvh - 110px);overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 10px 28px #0006}
+#top :is(#viewmenu,#exportmenu)>div{display:grid;min-width:150px;padding:5px 8px}
+#top :is(#viewmenu,#exportmenu) a{padding:6px 8px;border-radius:5px;color:var(--mut);text-decoration:none;white-space:nowrap}
+#top :is(#viewmenu,#exportmenu) a:is(:hover,:focus-visible){color:var(--ink);background:var(--bg2);outline:none}
+#top #viewmenu a[aria-current="page"]{color:var(--accent);font-weight:700}
+#top #lookmenu>div{display:grid;gap:10px;min-width:180px;padding:10px}
+#top :is(#chips,#lookmenu) :is(button,select){min-height:32px;padding-left:8px;padding-right:8px}
+#top #sidebartype{height:auto;justify-self:stretch}#top #sidebartype button{flex:1;width:auto}
+#filterchanges:not(:empty){min-width:16px;padding:2px 4px;box-sizing:border-box;border-radius:8px;background:var(--accent);color:var(--bg);text-align:center;font-weight:700}
+#restart-service-status:empty{position:absolute}
+#top :is(button,summary,select):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#counters{display:flex;gap:4px;flex:none}
+#counters .counter{position:relative;isolation:isolate;height:32px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font:600 11px/1.2 ui-monospace,"SF Mono",Menlo,monospace;white-space:nowrap;cursor:pointer}
+#counters .counter span{display:inline-block;min-width:2ch;text-align:right;font-variant-numeric:tabular-nums}
+#counters .counter.on{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+#counters .counter:disabled{color:var(--mut);background:transparent;cursor:default}
+#counters .questioncount:not(:disabled){border-color:var(--owner-override);color:var(--owner-override)}
+#counters .questioncount.on{background:var(--owner-override);color:var(--bg)}
+#counters .questioncount::before{content:'\00d7';display:inline-block;margin-right:5px;font-size:13px;line-height:.7;vertical-align:-1px}
+#counters .questioncount .attentionmark{z-index:-1}
+/* Here the glow lies behind a thin letter of its own colour, so it stays faint. */
+#counters .questioncount .attentionmark i{background:radial-gradient(circle closest-side,color-mix(in srgb,var(--owner-override) 40%,transparent) 45%,transparent)}
+#meter{display:flex;align-items:center;flex:none;gap:8px}
 /* Served-only runner fleet ([runners] enabled). Tokens only, no animation:
    the indicators repaint only when /api/runners answers. An in-pool runner
    that is offline is the alarm (filled, bold, says "offline"); a runner with
    no routing labels is a dashed, neutral dot. Sits at the right end of the
    meter row. */
-/* Own row under the chips at every width, wrapping rather than scrolling, so
-   no indicator is ever off-screen; narrow widths: the max-width:760px block. */
-#runners{grid-column:1 / -1;grid-row:4;justify-self:end;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;max-width:100%;min-width:0;padding:2px 8px}
+/* Below the header at every width, wrapping rather than scrolling, so no
+   indicator is ever off-screen. */
+#runners{position:fixed;top:calc(var(--cluster-load-height,0px) + 48px);right:0;z-index:4;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;max-width:100%;min-width:0;padding:2px 8px}
 #runners[hidden]{display:none}
 #runners .runner{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--mut);font:11px/1 ui-monospace,"SF Mono",Menlo,monospace;white-space:nowrap;cursor:default}
 #runners .runnerdot{width:7px;height:7px;border-radius:50%;border:1.5px solid var(--ready);box-sizing:border-box;flex:none}
@@ -66,20 +77,15 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
 #runnercard[hidden]{display:none}
 #runnercard small{color:var(--mut);font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px}
 #runnercard .runnerstate.offline{color:var(--buggap);font-weight:700}
-#meterbar{width:120px;min-width:72px;max-width:120px;flex:0 1 120px;height:8px;background:var(--progress-track);border-radius:3px;overflow:hidden}
+#meterbar{width:72px;flex:none;height:8px;background:var(--progress-track);border-radius:3px;overflow:hidden}
 #meterbar i{display:block;height:100%;background:var(--progress-fill)}
-#meterlab{white-space:nowrap;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
+#meterlab{white-space:nowrap;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;color:var(--mut);font-variant-numeric:tabular-nums}
 #meterlab .defectcount{color:var(--buggap)}
-#meterlab .questioncount{border:1px solid var(--owner-override);border-radius:5px;background:var(--bg2);color:var(--owner-override);font:800 10px/1.2 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;cursor:pointer;box-shadow:0 0 0 1px color-mix(in srgb,var(--owner-override) 24%,transparent)}
-#meterlab .questioncount{position:relative;isolation:isolate}
-#meterlab .questioncount .attentionmark{z-index:-1}
-/* Here the glow lies behind a thin letter of its own colour, so it stays faint. */
-#meterlab .questioncount .attentionmark i{background:radial-gradient(circle closest-side,color-mix(in srgb,var(--owner-override) 40%,transparent) 45%,transparent)}
-#meterlab .questioncount::before{content:'\00d7';display:inline-block;margin-right:5px;font-size:13px;line-height:.7;vertical-align:-1px}
-#meterlab .questioncount.on{color:var(--bg);background:var(--owner-override);text-shadow:none}
-#meterlab .questioncount:disabled{color:var(--mut);border-color:var(--line);box-shadow:none;cursor:default}
-#meterlab .questioncount:focus-visible{outline:2px solid var(--owner-override);outline-offset:3px;border-radius:2px}
-#chips{grid-column:1 / -1;grid-row:3;display:flex;gap:6px;flex-wrap:wrap;min-width:0;max-height:25vh;overflow:auto;margin-left:0;padding-bottom:2px;scrollbar-width:thin}
+/* Each kind of filter has its own line: the thin rules between them become line breaks. */
+#top #chips{display:flex;gap:8px 6px;flex-wrap:wrap;align-items:center;width:min(560px,calc(100vw - 16px));padding:12px;scrollbar-width:thin}
+#chips>span{width:100%!important;height:0;margin:0!important}
+.filters-reset{margin-left:auto;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--ink);font:11px/1.2 ui-monospace,"SF Mono",Menlo,monospace;cursor:pointer}
+.filters-reset:disabled{color:var(--mut);cursor:default}
 .chip{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;letter-spacing:.05em;padding:3px 10px;border-radius:20px;
   border:1px solid var(--line);background:transparent;color:var(--mut);cursor:pointer;display:flex;align-items:center;gap:6px}
 .chip i{width:8px;height:8px;border-radius:50%;display:inline-block}
@@ -254,6 +260,17 @@ html.dossier-open #workqueue{right:var(--dossier-width);border-radius:8px 0 0 8p
 :root[data-theme="slate"] .storycommentadd{background:var(--panel);color:var(--accent)}
 :where(button,a,input,select,summary):focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 input::placeholder{color:var(--mut);opacity:1}
-@media(max-width:760px){#top{grid-template-columns:minmax(0,1fr) repeat(2,max-content);grid-template-rows:32px 28px 28px auto;column-gap:6px}#title{grid-row:1;grid-column:1;letter-spacing:0}#viewmenu{grid-row:1;grid-column:2}#exportmenu{grid-row:1;grid-column:3}#sidebartype{grid-row:3;grid-column:1;justify-self:start}#themepick{grid-row:3;grid-column:2 / -1;justify-self:end}#chips{grid-row:4;flex-wrap:nowrap;max-height:36px}#runners{grid-row:5;justify-self:start;justify-content:flex-start}}
 /* Feedback counts on a capability in the rail (feedback-map-counts). */
 .railfeedback{display:block;margin-top:2px;font:11px/1.3 var(--font-mono);color:var(--mut)}
+/* Between a phone and a laptop the bar alone shows progress; its label keeps the figures. */
+@media(min-width:761px) and (max-width:1100px){#meterlab{display:none}}
+/* A phone gets two rows: title, Look, Views and Export stay put; the second row is swiped. */
+@media(max-width:760px){
+  #top{align-items:flex-end;gap:6px;height:80px;padding:0 8px 4px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+  #title{position:fixed;left:8px;right:236px;top:calc(var(--cluster-load-height,0px) + 8px);letter-spacing:0}
+  #top :is(#lookmenu,#viewmenu,#exportmenu){position:fixed;top:calc(var(--cluster-load-height,0px) + 4px)}
+  #lookmenu{right:158px}#viewmenu{right:84px}#exportmenu{right:8px}
+  #runners{top:calc(var(--cluster-load-height,0px) + 80px)}
+  #meter{order:1;height:32px}
+  #top details>div{position:fixed;left:auto;right:8px;top:calc(var(--cluster-load-height,0px) + 85px);max-width:calc(100vw - 16px)}
+}

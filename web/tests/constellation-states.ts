@@ -46,6 +46,19 @@ export async function openDeterministicConstellation(page: Page, path: string, t
   await page.clock.pauseAt(new Date(START.getTime() + 60_000));
 }
 
+/**
+ * Gives the page before the migration and today's the same empty header, for comparing
+ * everything below it. The header itself changed on purpose
+ * (product-spec/stories/header-counters-and-folded-filters.md); slim-header.spec.ts covers it.
+ */
+export async function setHeaderAside(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync("#top{box-sizing:border-box!important;height:96px!important;overflow:hidden!important}#top,#top *{visibility:hidden!important}");
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  });
+}
+
 /** Opens a fresh page in one named state and captures it. Use each page once. */
 export async function captureConstellationState(
   page: Page, state: ConstellationState, theme: string, path = "/map-full.html",

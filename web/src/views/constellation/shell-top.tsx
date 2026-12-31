@@ -1,5 +1,5 @@
 import type { Region } from "./shell";
-import { FilterChips, Meter, Search, ViewEmpty } from "./top-filters";
+import { Counters, FilterChips, Meter, Search, ViewEmpty } from "./top-filters";
 import { HistoryDock, HistoryIsolation } from "./top-history";
 import { BackgroundPanel, SidebarType, ThemeMenus } from "./top-preferences";
 import { RunnerCard, Runners } from "./top-runners";
@@ -9,6 +9,7 @@ import { WorkQueue } from "./top-work-queue";
 /** The top bar and the boxes around the map. */
 export const topRegions: Record<string, Region> = {
   meter: { container: "meter", Component: Meter },
+  counters: { container: "counters", Component: Counters },
   chips: { container: "chips", Component: FilterChips },
   search: { container: "search", Component: Search },
   viewempty: { container: "viewempty", Component: ViewEmpty },

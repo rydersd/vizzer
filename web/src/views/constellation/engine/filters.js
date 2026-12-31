@@ -5,7 +5,7 @@ import {
   railVisibleRowIds, railWhyRank,
 } from "./rail_priority.js";
 import {
-  GLAB, RELS, releaseLabel, ROLE_LABELS, areaDefinitions, areaFocus, areaMode, availableRoles, capFocus, caps,
+  broughtForward, chosenCounters, countersActive, setWaitingStories, toggleCounter, passesMapFilters, GLAB, RELS, releaseLabel, ROLE_LABELS, areaDefinitions, areaFocus, areaMode, availableRoles, capFocus, caps,
   clusterFocus, currentArea, currentView, enterClusterFocus, exitClusterFocus, filt, groupFocus,
   hasAreaFacets, hierarchyGroups, layout, lens, matchesSearch, nodeAreaValues, nodeBelongsToGroup, nodeById,
   nodeHasOwnerQuestions, openCapabilityDependencyPeriphery, passesAreaFilters, passesHierarchyFocus,
@@ -19,14 +19,15 @@ import { renderCurrentView, switchView } from "./views.js";
 import { questionEditor } from "./questions.js";
 import { addBulkSelection, bulkSelection } from "./planning.js";
 import {
-  openHierarchyDetails, openNode, openPlanningArea, planningAreaFor, refreshDossier,
+  nodeTestReviews, storyNeedsTestReview, openHierarchyDetails, openNode, openPlanningArea, planningAreaFor, refreshDossier,
 } from "./dossier.js";
 import { capabilityTitle, clearPointerState } from "./canvas.js";
 
 // ---- top bar ----
 const itemNodes = DATA.nodes.filter(n=>!n.foundation);
 const deliveryNodes = itemNodes.filter(n=>(n.role||'delivery')==='delivery');
-const questionStoryN = deliveryNodes.filter(nodeHasOwnerQuestions).length;
+const initialRole=roleFocus;
+let reviewStoryIds=new Set();
 const searchForm=document.getElementById('search');
 const viewEmpty=document.getElementById('viewempty');
 const capabilityMeters=new Map();
@@ -66,38 +67,62 @@ const filterActions={
     }
     const state=chipState(kind);state[key]=!state[key];renderFilterChips();applyViewState(target);
   },
+  resetAll(){
+    for(const key of Object.keys(filt))filt[key]=true;
+    for(const key of RELS)rfilt[key]=true;
+    for(const key of Object.keys(lens))lens[key]=true;
+    setRoleFocus(initialRole);setSizeMode('time');layout();renderFilterChips();applyViewState();
+  },
   resetRelease(){for(const key of RELS)rfilt[key]=true;renderFilterChips();applyViewState(document.querySelector('#chips .clearx'));},
   role(key,target){setRoleFocus(key);renderFilterChips();applyViewState(target);},
   size(key){if(sizeMode===key)return;setSizeMode(key);renderFilterChips();layout();retarget();},
   lens(key){lens[key]=!lens[key];renderFilterChips();refreshDossier();}
 };
-function renderFilterChips(){drawTopRegion('chips',filterChipsModel(),filterActions);syncChromeMetrics?.();}
+function changedFilters(){
+  return [...Object.values(filt),...Object.values(rfilt),...Object.values(lens)].filter(value=>!value).length
+    +Number(roleFocus!==initialRole)+Number(sizeMode!=='time');
+}
+function renderFilterChips(){
+  const changed=changedFilters(),count=document.getElementById('filterchanges');
+  drawTopRegion('chips',{...filterChipsModel(),changed},filterActions);
+  if(count)count.textContent=changed||'';
+  count?.parentElement?.setAttribute('aria-label',changed?`Filters, ${changed} changed`:'Filters');
+  syncChromeMetrics?.();
+}
 const searchActions={
   search(value){searchText=value;updateSearch();},
   clearSearch(){searchText='';updateSearch();document.getElementById('searchinput')?.focus();}
 };
-const meterActions={toggleQuestions(){setQuestionFilter(!questionOnly);}};
 function updateVisibleCounts(){
-  // Delivery health is intentionally scoped to delivery items. Catalog rows,
-  // evidence ledgers, decisions, and references are useful context, not stories.
-  const metricNodes=deliveryNodes.filter(n=>filt[n.g]&&rfilt[relKey(n)]&&passesAreaFilters(n)
-    &&(!questionOnly||nodeHasOwnerQuestions(n))&&passesHierarchyFocus(n));
-  const shipped=metricNodes.filter(n=>n.g==='shipped').length;
-  const bugGaps=metricNodes.filter(n=>n.st==='bug-gap').length;
+  const tests=new Set(), reviews=new Set();
+  DATA.nodes.forEach((n,i)=>{
+    if(n.foundation||(n.role||'delivery')!=='delivery')return;
+    const latest=nodeTestReviews(i).at(-1);
+    if(latest&&!['finished','invalidated','cancelled'].includes(String(latest.state).toLowerCase()))tests.add(n.id);
+    if(storyNeedsTestReview(n)||reviewStoryIds.has(n.id))reviews.add(n.id);
+  });
+  setWaitingStories(tests,reviews);
+  const metricNodes=deliveryNodes.filter(n=>passesMapFilters(n)&&passesHierarchyFocus(n));
+  // Delivery health is about delivery items whatever role is on the map: catalog
+  // rows, evidence, decisions and references are useful context, not stories.
+  const progressNodes=deliveryNodes.filter(n=>filt[n.g]&&rfilt[relKey(n)]&&passesAreaFilters(n)
+    &&passesHierarchyFocus(n)&&(!countersActive()||broughtForward(n)));
+  const shipped=progressNodes.filter(n=>n.g==='shipped').length;
+  const bugGaps=progressNodes.filter(n=>n.st==='bug-gap').length;
   const questionStories=metricNodes.filter(nodeHasOwnerQuestions).length;
   const questions=metricNodes.reduce((total,n)=>total+(n.oq||[]).length,0);
-  const completion=100*shipped/Math.max(1,metricNodes.length);
+  const completion=100*shipped/Math.max(1,progressNodes.length);
   currentQuestionCountLabel=`${questions} open owner question${questions===1?'':'s'} across ${questionStories} stor${questionStories===1?'y':'ies'}`;
   currentQuestionButtonLabel=`${questions} answer${questions===1?'':'s'} required · ${questionStories} blocked stor${questionStories===1?'y':'ies'}`;
   const action=questionOnly?'Bring the rest of the map forward again':'Bring owner questions forward and fade everything else';
-  const questionTitle=questions===0&&!questionOnly?'No explicit owner questions in the current filters':action;
-  drawTopRegion('meter',{completion:Number(completion.toFixed(0)),completionPrecise:completion.toFixed(1),
-    shipped:`${shipped}/${metricNodes.length} delivery shipped`,defects:`${bugGaps} bug gap${bugGaps===1?'':'s'} open`,
-    questionLabel:currentQuestionButtonLabel,questionOnly,questionDisabled:questions===0&&!questionOnly,questionTitle,
-    questionAriaLabel:questions===0&&!questionOnly?questionTitle:`${action}. ${currentQuestionCountLabel}.`},meterActions);
+  drawTopRegion('meter',{completion:Number(completion.toFixed(0)),completionPrecise:completion.toFixed(1),shipped:`${shipped}/${progressNodes.length} delivery shipped`,defects:bugGaps?`${bugGaps} bug gap${bugGaps===1?'':'s'} open`:'',questionLabel:currentQuestionButtonLabel,questionOnly,questionDisabled:questions===0&&!questionOnly});
+  const items=[['questions','Questions',questions,questionOnly],['tests','Tests',metricNodes.filter(n=>tests.has(n.id)).length,chosenCounters.has('tests')],['review','In review',metricNodes.filter(n=>reviews.has(n.id)).length,chosenCounters.has('review')]].map(([key,label,count,on])=>({key,label,count,on,disabled:count===0&&!on,title:key==='questions'?action:`${label}: ${count}`,ariaLabel:key==='questions'?`Questions. ${currentQuestionCountLabel}. ${action}`:`${label}: ${count} stories`}));
+  drawTopRegion('counters',{items},{toggle(key){if(key==='questions')setQuestionFilter(!questionOnly);else{toggleCounter(key);syncQuestionFocus();applyViewState();}}});
   syncQuestionCountAttention(questions>0);
 }
+addEventListener('vizzer-review-stories',event=>{reviewStoryIds=new Set(event.detail||[]);updateViewStatus();});
 function updateViewStatus(){
+  updateVisibleCounts();
   let visibleCount=0, matchingCount=0, visibleQuestionCount=0;
   DATA.nodes.forEach((node,i)=>{
     if(node.foundation||!visible(node))return;
@@ -107,17 +132,16 @@ function updateViewStatus(){
   });
   const count=searchTerms.length
     ?`${matchingCount} search result${matchingCount===1?'':'s'} within ${visibleCount} visible item${visibleCount===1?'':'s'}`
-    :questionOnly
+    :questionOnly&&chosenCounters.size<=1
       ?`${visibleQuestionCount} owner question${visibleQuestionCount===1?'':'s'} across ${visibleCount} visible stor${visibleCount===1?'y':'ies'}`
       :`${visibleCount} items`;
   const empty=visibleCount===0;
   const emptyText=empty
-    ?(questionOnly?'No stories with owner questions match the current filters.':'No items match the current filters.')
+    ?(questionOnly&&chosenCounters.size<=1?'No stories with owner questions match the current filters.':'No items match the current filters.')
     :'';
   drawTopRegion('search',{value:searchText,clearDisabled:searchTerms.length===0,count},searchActions);
   drawTopRegion('viewempty',{text:emptyText});
   viewEmpty?.classList.toggle('show',empty);
-  updateVisibleCounts();
   railAfterViewState();
   renderCurrentView();
 }
@@ -128,7 +152,7 @@ function applyViewState(focusFallback=null){
   refreshDossier();
 }
 function setQuestionFilter(active){
-  setQuestionOnly(Boolean(active&&questionStoryN));
+  setQuestionOnly(Boolean(active));
   syncQuestionFocus();
   applyViewState(document.getElementById('questionfilter'));
 }
@@ -223,7 +247,7 @@ function selectHierarchy(capability,groupId=null){
   else openCapabilityDependencyPeriphery(capability);
 }
 function railMeterStats(nodes){
-  const shown=nodes.filter(node=>filt[node.g]&&rfilt[relKey(node)]&&(!questionOnly||nodeHasOwnerQuestions(node)));
+  const shown=nodes.filter(node=>filt[node.g]&&rfilt[relKey(node)]&&(!countersActive()||broughtForward(node)));
   return {nodes:shown,shipped:shown.filter(node=>node.g==='shipped').length,bugs:shown.filter(node=>node.st==='bug-gap').length};
 }
 // Read once per drawing of the list, not once per group.

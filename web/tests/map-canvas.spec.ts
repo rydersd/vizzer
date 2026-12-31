@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
-import { openDeterministicConstellation } from "./constellation-states";
+import { openDeterministicConstellation, setHeaderAside } from "./constellation-states";
 
 type Trace = { method: string; args: unknown[]; transform: number[]; styles: Record<string, unknown>; text?: string; canvas: string }[];
 type Sequence = Record<string, { trace: Trace; state: Record<string, unknown> }>;
@@ -55,6 +55,7 @@ async function captureSequences(browser: Browser, path: string, touch = false): 
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, hasTouch: touch });
   const page = await context.newPage();
   await page.addInitScript(recorder);
+  await setHeaderAside(page);
   await openDeterministicConstellation(page, path, "light");
   await pauseAndPaint(page);
   const point = await page.evaluate(() => {

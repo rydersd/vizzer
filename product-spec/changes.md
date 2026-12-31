@@ -5,6 +5,7 @@ history; downstream changes enter here only after comparison.
 
 | Integrated change | Commit or PR | Contract / evidence |
 | --- | --- | --- |
+| Slim header with waiting-work counters and folded filters | This change | [Story](stories/header-counters-and-folded-filters.md) |
 | Generic reviews and developer-flow workspace | `40e98e5`, `83c66ff` | [Review guide](../wiki/guides/review-workflows.md) |
 | Reusable fork semantics and perspectives | `5df6826` | [Current behavior](current-behavior.md) |
 | Lazy detail and persisted developer queries | `091a2fc`, `736815f` | [Current behavior](current-behavior.md) |

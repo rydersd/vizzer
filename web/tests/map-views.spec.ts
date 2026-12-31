@@ -50,7 +50,10 @@ test("every_migrated_view_keeps_its_content", async ({ context }) => {
     expect.soft(await outline(now), view).toBe(expected);
   }
   // One release only, then every release but nothing found.
-  for (const page of [before, now]) await page.locator("#chips .seg button").nth(1).evaluate((button) => (button as HTMLElement).click());
+  for (const page of [before, now]) {
+    if (await page.locator("#filtermenu").count()) await page.locator("#filtermenu > summary").click();
+    await page.locator("#chips .seg button").nth(1).evaluate((button) => (button as HTMLElement).click());
+  }
   for (const view of REACT_VIEWS) {
     await show(before, view);
     await show(now, view);

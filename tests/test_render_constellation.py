@@ -867,7 +867,7 @@ def test_constellation_uses_configured_lifecycle_roles(tmp_path):
     assert groups == {"a": "active", "b": "buggap", "c": "buggap", "d": "shipped"}
     assert "'in-flight':'active'" not in html
     assert "const metricNodes=deliveryNodes.filter" in html
-    assert "const bugGaps=metricNodes.filter(n=>n.st==='bug-gap').length" in html
+    assert "const bugGaps=progressNodes.filter(n=>n.st==='bug-gap').length" in html
     assert meter["defects"] == "1 bug gap open"
     assert '#meterlab .defectcount{color:var(--buggap)}' in html
     assert "const questions=metricNodes.reduce((total,n)=>total+(n.oq||[]).length,0)" in html
@@ -1471,8 +1471,8 @@ def test_constellation_question_count_filters_explicit_records_independently_of_
     assert "let areaFocus=null" in html
     assert "let capFocus = null, groupFocus = null, sel = -1, hover = -1, questionOnly = false" in html
     assert "const nodeHasOwnerQuestions = n => (n.oq||[]).length>0" in html
-    assert "(!questionOnly || nodeHasOwnerQuestions(n))" in html
-    assert "const all = k===0 || (!questionOnly && !capFocus" in html
+    assert "(!countersActive() || broughtForward(n))" in html
+    assert "const all = k===0 || (!countersActive() && !capFocus" in html
     assert "questionDisabled:questions===0&&!questionOnly" in html
     assert "const questionStories=metricNodes.filter(nodeHasOwnerQuestions).length" in html
     assert "questionOnly,questionDisabled" in html
@@ -1491,7 +1491,7 @@ def test_constellation_question_count_filters_explicit_records_independently_of_
     assert "const alreadySelected=capFocus===capability&&groupFocus===groupId" in html
     assert "tip.style.display='none'" in html and "cv.classList.remove('hover-target')" in html
     assert "let currentQuestionCountLabel=''" in html
-    assert "`${action}. ${currentQuestionCountLabel}.`" in html
+    assert "Questions. ${currentQuestionCountLabel}. ${action}" in html
     assert "const metricNodes=deliveryNodes.filter" in html
     assert "capabilityMeters.set(key" in html
     assert 'id="dossier" aria-hidden="true"' in html
