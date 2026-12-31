@@ -39,6 +39,7 @@ test("an answered question fades with the rest of the story", async ({ page }) =
 
 declare const DATA: { nodes: { id: string; oq?: number[] }[] };
 declare function openNode(index: number): void;
+declare function refreshDossier(): void;
 declare function openHierarchyDetails(group: string): void;
 declare const P: { x: number; y: number }[];
 
@@ -71,6 +72,19 @@ test("question focus ends when a phone-sized page zooms to the story and hides t
   await expect(page.locator('#dossier')).not.toHaveClass(/open/);
   await expect(page.locator('#dossieridentity h2')).toContainText('Full story 03');
   expect(await focus(page)).toEqual([]);
+});
+
+test("data that arrives late leaves a panel closed that the zoom put away", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/map-panel.html');
+  const at = await page.evaluate(() => { const { x, y } = P[DATA.nodes.findIndex((node) => node.id === 'story:full-03')]; return { x, y }; });
+  await page.mouse.dblclick(at.x, at.y);
+  await expect(page.locator('#dossier')).not.toHaveClass(/open/);
+  await page.evaluate(() => refreshDossier());
+  await expect(page.locator('#dossier')).not.toHaveClass(/open/);
+  expect(await focus(page)).toEqual([]);
+  await page.evaluate(() => openNode(DATA.nodes.findIndex((node) => node.id === 'story:full-03')));
+  await expect(page.locator('#dossier')).toHaveClass(/open/);
 });
 
 test("a background picture fades from the strength the owner chose", async ({ page }) => {
