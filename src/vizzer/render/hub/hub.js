@@ -44,6 +44,7 @@
   const saves = new Map(); // "order" or a project id -> its moves still being saved
   let held = false, waiting = false; // a press or a drag puts redrawing and new data off
   let menu = 0; // the timer of an open menu
+  const quiet = []; // what waits until nothing is pressed
   const opening = new Set(), openingAt = new Map(); // project id -> the question, step or view to go to
   const unfolded = new Set(); // questions someone is reading
   const drawnAs = new Map(); // part of the page -> what it was last drawn from
@@ -209,7 +210,7 @@
     // On a phone the details cover the page, so what is under them cannot be reached.
     const phone = window.innerWidth <= 700, covered = phone && Boolean(selected);
     list.inert = byId("foot").inert = covered;
-    byId("top").inert = covered && !questionFold.open;
+    for (const part of byId("top").children) part.inert = covered && !(part === questionFold && questionFold.open);
     if (!count || !width) return;
     let best = 1, bestScore = Infinity;
     for (let columns = 2; columns <= Math.min(8, count) && width / columns >= 205; columns++) {
@@ -306,6 +307,8 @@
           if (!response.ok) line.problem = data.error || "The change could not be saved.";
         } catch (_) { line.problem = "The change could not be saved: the hub does not answer."; }
       }
+      // The order on the page is not changed under a press; a move made with it is saved next.
+      while (held || drag?.active) await new Promise(done => quiet.push(done));
       line.left -= 1;
       if (line.left) return;
       saves.delete(key);
@@ -394,12 +397,16 @@
   function letGo() { held = false; clearTimeout(menu); menu = 0; }
   function release() {
     letGo();
-    if (waiting) setTimeout(() => { if (!held) { draw(); refresh(); } }, 0);
+    setTimeout(() => {
+      if (held) return;
+      quiet.splice(0).forEach(done => done());
+      if (waiting) { draw(); refresh(); }
+    }, 0);
   }
   // An open menu holds the page too. Closing one without a choice is not always reported,
   // so the hold also ends by itself.
   const isMenu = node => Boolean(node?.closest?.("select"));
-  function holdMenu() { held = true; clearTimeout(menu); menu = setTimeout(release, 15000); }
+  function holdMenu() { held = true; clearTimeout(menu); menu = setTimeout(release, 60000); }
   document.addEventListener("pointerdown", event => {
     if (isMenu(event.target)) holdMenu(); else { letGo(); held = true; }
     for (const fold of [questionFold, hiddenFold, watchFold]) if (fold.open && !fold.contains(event.target)) fold.open = false;
@@ -417,7 +424,11 @@
     if (event.key !== "Escape" || event.defaultPrevented) return;
     if (drag?.active) { endDrag(false); return; }
     const fold = [questionFold, hiddenFold, watchFold].find(item => item.open);
-    if (fold) { fold.open = false; fold.querySelector("summary").focus(); }
+    if (fold) {
+      fold.open = false;
+      layout();
+      if (fold.inert) focusOn(selected + ":more"); else fold.querySelector("summary").focus();
+    }
     else if (selected) choose(selected);
   });
   document.addEventListener("keyup", event => { if (event.key === " " && !isMenu(event.target)) release(); });

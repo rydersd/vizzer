@@ -165,24 +165,21 @@ def next_steps(graph: dict, config: dict | None, state: dict | None = None) -> l
             if indegree[target] == 0:
                 queue.append(target)
     unblocks = {key: bin(masks[component[key]]).count("1") - 1 for key in unfinished}
-    metadata = {entry["name"]: entry for entry in vocabulary.vocab["statuses"]}
 
     result = []
     for key, item in stories.items():
         status = item["status"]
-        if (status not in statuses or status in done or status == "unknown"
-                or metadata[status].get("emoji") == "❔" or key in deferred):
+        if status not in statuses or status in done or status == "unknown" or key in deferred:
             continue
         role = vocabulary.status_role(status)
-        meta = metadata[status]
-        bug = role == "regression" or status == "bug-gap" or meta.get("emoji") == "🐛"
+        bug = role == "regression" or status == "bug-gap"
         if role not in ("active", "ready", "regression"):
             continue
         waiting = any(dep not in by_id or by_id[dep]["status"] not in done
                       for dep in dependencies(item))
         if waiting and not (bug or role == "active"):
             continue
-        idea = status == "idea" or meta.get("emoji") == "💡"
+        idea = status == "idea"
         group = 0 if bug else 1 if role == "active" else 3 if idea else 2
         reason = ("Bug" if bug else "In progress" if role == "active" else
                   "Idea" if group == 3 else "Ready to build")
@@ -237,6 +234,7 @@ def graph_figures(graph: dict, config: dict | None) -> dict:
     facts["_suggested"] = next_steps(graph, config)
     source = section(section(config, "sources"), "spec_tree")
     kind = source.get("item_kind", "story")
+    facts["_itemIds"] = {item["id"] for item in items}
     facts["_storyIds"] = {item["id"] for item in items
                           if isinstance(kind, str) and item["id"].startswith(kind + ":")}
     vocabulary = _vocabulary(graph)

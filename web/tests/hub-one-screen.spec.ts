@@ -280,6 +280,24 @@ test("new_data_waits_for_a_press_and_one_save_holds_up_nothing_else", async ({ p
   expect((await saved).postDataJSON()).toEqual({ project: "p1", after: "p2" });
   await expect.poll(() => cardOrder(page)).toEqual(["p3", "p0", "p2", "p1"]);
 
+  // The same when it is the answer to an earlier move that arrives during the press.
+  let answer = () => {};
+  await page.route("**/api/order", async route => { await new Promise<void>(done => { answer = done; }); await route.fallback(); }, { times: 1 });
+  await page.getByRole("button", { name: "First: Project 1" }).click(); // p1 p3 p0 p2
+  hub.projects = [hub.projects[2], hub.projects[0], hub.projects[1], hub.projects[3]]; // p2 went first elsewhere
+  await later.scrollIntoViewIfNeeded();
+  const at = (await later.boundingBox())!;
+  await page.mouse.move(at.x + 5, at.y + 5);
+  await page.mouse.down();
+  const answeredFirst = page.waitForResponse("**/api/order");
+  answer();
+  await answeredFirst;
+  expect(await cardOrder(page)).toEqual(["p1", "p3", "p0", "p2"]);
+  const next = page.waitForRequest("**/api/order");
+  await page.mouse.up();
+  expect((await next).postDataJSON()).toEqual({ project: "p1", after: "p3" });
+  await expect.poll(() => cardOrder(page)).toEqual(["p2", "p3", "p1", "p0"]);
+
   // An open menu is not replaced, and closing it without a choice lets the page go on.
   const sort = page.getByLabel("Sort next steps");
   await sort.dispatchEvent("pointerdown");
@@ -329,7 +347,9 @@ test("on_a_phone_everything_is_in_reach_over_the_details", async ({ page }) => {
   await expect(last).toBeVisible();
   await last.click(); // refused if anything covers it
   await expect(page.locator("#question-groups details").last()).toHaveAttribute("open");
+  expect(await page.evaluate(() => { const menu = document.querySelector<HTMLElement>("#themechoice")!; menu.focus(); return document.activeElement === menu; })).toBe(false);
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "2 more questions in Project 1" })).toBeFocused();
   hub.refuse = "The disk is full.";
   await page.getByRole("button", { name: "Move to top: Story 2" }).click();
   const notice = page.locator("#notice");

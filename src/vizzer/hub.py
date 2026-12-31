@@ -288,7 +288,7 @@ class Hub:
                     or len(set(order)) != len(order)):
                 raise ValueError("unknown or repeated story id")
             try:
-                overlay = planning.place_order(cfg, project.root, order, known,
+                overlay = planning.place_order(cfg, project.root, order, fact["_itemIds"],
                                                expected_revision=revision)
             except planning.StaleRevisionError:
                 overlay, warnings = planning.read_overlay(cfg, project.root, strict=False)

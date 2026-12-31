@@ -105,7 +105,7 @@ from .vision import load_vision
 
 
 GRAPH_RELPATH = Path("vizzer/vizzer-graph.json")
-_PROCESS_MUTATION_LOCK = threading.RLock()
+_PROCESS_MUTATION_LOCKS: dict[str, threading.RLock] = {}  # one for each project
 _CAPTURED_AT_IMPORT = process_render_id()
 
 
@@ -402,8 +402,8 @@ def _schedule_background_refresh(root: Path) -> None:
 @contextmanager
 def _mutation_guard(root: Path):
     """Serialize accepted owner mutations across threads and, on Unix, processes."""
-    with _PROCESS_MUTATION_LOCK:
-        digest = hashlib.sha256(str(root.resolve()).encode("utf-8")).hexdigest()[:24]
+    digest = hashlib.sha256(str(root.resolve()).encode("utf-8")).hexdigest()[:24]
+    with _PROCESS_MUTATION_LOCKS.setdefault(digest, threading.RLock()):
         lock_path = Path(tempfile.gettempdir()) / f"vizzer-mutation-{digest}.lock"
         flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
         descriptor = os.open(lock_path, flags, 0o600)

@@ -510,7 +510,11 @@ def _build_overlay(current: dict, normalized: dict, rationale: str,
 
 def place_order(cfg, root: Path, order: list[str], known: set[str], *,
                 expected_revision: int) -> dict:
-    """Save a prefix without analyzing or changing promote/defer."""
+    """Save a prefix without analyzing or changing promote/defer.
+
+    ``known`` holds every item of the graph. A list that is full gives up the ones that are
+    gone; if it is still full, the move is refused and nothing the owner placed is lost.
+    """
     current, _ = read_overlay(cfg, root)
     if expected_revision != current["revision"]:
         raise StaleRevisionError(
@@ -518,11 +522,10 @@ def place_order(cfg, root: Path, order: list[str], known: set[str], *,
     prefix = _validate_ids(order, "order", known)
     selected = set(prefix)
     state = dict(current["state"])
-    # A full list gives up the stories that are gone, then the last ones, never the new move.
     rest = [item for item in state["order"] if item not in selected]
     if len(prefix) + len(rest) > MAX_ITEMS:
         rest = [item for item in rest if item in known]
-    state["order"] = (prefix + rest)[:MAX_ITEMS]
+    state["order"] = prefix + rest
     state = validate_state(state)
     overlay = _build_overlay(current, state, "Order next steps")
     _write_overlay(_overlay_path(cfg, root), overlay)

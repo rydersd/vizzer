@@ -241,7 +241,7 @@ def test_the_status_words_decide_not_their_pictures():
     graph = {"vocab": {"statuses": [
         {"name": "bug-gap", "role": "active", "emoji": "🔥"},
         {"name": "building", "role": "active", "emoji": "🔨"},
-        {"name": "ready", "role": "ready", "emoji": "🟢"},
+        {"name": "ready", "role": "ready", "emoji": "🐛"},
         {"name": "idea", "role": "ready", "emoji": "✨"}]}, "items": [
             story("a", "idea"), story("b", "ready"), story("c", "building"), story("d", "bug-gap")]}
     assert [row["reason"] for row in hub_facts.next_steps(graph, {})] == [
@@ -262,12 +262,14 @@ def test_a_placed_story_that_is_gone_breaks_nothing(tmp_path):
     assert overlay["history"][-1]["state"]["order"] == ["story:gone", "story:one"]
     planning.place_order(cfg, tmp_path, ["story:one"], {"story:one"}, expected_revision=1)
     assert planning.read_overlay(cfg, tmp_path, graph)[0]["revision"] == 2
-    # A list that is full never refuses the next move.
+    # A list that is full gives up stories that are gone, and never one that is still there.
     many = [f"story:{n}" for n in range(planning.MAX_ITEMS)]
     planning.place_order(cfg, tmp_path, many, set(many), expected_revision=2)
     overlay = planning.place_order(cfg, tmp_path, ["story:one"], {"story:one", *many[:-1]}, expected_revision=3)
     assert overlay["state"]["order"] == ["story:one", *many[:-1]]
-    with pytest.raises(planning.PlanningError):
+    with pytest.raises(planning.PlanningError, match="exceeds"):
+        planning.place_order(cfg, tmp_path, ["story:new"], {"story:new", "story:one", *many}, expected_revision=4)
+    with pytest.raises(planning.PlanningError, match="unknown"):
         planning.place_order(cfg, tmp_path, ["story:gone"], {"story:one"}, expected_revision=4)
 
 
@@ -297,3 +299,24 @@ def test_a_save_never_uses_settings_that_changed_meanwhile(tmp_path, served, mon
     made.scan_facts()
     assert _post(port, project_id, 1, ["story:one"])[0] == 500
     assert not (root / "vizzer/planning-overlay.json").exists()
+
+
+def test_one_project_being_saved_does_not_hold_up_another(tmp_path):
+    import threading
+    from vizzer.cli import _mutation_guard
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir(), second.mkdir()
+    entered = threading.Event()
+
+    def save(root):
+        with _mutation_guard(root):
+            entered.set()
+    with _mutation_guard(first):
+        other = threading.Thread(target=save, args=(second,), daemon=True)
+        other.start()
+        assert entered.wait(5)
+        entered.clear()
+        same = threading.Thread(target=save, args=(first,), daemon=True)
+        same.start()
+        assert not entered.wait(.2)
+    assert entered.wait(5)
