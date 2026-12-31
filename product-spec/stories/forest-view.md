@@ -29,8 +29,8 @@ decisions](../../wiki/themes/forest-view.md) are the reference for how it looks.
 | Story | What the owner can do when it ships |
 | --- | --- |
 | [forest-map](forest-map.md) | open the forest for any project and see what is finished, open and waiting |
-| [forest-turn-and-zoom](forest-turn-and-zoom.md) | turn, tilt and zoom the land, and go into a grove |
-| [forest-read-a-story](forest-read-a-story.md) | point at a leaf, see what it needs, and open the story |
+| [forest-turn-and-zoom](forest-turn-and-zoom.md) | turn, tilt and zoom the land, and go into a grove (three Stories) |
+| [forest-read-a-story](forest-read-a-story.md) | point at a leaf, see what it needs, and open the story (five Stories) |
 | [forest-key](forest-key.md) | look up what the marks mean, then put the key away |
 | [forest-themes](forest-themes.md) | see the forest in any theme |
 | [forest-water-and-wind](forest-water-and-wind.md) | see rivers flow and leaves stir |
@@ -46,9 +46,11 @@ water and wind can follow in any order. The epic ships when every child has, and
 - Kind of tree, shape of the land, rivers and wind carry no meaning. Ryder approved them as drawn. The key says so.
 - "scale objects by the complexity / risk / effort, things that are ginormous probably need to be broken down further.
   (also for all views)": a leaf's size will show how big its story is. All views share one value for each story, from 1
-  to 5 or unknown, and unknown looks unknown, not small. Where the value comes from is Ryder's to decide
-  (`question:where-story-sizes-come-from`). Until then every leaf has its kind's own size. This epic does not cover it:
-  one shared story for all views will.
+  to 5 or unknown, and unknown looks unknown, not small. Ryder decided that a model estimates it for each
+  unfinished story, that a size written by a person wins, and that estimates are marked as such
+  (`question:where-story-sizes-come-from`). While a project has no size at all, every leaf has its kind's own size and
+  the key says "sizes not recorded". From its first size on, a missing one is shown (`question:unknown-size-look`). This
+  epic does not cover it: one shared story for all views will.
 - The present map stays. It is what opens the first time, and when nothing else is remembered. The forest is an
   addition.
 

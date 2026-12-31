@@ -45,7 +45,8 @@ of clusters. Changing both at once puts the map at risk.
   moved that point, so the point stays where it is. The forest gives it the selected leaf. Another drawing gives it its
   own.
 - **Size of a story:** the model carries one value for each story, from 1 to 5 or unknown, and the trees read it. It is
-  unknown for all until Ryder decides where it comes from.
+  unknown for all until the shared story that brings the estimates ships. While a project has none, nothing marks them
+  as missing (`question:where-story-sizes-come-from`, `question:unknown-size-look`).
 - **Speed:** land and trees are made in a background worker that starts from the page's own text, because a page opened
   from a file cannot load a worker file. If the browser refuses the worker, the same work runs in short pieces.
 - **Seeds:** the project's id, unless the owner chose New land or New trees. The place of a grove depends on the
@@ -57,9 +58,11 @@ of clusters. Changing both at once puts the map at risk.
 
 ## Order
 
-1. forest-map · 2. turn and zoom · 3. read a story · 4. large projects · 5. themes · 6. water and wind · 7. key.
-One pull request each. The first also builds the submenu. Water stands still until step 6, and the theme colors
-of step 1 are paper, ink and attention only.
+1. forest-map · 2. turn · 3. zoom · 4. enter a grove · 5. point at a leaf · 6. select a story · 7. what a grove needs ·
+8. filters · 9. list of stories · 10. large projects · 11. themes · 12. water and wind · 13. key.
+One pull request each. The first also builds the submenu. Water stands still until step 12, and the theme colors
+of step 1 are paper, ink and attention only. Steps 2 to 4 were one Story and 5 to 9 another, until Ryder had them split
+(`question:forest-story-splits`).
 
 ## Testing
 

@@ -1,6 +1,6 @@
 # Choose how the constellation is drawn
 
-> Status: backlog
+> Status: specced
 > Deps: []
 > Release: R2
 > Tags: constellation, views, navigation
@@ -79,3 +79,6 @@ not remembering pages with a file of their own.
 - 2026-12-31: Ryder asked for the submenu (see Origin). Ryder has not confirmed the wording above or the points decided
   here.
 - 2026-12-31, afterwards: Ryder asked for the last view to be remembered for each project.
+- 2026-12-31: assessed by Codex, which did not write it, and corrected. Ryder kept it whole and let building start
+  (`question:forest-story-splits`: "Split only the two later ones … Building starts now with the submenu and the first
+  forest view"). That approves building it. The points under "Decided here" are still open to change.

@@ -1,6 +1,6 @@
 # See a project as groves of trees
 
-> Status: backlog
+> Status: specced
 > Deps: [constellation-submenu](constellation-submenu.md)
 > Release: R2
 > Tags: constellation, forest
@@ -88,3 +88,6 @@ approved mockup, side by side.
   ("create the epic and stories").
 - 2026-12-31: Ryder confirmed the wording: "Yes, build as written" (`question:forest-stories-approval`).
 - 2026-12-31: afterwards Ryder moved the Forest entry into a submenu: "constellation gets a submenu i htink".
+- 2026-12-31: assessed by Codex, which did not write it, and corrected. Ryder kept it whole and let building start
+  (`question:forest-story-splits`: "Split only the two later ones … Building starts now with the submenu and the first
+  forest view").
