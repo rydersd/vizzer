@@ -313,18 +313,18 @@ let blown=0;const blow=now=>{requestAnimationFrame(blow);const gone=now-blown;if
 $('mist').onclick=()=>{mist=!mist;$('mist').setAttribute('aria-pressed',mist);hang()};
 
 /* ---- reading a stone ---- */
-/* Links of the story being read. Red: what it needs, dashed where that is not done. Black, for a selected story: what needs it. A line that leaves the picture says where it goes. */
+/* Links of the story being read. Red, ending in a dot: what it needs. Black and thinner, for a selected story: what needs it. Dashed while the needed one is not done. A line that leaves the picture says where it goes. */
 let signs=[];const inside=q=>q[0]>4&&q[1]>4&&q[0]<vw-4&&q[1]<vh-4,usersOf=n=>n.users||(n.users=[...spot.values()].filter(v=>v!==n&&v.s.deps.includes(n.s.id))),home$=v=>v.cairn.peak;
 function ties(n){const a=n.s.deps.some(i=>i!==n.s.id&&spot.get(i)),b=usersOf(n).length;return(a?' Red lines lead to what it needs.':'')+(b?' Black lines come from what needs it.':'')}
 function tie(A,C,B,v,color,dash){const at=t=>[0,1].map(i=>(1-t)*(1-t)*A[i]+2*t*(1-t)*C[i]+t*t*B[i]),out=!inside(B);let end=1;if(out&&inside(A)){end=0;for(let i=1;i<=80&&inside(at(i/80));i++)end=i/80}
-  o.beginPath();for(let i=0;i<=40;i++)o[i?'lineTo':'moveTo'](...at(i/40*end));o.strokeStyle=o.fillStyle=color;o.lineWidth=color===RED?1.5:1.1;o.setLineDash(dash?[7,5]:[]);o.stroke();o.setLineDash([]);if(!out){o.beginPath();o.arc(...B,color===RED?3.2:2.6,0,TAU);o.fill();return}
+  o.beginPath();for(let i=0;i<=40;i++)o[i?'lineTo':'moveTo'](...at(i/40*end));o.strokeStyle=o.fillStyle=color;o.lineWidth=color===RED?1.8:1;o.setLineDash(dash?[7,5]:[]);o.stroke();o.setLineDash([]);if(!out){if(color===RED){o.beginPath();o.arc(...B,3.4,0,TAU);o.fill()}return}
   if(!inside(A)||signs.length>11)return;const e=at(end),name=v.s.title.length>38?v.s.title.slice(0,36).trim()+'…':v.s.title,text=name+(home$(v)!==home$(traced)?' ('+home$(v).no+')':'');o.font='500 12px "Helvetica Neue",Arial,sans-serif';o.textAlign='left';const w=o.measureText(text).width,x=clamp(e[0]-w/2,10,vw-w-10);let y=clamp(e[1],20,vh-12);
   const up=y>vh/2?-1:1;while(signs.some(s=>Math.abs(s[1]-y)<18&&x<s[0]+s[2]+12&&s[0]<x+w+12))y+=18*up;signs.push([x,y,w,text,color])}
 // the names go on last, so no line runs through them
 function nameEnds(){o.font='500 12px "Helvetica Neue",Arial,sans-serif';o.textAlign='left';for(const[x,y,w,text,color]of signs){o.fillStyle=PAPER;o.fillRect(x-5,y-12,w+10,17);o.fillStyle=color;o.fillText(text,x,y)}}
 function drawTrace(){signs=[];o.setTransform(dpr,0,0,dpr,0,0);o.clearRect(0,0,vw,vh);const n=traced,needs=n.s.deps.map(i=>spot.get(i)).filter(v=>v&&v!==n),users=n===picked?usersOf(n):[],all=[n,...needs,...users],S=v=>[px(v[0],v[1]),py(...v)];
   for(const v of all){if(!v.h)continue;paintStone(o,v.h,v.st,cam.k,v.s.state==='done',{ink:v===n?RED:`rgb(${INK})`,soft:v===n?RED:`rgb(${INK})`,weight:weigh(v)*1.15,lines:v.R*cam.k>6?creases(v.st,v.scr):null})}
-  for(const[v,red]of[...users.map(v=>[v,false]),...needs.map(v=>[v,true])]){const a=n.w,b=v.w,d=dist(a,b),c=[(a[0]+b[0])/2,(a[1]+b[1])/2,Math.max(a[2],b[2])+d*.3+12],A=S(a),B=S(b),C=S(c);tie(A,C,B,v,red?RED:`rgb(${INK})`,red&&v.s.state!=='done')}nameEnds()}
+  for(const[v,red]of[...users.map(v=>[v,false]),...needs.map(v=>[v,true])]){const a=n.w,b=v.w,d=dist(a,b),c=[(a[0]+b[0])/2,(a[1]+b[1])/2,Math.max(a[2],b[2])+d*.3+12],A=S(a),B=S(b),C=S(c);tie(A,C,B,v,red?RED:`rgb(${INK})`,(red?v:n).s.state!=='done')}nameEnds()}
 function trace(n){if(traced===n)return;traced=n;mark();$('scene').style.opacity=n===picked?.62:.38;drawTrace();const need=n.s.deps.map(i=>spot.get(i)).filter(v=>v&&v.s.state!=='done').map(v=>v.s.title+(v.cairn.peak!==n.cairn.peak?' ('+v.cairn.peak.cap.title+')':'')),word={done:'Done',open:'Not done, nothing in its way',waiting:'Not done, waiting on another story'}[n.s.state];
   $('read').innerHTML=`<h2>${esc(n.s.title)}</h2><p>${word}. ${esc(n.cairn.peak.cap.title)}${n.s.epicTitle?', '+esc(n.s.epicTitle):''}. Status: ${esc(n.s.status)}.${n===picked?ties(n)+' Drag to turn the map about it, Escape to let it go.':''}</p>${need.length?`<p class="red">Needs first: ${need.map(esc).join('; ')}</p>`:''}`}
 const short=q=>esc(q.cap.title.replace(/ \(.*\)$/,'')),needsLine=q=>{const n=q.needs.size,left=[...q.needs].filter(([,e])=>e.left.size).sort((a,b)=>b[1].left.size-a[1].left.size),u=q.usedBy.size;if(!n&&!u)return'';
@@ -354,7 +354,7 @@ let anim;function fly(to,ms=520){cancelAnimationFrame(anim);const a={...cam},t0=
 let flying=false;const homeCam=(a,e)=>{const s={...cam};cam.a=a;cam.e=e;fit();const h={...cam};Object.assign(cam,s);return h};
 // a close view that holds every cairn of the peak
 function frame(q,a,e){const c=Math.cos(a),s=Math.sin(a),C=Math.cos(e),E=Math.sin(e);let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const t of q.cairns){const u=t.gx*c-t.gy*s,v=t.gz*C+(t.gx*s+t.gy*c)*E,w=t.half+6;x0=Math.min(x0,u-w);x1=Math.max(x1,u+w);y0=Math.min(y0,v-w*E-6);y1=Math.max(y1,v+t.H*C+w*E)}return{x:0,y:0,z:0,ox:-(x0+x1)/2,oy:(y0+y1)/2,k:Math.min((vw-150)/(x1-x0),(vh-110)/(y1-y0),4.2)}}
-function enter(q){pointed=null;pull=null;if(picked&&picked.cairn.peak!==q)picked=null;traced=null;o.clearRect(0,0,vw,vh);focus=q;manual=true;$('back').hidden=false;rest();drawLinks();const e=clamp(cam.e,.3,.75);fly({...frame(q,cam.a,e),e})}
+function enter(q){pointed=null;pull=null;traced=null;o.clearRect(0,0,vw,vh);focus=q;manual=true;$('back').hidden=false;rest();drawLinks();const e=clamp(cam.e,.3,.75);fly({...frame(q,cam.a,e),e})}
 function leave(a=cam.a,e=cam.e){focus=picked=null;pull=null;manual=true;flying=true;$('back').hidden=true;untrace();drawLinks();fly(homeCam(a,e))}
 // the point the view turns about: the selected stone, or else the middle of the view at the depth of the open peak
 function pivot(w){setView();cam.ox=(px(w[0],w[1])-mid())/cam.k;cam.oy=(py(...w)-vh/2)/cam.k;[cam.x,cam.y,cam.z]=w}

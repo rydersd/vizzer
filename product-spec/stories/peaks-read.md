@@ -28,9 +28,11 @@ keep the relationships visible ... (also for all views)".
   **From above** and **From the side**.
 - With nothing selected, the view turns about its own centre: inside a peak, about that peak. Letting go of a Story does
   not move the view.
-- The selected Story's links stay drawn at full strength while the view turns and zooms, inside a peak and to other peaks:
-  to the Stories it needs, and from those that need it, told apart without color alone. A line whose other end is out
-  of sight still leaves toward it and says what it goes to. No line runs through a name.
+- The selected Story's links stay drawn at full strength while the view turns and zooms, and are drawn as in
+  [the forest](forest-read-a-story.md): to what it needs, in the attention color and ending in a dot; to what needs it, in
+  a thinner line in ink. A line is dashed while the needed Story is not finished. Where an end is out of sight, the line leaves
+  toward it, and its name stands where the line leaves the map. No line runs through a name.
+- Going into another peak keeps the Story selected, and the view still turns about its stone.
 - Clicking the stone again, clicking bare ground, or Escape lets go of the Story. Escape again goes out of the peak.
 - A capability in the list opens to its epics and Stories, unfinished ones first, one capability at a time. Without epics it
   opens straight to its Stories. Pointing at an entry marks its stone, and pointing at a stone marks its entry when it is open.
@@ -48,6 +50,7 @@ keep the relationships visible ... (also for all views)".
 - `web/tests/peaks.spec.ts::without_a_selection_the_view_turns_about_its_own_centre`
 - `web/tests/peaks.spec.ts::links_of_the_selected_story_stay_while_turning_and_zooming`
 - `web/tests/peaks.spec.ts::a_link_that_leaves_the_view_names_its_other_end`
+- `web/tests/peaks.spec.ts::another_peak_keeps_the_selected_story_and_its_links`
 - `web/tests/peaks.spec.ts::escape_lets_go_of_the_story_before_leaving_the_peak`
 - `web/tests/peaks.spec.ts::a_capability_opens_to_epics_and_stories_unfinished_first`
 - `web/tests/peaks.spec.ts::list_entries_and_stones_mark_each_other`

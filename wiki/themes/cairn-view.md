@@ -26,8 +26,9 @@ epic, the stones, the stories. transparent dotted lines undone, transparent thic
 | Thick stone above dotted ones | a finished story that needs an unfinished one |
 | Trail between peaks or cairns | they are neighbours; every peak and every cairn of two or more stones can be reached |
 | Red stone | the selected story; the map turns about it, and it keeps its place |
-| Red line from it | a story it needs, dashed where that is not finished |
-| Black line to it | a story that needs it |
+| Red line from it, ending in a dot | a story it needs |
+| Thinner black line | a story that needs it |
+| Dashed line, red or black | the needed story is not finished |
 | Name at the edge of the picture | where a line goes that leaves it; the number is the peak |
 | Red trail, when you point at a peak | the way to a capability it needs. Solid: those stories are finished. Dashed: some are not |
 | Bracket beside the list | the capabilities the selected one needs, as in the forest |
@@ -75,6 +76,7 @@ keep the relationships visible".
 - **Dragging, the arrow keys, From above and From the side turn about the selected stone.** It keeps its place and size.
 - **With nothing selected the map turns about its own centre.** Inside a peak that is the peak; before, it swung away.
 - **Links in both directions stay drawn** while the map turns and zooms, and a line that leaves the picture names its other end.
+  They look as in the forest, and going into another peak keeps the story and its links.
 - **Escape lets go of the story first,** and leaves the peak the second time.
 
 Stone sizes are still chance here. In the real view they will show how big a story is
