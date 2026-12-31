@@ -1,7 +1,7 @@
 # See a project as groves of trees
 
 > Status: backlog
-> Deps: []
+> Deps: [constellation-submenu](constellation-submenu.md)
 > Release: R2
 > Tags: constellation, forest
 
@@ -16,8 +16,8 @@ more accurate to the tree type"; the list "shouldn't conflict with the backgroun
 
 ## Acceptance
 
-- The Views menu has **Forest**, after Constellation. It opens at `#forest`, from the service and from a file, and the
-  hub offers it with a project's other views.
+- **Forest** is an entry in [the submenu under Constellation](constellation-submenu.md), after Map. It opens at `#forest`,
+  from the service and from a file. The hub keeps one Constellation link for each project.
 - Every delivery story is one leaf, once. Groves are the same clusters as on the map, with the same names, so a
   project's `cluster_level` applies here too. References, documents and
   the map's added foundation nodes are not leaves.
@@ -56,7 +56,7 @@ Turning the view, reading a leaf, the key, other themes than the present one, an
 - `web/tests/forest.spec.ts::list_and_map_do_not_overlap`
 - `web/tests/forest.spec.ts::new_land_is_kept_for_the_project`
 - `web/tests/forest.spec.ts::projects_without_capabilities_or_stories_open`
-- `tests/test_hub_dashboard.py::test_the_view_names_this_engine_writes_are_the_ones_its_page_opens` (exists; gains the forest)
+- `tests/test_hub_dashboard.py::test_the_hub_offers_one_constellation_link_for_a_project_with_a_forest`
 
 ## Test plan (RC, not automated)
 
@@ -66,4 +66,6 @@ the seven kinds can be told apart, and that the barest grove named in the text l
 ## Approval
 
 - 2026-12-31: Ryder approved the drawing ("forrest is good … otherwise ship it") and asked for the epic and its Stories
-  ("create the epic and stories"). The wording below the title is a draft and waits for Ryder's confirmation.
+  ("create the epic and stories").
+- 2026-12-31: Ryder confirmed the wording: "Yes, build as written" (`question:forest-stories-approval`).
+- 2026-12-31: afterwards Ryder moved the Forest entry into a submenu: "constellation gets a submenu i htink".

@@ -36,8 +36,8 @@ are the reference for how it looks.
 | [forest-water-and-wind](forest-water-and-wind.md) | see rivers flow and leaves stir |
 | [forest-large-projects](forest-large-projects.md) | use it on 1,500 stories without waiting |
 
-The first is built first. Key, themes, and water and wind can follow in any order. The epic ships when every child has,
-and Ryder has passed it on a real project.
+The first is built first, together with [the submenu under Constellation](constellation-submenu.md). Key, themes, and
+water and wind can follow in any order. The epic ships when every child has, and Ryder has passed it on a real project.
 
 ## Rulings that apply to every child
 
@@ -56,7 +56,8 @@ and Ryder has passed it on a real project.
 ## Approval
 
 - 2026-12-31: Ryder approved the drawing ("forrest is good … otherwise ship it") and asked for the epic and its Stories
-  ("create the epic and stories"). The wording below the title is a draft and waits for Ryder's confirmation.
+  ("create the epic and stories").
+- 2026-12-31: Ryder confirmed the wording: "Yes, build as written" (`question:forest-stories-approval`).
 
 ## Design
 

@@ -52,4 +52,5 @@ dependencies. Go through one grove with VoiceOver.
 ## Approval
 
 - 2026-12-31: Ryder approved the drawing ("forrest is good … otherwise ship it") and asked for the epic and its Stories
-  ("create the epic and stories"). The wording below the title is a draft and waits for Ryder's confirmation.
+  ("create the epic and stories").
+- 2026-12-31: Ryder confirmed the wording: "Yes, build as written" (`question:forest-stories-approval`).

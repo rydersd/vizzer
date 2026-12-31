@@ -1,6 +1,6 @@
 # The forest view: design
 
-**Status:** waits for Ryder's approval · **Date:** 2026-12-31
+**Status:** approved by Ryder 2026-12-31 (`question:forest-stories-approval`) · **Date:** 2026-12-31
 **Work:** [epic and Stories](../../../product-spec/stories/forest-view.md) · **Look:** [approved mockup](../../../wiki/themes/forest-view.md)
 
 ## Why
@@ -28,8 +28,9 @@ the capability at the ground, its stories above it as leaves, and shows waiting 
 
 ## Design
 
-- **Where:** `web/src/views/constellation/forest/`. The name is added to the Views menu, the page's view list and
-  the hub's list.
+- **Where:** `web/src/views/constellation/forest/`. The forest is an entry in
+  [the submenu under Constellation](../../../product-spec/stories/constellation-submenu.md), which Ryder asked for on
+  2026-12-31. `#forest` is its address. The hub's list does not change: it keeps one Constellation link for each project.
 - **Parts**, each testable without the others:
   - *model*: stories to groves, trees and leaves, with their state. Plain data in and out.
   - *land*: heights, rivers and contours from the model and a seed.
@@ -48,7 +49,7 @@ the capability at the ground, its stories above it as leaves, and shows waiting 
 ## Order
 
 1. forest-map · 2. turn and zoom · 3. read a story · 4. large projects · 5. themes · 6. water and wind · 7. key.
-One pull request each. Forest enters the Views menu with the first. Water stands still until step 6, and the theme colors
+One pull request each. The first also builds the submenu. Water stands still until step 6, and the theme colors
 of step 1 are paper, ink and attention only.
 
 ## Decided here, not by Ryder
