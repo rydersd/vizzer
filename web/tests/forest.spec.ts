@@ -40,7 +40,14 @@ test("list_and_map_do_not_overlap", async ({ page }) => {
     await page.setViewportSize({ width, height });
     for (const panel of width > 760 ? [false, true] : [false]) {
       if (panel) await page.evaluate(() => VizzerTestDriver.open(0));
-      const [list, map, foot, search] = await Promise.all([".forest-list", ".forest-map", ".forest-foot", "#search"].map(async (name) => (await page.locator(name).boundingBox())!));
+      // Two frames for the new size to settle, then all boxes from one layout.
+      const [list, map, foot, search] = await page.evaluate(async () => {
+        for (let frame = 0; frame < 2; frame += 1) await new Promise(requestAnimationFrame);
+        return [".forest-list", ".forest-map", ".forest-foot", "#search"].map((name) => {
+          const { x, y, width, height } = document.querySelector(name)!.getBoundingClientRect();
+          return { x, y, width, height };
+        });
+      }) as [DOMRect, DOMRect, DOMRect, DOMRect];
       const apart = (a: typeof list, b: typeof list) => a.x + a.width <= b.x + 0.5 || b.x + b.width <= a.x + 0.5 || a.y + a.height <= b.y + 0.5 || b.y + b.height <= a.y + 0.5;
       for (const [one, other, name] of [[list, map, "list and map"], [list, foot, "list and text"], [map, foot, "map and text"], [search, list, "search and list"], [search, map, "search and map"]] as const) {
         expect(apart(one, other), `${name} at ${width} px${panel ? " with the panel" : ""}`).toBe(true);
