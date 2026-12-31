@@ -46,8 +46,8 @@ async function open(
     const request = route.request();
     if (request.method() === "GET") {
       await ready;
-      return route.fulfill({ json: { ...base, entries, csrfToken: "token-1", reviewers: [
-        { name: "Ryder", languages: ["en", "de"] }, { name: "Mika", languages: ["ja"] }] } });
+      return route.fulfill({ json: { entries, csrfToken: "token-1", reviewers: [
+        { name: "Ryder", languages: ["en", "de"] }, { name: "Mika", languages: ["ja"] }], ...base } });
     }
     const body = request.postDataJSON();
     posts.push({ ...body, token: request.headers()["x-vizzer-csrf"] });
@@ -63,6 +63,54 @@ const row = (page: Page, id: string) => page.locator(`[data-copy-entry="${id}"]`
 const editor = (page: Page) => page.getByRole("region", { name: /^Edit / });
 const edit = (page: Page, key: string, app: string) => page.getByRole("button", { name: `Edit ${key} in ${app}`, exact: true }).click();
 const expand = (page: Page, language: string) => editor(page).locator("summary").filter({ hasText: language }).click();
+
+test("an_automated_review_is_named_as_one", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("vizzer.copy.reviewer", "reader.auto"));
+  const approved = { ...proposed("Trocknen", "Dry (de)"), by: "reader.auto", state: "approved", waiting: true };
+  const returned = { ...proposed("Nass"), by: "former.auto", state: "sent back", reason: "Use a verb." };
+  const posts = await open(page, [
+    entry("mac", "Dry", { review: { de: { "": approved } } }),
+    entry("mac", "Wet", { languages: { en: { text: "Wet", state: "translated" } },
+      review: { de: { "": returned } } }),
+  ], undefined, { reviewers: [{ name: "Ryder", languages: ["de"] }, { name: "reader.auto", languages: ["de"] }] });
+
+  const chooser = page.getByLabel("Reviewing as");
+  await expect(chooser).toHaveValue("");
+  await expect(chooser.locator("option", { hasText: "reader" })).toHaveCount(0);
+  const approval = "Approved by automated review, not in the app yet · reader.auto";
+  const rejection = "Sent back by automated review · former.auto";
+  await expect(row(page, "mac/Dry")).toContainText(approval);
+  await expect(row(page, "mac/Wet")).toContainText(`${rejection} — Use a verb.`);
+  await chooser.selectOption("other:");
+  await page.getByLabel("Your name").fill(" unknown.auto ");
+  await expect(page.getByText(/That name belongs to an automated reviewer/)).toBeVisible();
+  await edit(page, "Dry", "Mac");
+  const heading = editor(page).locator("details:not([open]) > summary").filter({ hasText: "German" });
+  await expect(heading).toContainText(approval);
+  await expand(page, "German");
+  const approve = editor(page).getByRole("button", { name: "Approve German" });
+  const sendBack = editor(page).getByRole("button", { name: "Send German back" });
+  await expect(approve).toBeDisabled();
+  const german = editor(page).getByLabel("German", { exact: true });
+  await german.fill("Trocken");
+  await expect(editor(page).getByRole("button", { name: "Save" })).toBeDisabled();
+  await german.fill("Trocknen");
+  await chooser.selectOption("Ryder");
+  await expect(sendBack).toBeEnabled();
+  await approve.click();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0]).toMatchObject({ by: "Ryder", changes: [{ action: "approve", key: "Dry" }] });
+
+  await edit(page, "Wet", "Mac");
+  await expect(heading).toContainText(rejection);
+  await expand(page, "German");
+  await expect(approve).toBeEnabled();
+  await expect(sendBack).toBeEnabled();
+  await editor(page).getByLabel("German", { exact: true }).fill("Anfeuchten");
+  await editor(page).getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => posts.length).toBe(2);
+  expect(posts[1]).toMatchObject({ by: "Ryder", changes: [{ action: "propose", key: "Wet", text: "Anfeuchten" }] });
+});
 
 test("one_filter_shows_german_waiting_for_review", async ({ page }) => {
   await open(page, [entry("mac", "Dry", { review: { de: { "": proposed("Trocknen", "Dry (de)") } } }), entry("mac", "Wet")]);
@@ -121,7 +169,7 @@ test("only_a_reviewer_of_the_language_can_approve", async ({ page }) => {
   await editor(page).getByRole("button", { name: "Approve German" }).click();
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0]!.changes).toEqual([
-    { action: "approve", catalog: "mac", key: "Dry", language: "de", form: "", version: "mac-Dry-1" }]);
+    { action: "approve", catalog: "mac", key: "Dry", language: "de", form: "", reviewed: true, version: "mac-Dry-1" }]);
 });
 
 test("a_typed_text_is_saved_before_it_can_be_approved", async ({ page }) => {
