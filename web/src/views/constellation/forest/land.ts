@@ -35,8 +35,9 @@ export interface Land extends Ground {
 type Noise = (x: number, y: number) => number;
 
 const COLUMNS = 112;
-const cellX = (ground: Ground) => ground.width / ground.columns;
-const cellY = (ground: Ground) => ground.depth / ground.rows;
+/** Width and depth of one cell of the grid of heights. */
+export const cellX = (ground: Ground) => ground.width / ground.columns;
+export const cellY = (ground: Ground) => ground.depth / ground.rows;
 const lists = <T>(length: number) => Array.from({ length }, (): T[] => []);
 
 /** Height at any place; beyond the edge, the height of the edge. */
