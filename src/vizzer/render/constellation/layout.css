@@ -37,7 +37,7 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
 #top #lookmenu>div{display:grid;gap:10px;min-width:180px;padding:10px}
 #top :is(#chips,#lookmenu) :is(button,select){min-height:32px;padding-left:8px;padding-right:8px}
 #top #sidebartype{height:auto;justify-self:stretch}#top #sidebartype button{flex:1;width:auto}
-#filterchanges:not(:empty){min-width:16px;padding:2px 4px;box-sizing:border-box;border-radius:8px;background:var(--accent);color:var(--bg);text-align:center;font-weight:700}
+#filterchanges:not(:empty){min-width:16px;padding:2px 8px;box-sizing:border-box;border-radius:8px;background:var(--accent);color:var(--bg);text-align:center;font-weight:700}
 #restart-service-status:empty{position:absolute}
 #top :is(button,summary,select):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #counters{display:flex;gap:4px;flex:none}
@@ -257,6 +257,8 @@ html.dossier-open #workqueue{right:var(--dossier-width);border-radius:8px 0 0 8p
 :root[data-theme="slate"] :is(#dossierhead,.viewhead,.railhead,#background-panel>header,#historydock>header){box-shadow:inset 3px 0 0 var(--accent)}
 :root[data-theme="slate"] :is(.viewhead,.railhead,#background-panel>header,#historydock>header){padding-left:12px}
 :root[data-theme="slate"] #dossier .story:hover,:root[data-theme="slate"] .questionstorybtn:hover:not(:disabled){background:var(--bg2);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+:root[data-theme="slate"] #counters .counter.on,:root[data-theme="slate"] #filterchanges:not(:empty){background:var(--bg2);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+:root[data-theme="slate"] #counters .questioncount.on{background:var(--owner-override);color:var(--bg);box-shadow:none}
 :root[data-theme="slate"] .storycommentadd{background:var(--panel);color:var(--accent)}
 :where(button,a,input,select,summary):focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 input::placeholder{color:var(--mut);opacity:1}

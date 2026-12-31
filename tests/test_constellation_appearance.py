@@ -240,7 +240,7 @@ const DATA={groups:[{id:'root',kind:'foundation'},{id:'epic',parent:'root'},
 {id:'cycle',parent:'cycle'}],edges:[],nodes:[],work:[]};
 const structuralKindLabel=value=>value,capabilityMeters=new Map();
 const filt={ready:true},rfilt={R1:true},relKey=()=> 'R1';
-const questionOnly=false,nodeHasOwnerQuestions=()=>false;
+const countersActive=()=>false;
 """+functions+"""
 const tagged={id:'tagged',g:'ready',role:'delivery',tags:['foundational']};
 const ordinary={id:'ordinary',g:'ready',role:'delivery',tags:['unrelated']};
@@ -461,7 +461,7 @@ def test_slate_has_no_pink_tokens():
 def test_inactive_question_count_stays_legible():
     """Owner 2026-12-21: the question count "is illegible when not active"."""
     css = ''.join(path.read_text() for path in ROOT.glob('*.css'))
-    disabled = ''.join(re.findall(r'\.questioncount:disabled\{([^}]*)\}', css))
+    disabled = ''.join(re.findall(r'#counters \.counter:disabled\{([^}]*)\}', css))
     assert disabled, 'a disabled style exists'
     assert 'opacity' not in disabled
     assert 'color:var(--mut)' in disabled
