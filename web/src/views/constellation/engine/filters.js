@@ -206,12 +206,11 @@ function foundationalGroup(group,nodes=[]){
   }
   return nodes.some(node=>nodeFoundationTier(node)!==null);
 }
-const groupsById=new Map((DATA.groups||[]).map(group=>[group.id,group]));
 function nodeFoundationTier(node){
   if(node.foundational===true||(node.tags||[]).some(tag=>/^(foundation|foundational)$/i.test(tag)))return 'tagged';
   let groupId=node.group||'',seen=new Set();
   while(groupId&&!seen.has(groupId)){
-    seen.add(groupId);const group=groupsById.get(groupId);if(!group)break;
+    seen.add(groupId);const group=hierarchyGroups.get(groupId);if(!group)break;
     if(group.foundationTier!=null)return group.foundationTier;
     if(group.kind==='foundation'||group.foundational===true)return 'foundation';
     groupId=group.parent||'';

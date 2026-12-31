@@ -54,6 +54,7 @@ The drawings themselves, and showing two at once.
 
 ## Named tests
 
+- `web/tests/constellation-submenu.spec.ts::every_view_opens_at_start_up`
 - `web/tests/constellation-submenu.spec.ts::lists_only_the_drawings_that_exist`
 - `web/tests/constellation-submenu.spec.ts::one_drawing_leaves_a_plain_entry`
 - `web/tests/constellation-submenu.spec.ts::changing_the_drawing_keeps_selection_search_filters_and_theme`

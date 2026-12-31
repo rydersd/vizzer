@@ -1085,7 +1085,7 @@ def render(graph: Graph, cfg: Config, root: Path) -> dict[str, str]:
     title = cfg.get("render.title", "") or f"{cfg.get('project.name', 'project')} — constellation"
     payload = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
     payload = (
-        payload.replace("</", "<\\/")
+        payload.replace("<", "\\u003c")
         .replace("\u2028", "\\u2028")
         .replace("\u2029", "\\u2029")
     )

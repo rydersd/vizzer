@@ -225,3 +225,19 @@ test("the_page_opens_on_the_map_without_browser_storage", async ({ page }) => {
   await shows(page, "forest");
   expect(errors).toEqual([]);
 });
+
+test("every_view_opens_at_start_up", async ({ browser }) => {
+  for (const view of ["constellation", "forest", "dashboard", "velocity", "journeys", "roadmap", "structure", "features", "completion", "workstreams", "reviews", "ledgers"]) {
+    const page = await browser.newPage(), errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    // First by its address, then as the view last used.
+    for (const address of [`/map-full.html#${view}`, "/map-full.html"]) {
+      await page.goto("about:blank");
+      await page.goto(address);
+      await expect(page.locator("html"), address).toHaveAttribute("data-view", view);
+      await expect(page.locator("#boot"), `${view} at ${address}`).toBeHidden();
+    }
+    expect(errors, view).toEqual([]);
+    await page.close();
+  }
+});

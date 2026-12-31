@@ -20,6 +20,11 @@ const FILTER_WORDING = [
   ["aria-label=Sidebar text size", "aria-label=Text size"],
 ] as const;
 
+// The Views menu names its button and lists the drawings since constellation-submenu.md, and
+// constellation-submenu.spec.ts covers both. Its links to the other views must still match.
+const OTHER_VIEWS = ["dashboard", "velocity", "journeys", "roadmap", "structure", "features", "completion", "workstreams", "reviews", "ledgers"]
+  .map((view) => `#viewmenu [data-view="${view}"]`);
+
 /** Puts the old page's open questions where today's page has them. */
 export async function questionsFirst(page: Page): Promise<void> {
   if (!new URL(page.url()).pathname.startsWith("/legacy/")) return;
@@ -35,7 +40,7 @@ export async function seen(page: Page, areas: readonly string[]): Promise<string
   const parts: string[] = [];
   // The header's containers and counter wording changed deliberately. Compare
   // the unchanged controls individually, including their order and state.
-  const comparable = areas.flatMap(area => area === "#top" ? ["#title", "#shippedcount", "#defectcount", "#chips", "#themepick", "#sidebartype", "#frictiontoggle", "#restart-service", "#restart-service-status", "#viewmenu", "#exportmenu"] : [area]);
+  const comparable = areas.flatMap(area => area === "#top" ? ["#title", "#shippedcount", "#defectcount", "#chips", "#themepick", "#sidebartype", "#frictiontoggle", "#restart-service", "#restart-service-status", ...OTHER_VIEWS, "#exportmenu"] : [area]);
   for (const area of comparable) {
     const root = page.locator(area);
     if (!await root.count() || await root.evaluate((node) => (node as HTMLElement).hidden)) { parts.push(`${area}: not shown`); continue; }
