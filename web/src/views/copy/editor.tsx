@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 
 import { forEntry, languageName, type Edit, type Fields, type LivePage, type Save } from "./api";
-import { appUnit, entryId, formNames, reviewLabel, type CopyEntry } from "./copy-table-model";
+import { appUnit, entryId, formNames, isAutomatedReviewer, reviewLabel, type CopyEntry } from "./copy-table-model";
 import { DiscussionBlock, type DiscussionDraft } from "./discussion";
 import { SlotLegend, SlotText, Words } from "./slots";
 
@@ -134,7 +134,8 @@ function LanguageSection({
   }, [filtered]);
   const states = forms.map((form) => {
     const review = entry.review?.[language]?.[form];
-    if (review?.waiting) return "Approved, not in the app yet";
+    const label = reviewLabel(review);
+    if (review && label) return isAutomatedReviewer(review.by) ? `${label} · ${review.by}` : label;
     const state = review?.state ?? (appUnit(entry, language, form) ? "unreviewed" : "missing");
     return state[0].toUpperCase() + state.slice(1);
   });
@@ -158,14 +159,12 @@ export function Editor({
   entry,
   others,
   apps,
-  automated,
   editing,
   close,
 }: {
   entry: CopyEntry;
   others: CopyEntry[];
   apps: Map<string, string>;
-  automated: Set<string>;
   editing: Editing;
   close: () => void;
 }) {
@@ -204,10 +203,10 @@ export function Editor({
     const label = languageName(language) + (form ? `, ${form}` : "");
     const value = initial(entry, language, form);
     const review = entry.review?.[language]?.[form];
-    const decision = review && automated.has(review.by) && review.state !== "proposed";
+    const decision = review && isAutomatedReviewer(review.by) && review.state !== "proposed";
     function decisionText(row: CopyEntry) {
       const item = row.review?.[language]?.[form];
-      if (item && (item.state === "proposed" || item.waiting || automated.has(item.by))) {
+      if (item && (item.state === "proposed" || item.waiting || isAutomatedReviewer(item.by))) {
         return item.text;
       }
       return appUnit(row, language, form)?.text;
@@ -232,7 +231,7 @@ export function Editor({
       why ||
       (targets.some((row) => {
         const item = row.review?.[language]?.[form];
-        return item?.waiting && !automated.has(item.by);
+        return item?.waiting && !isAutomatedReviewer(item.by);
       })
         ? "Already approved and waiting for the app."
         : "");
@@ -245,7 +244,7 @@ export function Editor({
           </div>
           {review ? (
             <small className="copy-note copy-text">
-              {decision ? `${reviewLabel(review, automated)} · ${review.by}` : "Current review"} ·{" "}
+              {decision ? `${reviewLabel(review)} · ${review.by}` : "Current review"} ·{" "}
               <Words text={value} language={language} />
             </small>
           ) : null}

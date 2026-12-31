@@ -15,6 +15,7 @@ import {
 import {
   discussionKeys,
   entryId,
+  isAutomatedReviewer,
   matchingEntries,
   replaceEntries,
   reviewKeys,
@@ -135,7 +136,6 @@ export function CopyView(initial: CopyProps) {
     catalogs = NO_CATALOGS,
     languages = NO_LANGUAGES,
     sourceLanguage,
-    automatedReviewers,
     gitRef,
   } = live ?? initial;
 
@@ -154,16 +154,17 @@ export function CopyView(initial: CopyProps) {
           setOffline(READ_ONLY);
           return;
         }
+        const reviewers = page.reviewers.filter((r) => !isAutomatedReviewer(r.name));
         try {
           const stored = localStorage.getItem(reviewerKey) ?? "";
-          if (!page.automatedReviewers?.includes(stored.trim())) {
+          if (!isAutomatedReviewer(stored.trim())) {
             setName(stored);
-            setCustomName(!!stored && !page.reviewers.some((r) => r.name === stored));
+            setCustomName(!!stored && !reviewers.some((r) => r.name === stored));
           }
         } catch {
           // Local storage is optional.
         }
-        setLive(page);
+        setLive({ ...page, reviewers });
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setOffline(error instanceof Refused ? error.message : READ_ONLY);
@@ -190,8 +191,8 @@ export function CopyView(initial: CopyProps) {
     }
   }
 
-  const automated = useMemo(() => new Set(automatedReviewers), [automatedReviewers]);
-  const by = automated.has(name.trim()) ? "" : name.trim();
+  const automated = isAutomatedReviewer(name.trim());
+  const by = automated ? "" : name.trim();
   const save: Save = async (changes) => {
     if (!live || pending.current || !by || !changes.length) return false;
     pending.current = true;
@@ -252,13 +253,12 @@ export function CopyView(initial: CopyProps) {
   const layout = useMemo(
     () => ({
       stories,
-      automated,
       source: sourceLanguage,
       languages: languages.filter((code) => code !== sourceLanguage),
       apps: new Map(catalogs.map((catalog) => [catalog.id, catalog.title])),
       hasRule: entries.some((entry) => entry.rule),
     }),
-    [entries, catalogs, languages, sourceLanguage, stories, automated],
+    [entries, catalogs, languages, sourceLanguage, stories],
   );
   // The box shows each key at once; drawing a page of new rows may follow a frame later.
   const settled = useDeferredValue(filters);
@@ -377,7 +377,7 @@ export function CopyView(initial: CopyProps) {
               unavailable.
             </small>
           ) : null}
-          {automated.has(name.trim()) ? (
+          {automated ? (
             <small className="copy-note">That name belongs to an automated reviewer. Enter your own name.</small>
           ) : !by ? (
             <small className="copy-note">Choose or enter your name to save, discuss or review.</small>

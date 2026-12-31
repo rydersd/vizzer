@@ -91,9 +91,11 @@ def effective_source(review: dict) -> dict[str, str]:
             for form, item in review.items()}
 
 
-def fold_review(entry: dict, source: str, languages: list[str], events: dict, field_ids: dict) -> None:
+def fold_review(entry: dict, source: str, languages: list[str], events: dict, field_ids: dict,
+                *, for_write: bool = False) -> tuple[dict, str]:
     review = {}
     ids = []
+    english = {}
     english_basis = ""
     for language in [source, *languages]:
         forms = review[language] = {}
@@ -103,12 +105,14 @@ def fold_review(entry: dict, source: str, languages: list[str], events: dict, fi
                 ids.append((language, form, event["id"]))
             basis = digest(app) if language == source and event else english_basis
             forms[form] = _review(app, event, basis, language == source)
-        if language == source and events:
-            english_basis = _basis(effective_source(forms))
+        if language == source and (events or for_write):
+            english = effective_source(forms)
+            english_basis = _basis(english)
     entry["review"] = review
     version = [source, entry["kind"], entry["category"], entry["owner"], entry["rule"],
                entry["languages"], entry["sources"], entry["note"], field_ids, ids]
     entry["version"] = digest(json.dumps(version, sort_keys=True, separators=(",", ":")))[:16]
+    return english, english_basis
 
 
 # Capture the length with the type. Positions name arguments, not occurrences.
@@ -168,9 +172,9 @@ def _check_arguments(original: str, text: str, optional: bool) -> None:
         raise CopyInventoryError("Placeholder mismatch: " + ", ".join(differences) + ".")
 
 
-def wording(entry: dict, source: str, language: str, form: str, action: str, text: str) -> dict:
+def wording(entry: dict, source: str, language: str, form: str, action: str, text: str,
+            original: dict, english_basis: str) -> dict:
     """Bind the decision to the same snapshot the reviewer saw."""
-    original = effective_source(entry["review"][source])
     app = entry["review"][language][form]["inApp"]
     prefix, _, suffix = form.rpartition(".")
     fallback = f"{prefix}.other" if prefix else "other"
@@ -179,4 +183,4 @@ def wording(entry: dict, source: str, language: str, form: str, action: str, tex
         optional = suffix in _plural_forms("ar")[:-1] and form not in entry.get("deviceForms", ())
         _check_arguments(reference, text, optional)
     return {"language": language, "form": form, "text": text, "was": digest(app) if app else None,
-            "basis": digest(app) if language == source else _basis(original)}
+            "basis": digest(app) if language == source else english_basis}

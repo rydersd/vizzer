@@ -39,7 +39,7 @@ from .activity import (
     question_attention_summary,
     unresolved_blocker_records,
 )
-from .config import Config, ConfigError
+from .config import Config, ConfigError, is_automated_reviewer
 from . import hub_address
 from .friction import friction_signals
 from .friction_patterns import friction_patterns, record_patterns, unavailable_signals
@@ -947,7 +947,7 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                     hub_url = hub_address.current()
                     if hub_url:
                         props["hubUrl"] = hub_url
-                    people = [r for r in live.get("copy_reviewer", []) if not r.get("automated")]
+                    people = [r for r in live.get("copy_reviewer", []) if not is_automated_reviewer(r["name"])]
                     self._send_json(200, {**props, "csrfToken": csrf_token,
                                           "reviewers": people,
                                           "editableLanguages": live.get("interface_copy.languages")})

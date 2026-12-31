@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import json
 import threading
+from unittest.mock import Mock
 
 import pytest
 
-from vizzer import cli, copy_register
+from vizzer import cli, copy_register, copy_wording
 from vizzer.config import Config, ConfigError
 from vizzer.copy_inventory import CopyInventoryError
 from vizzer.copy_register import write_copy_changes
@@ -22,9 +23,11 @@ REVIEWERS = '''
 name = "Sam"
 languages = ["en", "de"]
 [[copy_reviewer]]
-name = "reader"
+name = "reader.auto"
 languages = ["de"]
-automated = true
+[[copy_reviewer]]
+name = "checker.auto"
+languages = ["de"]
 '''
 DRY = {"catalog": "mac", "key": "Dry", "language": "de"}
 APPROVE = {**DRY, "action": "approve", "english": "Dry", "text": "Trocknen"}
@@ -40,7 +43,7 @@ def repo(tmp_path):
     return tmp_path
 
 
-def _file(repo, changes, by="reader", command="review"):
+def _file(repo, changes, by="reader.auto", command="review"):
     path = repo / "changes.json"
     path.write_text(json.dumps(changes))
     return cli.main(["copy", command, str(path), "--by", by, "--root", str(repo)])
@@ -49,29 +52,31 @@ def _file(repo, changes, by="reader", command="review"):
 def test_only_configured_automation_can_file_verdicts_from_the_cli(repo, capsys, monkeypatch):
     config = repo / "vizzer/vizzer.toml"
     original = config.read_text()
-    for invalid in ('automated = "true"', 'automated = 1', 'languages = []', ''):
-        line = "automated = true" if invalid.startswith("automated") else 'languages = ["de"]'
-        config.write_text(original.replace(line, invalid))
+    for invalid in ('languages = ["de"]\nautomated = true', 'languages = []', ''):
+        config.write_text(original.replace('languages = ["de"]', invalid))
         with pytest.raises(ConfigError, match="copy_reviewer"):
             Config.load(repo)
     config.write_text(original.replace('languages = ["de"]', 'languages = ["en"]'))
     with pytest.raises(ConfigError, match="source language"):
         _read(repo)
-    config.write_text(original.replace("automated = true", "automated = false"))
-    assert _file(repo, [dict(APPROVE, text="Trocken")]) == 2
-    assert "automated" in capsys.readouterr().err
     config.write_text(original)
 
     verdict = dict(APPROVE, text="Trocken")
     assert _file(repo, verdict) == 2
     assert "JSON array" in capsys.readouterr().err
-    for by in ("Sam", "stranger"):
+    for by in ("Sam", "stranger", "unknown.auto"):
         assert _file(repo, [verdict], by=by) == 2
         assert "automated" in capsys.readouterr().err
     assert _file(repo, [dict(verdict, language="ja", text="乾かす")]) == 2
     assert "Dry" in capsys.readouterr().err
+    approval = {**DRY, "action": "approve", "version": _read(repo)["entries"][0]["version"]}
     for command in ("propose", "set", "discuss"):
-        assert _file(repo, [{**DRY, "action": "approve"}], command=command) == 2
+        for by in ("Sam", "reader.auto"):
+            assert _file(repo, [approval], by=by, command=command) == 2
+            assert "Invalid copy action" in capsys.readouterr().err
+    for by in ("reader.auto", "unknown.auto"):
+        with pytest.raises(CopyInventoryError, match="automated reviewer"):
+            write_copy_changes(repo, [approval], by=by, mode="decide")
     assert not (repo / REGISTER).exists()
     assert _file(repo, [verdict]) == 0
 
@@ -84,12 +89,15 @@ def test_only_configured_automation_can_file_verdicts_from_the_cli(repo, capsys,
         status, page = _call(port, "GET")
         assert status == 200 and page["available"]
         assert page["reviewers"] == [{"name": "Sam", "languages": ["en", "de"]}]
-        assert page["automatedReviewers"] == ["reader"]
+        assert "automatedReviewers" not in page
         row = page["entries"][0]
-        assert row["review"]["de"][""]["by"] == "reader"
-        body = {"by": "reader", "changes": [{**DRY, "action": "approve", "version": row["version"]}]}
+        assert row["review"]["de"][""]["by"] == "reader.auto"
+        body = {"by": "reader.auto", "changes": [dict(approval, version=row["version"])]}
         status, error = _call(port, "POST", body, token=page["csrfToken"])
-        assert status == 400 and "reader" in error["error"]
+        assert status == 400 and "automated reviewer" in error["error"]
+        proposal = {**DRY, "action": "propose", "text": "Trocknen", "version": row["version"]}
+        status, error = _call(port, "POST", {"by": "unknown.auto", "changes": [proposal]}, token=page["csrfToken"])
+        assert status == 400 and "automated reviewer" in error["error"]
         assert len(_events(repo)) == 1
         status, saved = _call(port, "POST", dict(body, by="Sam"), token=page["csrfToken"])
         assert status == 200 and saved["entries"][0]["review"]["de"][""]["by"] == "Sam"
@@ -99,15 +107,29 @@ def test_only_configured_automation_can_file_verdicts_from_the_cli(repo, capsys,
         thread.join()
 
 
+def test_another_verdict_does_not_change_who_proposed_the_wording(repo):
+    _propose(repo, "de", "Trocknen", by="reader.auto")
+    for verdict in (RETURN, APPROVE):
+        assert _file(repo, [verdict], by="checker.auto") == 0
+        for change in (APPROVE, RETURN):
+            with pytest.raises(CopyInventoryError, match="own proposal"):
+                write_copy_changes(repo, [change], by="reader.auto", mode="review")
+    # Removing the other reviewer cannot turn its verdicts into a person's.
+    config = repo / "vizzer/vizzer.toml"
+    config.write_text(config.read_text().replace("checker.auto", "new.auto"))
+    _propose(repo, "de", "Trocknen", by="translator")
+    assert _file(repo, [APPROVE]) == 0
+
+
 def test_a_person_or_an_open_discussion_takes_precedence(repo):
     def refuse(verdict, why):
         before = (repo / REGISTER).read_bytes()
         with pytest.raises(CopyInventoryError, match=why) as error:
-            write_copy_changes(repo, [verdict], by="reader", mode="review")
+            write_copy_changes(repo, [verdict], by="reader.auto", mode="review")
         assert "Dry" in str(error.value)
         assert (repo / REGISTER).read_bytes() == before
 
-    _propose(repo, "de", "Trocknen", by="reader")
+    _propose(repo, "de", "Trocknen", by="reader.auto")
     refuse(APPROVE, "own proposal")
     refuse(RETURN, "own proposal")
     _propose(repo, "de", "Trocknen", by="translator")
@@ -137,9 +159,26 @@ def test_a_person_or_an_open_discussion_takes_precedence(repo):
     refuse(updated, "person")
     refuse(dict(APPROVE, english="Dry now", text="Jetzt trocknen"), "person")
     _propose(repo, "de", "Trocknen")
-    assert _file(repo, [dict(APPROVE, english="Dry now")]) == 0
+    refuse(dict(APPROVE, english="Dry now"), "person")
     _propose(repo, "de", "Jetzt trocknen", by="Sam")
     assert _review(repo, "de")["state"] == "proposed"
+    refuse(updated, "person")
+
+
+def test_many_verdicts_share_one_english_snapshot_per_row(repo, monkeypatch):
+    forms = [f"device{i}" for i in range(20)]
+    _catalog(repo, "Mac", {"Dry": {"localizations": {
+        "en": {"variations": {"device": {form: _unit(form) for form in forms}}},
+        "de": {"variations": {"device": {form: _unit("Trocken") for form in forms}}},
+    }}})
+    _decide(repo, "approve", "de", form=forms[0], by="Sam")
+    batch = [dict(APPROVE, form=form, english=form, text="Trocken") for form in forms[1:]]
+    source = Mock(wraps=copy_wording.effective_source)
+    basis = Mock(wraps=copy_wording._basis)
+    monkeypatch.setattr(copy_wording, "effective_source", source)
+    monkeypatch.setattr(copy_wording, "_basis", basis)
+    assert _file(repo, batch) == 0
+    assert source.call_count == basis.call_count == 1
 
 
 def test_a_batch_checks_the_exact_translation_and_effective_english_before_appending(repo, capsys, monkeypatch):
@@ -185,20 +224,20 @@ def test_a_batch_checks_the_exact_translation_and_effective_english_before_appen
             nonlocal visits
             for event in super().__iter__():
                 visits += 1
-                if visits > 30000:
+                if visits > 10000:
                     pytest.fail("The batch keeps scanning the register")
                 yield event
 
     monkeypatch.setattr(copy_register, "_read_events", lambda data: History(read_events(data)))
     batch = [dry, phone, tablet, image] + [dict(APPROVE, key=str(i)) for i in range(8996)]
     assert _file(repo, batch) == 0
-    assert 10000 <= visits <= 30000
+    assert visits == 10000
     events = _events(repo)
     assert len(events) == 19000
     fields = {"id", "at", "by", "action", "catalog", "key", "language", "form", "text", "was", "basis"}
     for event, verdict in zip(events[10000:], batch):
         assert set(event) == (fields | {"reason"} if verdict["action"] == "return" else fields)
-        assert event["by"] == "reader"
+        assert event["by"] == "reader.auto"
         for field, value in verdict.items():
             if field != "english":
                 assert event[field] == value

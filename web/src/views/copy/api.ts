@@ -9,7 +9,6 @@ export interface CopyProps {
   catalogs?: { id: string; title: string; path: string }[];
   languages?: string[];
   sourceLanguage?: string;
-  automatedReviewers?: string[];
   gitRef?: { name: string; commit: string; date: string };
 }
 

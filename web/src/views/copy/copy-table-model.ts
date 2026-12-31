@@ -25,11 +25,16 @@ export interface Review {
   reopened?: string;
 }
 
-export function reviewLabel(review: Review | undefined, automated: Set<string>) {
+export function isAutomatedReviewer(name: string) {
+  return name.endsWith(".auto");
+}
+
+export function reviewLabel(review: Review | undefined) {
   if (review?.state === "proposed") return "Proposed";
   if (review?.state !== "approved" && review?.state !== "sent back") return "";
   const status = review.state === "approved" ? "Approved" : "Sent back";
-  return automated.has(review.by) ? `${status} by automated review` : status;
+  const label = isAutomatedReviewer(review.by) ? `${status} by automated review` : status;
+  return review.waiting ? `${label}, not in the app yet` : label;
 }
 
 export const topics = { meaning: "Meaning", culture: "Cultural", length: "Length", other: "Other" };

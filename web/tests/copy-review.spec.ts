@@ -46,8 +46,8 @@ async function open(
     const request = route.request();
     if (request.method() === "GET") {
       await ready;
-      return route.fulfill({ json: { ...base, entries, csrfToken: "token-1", reviewers: [
-        { name: "Ryder", languages: ["en", "de"] }, { name: "Mika", languages: ["ja"] }] } });
+      return route.fulfill({ json: { entries, csrfToken: "token-1", reviewers: [
+        { name: "Ryder", languages: ["en", "de"] }, { name: "Mika", languages: ["ja"] }], ...base } });
     }
     const body = request.postDataJSON();
     posts.push({ ...body, token: request.headers()["x-vizzer-csrf"] });
@@ -65,27 +65,36 @@ const edit = (page: Page, key: string, app: string) => page.getByRole("button", 
 const expand = (page: Page, language: string) => editor(page).locator("summary").filter({ hasText: language }).click();
 
 test("an_automated_review_is_named_as_one", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("vizzer.copy.reviewer", "reader"));
-  const approved = { ...proposed("Trocknen", "Dry (de)"), by: "reader", state: "approved", waiting: true };
-  const returned = { ...proposed("Nass"), by: "reader", state: "sent back", reason: "Use a verb." };
+  await page.addInitScript(() => localStorage.setItem("vizzer.copy.reviewer", "reader.auto"));
+  const approved = { ...proposed("Trocknen", "Dry (de)"), by: "reader.auto", state: "approved", waiting: true };
+  const returned = { ...proposed("Nass"), by: "former.auto", state: "sent back", reason: "Use a verb." };
   const posts = await open(page, [
     entry("mac", "Dry", { review: { de: { "": approved } } }),
     entry("mac", "Wet", { languages: { en: { text: "Wet", state: "translated" } },
       review: { de: { "": returned } } }),
-  ], undefined, { automatedReviewers: ["reader"] });
+  ], undefined, { reviewers: [{ name: "Ryder", languages: ["de"] }, { name: "reader.auto", languages: ["de"] }] });
 
   const chooser = page.getByLabel("Reviewing as");
   await expect(chooser).toHaveValue("");
   await expect(chooser.locator("option", { hasText: "reader" })).toHaveCount(0);
-  await expect(row(page, "mac/Dry")).toContainText("Approved by automated review, not in the app yet · reader");
-  await expect(row(page, "mac/Wet")).toContainText("Sent back by automated review · reader — Use a verb.");
+  const approval = "Approved by automated review, not in the app yet · reader.auto";
+  const rejection = "Sent back by automated review · former.auto";
+  await expect(row(page, "mac/Dry")).toContainText(approval);
+  await expect(row(page, "mac/Wet")).toContainText(`${rejection} — Use a verb.`);
   await chooser.selectOption("other:");
-  await page.getByLabel("Your name").fill("reader");
+  await page.getByLabel("Your name").fill(" unknown.auto ");
+  await expect(page.getByText(/That name belongs to an automated reviewer/)).toBeVisible();
   await edit(page, "Dry", "Mac");
+  const heading = editor(page).locator("details:not([open]) > summary").filter({ hasText: "German" });
+  await expect(heading).toContainText(approval);
   await expand(page, "German");
   const approve = editor(page).getByRole("button", { name: "Approve German" });
   const sendBack = editor(page).getByRole("button", { name: "Send German back" });
   await expect(approve).toBeDisabled();
+  const german = editor(page).getByLabel("German", { exact: true });
+  await german.fill("Trocken");
+  await expect(editor(page).getByRole("button", { name: "Save" })).toBeDisabled();
+  await german.fill("Trocknen");
   await chooser.selectOption("Ryder");
   await expect(sendBack).toBeEnabled();
   await approve.click();
@@ -93,6 +102,7 @@ test("an_automated_review_is_named_as_one", async ({ page }) => {
   expect(posts[0]).toMatchObject({ by: "Ryder", changes: [{ action: "approve", key: "Dry" }] });
 
   await edit(page, "Wet", "Mac");
+  await expect(heading).toContainText(rejection);
   await expand(page, "German");
   await expect(approve).toBeEnabled();
   await expect(sendBack).toBeEnabled();

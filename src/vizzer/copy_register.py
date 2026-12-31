@@ -5,7 +5,6 @@ two branches can retain independent changes with Git's union merge driver.
 """
 from __future__ import annotations
 
-from collections.abc import Collection
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 import json
@@ -14,10 +13,10 @@ from pathlib import Path
 import re
 import secrets
 
-from .config import COPY_AUTHOR, Config
+from .config import COPY_AUTHOR, Config, is_automated_reviewer
 from .copy_inventory import (CopyInventoryError, _catalog_snapshot, _confirmation_lock,
                              _read_regular_file, _story_flags, _story_sources)
-from .copy_wording import digest, effective_source, fold_review, wording
+from .copy_wording import digest, fold_review, wording
 
 
 _EVENT_FIELDS = {"id", "at", "by", "action", "catalog", "key", "basis", "fields"}
@@ -225,8 +224,23 @@ def _discuss(threads: dict, event: dict) -> None:
     thread["notes"].append({field: event[field] for field in ("by", "at", "action", "note")})
 
 
+class _ReviewHistory:
+    def __init__(self):
+        self.proposer = {}
+        self.decided = set()
+
+    def record(self, event: dict) -> None:
+        # Events arrive in register order. Only a proposal changes authorship.
+        wording = (event["catalog"], event["key"], event["language"], event["form"], event["text"])
+        if event["action"] == "propose":
+            self.proposer[wording] = event["by"]
+        elif not is_automated_reviewer(event["by"]):
+            self.decided.add(wording)
+
+
 def _fold(cfg: Config, entries: list[dict], source: str, languages: list[str], events: list[dict],
-          *, review_keys: Collection[tuple[str, str]] | None = None) -> dict:
+          *, batch_sources: dict | None = None, history: _ReviewHistory | None = None) -> dict:
+    """For writes, fill batch_sources only for its requested rows, keeping snapshots off the page."""
     fields, words, discussions = {}, {}, {}
     for event in events:
         key = event["catalog"], event["key"]
@@ -237,8 +251,10 @@ def _fold(cfg: Config, entries: list[dict], source: str, languages: list[str], e
             # Like wording, a discussion waits unseen while its language is not configured.
             if not event["language"] or event["language"] in cfg.get("interface_copy.languages"):
                 _discuss(discussions.setdefault(key, {}), event)
-        else:
+        elif batch_sources is None or key in batch_sources:
             words.setdefault(key, {})[event["language"], event["form"]] = event
+            if history is not None:
+                history.record(event)
     rules = _rule_table(cfg)
     for entry in entries:
         key = entry["catalog"], entry["key"]
@@ -276,9 +292,12 @@ def _fold(cfg: Config, entries: list[dict], source: str, languages: list[str], e
         entry["sources"] = sources
         # Story flags depend on every row's metadata. Wording and versions
         # belong only to the rows being read or checked by this request.
-        if review_keys is None or key in review_keys:
-            fold_review(entry, source, languages, words.get(key, {}),
-                        {name: event["id"] for name, event in latest.items()})
+        if batch_sources is None or key in batch_sources:
+            snapshot = fold_review(entry, source, languages, words.get(key, {}),
+                                   {name: event["id"] for name, event in latest.items()},
+                                   for_write=batch_sources is not None)
+            if batch_sources is not None:
+                batch_sources[key] = snapshot
     return words
 
 
@@ -370,29 +389,27 @@ def _ensure_line(folder_fd: int, name: str, line: str) -> None:
         _write_bytes(folder_fd, name, f"{current}{separator}{line}\n".encode("utf-8"))
 
 
-def _check_verdict(change: dict, entry: dict, source: str, by: str, label: str,
-                   latest: dict, automated: set[str]) -> None:
+def _check_verdict(change: dict, entry: dict, english: dict, by: str, label: str,
+                   history: _ReviewHistory) -> None:
     language, form = change["language"], change.get("form", "")
     current = entry["review"][language][form]
-    # A change in the catalog can reopen a decision without a new proposal.
-    # The last event still tells us whether a person decided this wording.
-    if latest.get("action") in ("approve", "return") and latest["by"] not in automated:
+    wording = (entry["catalog"], entry["key"], language, form, current["text"])
+    if wording in history.decided:
         raise CopyInventoryError(f"A person has already decided {label}.")
-    if current["state"] == "proposed" and current["by"] == by:
+    if history.proposer.get(wording) == by:
         raise CopyInventoryError(f"{by} cannot review its own proposal for {label}.")
     threads = entry.get("discussion", {})
     if any(threads.get(code, {}).get("open") for code in ("", language)):
         raise CopyInventoryError(f"There is an open discussion for {label}.")
     if change.get("text") != current["text"]:
         raise CopyInventoryError(f"The translation for {label} does not match the text reviewed.")
-    english = effective_source(entry["review"][source])
     expected = next(iter(english.values())) if len(english) == 1 else english.get(form, english)
     if change.get("english") != expected:
         raise CopyInventoryError(f"The English for {label} does not match the text reviewed.")
 
 
 def _word_change(change: dict, entry: dict, cfg: Config, source: str, by: str, seen: set,
-                 *, words: dict, automated: set[str], review_languages: set[str]) -> dict:
+                 *, snapshot: tuple[dict, str], history: _ReviewHistory | None, review_languages: set[str]) -> dict:
     action, language, form = change["action"], change.get("language"), change.get("form", "")
     row = entry["catalog"], entry["key"]
     if not isinstance(language, str) or language not in [source, *cfg.get("interface_copy.languages")]:
@@ -406,25 +423,25 @@ def _word_change(change: dict, entry: dict, cfg: Config, source: str, by: str, s
     if target in seen:
         raise CopyInventoryError(f"Repeated wording change for {label}")
     seen.add(target)
+    english, english_basis = snapshot
     if action == "propose":
         text = change.get("text")
     else:
         if language not in review_languages:
             raise CopyInventoryError(f"{by} cannot review {language} for {label}.")
         current = forms[form]
-        if by in automated:
-            latest = words.get(row, {}).get((language, form), {})
-            _check_verdict(change, entry, source, by, label, latest, automated)
+        if history is not None:
+            _check_verdict(change, entry, english, by, label, history)
         # A person can override either automated verdict on the reviewed
         # wording, even when it has not reached the app.
-        use_review = (current["state"] == "proposed" or current["by"] in automated
+        use_review = (current["state"] == "proposed" or is_automated_reviewer(current["by"])
                       or (action == "return" and current["waiting"]))
         text = current["text"] if use_review else current["inApp"]
         if not text:
             raise CopyInventoryError(f"{label} has no text to review")
     _check_text(text, label)
     try:
-        result = wording(entry, source, language, form, action, text)
+        result = wording(entry, source, language, form, action, text, english, english_basis)
     except CopyInventoryError as exc:
         raise CopyInventoryError(f"{label}: {exc}") from exc
     if action == "return":
@@ -476,16 +493,17 @@ def _write_locked(root, cfg, folder_fd, name, relative, changes, by, mode):
     known = {(e["catalog"], e["key"]): e for e in entries}
     batch, rows = _batch(changes, mode, known)
     reviewers = cfg.get("copy_reviewer", [])
-    automated = {r["name"] for r in reviewers if r.get("automated")}
     review_languages = {code for r in reviewers if r["name"] == by for code in r["languages"]}
     first = "/".join(next(iter(rows)))
-    if mode == "review" and by not in automated:
-        raise CopyInventoryError(f"{by} is not an automated reviewer for {first}.")
-    if mode in ("page", "decide") and by in automated:
+    if mode == "review" and not (is_automated_reviewer(by) and review_languages):
+        raise CopyInventoryError(f"{by} is not a configured automated reviewer for {first}.")
+    if mode in ("page", "decide") and is_automated_reviewer(by):
         raise CopyInventoryError(f"{by} is an automated reviewer. Use copy review for {first}.")
     # Keep raw comment authority for refolding just the affected rows.
     comments = {key: row["_copy_comment"] for key, row in rows.items()} if mode == "page" else {}
-    words = _fold(cfg, entries, source, languages, events, review_keys=rows)
+    history = _ReviewHistory() if mode == "review" else None
+    batch_sources = dict.fromkeys(rows)
+    _fold(cfg, entries, source, languages, events, batch_sources=batch_sources, history=history)
     stale = {(row["catalog"], row["key"]): row for change, row in batch
              if "version" in change and change["version"] != row["version"]}
     # Reading every Story is slow, and only the fields can change its flags.
@@ -527,8 +545,9 @@ def _write_locked(root, cfg, folder_fd, name, relative, changes, by, mode):
                     raise CopyInventoryError(f"There is no open discussion for {label}.")
                 event["flag"] = change.get("flag", thread["id"])
         else:
-            event.update(_word_change(change, entry, cfg, source, by, seen, words=words,
-                                      automated=automated, review_languages=review_languages))
+            snapshot = batch_sources[entry["catalog"], entry["key"]]
+            event.update(_word_change(change, entry, cfg, source, by, seen, snapshot=snapshot,
+                                      history=history, review_languages=review_languages))
         additions.append(_validate_event(event, len(events) + offset + 1))
         if action in _DISCUSSION:
             if action != "flag" and event["flag"] != threads[language]["id"]:
