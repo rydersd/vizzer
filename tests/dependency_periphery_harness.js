@@ -80,7 +80,7 @@ function canvasSlice(){
 }
 function runFilteredVisibility(node,periphery){
   const text=source('state.js');
-  const start=text.indexOf('const passesSharedFilters = n =>');
+  const start=text.indexOf('const passesMapFilters = n =>');
   const sharedEnd=text.indexOf('const passesHierarchyFocus=',start);
   const canvasStart=text.indexOf('const canvasVisible=',sharedEnd);
   const canvasEnd=text.indexOf('\n',canvasStart);

@@ -4,7 +4,7 @@ import {
   clusterFocus, clusterSpread, clusterSpreadTarget, clusterTier, contrastNodeColor, ct, dependencyFocus,
   dependencyPeriphery, drawsHollowCircle, esc, focusBackground, freshWork, groupFocus, hover, icon,
   inDependencyFocus, lens, mapFont, mixA, nbr, nodeColor, nodeProgress, outsideCluster, ownerCourse,
-  ownerCourseText, ownerQuestions, progressEvents, progressOpacity, progressText, puntImpactLinks, puntedBy,
+  ownerCourseText, ownerQuestions, questionFocusActive, QUESTION_KNOCKBACK, syncQuestionFocus, progressEvents, progressOpacity, progressText, puntImpactLinks, puntedBy,
   reducedMotion, relNbr, rgbCss, rgbOf, searchMatches, searchTerms, sel, setCc, setCt, setHover, sizeMode,
   spreadPos, stall, stepClusterSpread, versionChannelName, versionOpacity, visible,
 } from "./state.js";
@@ -626,7 +626,7 @@ function depthOfField(){
   // use the item at the gesture instead of comparing empty cluster names.
   const anchor=sel>=0?sel:wheelAnchor,story=DATA.nodes[anchor];
   const active=sel>=0||zoom>1.08&&wheelAnchor>=0;
-  depthCluster=C.fuiMode!=='cyber'||!cyberDepth||dependencyFocus?null:clusterFocus??(active?story?.c:null);
+  depthCluster=C.fuiMode!=='cyber'||!cyberDepth||dependencyFocus||questionFocusActive()?null:clusterFocus??(active?story?.c:null);
   if(depthCluster==null){
     for(const p of P)p.distant=false;
     return false;
@@ -739,6 +739,12 @@ function drawLinkLabels(bounds,order){
   }
   ctx.restore();
 }
+// Fades what one canvas holds so far, evenly, whatever drew it.
+function knockBack(context){
+  context.save();context.globalCompositeOperation='destination-out';
+  context.globalAlpha=1-QUESTION_KNOCKBACK;context.fillStyle='#000';
+  context.fillRect(0,0,W,H);context.restore();
+}
 function draw(){
   bgctx.clearRect(0,0,W,H);nodeCtx.clearRect(0,0,W,H);ctx=bgctx;
   const bounds=canvasInteractionBounds();
@@ -762,17 +768,24 @@ function draw(){
   if (sel>=0&&!chain){ relNbr[sel].out.forEach(([j])=>selSet.add(j)); relNbr[sel].inc.forEach(([j])=>selSet.add(j)); }
   // Hard dependencies are solid. Active endpoints add steady context only;
   // an explicit relatedStoryIds overlay below is what actually pulses.
+  const questionMode=questionFocusActive();
+  const asksOwner=i=>(DATA.nodes[i].oq||[]).length>0;
+  // Searching for something else never fades the question being answered.
+  const searchFaded=i=>searchTerms.length>0&&!searchMatches[i]&&!inDependencyFocus(i)&&!(i===sel&&asksOwner(i));
+  // Faded stories keep their trails; outside question focus a filter still hides them.
+  const trailShown=questionMode?canvasVisible:visible;
   for (const [a,b] of DATA.edges){
     if (!P[a].on || !P[b].on) continue;
+    const asked=questionMode&&(asksOwner(a)||asksOwner(b));
     const lit = selSet.has(a) && selSet.has(b) && (Boolean(chain)||a===sel||b===sel);
     const activeCount=Number(activeNode(a))+Number(activeNode(b));
-    if (!((lens.structure||chain)&&lit) && !activeCount) continue;
+    if (!((lens.structure||chain)&&lit) && !activeCount && !asked) continue;
     ctx.setLineDash([]); ctx.lineWidth=lit?1.5:(activeCount===2?2:1);
     ctx.strokeStyle = lit ? C.shipped : C.active;
     const searchEdgeDim=searchTerms.length>0&&!searchMatches[a]&&!searchMatches[b]&&!(chain&&lit);
     const edgeTier=inDependencyFocus(a)||inDependencyFocus(b)?1:
       Math.min(clusterTier(DATA.nodes[a].c),clusterTier(DATA.nodes[b].c));
-    ctx.globalAlpha = (lit ? .9 : (activeCount===2?.62:.27))*(searchEdgeDim?.16:1)*edgeTier;
+    ctx.globalAlpha = (lit ? .9 : (asked||activeCount===2?.62:.27))*(searchEdgeDim?.16:1)*edgeTier;
     if(P[a].distant||P[b].distant)ctx.globalAlpha*=.22;
     ctx.beginPath(); ctx.moveTo(P[a].x,P[a].y); ctx.lineTo(P[b].x,P[b].y); ctx.stroke();
     if(lit&&dependencyPeriphery&&(dependencyPeriphery.pulled.has(a)||dependencyPeriphery.pulled.has(b))){
@@ -787,10 +800,11 @@ function draw(){
     if (!P[a].on || !P[b].on) continue;
     const lit=lens.structure&&sel>=0&&(a===sel||b===sel);
     const activeCount=Number(activeNode(a))+Number(activeNode(b));
-    if (!lit&&!activeCount) continue;
+    const asked=questionMode&&(asksOwner(a)||asksOwner(b));
+    if (!lit&&!activeCount&&!asked) continue;
     ctx.lineWidth=lit?1.5:(activeCount===2?2:1);
     const searchEdgeDim=searchTerms.length>0&&!searchMatches[a]&&!searchMatches[b];
-    ctx.strokeStyle = C.active; ctx.globalAlpha = (lit?.75:(activeCount===2?.55:.22))*(searchEdgeDim?.16:1)*Math.min(clusterTier(DATA.nodes[a].c),clusterTier(DATA.nodes[b].c));
+    ctx.strokeStyle = C.active; ctx.globalAlpha = (lit?.75:(asked||activeCount===2?.55:.22))*(searchEdgeDim?.16:1)*Math.min(clusterTier(DATA.nodes[a].c),clusterTier(DATA.nodes[b].c));
     if(P[a].distant||P[b].distant)ctx.globalAlpha*=.22;
     ctx.beginPath(); ctx.moveTo(P[a].x,P[a].y); ctx.lineTo(P[b].x,P[b].y); ctx.stroke();
   }
@@ -804,7 +818,7 @@ function draw(){
         const a=points[step-1].n,b=points[step].n;
         // Offscreen endpoints are not filtered endpoints. The canvas clip keeps
         // crossing segments visible as orbiting moves their nodes behind chrome.
-        if(a==null||b==null||!P[a]||!P[b]||!visible(DATA.nodes[a])||!visible(DATA.nodes[b]))continue;
+        if(a==null||b==null||!P[a]||!P[b]||!trailShown(DATA.nodes[a])||!trailShown(DATA.nodes[b]))continue;
         if(![P[a].x,P[a].y,P[b].x,P[b].y].every(Number.isFinite))continue;
         const recency=step/Math.max(1,points.length-1);
         const previous=(step-1)/Math.max(1,points.length-1);
@@ -851,16 +865,22 @@ function draw(){
   ctx.setLineDash([]);
   ctx.globalAlpha = 1;
   // nodes, painter-sorted
-  const order = DATA.nodes.map((_,i)=>i).filter(i=>P[i].on).sort((a,b)=>P[b].d-P[a].d);
+  const order = DATA.nodes.map((_,i)=>i).filter(i=>P[i].on).sort((a,b)=>
+    (questionMode?Number(asksOwner(a))-Number(asksOwner(b)):0)||P[b].d-P[a].d);
+  // Find the transition while painting, without an additional story scan.
+  let knockAt=questionMode?order.length:-1;
   const frictionMarked=frictionMarkedIds();
   // Animated pulses and ambient echoes are paint only. Keeping them on the
   // pointer-transparent backdrop makes that architectural fact inspectable,
   // instead of relying on every future hit-test author to remember it.
-  for(const i of order){
+  for(let position=0;position<order.length;position++){
+    const i=order[position];
+    if(questionMode&&knockAt===order.length&&asksOwner(i))knockAt=position;
+    if(position===knockAt)knockBack(ctx);
     if(P[i].distant){paintDefocused(i);continue;}
     const p=P[i],n=DATA.nodes[i],rr=nodeRadius(i);
-    const searchDim=searchTerms.length>0&&!searchMatches[i]&&!inDependencyFocus(i);
-    const dim=(sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||(focusBackground(i)&&!inDependencyFocus(i));
+    const searchDim=searchFaded(i);
+    const dim=(!questionMode&&sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||(focusBackground(i)&&!inDependencyFocus(i));
     const rgb=nodeColor(n),rec=lens.delivery&&n.rec&&!dim;
     if(rec){
       ctx.globalAlpha=.16;ctx.fillStyle=rgbCss(mixA(rgb,[255,255,255],.5));
@@ -876,7 +896,11 @@ function draw(){
       ctx.globalAlpha=reducedMotion?.12:.1+.22*activeWave;
       ctx.beginPath();ctx.arc(p.x,p.y,rr*(reducedMotion?2.45:2.35+.42*activeWave),0,7);ctx.stroke();
     }
-    if(actionableQuestion(i)&&!dim){
+    if(questionMode&&asksOwner(i)&&!dim){
+      ctx.globalAlpha=i===sel?.34:.2;ctx.fillStyle=C.owner;
+      ctx.beginPath();ctx.arc(p.x,p.y,rr*(i===sel?2.9:2.3),0,7);ctx.fill();
+    }
+    if((questionMode?asksOwner(i):actionableQuestion(i))&&!dim){
       const [innerRadius,outerRadius]=questionRingRadii(i);
       ctx.globalAlpha=reducedMotion?.72:.42+.48*activeWave;ctx.strokeStyle=C.owner;ctx.lineWidth=1.5;
       ctx.beginPath();ctx.arc(p.x,p.y,innerRadius,0,7);ctx.stroke();
@@ -884,13 +908,16 @@ function draw(){
       ctx.beginPath();ctx.arc(p.x,p.y,outerRadius,0,7);ctx.stroke();
     }
   }
+  // No question story on screen (or none left): the loop never got there.
+  if(knockAt===order.length)knockBack(ctx);
   ctx=nodeCtx;
   for (let position=0;position<order.length;position++){
     const i=order[position],p=P[i];
+    if(position===knockAt)knockBack(ctx);
     if(p.distant)continue;
     const n = DATA.nodes[i];
-    const searchDim = searchTerms.length>0 && !searchMatches[i] && !inDependencyFocus(i);
-    const dim = (sel>=0 && !selSet.has(i)) || searchDim || outsideCluster(n) || (focusBackground(i)&&!inDependencyFocus(i));
+    const searchDim = searchFaded(i);
+    const dim = (!questionMode && sel>=0 && !selSet.has(i)) || searchDim || outsideCluster(n) || (focusBackground(i)&&!inDependencyFocus(i));
     let rgb = nodeColor(n);
     const rec = lens.delivery && n.rec && !dim;
     if (rec) rgb = mixA(rgb, [255,255,255], .55); // ★ next: brighter lightness
@@ -1024,22 +1051,24 @@ function draw(){
       }
     }
   }
+  if(knockAt===order.length)knockBack(ctx);
   // Under the owner marks, so a glare never hides a decision. Quiet nodes
   // (dimmed, filtered or out of focus) do not flare.
-  const dimmed=i=>(sel>=0&&!selSet.has(i))||outsideCluster(DATA.nodes[i])||
-    ((searchTerms.length>0&&!searchMatches[i]||focusBackground(i))&&!inDependencyFocus(i));
-  const lit=order.filter(i=>!P[i].distant&&!dimmed(i));
+  const dimmed=i=>(!questionMode&&sel>=0&&!selSet.has(i))||outsideCluster(DATA.nodes[i])||
+    searchFaded(i)||(focusBackground(i)&&!inDependencyFocus(i));
+  // Glare and names paint after the knock-back, so only question stories get them.
+  const lit=order.filter(i=>!P[i].distant&&!dimmed(i)&&(!questionMode||asksOwner(i)));
   drawOverlapGlare(lit);
   // Behind the glass a node is ambient light, so selection does not dim it.
   const behind=P.flatMap((p,i)=>p.behind&&!outsideCluster(DATA.nodes[i])&&!focusBackground(i)
     &&!(searchTerms.length&&!searchMatches[i])?[i]:[]);
-  ctx.globalAlpha=.9;
   for(const i of behind){
+    ctx.globalAlpha=.9*(questionMode&&!asksOwner(i)?QUESTION_KNOCKBACK:1);
     const p=P[i],r=nodeRadius(i);ctx.fillStyle=rgbCss(nodeColor(DATA.nodes[i]));
     if(DATA.nodes[i].g==='shipped')trianglePath(p.x,p.y,r);else{ctx.beginPath();ctx.arc(p.x,p.y,r,0,7);}
     ctx.fill();
   }
-  syncPanelFlares(lit.concat(behind));
+  syncPanelFlares(lit.concat(questionMode?behind.filter(asksOwner):behind));
   // Owner decisions use one centered, static X on a dedicated top layer.
   // Pulses and offset badges made the signal look like a neighboring Story;
   // letting ordinary nodes paint over the X made its advertised target lie.
@@ -1206,7 +1235,9 @@ function updatePointerState(x,y){
     questionGlyphDepth=Infinity;
   let questionCenterBest=-1,questionCenterDistanceBest=Infinity,
     questionCenterPaintDistanceBest=Infinity,questionCenterDepth=Infinity;
-  let paintBest=-1,paintDepth=Infinity;
+  let paintBest=-1,paintDepth=Infinity,paintAsks=false;
+  // Question stories paint over the faded map, so they take the pointer there too.
+  const questionMode=questionFocusActive();
   for(let i=0;i<P.length;i++){
     const p=P[i];
     // In capability focus the rest of the constellation is scenery. It stays
@@ -1216,8 +1247,9 @@ function updatePointerState(x,y){
     const distance=Math.hypot(p.x-x,p.y-y), hitRadius=nodeHitRadius(i);
     p.near=Math.max(0,1-Math.max(0,distance-hitRadius)/32);
     if(distance<=hitRadius&&(distance<bestDistance-.25||(Math.abs(distance-bestDistance)<=.25&&p.d<bestDepth))){best=i;bestDistance=distance;bestDepth=p.d;}
-    if(distance<=nodePaintRadius(i)&&p.d<paintDepth){
-      paintBest=i;paintDepth=p.d;
+    const asks=questionMode&&ownerQuestions(i).length>0;
+    if(distance<=nodePaintRadius(i)&&(asks===paintAsks?p.d<paintDepth:asks)){
+      paintBest=i;paintDepth=p.d;paintAsks=asks;
     }
     if(ownerQuestions(i).length){
       const glyphPaintDistance=questionGlyphPaintDistance(i,x,y);
@@ -1343,7 +1375,7 @@ function zoomPickedNode(i,{magnify=true}={}){
   // while retaining the selected story, so Escape still restores the view.
   if(bounds.right<=bounds.left&&W<=760){
     dossier.classList.remove('open');dossier.setAttribute('aria-hidden','true');
-    document.documentElement.classList.remove('dossier-open');
+    document.documentElement.classList.remove('dossier-open');syncQuestionFocus();
     Object.assign(bounds,hullLabelBounds());
     cv.focus();
   }

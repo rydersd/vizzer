@@ -471,9 +471,10 @@ const passesAreaFilters=n=>{
   if(areaFocus)return values.includes(areaFocus);
   return values.some(value=>area.values.includes(value));
 };
-const passesSharedFilters = n => filt[n.g] && rfilt[relKey(n)]
+const passesMapFilters = n => filt[n.g] && rfilt[relKey(n)]
   && (roleFocus==='all'||(n.role||'delivery')===roleFocus)
-  && passesAreaFilters(n)
+  && passesAreaFilters(n);
+const passesSharedFilters = n => passesMapFilters(n)
   && (!questionOnly || nodeHasOwnerQuestions(n));
 const passesHierarchyFocus=n=>groupFocus?nodeBelongsToGroup(n,groupFocus):(!capFocus||n.c===capFocus);
 function visible(n){ return passesSharedFilters(n) && passesHierarchyFocus(n); }
@@ -643,6 +644,16 @@ const activeNode = i => lens.activity && (DATA.nodes[i].aw||[]).some(wi=>freshWo
 // when another lens is switched off.
 const ownerQuestions = i =>
   (DATA.nodes[i].oq||[]).map(qi=>(DATA.questions||[])[qi]).filter(Boolean);
+const QUESTION_KNOCKBACK=.4;
+// Only while the panel really shows an open question: a phone-sized page hides the panel but
+// keeps the selection, and a reference document has no answer form.
+const questionPanelActive = () => sel>=0&&nodeHasOwnerQuestions(DATA.nodes[sel])
+  &&DATA.nodes[sel].role!=='reference'&&document.getElementById('dossier').classList.contains('open');
+const questionFocusActive = () => questionOnly||questionPanelActive();
+function syncQuestionFocus(){
+  document.documentElement.classList.toggle("question-focus",questionFocusActive());
+  document.documentElement.classList.toggle("question-answering",questionPanelActive());
+}
 const questionStopsWork = i => (DATA.nodes[i].aw||[]).some(wi=>DATA.work[wi]?.state==='blocked');
 // A pulse is an interrupt, not decoration: reserve it for an unresolved owner
 // decision that is stopping current work or sits on the recommended next item.
@@ -706,7 +717,7 @@ function contrastNodeColor(rgb,target=4.5){
   }
   contrastColors.set(key,result);return result;
 }
-const canvasVisible=n=>passesSharedFilters(n)||inDependencyFocus(nodeById.get(n.id));
+const canvasVisible=n=>passesMapFilters(n)||inDependencyFocus(nodeById.get(n.id));
 const outsideCluster=n=>Boolean(capFocus||groupFocus)&&!passesHierarchyFocus(n)&&!inDependencyFocus(nodeById.get(n.id));
 
 // Other files change these through a setter: an imported variable is read-only.
@@ -738,7 +749,7 @@ export {
   mixA, nbr, nodeAreaValues, nodeBelongsToGroup, nodeById, nodeColor, nodeHasOwnerQuestions, nodeProgress,
   openCapabilityDependencyPeriphery, openDependencyPeriphery, openGroupDependencyPeriphery, outsideCluster,
   ownerCourse, ownerCourseText, ownerDecisions, ownerDeferred, ownerImpactText, ownerOrdered, ownerPromoted,
-  ownerQuestions, passesAreaFilters, passesHierarchyFocus, progressEvents, progressOpacity, progressText,
+  ownerQuestions, questionFocusActive, syncQuestionFocus, QUESTION_KNOCKBACK, passesAreaFilters, passesHierarchyFocus, progressEvents, progressOpacity, progressText,
   puntImpactLinks, puntedBy, questionNavFocusId, questionOnly, questionTargetsStory, recolor, reducedMotion,
   relKey, relNbr, requestedView, requestedViewParams, retarget, rfilt, rgbCss, rgbOf, roleFocus,
   searchMatches, searchTerms, sel, setAreaFocus, setAreaMode, setCapFocus, setCc, setCt, setCurrentView,

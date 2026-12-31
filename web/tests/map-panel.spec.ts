@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { openDeterministicConstellation } from "./constellation-states";
 import { outline } from "./map-outline";
+import { questionsFirst } from "./map-steps";
 
 // Story: product-spec/stories/react-migration-constellation.md
 // The story panel: every behaviour runs on the page before the migration and on today's page.
@@ -116,6 +117,7 @@ async function openPanelPage(page: Page, path: string, served = true): Promise<S
 
 /** What the panel shows, without the parts that name this copy of the page. */
 async function shown(page: Page): Promise<string> {
+  await questionsFirst(page);
   const parts = await Promise.all(PARTS.map((part) => outline(page, part)));
   const { root, id } = await page.evaluate(() => ({ root: DATA.root, id: RENDER_ID }));
   return parts.join("\n----\n").replaceAll("/legacy/", "/").replaceAll(id, "RENDER_ID")
@@ -230,6 +232,7 @@ for (const [name, path] of Object.entries(PAGES)) {
       await open(page, "story:full-03");
       const submit = page.locator("[data-question-submit]");
       await expect(page.locator("form[data-question-id]")).toHaveCount(2);
+      if (path === PAGES.now) await expect(page.locator("html")).toHaveClass(/question-answering/);
       await expect(submit).toBeDisabled();
       await press(page, 'form[data-question-id="question:synthetic-01"] [data-question-option]');
       await expect(page.locator("[data-question-queue-status]")).toHaveText("1 selected · 1 remaining");
@@ -247,6 +250,8 @@ for (const [name, path] of Object.entries(PAGES)) {
       await open(page, "story:full-03");
       await expect(page.locator(".questioncard.answered")).toHaveCount(2);
       await expect(page.locator("form[data-question-id]")).toHaveCount(0);
+      // The last answer brings the rest of the page forward again.
+      await expect(page.locator("html")).not.toHaveClass(/question-(focus|answering)/);
       const [request] = service.sent;
       expect(request).toMatchObject({ path: "/api/questions/answers", token: "token-1", body: { expectedRevision: 7 } });
       expect(request.body.answers.map((entry: any) => entry.answer)).toEqual([

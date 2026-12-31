@@ -12,8 +12,25 @@ export type Step<Service> = [
   expected?: "nothing changes",
 ];
 
+// Changed on purpose since the old page (story: owner-question-focus): open questions lead the
+// panel, and the question filter says that it fades the other stories. The rest must match.
+const FILTER_WORDING = [
+  ["Show only stories with explicit owner questions", "Bring owner questions forward and fade everything else"],
+  ["Remove owner-question filter", "Bring the rest of the map forward again"],
+] as const;
+
+/** Puts the old page's open questions where today's page has them. */
+export async function questionsFirst(page: Page): Promise<void> {
+  if (!new URL(page.url()).pathname.startsWith("/legacy/")) return;
+  await page.locator("#dbody").evaluate((body) => {
+    const asked = [...body.children].filter((child) => child.matches(".questionblocker, form.questioncard"));
+    if (asked.some((child, at) => body.children[at] !== child)) body.prepend(...asked);
+  });
+}
+
 /** Everything a person or an assistive tool can tell about some areas, and where the focus is. */
 export async function seen(page: Page, areas: readonly string[]): Promise<string> {
+  await questionsFirst(page);
   const parts: string[] = [];
   for (const area of areas) {
     const root = page.locator(area);
@@ -29,10 +46,12 @@ export async function seen(page: Page, areas: readonly string[]): Promise<string
   const { root, id, focus, page: html } = await page.evaluate(() => {
     const at = document.activeElement;
     const html = document.documentElement;
-    return { root: DATA.root, id: RENDER_ID, page: `${html.className} ${html.dataset.theme} ${html.dataset.view}`,
+    return { root: DATA.root, id: RENDER_ID, page: `${[...html.classList].filter((name) => !/^question-(focus|answering)$/.test(name)).join(" ")} ${html.dataset.theme} ${html.dataset.view}`,
       focus: at ? `${at.tagName} #${at.id} .${at.className} ${at.textContent!.replace(/\s+/g, "").slice(0, 80)}` : "" };
   });
-  return [`focus: ${focus}`, `page: ${html}`, ...parts].join("\n----\n").replaceAll("/legacy/", "/").replaceAll(" data-built=1", "").replaceAll(id, "RENDER_ID")
+  const text = FILTER_WORDING.reduce((all, [old, today]) => all.replaceAll(old, today),
+    [`focus: ${focus}`, `page: ${html}`, ...parts].join("\n----\n"));
+  return text.replaceAll("/legacy/", "/").replaceAll(" data-built=1", "").replaceAll(id, "RENDER_ID")
     .replaceAll(encodeURIComponent(root), "ROOT").replaceAll(root, "ROOT");
 }
 

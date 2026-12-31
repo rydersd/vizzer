@@ -1,5 +1,5 @@
 import "./work_navigation.js"; // runs first
-import { ownerQuestions, questionNavFocusId, sel, setQuestionNavFocusId } from "./state.js";
+import { ownerQuestions, questionNavFocusId, sel, setQuestionNavFocusId, syncQuestionFocus } from "./state.js";
 import { dbody, dossierIdentity, openNode, refreshDossier } from "./dossier.js";
 
 // ---- Previous | "N of M" | Next across open owner questions ----
@@ -59,6 +59,7 @@ function leaveOwnerQuestions(){
 // is, so openNode (every step renders through it, once the panel is exposed)
 // and card focus write the position there; closing the panel clears it.
 function announceOwnerQuestion(){
+  syncQuestionFocus();
   const status=document.getElementById('questionnavstatus'), state=questionNavigatorState();
   if(status)status.textContent=state?`Owner question ${state.position+1} of ${state.total}`:'';
 }

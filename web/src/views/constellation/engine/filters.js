@@ -11,7 +11,7 @@ import {
   nodeHasOwnerQuestions, openCapabilityDependencyPeriphery, passesAreaFilters, passesHierarchyFocus,
   questionOnly, reducedMotion, relKey, retarget, rfilt, roleFocus, searchMatches, searchTerms, setAreaFocus,
   setAreaMode, setCapFocus, setGroupFocus, setQuestionOnly, setRoleFocus, setSearchMatches, setSearchTerms,
-  setSizeMode, sizeMode, visible,
+  setSizeMode, sizeMode, visible, syncQuestionFocus,
 } from "./state.js";
 import { syncChromeMetrics } from "./chrome_layout.js";
 import { syncQuestionCountAttention } from "./attention.js";
@@ -89,7 +89,7 @@ function updateVisibleCounts(){
   const completion=100*shipped/Math.max(1,metricNodes.length);
   currentQuestionCountLabel=`${questions} open owner question${questions===1?'':'s'} across ${questionStories} stor${questionStories===1?'y':'ies'}`;
   currentQuestionButtonLabel=`${questions} answer${questions===1?'':'s'} required · ${questionStories} blocked stor${questionStories===1?'y':'ies'}`;
-  const action=questionOnly?'Remove owner-question filter':'Show only stories with explicit owner questions';
+  const action=questionOnly?'Bring the rest of the map forward again':'Bring owner questions forward and fade everything else';
   const questionTitle=questions===0&&!questionOnly?'No explicit owner questions in the current filters':action;
   drawTopRegion('meter',{completion:Number(completion.toFixed(0)),completionPrecise:completion.toFixed(1),
     shipped:`${shipped}/${metricNodes.length} delivery shipped`,defects:`${bugGaps} bug gap${bugGaps===1?'':'s'} open`,
@@ -129,6 +129,7 @@ function applyViewState(focusFallback=null){
 }
 function setQuestionFilter(active){
   setQuestionOnly(Boolean(active&&questionStoryN));
+  syncQuestionFocus();
   applyViewState(document.getElementById('questionfilter'));
 }
 function updateSearch(){
