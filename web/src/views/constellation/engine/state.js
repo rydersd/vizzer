@@ -471,9 +471,10 @@ const passesAreaFilters=n=>{
   if(areaFocus)return values.includes(areaFocus);
   return values.some(value=>area.values.includes(value));
 };
-const passesSharedFilters = n => filt[n.g] && rfilt[relKey(n)]
+const passesMapFilters = n => filt[n.g] && rfilt[relKey(n)]
   && (roleFocus==='all'||(n.role||'delivery')===roleFocus)
-  && passesAreaFilters(n)
+  && passesAreaFilters(n);
+const passesSharedFilters = n => passesMapFilters(n)
   && (!questionOnly || nodeHasOwnerQuestions(n));
 const passesHierarchyFocus=n=>groupFocus?nodeBelongsToGroup(n,groupFocus):(!capFocus||n.c===capFocus);
 function visible(n){ return passesSharedFilters(n) && passesHierarchyFocus(n); }
@@ -643,6 +644,9 @@ const activeNode = i => lens.activity && (DATA.nodes[i].aw||[]).some(wi=>freshWo
 // when another lens is switched off.
 const ownerQuestions = i =>
   (DATA.nodes[i].oq||[]).map(qi=>(DATA.questions||[])[qi]).filter(Boolean);
+const QUESTION_KNOCKBACK=.4;
+const questionPanelActive = () => sel>=0&&nodeHasOwnerQuestions(DATA.nodes[sel]);
+const questionFocusActive = () => questionOnly||questionPanelActive();
 const questionStopsWork = i => (DATA.nodes[i].aw||[]).some(wi=>DATA.work[wi]?.state==='blocked');
 // A pulse is an interrupt, not decoration: reserve it for an unresolved owner
 // decision that is stopping current work or sits on the recommended next item.
@@ -706,7 +710,7 @@ function contrastNodeColor(rgb,target=4.5){
   }
   contrastColors.set(key,result);return result;
 }
-const canvasVisible=n=>passesSharedFilters(n)||inDependencyFocus(nodeById.get(n.id));
+const canvasVisible=n=>passesMapFilters(n)||inDependencyFocus(nodeById.get(n.id));
 const outsideCluster=n=>Boolean(capFocus||groupFocus)&&!passesHierarchyFocus(n)&&!inDependencyFocus(nodeById.get(n.id));
 
 // Other files change these through a setter: an imported variable is read-only.
@@ -738,7 +742,7 @@ export {
   mixA, nbr, nodeAreaValues, nodeBelongsToGroup, nodeById, nodeColor, nodeHasOwnerQuestions, nodeProgress,
   openCapabilityDependencyPeriphery, openDependencyPeriphery, openGroupDependencyPeriphery, outsideCluster,
   ownerCourse, ownerCourseText, ownerDecisions, ownerDeferred, ownerImpactText, ownerOrdered, ownerPromoted,
-  ownerQuestions, passesAreaFilters, passesHierarchyFocus, progressEvents, progressOpacity, progressText,
+  ownerQuestions, questionFocusActive, questionPanelActive, QUESTION_KNOCKBACK, passesAreaFilters, passesHierarchyFocus, progressEvents, progressOpacity, progressText,
   puntImpactLinks, puntedBy, questionNavFocusId, questionOnly, questionTargetsStory, recolor, reducedMotion,
   relKey, relNbr, requestedView, requestedViewParams, retarget, rfilt, rgbCss, rgbOf, roleFocus,
   searchMatches, searchTerms, sel, setAreaFocus, setAreaMode, setCapFocus, setCc, setCt, setCurrentView,

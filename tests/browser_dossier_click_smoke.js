@@ -132,10 +132,12 @@ try{
   const roundTripAfter=await evaluate(`__rich.getMarkdown()`);
   if(roundTripAfter!==roundTripSource.replace('# Original','# Edited Original'))throw new Error('Rich edit changed unrelated Markdown: '+roundTripAfter);
   await evaluate(`(async()=>{await __rich.destroy();__richRoot.remove();})()`);
-  const rect=await evaluate(`(()=>{
+  // Two frames after opening: the panel makes room for its header just before it is first painted.
+  const rect=await evaluate(`(async()=>{
     switchView('constellation');
     questionContext={schema:1,revision:0,csrfToken:'test',questions:DATA.questions,decisions:[]};
     questionError='';openNode(DATA.questions[0].n);
+    await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
     const label=document.querySelector('[data-question-option]+label');
     label.scrollIntoView({block:'center'});const r=label.getBoundingClientRect();
     return{x:r.left+r.width/2,y:r.top+r.height/2,right:r.right,width:innerWidth};

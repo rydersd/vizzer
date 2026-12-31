@@ -175,9 +175,7 @@ function NormalStory({ model }: { model: StoryPanelModel }) {
       <CreateTest action={model.createTest} />
       {model.testReviews.length ? <section className="testreviews"><h3>Test reviews</h3>{model.testReviews.map((packet) => <TestReview packet={packet} key={packet.key} />)}</section> : null}
       <Facts facts={model.facts} />
-      {model.blocker ? <div className="questionblocker" role="status"><strong>Blocked — answer required</strong><span>{model.blocker.text}</span></div> : null}
       {model.work.map((work, index) => <WorkCard work={work} key={`${work.agent}-${index}`} />)}
-      {model.questions.map((question) => <QuestionCard question={question} key={question.id} />)}
       {model.decisions.map((decision) => <DecisionCard decision={decision} key={`${decision.question.id}-${decision.revision}`} />)}
       <Historical questions={model.historicalQuestions} />
       <Planning planning={model.planning} />
@@ -185,6 +183,15 @@ function NormalStory({ model }: { model: StoryPanelModel }) {
       {model.sections.map((section) => section.accordion ? <StoryAccordion section={section} key={section.key} /> : <StorySection section={section} key={section.key} />)}
       <StoryLinks links={model.links} />
       <Dependencies groups={model.dependencies} />
+    </>
+  );
+}
+
+function OpenQuestions({ model }: { model: StoryPanelModel }) {
+  return (
+    <>
+      {model.blocker ? <div className="questionblocker" role="status"><strong>Blocked — answer required</strong><span>{model.blocker.text}</span></div> : null}
+      {model.questions.map((question) => <QuestionCard question={question} key={question.id} />)}
     </>
   );
 }
@@ -197,6 +204,7 @@ export function StoryBody({ model }: { model: StoryPanelModel }) {
   const actions = usePanelActions();
   return (
     <>
+      {model.reference ? null : <OpenQuestions model={model} />}
       {model.node.canEdit ? <button className="story" type="button" data-edit-story={model.node.id} onClick={(event) => actions.editStory(model.index, event.currentTarget)}>Edit story</button> : null}
       <Insight insight={model.insight} />
       <Journeys links={model.journeys} />

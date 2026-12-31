@@ -213,7 +213,7 @@ out.selectionMatrix=ev(`(()=>{
     P[${exact}].x=x;P[${exact}].y=y;P[${exact}].on=true;
     P[${neighbor}].x=x;P[${neighbor}].y=y;
     sel=-1;cv.dispatch('pointerdown',{clientX:x,clientY:y,pointerId:34});cv.dispatch('pointerup',{clientX:x,clientY:y,pointerId:34});
-    if(sel!==${exact}||P[${neighbor}].on)failures.push(['question-filter',width,height,nextZoom,mode,nextRx,nextRy,sel,P[${neighbor}].on]);
+    if(sel!==${exact}||!canvasVisible(DATA.nodes[${neighbor}]))failures.push(['question-filter',width,height,nextZoom,mode,nextRx,nextRy,sel,P[${neighbor}].on]);
   }
   DATA.nodes[${neighbor}].r=originalRelease;questionOnly=false;innerWidth=1200;innerHeight=800;size();
   return{cases:viewports.length*zooms.length*modes.length*rotations.length*4,failures};
@@ -1420,7 +1420,7 @@ def test_constellation_pulses_only_actionable_owner_questions(tmp_path):
     assert "DATA.work[wi]?.state==='blocked'" in html
     assert "const actionableQuestion = i => ownerQuestions(i).length>0" in html
     assert "questionStopsWork(i)||Boolean(DATA.nodes[i].rec)" in html
-    assert "if(actionableQuestion(i)&&!dim)" in html
+    assert "if((questionMode?asksOwner(i):actionableQuestion(i))&&!dim)" in html
     assert "ctx.strokeStyle=C.owner;ctx.lineWidth=1.5" in html
     assert "const [innerRadius,outerRadius]=questionRingRadii(i)" in html
     assert "questionRingHitTolerance" not in html
@@ -1485,7 +1485,7 @@ def test_constellation_question_count_filters_explicit_records_independently_of_
     assert "refreshDossier();" in html
     assert "visibleQuestionCount+=(node.oq||[]).length" in html
     assert "No stories with owner questions match the current filters." in html
-    assert "questionOnly?'Remove owner-question filter'" in html
+    assert "questionOnly?'Bring the rest of the map forward again'" in html
     assert "filterActions={" in html
     assert "holdStart(kind,key,target,button)" in html
     assert "const alreadySelected=capFocus===capability&&groupFocus===groupId" in html

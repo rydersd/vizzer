@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { openDeterministicConstellation } from "./constellation-states";
 import { outline } from "./map-outline";
+import { questionsFirst } from "./map-steps";
 
 // Story: product-spec/stories/react-migration-constellation.md
 // The story panel: every behaviour runs on the page before the migration and on today's page.
@@ -116,6 +117,7 @@ async function openPanelPage(page: Page, path: string, served = true): Promise<S
 
 /** What the panel shows, without the parts that name this copy of the page. */
 async function shown(page: Page): Promise<string> {
+  await questionsFirst(page);
   const parts = await Promise.all(PARTS.map((part) => outline(page, part)));
   const { root, id } = await page.evaluate(() => ({ root: DATA.root, id: RENDER_ID }));
   return parts.join("\n----\n").replaceAll("/legacy/", "/").replaceAll(id, "RENDER_ID")

@@ -9,7 +9,7 @@ import {
   discussionContext, openCommentPanels, preflightDiscussionAuthority, questionEditor,
 } from "./questions.js";
 import {
-  announceOwnerQuestion, leaveOwnerQuestions, navigateOwnerQuestion, questionNavigatorState,
+  announceOwnerQuestion, syncQuestionFocus, leaveOwnerQuestions, navigateOwnerQuestion, questionNavigatorState,
 } from "./question_navigation.js";
 import { cv, leaveNodeZoom, zoomPickedNode, zoomReturn } from "./canvas.js";
 import { applyAreaData, areaViews, drawPanel, scheduleAreaPoll } from "./panel.js";
@@ -188,6 +188,8 @@ function openNode(i,{inPlace=false}={}){
   if(!inPlace&&!dependencyFocus)openDependencyPeriphery([i],{groupId:n.group||'',capability:n.c||''});
   if(!inPlace&&typeof revealNodeInRail==='function')revealNodeInRail(n);
   dbody.querySelector('[data-scroll-preserver]')?.remove();
+  // Before drawing: question styling changes heights, and a step to a question scrolls to its card at once.
+  syncQuestionFocus();
   drawPanel('story',i);
   // Reconciliation can replace long question forms with compact answer cards.
   // Preserve the old scrollable extent until an explicit close/reopen, or the
