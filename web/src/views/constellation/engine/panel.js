@@ -36,7 +36,7 @@ import { workNavigationIndexes } from "./work_navigation.js";
 import {
   announceOwnerQuestion, focusOwnerQuestionCard, navigateOwnerQuestion, questionNavigatorState,
 } from "./question_navigation.js";
-import { capabilityTitle } from "./canvas.js";
+import { capabilityTitle, cv, selectedLinkItems } from "./canvas.js";
 
 // ---- plain panel models and the React action bridge ----
 // Rules and durable state stay in the page scripts. This file only presents
@@ -339,7 +339,7 @@ function panelStoryModel(i,insight=nodeInsightModel(i)){
     facts:reference?[]:facts,blocker:unresolved.length?{text:`${unresolved.length} owner decision${unresolved.length===1?'':'s'} must be resolved before this story is dispatchable. Select an option below or suggest something else.`}:null,
     work:reference?[]:work,questions:reference?[]:questions,decisions:reference?[]:decisions,historicalQuestions:reference?[]:historical,
     planning:reference?null:planningPanelModel(n),deepLink:n.id?storyDeepLink(n.id):'',sections,links:storyLinkModels(n,{reference}),
-    dependencies:reference?[]:dependencyModels(i),reference,fullStory:Boolean(SERVED&&n.id),footer:storyFooterModel(n,questions)};
+    dependencies:reference?[]:dependencyModels(i),linkList:selectedLinkItems(i),reference,fullStory:Boolean(SERVED&&n.id),footer:storyFooterModel(n,questions)};
 }
 
 function panelGroupModel(groupId){
@@ -436,7 +436,8 @@ function scheduleAreaPoll(id,ticket){
 }
 
 const panelActions={
-  openNode:index=>openNode(index),
+  // The pressed button goes with the old story: the map takes the keyboard rather than the page's start.
+  openNode:index=>{openNode(index);if(document.activeElement===document.body)cv.focus({preventScroll:true});},
   openGroup:(id,capability)=>{
     if(typeof questionEditor!=='undefined'&&questionEditor)return;
     if(typeof clearRailContext==='function')clearRailContext();
