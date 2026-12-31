@@ -50,3 +50,10 @@ export function resample(points: Point[], step: number): Point[] {
   out.push(points.at(-1)!);
   return out;
 }
+
+/** Runs work that comes in pieces to its end, without a pause. */
+export function finish<T>(work: Generator<void, T>): T {
+  let step = work.next();
+  while (!step.done) step = work.next();
+  return step.value;
+}
