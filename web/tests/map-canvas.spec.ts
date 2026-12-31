@@ -58,7 +58,8 @@ async function captureSequences(browser: Browser, path: string, touch = false): 
   await openDeterministicConstellation(page, path, "light");
   await pauseAndPaint(page);
   const point = await page.evaluate(() => {
-    const index = DATA.nodes.findIndex((node, at) => !node.foundation && P[at]?.on);
+    // Opening a story with an open question fades the rest since owner-question-focus.
+    const index = DATA.nodes.findIndex((node, at) => !node.foundation && !node.oq?.length && P[at]?.on);
     if (index < 0) throw new Error("fixture has no visible map node");
     return { index, x: P[index].x, y: P[index].y };
   });
@@ -112,7 +113,7 @@ test("canvas_traces_match_legacy_for_interactions", async ({ browser }) => {
   }
 });
 
-declare const DATA: { nodes: { id: string; foundation?: boolean }[] };
+declare const DATA: { nodes: { id: string; foundation?: boolean; oq?: number[] }[] };
 declare const P: { x: number; y: number; on?: boolean }[];
 declare const sel: number;
 declare const hover: number;

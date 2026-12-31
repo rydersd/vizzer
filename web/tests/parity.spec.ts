@@ -92,7 +92,9 @@ for (const [pageName, expectedView] of Object.entries(VIEWS)) {
 
 // Changed on purpose after it moved (product-spec/stories/story-read-and-edit.md): the story
 // reader has an Edit button and one title, not two. map-reader.spec.ts covers what it does.
-const CHANGED_SINCE = new Set<string>(["story-reader-open"]);
+// And (product-spec/stories/owner-question-focus.md): opening a story with an open question
+// fades everything else. question-focus.spec.ts covers it.
+const CHANGED_SINCE = new Set<string>(["story-reader-open", "panel-on-question"]);
 
 // The page before the migration is rendered by the engine at MAP_BASELINE_COMMIT.
 test.describe("constellation", () => {
