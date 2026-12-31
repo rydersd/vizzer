@@ -31,7 +31,13 @@ further. (also for all views)"
 ## To settle first
 
 - Where sizes come from: `question:where-story-sizes-come-from`. Until there are any, every stone has the unknown look.
-- The unknown look needs a mockup. In the mockup, stone sizes are chance, and dots already mean "not finished".
+- The unknown look, and when it is shown: `question:unknown-size-look`. Drawn and proposed: snow lies on top of the stone, which
+  takes the room of a 3. Scree at one side tangled with the next stone's outline, and an open outline looked like a stone
+  behind another. It is not built before Ryder has answered.
+- If it is snow, two things need a drawing first. Slate is so thin that snow hides much of its thick outline, so finished
+  is hard to see. And snow has the same pale color as [the mist](peaks-mist.md), so the two must be told apart.
+- With about 1,300 Stories neither the snow nor a size 5 stands out until one goes closer. How a 5 is found from the whole
+  range is open.
 
 ## Named tests (planned)
 
