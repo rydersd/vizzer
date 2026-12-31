@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cairns on a mountain: mockup</title>
+<style>
+
+:root{--paper:#d9d6cd;--ink:#17171a;--mut:#4b4a47;--red:#b3260f;--eaves:Baskerville,Georgia,serif;--din:"Helvetica Neue",Arial,sans-serif;color-scheme:light}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--paper);color:var(--ink);font:15px/1.35 var(--din);display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
+header{position:relative;display:flex;align-items:center;gap:36px;padding:14px 32px 12px}
+header .lab{font-size:11px;letter-spacing:.12em;color:var(--mut)}
+#projects{font:400 29px/1.1 var(--eaves);color:var(--ink);background:none;border:0;min-height:44px;margin-left:-14px;cursor:pointer}#projects:focus-visible{outline:2px solid var(--red)}
+header .grow{flex:1}.sw{display:flex;gap:4px}
+button{font:500 14px/1 var(--din);color:var(--mut);background:none;border:0;min-height:44px;padding:0 12px;cursor:pointer}
+button[aria-pressed=true]{color:var(--ink);font-weight:700;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:6px}
+button:hover{color:var(--red)}
+button:focus-visible,#over:focus-visible{outline:2px solid var(--red);outline-offset:-2px}
+canvas.rule{position:absolute;left:0;bottom:-4px;width:100%;height:10px;pointer-events:none}
+#stage{position:relative;min-height:0;display:grid;grid-template-columns:332px 64px minmax(0,1fr)}
+#map{position:relative;grid-column:3;min-width:0;overflow:hidden}
+#links{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}
+#map canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.bank{position:absolute;inset:0;pointer-events:none}#map .bank canvas{inset:auto;left:0;top:0;width:auto;height:auto;transform-origin:0 0;will-change:transform,opacity}
+#scene{position:absolute;inset:0;transition:opacity .12s}#over{cursor:grab;outline:none}#over.drag{cursor:grabbing}#over.stone{cursor:pointer}
+#index{grid-column:1;grid-row:1;align-self:start;margin:22px 0 0 32px !important;max-height:calc(100% - 30px);overflow:auto;scrollbar-width:thin;border-top:4px solid var(--ink);margin:0;padding:0;list-style:none}
+#index button{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:baseline;width:100%;min-height:var(--row);padding:3px 0 4px;text-align:left;color:var(--ink);background:radial-gradient(circle,#6d6b66 .8px,transparent 1.1px) 0 100%/5px 2px repeat-x;align-content:center}
+#index .no{font:700 11px/1 var(--din)}#index .name{font:400 var(--name)/1.12 var(--eaves);padding-right:10px}#index .n{font:400 12px/1 var(--din);color:var(--mut)}
+#index.linked button:not(.need):not(.in) .name,#index.linked button:not(.need):not(.in) .no{color:var(--mut)}
+#index button:hover,#index button.at,#index.linked button:hover .name,#index.linked button:hover .no{color:var(--red)}#index button.at .n,#index button:hover .n{color:var(--red)}#index button.in .name,#index button.in .no{color:var(--red)}
+footer{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:28px;padding:18px 32px 0;height:134px;box-sizing:border-box}
+footer canvas.rule{top:-5px;bottom:auto}
+.key{display:grid;grid-template-columns:repeat(4,auto);gap:0 26px;align-self:start;margin-top:6px}
+.key[hidden]{display:grid;visibility:hidden}
+.key div{display:flex;align-items:center;gap:10px}.key i{display:flex}.key i svg,#keybtn svg{display:block;width:22px;height:30px;flex:none;overflow:visible}
+.key b{display:block;font:400 19px/1.1 var(--eaves)}
+.key span{font-size:13px;color:var(--mut)}
+#keybtn{align-self:start;margin-top:4px;display:flex;align-items:center;gap:10px;padding:0 0 0 12px;color:var(--ink);white-space:nowrap}
+#keybtn .slots{display:flex;gap:3px;padding:0 6px;background:radial-gradient(circle,#6d6b66 .8px,transparent 1.1px) 0 100%/5px 2px repeat-x}
+#keybtn .word{min-width:58px;text-align:left}#keybtn[aria-expanded=true] .slots svg{visibility:hidden}#keybtn:hover{color:var(--red)}
+#read{overflow:auto;height:100%}
+#read h2{font:400 25px/1.1 var(--eaves);margin:2px 0 5px;text-wrap:balance}
+#read p{margin:0;font-size:14px;color:var(--mut);max-width:80ch}
+#read .red{color:var(--red)}
+@media(max-width:1640px){.key i svg:nth-child(n+3){display:none}}
+@media(max-width:1280px){.key{gap:0 14px}.key span{display:none}#stage{grid-template-columns:272px 50px minmax(0,1fr)}header{gap:14px}}
+</style></head><body>
+<header><span class="lab">PROJECT</span><select id="projects" aria-label="Project"></select><div class="grow"></div><div class="sw"><button id="back" hidden>Whole range</button><button id="above">From above</button><button id="side">From the side</button><button id="mist" aria-pressed="true">Mist</button><button id="land">New land</button><button id="shuffle">New stones</button></div><canvas class="rule"></canvas></header>
+<div id="stage"><ol id="index" aria-label="Capabilities, with finished stories"></ol><div id="map"><div id="scene"></div><canvas id="over" tabindex="0" role="application" aria-label="Mountain map. Drag or use the arrow keys to turn it, plus and minus to zoom, Escape for the whole range. With a stone selected, it turns about that stone and Escape lets it go."></canvas></div><svg id="links" aria-hidden="true"></svg></div>
+<footer><canvas class="rule"></canvas><div id="read" aria-live="polite"></div><div class="key" id="key"></div><button id="keybtn" aria-controls="key" aria-expanded="true"><span class="slots"></span><span class="word"></span></button></footer>
+<script>
+const DATA=[{"name": "A made-up library", "caps": [{"id": "reading-room", "title": "Reading room", "stories": [{"id": "reading-room-0", "title": "Open a book", "deps": ["lending-3"], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "reading-room-0", "state": "done", "status": "shipped"}, {"id": "reading-room-1", "title": "Turn pages", "deps": ["reading-room-0"], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "reading-room-1", "state": "done", "status": "shipped"}, {"id": "reading-room-2", "title": "Remember the place", "deps": ["reading-room-1"], "epic": null, "epicTitle": null, "parent": null, "done": false, "tree": "reading-room-0", "state": "open", "status": "specced"}, {"id": "reading-room-3", "title": "Large type", "deps": [], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "reading-room-1", "state": "done", "status": "shipped"}, {"id": "reading-room-4", "title": "Margin notes", "deps": ["reading-room-3", "lending-1"], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "reading-room-0", "state": "done", "status": "shipped"}, {"id": "reading-room-5", "title": "Night light", "deps": ["reading-room-3", "catalogue-9"], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "reading-room-1", "state": "done", "status": "shipped"}, {"id": "reading-room-6", "title": "Two pages at once", "deps": [], "epic": null, "epicTitle": null, "parent": null, "done": false, "tree": "reading-room-0", "state": "open", "status": "specced"}, {"id": "reading-room-7", "title": "Bookmarks", "deps": [], "epic": null, "epicTitle": null, "parent": null, "done": false, "tree": "reading-room-1", "state": "open", "status": "specced"}, {"id": "reading-room-8", "title": "Read aloud", "deps": ["reading-room-6", "catalogue-9"], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "reading-room-0", "state": "done", "status": "shipped"}]}, {"id": "catalogue", "title": "Catalogue", "stories": [{"id": "catalogue-0", "title": "Search by title", "deps": [], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "catalogue-0", "state": "done", "status": "shipped"}, {"id": "catalogue-1", "title": "Search by author", "deps": [], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "catalogue-1", "state": "done", "status": "shipped"}, {"id": "catalogue-2", "title": "Shelf numbers", "deps": ["catalogue-0"], "epic": null, "epicTitle": null, "parent": null, "done": false, "tree": "catalogue-0", "state": "open", "status": "specced"}, {"id": "catalogue-3", "title": "Subjects", "deps": [], "epic": null, "epicTitle": null, "parent": null, "done": false, "tree": "catalogue-1", "state": "open", "status": "specced"}, {"id": "catalogue-4", "title": "New arrivals", "deps": ["catalogue-1"], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "catalogue-0", "state": "done", "status": "shipped"}, {"id": "catalogue-5", "title": "Similar books", "deps": ["catalogue-0"], "epic": null, "epicTitle": null, "parent": null, "done": false, "tree": "catalogue-1", "state": "open", "status": "specced"}, {"id": "catalogue-6", "title": "Cover pictures", "deps": [], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "catalogue-0", "state": "done", "status": "shipped"}, {"id": "catalogue-7", "title": "Editions", "deps": ["catalogue-6"], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "catalogue-1", "state": "done", "status": "shipped"}, {"id": "catalogue-8", "title": "Missing records", "deps": [], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "catalogue-0", "state": "done", "status": "shipped"}, {"id": "catalogue-9", "title": "Series order", "deps": ["catalogue-2"], "epic": null, "epicTitle": null, "parent": null, "done": false, "tree": "catalogue-1", "state": "waiting", "status": "specced"}, {"id": "catalogue-10", "title": "Languages", "deps": ["catalogue-9"], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "catalogue-0", "state": "done", "status": "shipped"}, {"id": "catalogue-11", "title": "Import a list", "deps": ["catalogue-5"], "epic": null, "epicTitle": null, "parent": null, "done": false, "tree": "catalogue-1", "state": "waiting", "status": "specced"}]}, {"id": "lending", "title": "Lending", "stories": [{"id": "lending-0", "title": "Borrow", "deps": [], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "lending-0", "state": "done", "status": "shipped"}, {"id": "lending-1", "title": "Return", "deps": ["members-1"], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "lending-1", "state": "done", "status": "shipped"}, {"id": "lending-2", "title": "Renew", "deps": ["lending-1"], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "lending-0", "state": "done", "status": "shipped"}, {"id": "lending-3", "title": "Due dates", "deps": ["lending-0", "catalogue-2"], "epic": null, "epicTitle": null, "parent": null, "done": false, "tree": "lending-1", "state": "waiting", "status": "specced"}, {"id": "lending-4", "title": "Reminders", "deps": ["lending-2", "catalogue-4"], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "lending-0", "state": "done", "status": "shipped"}, {"id": "lending-5", "title": "Late fees", "deps": ["lending-3", "members-0"], "epic": null, "epicTitle": null, "parent": null, "done": false, "tree": "lending-1", "state": "waiting", "status": "specced"}, {"id": "lending-6", "title": "Waiting list", "deps": ["lending-0"], "epic": null, "epicTitle": null, "parent": null, "done": false, "tree": "lending-0", "state": "open", "status": "specced"}]}, {"id": "members", "title": "Members", "stories": [{"id": "members-0", "title": "Join", "deps": [], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "members-0", "state": "done", "status": "shipped"}, {"id": "members-1", "title": "Library card", "deps": [], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "members-0", "state": "done", "status": "shipped"}, {"id": "members-2", "title": "Family accounts", "deps": [], "epic": null, "epicTitle": null, "parent": null, "done": false, "tree": "members-0", "state": "open", "status": "specced"}, {"id": "members-3", "title": "Lost card", "deps": [], "epic": null, "epicTitle": null, "parent": null, "done": false, "tree": "members-0", "state": "open", "status": "specced"}, {"id": "members-4", "title": "Privacy", "deps": ["members-3"], "epic": null, "epicTitle": null, "parent": null, "done": false, "tree": "members-0", "state": "waiting", "status": "specced"}]}, {"id": "repairs", "title": "Repairs", "stories": [{"id": "repairs-0", "title": "Report damage", "deps": ["catalogue-10", "lending-0"], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "repairs-0", "state": "done", "status": "shipped"}, {"id": "repairs-1", "title": "Bindery queue", "deps": ["catalogue-7", "lending-1"], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "repairs-0", "state": "done", "status": "shipped"}, {"id": "repairs-2", "title": "Replacement pages", "deps": [], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "repairs-0", "state": "done", "status": "shipped"}]}, {"id": "events", "title": "Events", "stories": [{"id": "events-0", "title": "Calendar", "deps": ["members-4"], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "events-0", "state": "done", "status": "shipped"}, {"id": "events-1", "title": "Book a seat", "deps": ["events-0"], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "events-0", "state": "done", "status": "shipped"}, {"id": "events-2", "title": "Story hour", "deps": ["members-4"], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "events-0", "state": "done", "status": "shipped"}, {"id": "events-3", "title": "Author visits", "deps": ["events-1"], "epic": null, "epicTitle": null, "parent": null, "done": false, "tree": "events-0", "state": "open", "status": "specced"}]}, {"id": "branches", "title": "Branches", "stories": [{"id": "branches-0", "title": "Opening hours", "deps": ["lending-6"], "epic": null, "epicTitle": null, "parent": null, "done": false, "tree": "branches-0", "state": "waiting", "status": "specced"}, {"id": "branches-1", "title": "Send between branches", "deps": [], "epic": null, "epicTitle": null, "parent": null, "done": false, "tree": "branches-0", "state": "open", "status": "specced"}, {"id": "branches-2", "title": "Van routes", "deps": ["branches-1"], "epic": null, "epicTitle": null, "parent": null, "done": false, "tree": "branches-0", "state": "waiting", "status": "specced"}, {"id": "branches-3", "title": "Shared shelves", "deps": ["lending-6", "catalogue-6"], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "branches-0", "state": "done", "status": "shipped"}, {"id": "branches-4", "title": "Holiday closures", "deps": ["branches-0", "catalogue-6"], "epic": null, "epicTitle": null, "parent": null, "done": true, "tree": "branches-0", "state": "done", "status": "shipped"}]}]}];
+const TAU=Math.PI*2,INK='23,23,26',PAPER='#d9d6cd',RED='#b3260f';
+const rng=s=>{let a=s>>>0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}};
+const hash=s=>{let h=2166136261;for(const c of s)h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0};
+const f=n=>n.toFixed(1),lerp=(a,b,t)=>a+(b-a)*t,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),$=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ---- ink: uneven weight, small breaks, dots that miss ---- */
+function resample(p,step){const out=[p[0]];let carry=0;for(let i=1;i<p.length;i++){const[a,b]=p[i-1],[c,d]=p[i],L=Math.hypot(c-a,d-b);if(!L)continue;let t=step-carry;while(t<L){out.push([lerp(a,c,t/L),lerp(b,d,t/L)]);t+=step}carry=(carry+L)%step}out.push(p[p.length-1]);return out}
+function ink(pts,w0,w1,r,{gap=.02,wob=.35,step=5}={}){const p=resample(pts,step),n=p.length;if(n<2)return'';let d='',run=[],drift=0;
+  const flush=()=>{if(run.length>1)d+='M'+run.map(q=>f(q[0])+' '+f(q[1])).join('L')+'L'+run.slice().reverse().map(q=>f(q[2])+' '+f(q[3])).join('L')+'Z';run=[]};
+  for(let i=0;i<n;i++){const a=p[Math.max(0,i-1)],b=p[Math.min(n-1,i+1)],L=Math.hypot(b[0]-a[0],b[1]-a[1])||1,nx=-(b[1]-a[1])/L,ny=(b[0]-a[0])/L;drift=drift*.7+(r()-.5)*wob;const w=lerp(w0,w1,i/(n-1))*(.55+r()*.75)/2;
+    run.push([p[i][0]+nx*(drift+w),p[i][1]+ny*(drift+w),p[i][0]+nx*(drift-w),p[i][1]+ny*(drift-w)]);if(r()<gap&&i>1&&i<n-2)flush()}
+  flush();return d}
+const dot=(x,y,q)=>`M${f(x-q)} ${f(y)}a${q.toFixed(2)} ${q.toFixed(2)} 0 1 0 ${(2*q).toFixed(2)} 0a${q.toFixed(2)} ${q.toFixed(2)} 0 1 0 ${(-2*q).toFixed(2)} 0Z`;
+function dots(pts,q,step,r){return resample(pts,step).map(p=>r()<.04?'':dot(p[0]+(r()-.5)*.5,p[1]+(r()-.5)*.5,q*(.7+r()*.55))).join('')}
+const sub=(a,b)=>a.map((v,i)=>v-b[i]),dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+/* ---- stones: a rough block with a top face, a belly and a foot, turned with the map ---- */
+const DONE_VEIL=.62,OPEN_VEIL=.4; // both stay see-through; the veil only quiets the lines behind
+/* Eight sorts. wide, deep, tall scale the stone; rings are drawn foot to top as [corners, reach, height, wobble, unevenness];
+   chip is how round the corners are; rims are the rings whose near side shows as a line; seams run down from the top;
+   rough breaks the outline with notches, lumpy with bumps; pits are the holes of volcanic rock. */
+const SORTS={
+ slate:{wide:1.5,deep:.8,tall:.22,rings:[[6,.93,-.9,.09,.15],[7,.99,0,.08,.3],[6,.92,.9,.09,.15]],chip:.06,rims:[[2,9,0],[2,4,.5]],seams:0,tilt:.05},
+ lava:{wide:1,deep:1,tall:1.12,rings:[[6,.72,-.92,.1,.2],[9,.98,-.1,.1,.5],[7,.72,.72,.12,.4]],chip:.42,rims:[],seams:0,tilt:.2,lumpy:true,pits:26},
+ cobble:{wide:1.02,deep:.94,tall:.76,rings:[[8,.62,-.9,.03,.05],[11,1,0,.02,.08],[9,.8,.62,.03,.05],[6,.4,.98,.03,.03]],chip:.5,rims:[],seams:0,tilt:.16},
+ slab:{wide:1.22,deep:1.08,tall:.5,rings:[[6,.88,-.9,.07,.2],[8,.99,-.1,.05,.5],[6,.87,.9,.07,.2]],chip:.2,rims:[[2,9,0],[2,3,.55]],seams:1,tilt:.1},
+ block:{wide:1,deep:1,tall:1,rings:[[5,.78,-.92,.08,.16],[7,.98,-.05,.07,.5],[5,.74,.88,.1,.26]],chip:.24,rims:[[2,9,0]],seams:3,tilt:.2},
+ wedge:{wide:1.06,deep:1,tall:.92,rings:[[5,.84,-.92,.08,.16],[6,.98,-.3,.07,.3],[4,.74,.8,.14,.3]],chip:.16,rims:[[2,9,0]],seams:2,tilt:.75},
+ boulder:{wide:.9,deep:.98,tall:1.14,rings:[[7,.6,-.92,.04,.08],[9,1,-.1,.035,.2],[8,.86,.5,.04,.1],[6,.45,.96,.05,.06]],chip:.46,rims:[[2,3,0]],seams:0,tilt:.12},
+ crag:{wide:.94,deep:.94,tall:1.3,rings:[[5,.82,-.92,.1,.2],[6,.96,-.15,.17,.9],[4,.5,.8,.3,.6]],chip:.07,rims:[[2,9,0]],seams:4,tilt:.25,rough:true}};
+const pick=(w,r)=>{let t=r()*Object.values(w).reduce((a,b)=>a+b,0);for(const k in w)if((t-=w[k])<=0)return k;return'block'};
+function cutStone(sort,a,b,h,az,r){ // a half width along the ring, b half depth, h half thickness
+  const S=SORTS[sort],V=[],R=S.rings.map(([n,q,z,wob,zw])=>{const at=V.length,ph=r()*TAU;for(let i=0;i<n;i++){const t=ph+(i+(r()-.5)*.55)/n*TAU,k=q*(1-wob+r()*wob*2);V.push([Math.cos(t)*a*k,Math.sin(t)*b*k,(z+(r()-.5)*zw)*h])}return Array.from({length:n},(_,i)=>at+i)});
+  const c=Math.cos(az),s=Math.sin(az),q=S.tilt*h/a,tx=(r()<.5?-1:1)*q*(.4+r()*.6),ty=(r()-.5)*q,P=V.map(([x,y,z])=>{const w=z+(x*tx+y*ty)*(z>0?1:S.tilt>.5?0:1);return[x*c-y*s,x*s+y*c,w]});
+  // each pit is a small ring lying on the rock, with the way it faces, so it turns and closes with the stone
+  const pits=Array.from({length:S.pits||0},(_,i)=>{const u=(i+.5)/S.pits*1.5-.6,t=i*2.4+r()*.9,m=Math.sqrt(Math.max(0,1-u*u)),n=[Math.cos(t)*m,Math.sin(t)*m,u],e=[-Math.sin(t),Math.cos(t),0],f=[-u*Math.cos(t),-u*Math.sin(t),m],big=r()*r(),q=(a+b+h)/3*(.055+big*.2),at=[n[0]*a*.84,n[1]*b*.84,n[2]*h*.84],turn=([x,y,z])=>[x*c-y*s,x*s+y*c,z];
+    return{n:turn(n),big:big>.12,ring:Array.from({length:8},(_,j)=>{const w=j/7*TAU,k=q*(.85+.3*((j*5+i)%4)/3),A=j%7?k:q;return turn([0,1,2].map(d=>at[d]+(e[d]*Math.cos(w)+f[d]*Math.sin(w))*A))})}});
+  const belly=R[1],top=R[R.length-1],near=i=>belly.reduce((m,j)=>dist(P[i],P[j])<dist(P[i],P[m])?j:m),seams=[...top].sort(()=>r()-.5).slice(0,S.seams).map(i=>[i,near(i),.5+r()*.5]);
+  return{P,S,pits,rims:S.rims.map(([i,n,sink])=>({ring:R[i],n,sink,near:sink?R[i].map(near):null})),seams,a,b,h,nib:Array.from({length:11},()=>.65+r()*.7)}}
+function hull(p){const q=[...p].sort((a,b)=>a[0]-b[0]||a[1]-b[1]),half=l=>{const o=[];for(const v of l){while(o.length>1){const a=o[o.length-2],b=o[o.length-1];if((b[0]-a[0])*(v[1]-a[1])-(b[1]-a[1])*(v[0]-a[0])<=0)o.pop();else break}o.push(v)}o.pop();return o};return[...half(q),...half(q.reverse())]}
+// a crag's long edges are broken by a notch, lava's by bumps; which edges, and how deep, belongs to the stone
+function outline(h,st){if(st.S.lumpy){const o=[];h.forEach((a,i)=>{const b=h[(i+1)%h.length],x=b[0]-a[0],y=b[1]-a[1],v=st.nib[(a[2]*3+b[2])%11]*.11;o.push(a,[a[0]+x*.3-y*v,a[1]+y*.3+x*v],[a[0]+x*.62+y*v*.8,a[1]+y*.62-x*v*.8])});return o}
+  if(!st.S.rough)return h;const o=[];h.forEach((a,i)=>{const b=h[(i+1)%h.length],x=b[0]-a[0],y=b[1]-a[1],v=st.nib[(a[2]*3+b[2])%11],t=.2+v*.3;o.push(a);if(v>.8)o.push([a[0]+x*t-y*v*.09,a[1]+y*t+x*v*.09])});return o}
+// a closed line whose corners are knocked off, on a canvas or into an SVG path
+function chip(c,h,K,back){const n=h.length,at=i=>h[(i+n)%n];for(let j=0;j<n;j++){const i=back?n-1-j:j,d=back?-1:1,p=at(i),a=at(i-d),b=at(i+d);c[j?'lineTo':'moveTo'](lerp(p[0],a[0],K),lerp(p[1],a[1],K));c.quadraticCurveTo(p[0],p[1],lerp(p[0],b[0],K),lerp(p[1],b[1],K))}c.closePath()}
+// heavier underneath, so a finished stone has weight
+function inner(h,w,nib){let x=0,y=0;for(const p of h){x+=p[0];y+=p[1]}x/=h.length;y/=h.length;return h.map((p,i)=>{const L=Math.hypot(p[0]-x,p[1]-y)||1,u=(p[0]-x)/L,v=(p[1]-y)/L,q=Math.min(L*.6,w*(1.05+.6*v)*nib[i%11]);return[p[0]-u*q,p[1]-v*q]})}
+function paintStone(c,h,st,k,done,{A=1,ink:color,soft,weight,lines}){
+  if(!lines){ // a few pixels wide: chipped corners and the heavy underside would not show
+    c.beginPath();c.moveTo(...h[0]);for(let i=1;i<h.length;i++)c.lineTo(...h[i]);c.closePath();c.globalAlpha=A*(done?DONE_VEIL:OPEN_VEIL);c.fillStyle=PAPER;c.fill();c.globalAlpha=A;c.strokeStyle=color;
+    if(done){c.lineWidth=weight*.95;c.stroke()}else{c.lineCap='round';c.lineWidth=1.15;c.setLineDash([.1,2.7]);c.stroke();c.setLineDash([])}return}
+  const K=st.S.chip;h=outline(h,st);c.beginPath();chip(c,h,K);c.globalAlpha=A*(done?DONE_VEIL:OPEN_VEIL);c.fillStyle=PAPER;c.fill();c.globalAlpha=A;
+  if(!done){c.lineCap='round';c.lineWidth=Math.max(1.15,weight*.52);c.setLineDash([.1,Math.max(2.7,weight*1.45)]);c.strokeStyle=color;c.stroke();c.setLineDash([]);return}
+  c.beginPath();chip(c,h,K);chip(c,inner(h,weight,st.nib),K,true);c.fillStyle=color;c.fill();
+  if(lines.length){c.beginPath();for(const l of lines){c.moveTo(...l[0]);for(const p of l.slice(1))c.lineTo(...p)}c.lineWidth=Math.max(.55,weight*.24);c.strokeStyle=soft;c.stroke();
+    if(st.pits.length){c.beginPath();for(const l of lines)if(l.pore){c.moveTo(...l[0]);for(const p of l.slice(1))c.lineTo(...p)}c.fillStyle=color;c.fill()}}}
+
+/* ---- one cairn: courses of stones, wide at the foot, single stones at the top ---- */
+// what a story needs lies under it; after that, finished stones go down first
+function layOrder(list){const mine=new Set(list.map(s=>s.id)),laid=new Set,left=[...list].sort((a,b)=>(b.state==='done')-(a.state==='done')||(a.state==='waiting')-(b.state==='waiting')),out=[];
+  while(left.length){let i=left.findIndex(s=>s.deps.every(d=>d===s.id||!mine.has(d)||laid.has(d)));if(i<0)i=0;const s=left.splice(i,1)[0];laid.add(s.id);out.push(s)}return out}
+function courses(n){if(n<=6)return Array(n).fill(1);const c=[1,1,1];let sum=3,k=3;while(sum+k<=n){c.push(k);sum+=k++}for(let i=c.length-1;sum<n;i=i>3?i-1:c.length-1){c[i]++;sum++}return c.reverse()}
+// Each cairn has one main rock and a few of the others. Stones settle on the ones below, so a course of slabs and blocks comes out uneven.
+function stack(id,list,salt){const r=rng(hash(id+salt)),rows=courses(list.length),nodes=[],lean=[(r()-.5)*.05,(r()-.5)*.05],rock=Object.fromEntries(Object.keys(SORTS).map(k=>[k,.14+Math.pow(r(),3)])),main=Object.keys(SORTS)[Math.floor(r()*Object.keys(SORTS).length)],bed=new Float32Array(24);let foot=0,last='';
+  rock[main]+=1.5;
+  const lay=(at,wide,h)=>{const n=Math.max(1,Math.round(wide/TAU*24)),i0=Math.round(at/TAU*24-n/2);let z=0;for(let i=0;i<n;i++)z+=bed[(i0+i+48)%24]/n;for(let i=0;i<n;i++)bed[(i0+i+48)%24]=z+2*h*.97;return z};
+  rows.forEach((n,i)=>{const t=rows.length-1-i,solo=n===1,size=solo?6.4+t*1.75:7.5+t*.17,h0=solo?4.1+t*.42:4.5+t*.1,R=solo?0:n*size*2*.92/TAU,ph=r()*TAU,low=i/rows.length;
+    const made=Array.from({length:n},()=>{let k;do k=pick({...rock,slab:rock.slab*(solo?1.5:1),slate:rock.slate*(solo?1.5:1),crag:rock.crag*(i&&t?.8:1.3)},r);while(solo&&SORTS[k].tall>.6&&k===last&&r()<.7);last=k;return{k,w:SORTS[k].wide*(.82+r()*.4)}}),sum=made.reduce((a,m)=>a+m.w,0);let turn=ph;
+    if(solo){const z=bed.reduce((a,b)=>a+b)/24;bed.fill(z)}
+    for(const{k,w}of made){const S=SORTS[k],q=rng(hash(id+salt+nodes.length)),part=w/sum*TAU,az=turn+part/2;turn+=part;const a=solo?size*w*.98:Math.max(4.5,part*R*.55),b=solo?a*(.74+q()*.2)*clamp(S.deep/S.wide,.62,1):size*S.deep*(.78+q()*.2),h=h0*S.tall*(.85+q()*.32),rr=R*(.95+q()*.1),off=solo?(q()-.5)*size*.25:0,z=lay(az,solo?TAU:part,h);
+      nodes.push({st:cutStone(k,a,b,h,solo?q()*TAU:az+Math.PI/2,q),p:[Math.cos(az)*rr+off+lean[0]*z,Math.sin(az)*rr+off+lean[1]*z,z+h],R:a});foot=Math.max(foot,rr+(solo?a:Math.max(a*.7,b))*.95)}
+    if(!solo){const o=bed.slice();for(let i=0;i<24;i++)bed[i]=(o[(i+23)%24]+2*o[i]+o[(i+1)%24])/4}});
+  // stories take their places from the lowest stone up
+  nodes.sort((a,b)=>a.p[2]-b.p[2]);layOrder(list).forEach((s,i)=>nodes[i].s=s);
+  return{id,N:list.length,H:Math.max(...bed)+3,nodes,foot,half:foot,x:0,y:0}}
+
+/* ---- the land: one summit for each capability, higher when it has more stories ---- */
+let P,peaks,land,project=0,seedLand='a',seedStones='a';
+const heightFor=n=>46+27*Math.sqrt(n);
+/* ---- trails: from cairn to cairn on a peak, and from peak to peak, dug into the ground ---- */
+const TRAIL=6.6; // width, less than half a stone
+function digTrails({W,D,GX,GY,sx,sy,z,gap},peaks){
+  const NX=GX+1,NY=GY+1,count=NX*NY,X=n=>n%NX*sx-W/2,Y=n=>Math.floor(n/NX)*sy-D/2,cell=(x,y)=>clamp(Math.round((y+D/2)/sy),1,GY-1)*NX+clamp(Math.round((x+W/2)/sx),1,GX-1),ground=Float32Array.from(z),toll=new Float32Array(count).fill(1),used=new Uint8Array(count),pos=new Map,dug=new Set,runs=[],all=peaks.flatMap(p=>p.cairns);
+  const reach=(x,y,R,go)=>{for(let j=Math.max(1,Math.ceil((y-R+D/2)/sy));j<=Math.min(GY-1,(y+R+D/2)/sy);j++)for(let i=Math.max(1,Math.ceil((x-R+W/2)/sx));i<=Math.min(GX-1,(x+R+W/2)/sx);i++){const n=j*NX+i,d=Math.hypot(X(n)-x,Y(n)-y);if(d<=R)go(n,d)}};
+  const guard=(t,v)=>reach(t.gx,t.gy,t.foot+TRAIL*.7+sx*.3,n=>toll[n]+=v);for(const t of all)guard(t,400);
+  // steep steps cost much more than long ones, so a trail winds up a slope; ground already trodden is cheap
+  const steps=[];for(const[a,b]of[[1,0],[0,1],[1,1],[1,-1],[2,1],[1,2],[2,-1],[1,-2]])for(const s of[1,-1])steps.push([a*s,b*s,b*s*NX+a*s,Math.hypot(a*sx,b*sy)]);
+  const best=new Float32Array(count),back=new Int32Array(count);
+  const route=(from,to,walk)=>{best.fill(1e9);const hs=[],hn=[],ax=X(to),ay=Y(to),guess=n=>Math.hypot(X(n)-ax,Y(n)-ay)*.6,push=(c,n)=>{let i=hs.length;hs.push(c);hn.push(n);while(i){const p=i-1>>1;if(hs[p]<=c)break;hs[i]=hs[p];hn[i]=hn[p];i=p}hs[i]=c;hn[i]=n},pop=()=>{const n=hn[0],c=hs.pop(),m=hn.pop(),L=hs.length;if(L){let i=0;for(;;){let k=2*i+1;if(k>=L)break;if(k+1<L&&hs[k+1]<hs[k])k++;if(hs[k]>=c)break;hs[i]=hs[k];hn[i]=hn[k];i=k}hs[i]=c;hn[i]=m}return n},shut=new Uint8Array(count);
+    best[from]=0;back[from]=-1;push(guess(from),from);while(hs.length){const n=pop();if(n===to){const l=[];for(let k=n;k>=0;k=back[k])l.push(k);return l.reverse()}if(shut[n])continue;shut[n]=1;const i=n%NX,j=(n-i)/NX;
+      for(const[a,b,o,len]of steps){const u=i+a,v=j+b;if(u<1||v<1||u>=GX||v>=GY)continue;const m=n+o;if(shut[m]||walk&&!dug.has(Math.min(n,m)*count+Math.max(n,m)))continue;const g=Math.abs(ground[m]-ground[n])/len,c=best[n]+len*(used[n]&&used[m]&&toll[m]<400?.28:(1+g*g*38)*(toll[n]+toll[m])/2);if(c<best[m]){best[m]=c;back[m]=n;push(c+guess(m),m)}}}return null};
+  const length=l=>{let q=0;for(let i=1;i<l.length;i++)q+=Math.hypot(X(l[i])-X(l[i-1]),Y(l[i])-Y(l[i-1]));return q};
+  // where a step crosses the foot of a cairn, the trail stops exactly at the stones
+  const within=(x,y,s,t)=>Math.hypot(x-s.gx,y-s.gy)<s.foot+1||Math.hypot(x-t.gx,y-t.gy)<t.foot+1,brink=(a,b,s,t)=>{let p=[X(a),Y(a)],q=[X(b),Y(b)];for(let k=0;k<7;k++){const m=[(p[0]+q[0])/2,(p[1]+q[1])/2];if(within(...m,s,t))q=m;else p=m}return p};
+  const way=(l,s,t)=>{const o=[];l.forEach((n,i)=>{const B=within(X(n),Y(n),s,t),A=i?within(X(l[i-1]),Y(l[i-1]),s,t):B;if(A&&!B)o.push(brink(n,l[i-1],s,t));if(!A&&B)o.push(brink(l[i-1],n,s,t));if(!B)o.push(n)});let p=o.map(spotOf).filter(Boolean);for(let k=0;k<3;k++)p=p.filter((b,i)=>{if(!i||i===p.length-1)return true;const a=p[i-1],c=p[i+1];return(b[0]-a[0])*(c[0]-b[0])+(b[1]-a[1])*(c[1]-b[1])>0});return p.map((q,i)=>i&&i<p.length-1?[0,1].map(m=>(p[i-1][m]+2*q[m]+p[i+1][m])/4):q)};
+  const spotOf=v=>Array.isArray(v)?v:pos.get(v);
+  const tread=(s,t)=>{guard(s,-400);guard(t,-400);const l=route(cell(s.gx,s.gy),cell(t.gx,t.gy));guard(s,400);guard(t,400);if(!l)return[];const inside=n=>within(X(n),Y(n),s,t);
+    let run=[];const finish=()=>{if(run.length>1){let p=run.map(v=>spotOf(v)||[X(v),Y(v)]);for(let k=0;k<4;k++)p=p.map((q,i)=>i&&i<p.length-1?[0,1].map(m=>(p[i-1][m]+2*q[m]+p[i+1][m])/4):q);run.forEach((v,i)=>{if(!Array.isArray(v)&&!pos.has(v))pos.set(v,p[i])});runs.push(p)}run=[]};
+    // only steps nobody has walked yet become new trail
+    for(let i=1;i<l.length;i++){const a=l[i-1],n=l[i],k=Math.min(a,n)*count+Math.max(a,n),old=dug.has(k),A=inside(a),B=inside(n);dug.add(k);if(old||A&&B){finish();continue}if(A)run=[brink(n,a,s,t),n];else{if(!run.length)run=[a];run.push(B?brink(a,n,s,t):n)}if(B||pos.has(n))finish()}finish();
+    for(const n of l)if(!used[n]){used[n]=1;if(!inside(n))reach(X(n),Y(n),sx*3.3,m=>{if(!used[m])toll[m]+=1.1})}return way(l,s,t)};
+  // neighbours are joined until everything is; then each capability walks those trails to what it needs, with a new one only where that is a long way round
+  const tree=(list,go)=>{const inn=[list[0]],out=list.slice(1);while(out.length){let bd=1e9,A,B;for(const a of inn)for(const b of out){const d=Math.hypot(a.gx-b.gx,a.gy-b.gy);if(d<bd){bd=d;A=a;B=b}}go(A,B);inn.push(B);out.splice(out.indexOf(B),1)}};
+  for(const p of peaks)tree([p.cairns[0],...p.cairns.slice(1).filter(t=>t.N>1)],tread);
+  tree(peaks.map(p=>p.cairns[0]),tread);
+  const far=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);for(const[a,b]of peaks.flatMap(p=>[...p.needs.keys()].map(q=>[p,q])).sort((m,n)=>far(...m)-far(...n))){const s=a.cairns[0],t=b.cairns[0],l=route(cell(s.gx,s.gy),cell(t.gx,t.gy),true);a.ways.set(b,l&&length(l)<far(a,b)*2.2?way(l,s,t):tread(s,t))}
+  // dig: a level bed, a little below the old ground, with short steep banks
+  const near=new Float32Array(count).fill(1e9),bed=new Float32Array(count),grid=new Map,at=(x,y)=>{const a=clamp((x+W/2)/sx,0,GX-.001),b=clamp((y+D/2)/sy,0,GY-.001),i=Math.floor(a),j=Math.floor(b),q=(i,j)=>ground[j*NX+i];return lerp(lerp(q(i,j),q(i+1,j),a-i),lerp(q(i,j+1),q(i+1,j+1),a-i),b-j)},key=(x,y)=>Math.floor(x/20)*9973+Math.floor(y/20);
+  const lines=runs.map(p=>{let l=resample(p,3.5).map(([x,y])=>[x,y,at(x,y)]);for(let k=0;k<12;k++)l=l.map((q,i)=>i&&i<l.length-1?[q[0],q[1],(l[i-1][2]+2*q[2]+l[i+1][2])/4]:q);return l});
+  for(const l of lines)for(const[x,y,h]of l){const k=key(x,y);if(!grid.has(k))grid.set(k,[]);grid.get(k).push([x,y]);reach(x,y,TRAIL/2+sx*2.6,(n,d)=>{if(d<near[n]){near[n]=d;bed[n]=h-gap*.75}})}
+  for(let n=0;n<count;n++)if(near[n]<1e9){const d=near[n]-TRAIL/2-sx*.3;z[n]=d<=0?bed[n]:clamp(z[n],bed[n]-d*1.25,bed[n]+d*1.25)}
+  const on=(x,y,q)=>{if(near[cell(x,y)]===1e9)return false;for(let a=-1;a<2;a++)for(let b=-1;b<2;b++)for(const p of grid.get(key(x+a*20,y+b*20))||[])if((p[0]-x)**2+(p[1]-y)**2<q*q)return true;return false};
+  return{lines,on}}
+function makeLand(W,D,seed,peaks){
+  const r=rng(hash('land'+seed)),tbl=new Float32Array(4096).map(()=>r()),at=(i,j)=>tbl[((i*73856093^j*19349663)>>>0)%4096],sm=t=>t*t*t*(t*(t*6-15)+10);
+  const noise=(x,y)=>{const i=Math.floor(x),j=Math.floor(y),u=sm(x-i),v=sm(y-j);return lerp(lerp(at(i,j),at(i+1,j),u),lerp(at(i,j+1),at(i+1,j+1),u),v)};
+  const ox=r()*50+9,oy=r()*50+9,q=5.2/Math.hypot(W,D),low=Math.hypot(W,D)*.016;
+  const GX=clamp(Math.round(W/10),96,150),GY=Math.round(GX*D/W),sx=W/GX,sy=D/GY,z=[];
+  // the top is a gentle dome that carries the cairns; below it the ground falls away in spurs and gullies
+  const rises=peaks.map((p,i)=>({p,H:heightFor(p.cap.stories.length),c:p.Rc/p.R,s:i*7.3+r()*40}));
+  const crest=v=>1-Math.abs(2*v-1),up=(x,y)=>{let best=0;for(const{p,H,c,s}of rises){const dx=x-p.x,dy=y-p.y,d=Math.hypot(dx,dy);if(d>p.R*1.5)continue;const e=d||1,ca=dx/e,sa=dy/e,u0=d/p.R,out=clamp((u0-c*.3)/(1-c*.3),0,1);
+    const spur=crest(noise(ca*1.5+s+60+u0*.5,sa*1.5+60))*.74+crest(noise(ca*3.6+s,sa*3.6+u0*1.8+20))*.26,u=u0*(1+(.62-spur)*1.15*Math.pow(out,.7));if(u>=1)continue;
+    best=Math.max(best,H*(u<c?1-.4*Math.pow(u/c,1.02):.6*Math.pow((1-u)/(1-c),1.75)))}return best};
+  for(let j=0;j<=GY;j++)for(let i=0;i<=GX;i++){const x=i*sx-W/2,y=j*sy-D/2,a=x*q+ox+90,b=y*q+oy+90;const rim=clamp(Math.min(W/2-Math.abs(x),D/2-Math.abs(y))/(Math.min(W,D)*.075),0,1);z.push(up(x,y)*rim*rim*(3-2*rim)+low*(noise(a,b)+noise(a*2.3+7,b*2.3)*.45+noise(a*6,b*6+3)*.12))}
+  const rise=Math.max(...z),gap=rise/38,trails=digTrails({W,D,GX,GY,sx,sy,z,gap},peaks);
+  const Z=(i,j)=>z[j*(GX+1)+i],height=(x,y)=>{const a=clamp((x+W/2)/sx,0,GX-.001),b=clamp((y+D/2)/sy,0,GY-.001),i=Math.floor(a),j=Math.floor(b);return lerp(lerp(Z(i,j),Z(i+1,j),a-i),lerp(Z(i,j+1),Z(i+1,j+1),a-i),b-j)};
+  // contours, kept by row and by column so they can be drawn far to near from any side
+  const rows=Array.from({length:GY},()=>[]),cols=Array.from({length:GX},()=>[]);
+  const add=(x1,y1,z1,x2,y2,z2,style)=>{const s=[x1,y1,z1,x2,y2,z2,style],i=clamp(Math.floor(((x1+x2)/2+W/2)/sx),0,GX-1),j=clamp(Math.floor(((y1+y2)/2+D/2)/sy),0,GY-1);rows[j].push(s);cols[i].push(s)};
+  // pressure changes slowly along a line, fray changes quickly; both come from the place, so neighbours meet
+  const slow=2.2/Math.hypot(sx,sy)/9,fast=.9/sx,fray=(x,y)=>[x+(noise(x*fast+11,y*fast+5)-.5)*sx*.5,y+(noise(x*fast+3,y*fast+17)-.5)*sy*.5];
+  const rough=(a,b,h,major)=>{const m=[(a[0]+b[0])/2,(a[1]+b[1])/2];const p=[fray(...a),fray(...m),fray(...b)];for(let k=0;k<2;k++){const u=p[k],v=p[k+1];if(trails.on((u[0]+v[0])/2,(u[1]+v[1])/2,TRAIL*.5+1.2))continue;const press=noise(u[0]*slow+h*.7+20,u[1]*slow+20)*.78+noise(u[0]*fast*1.9+2,u[1]*fast*1.9+h)*.3-.04;
+    if(major?press<.09||r()<.006:press<.2||r()<.012)continue;const w=clamp(Math.floor((press-(major?.09:.2))*(major?5.6:6.4)),0,3);add(u[0],u[1],h,v[0],v[1],h,(major?6:10)+w);
+    if(major&&w>1&&r()<.05){const e=[u[0]+(r()-.5)*sx*1.5,u[1]+(r()-.5)*sy*1.5];add(e[0],e[1],h,e[0]+sx*.04,e[1],h,8)}}};
+  for(let j=0;j<GY;j++)for(let i=0;i<GX;i++){const c=[Z(i,j),Z(i+1,j),Z(i+1,j+1),Z(i,j+1)],mn=Math.min(...c),mx=Math.max(...c),X=[i,i+1,i+1,i],Y=[j,j,j+1,j+1];
+    for(let l=Math.ceil(mn/gap+.001);l*gap<mx;l++){const h=l*gap,hit=[];for(let e=0;e<4;e++){const a=c[e],b=c[(e+1)%4];if(a<h!==b<h){const t=(h-a)/(b-a),g=(e+1)%4;hit.push([(X[e]+(X[g]-X[e])*t)*sx-W/2,(Y[e]+(Y[g]-Y[e])*t)*sy-D/2])}}
+      for(let k=0;k+1<hit.length;k+=2)rough(hit[k],hit[k+1],h,l%5===0)}}
+  // a trail is the bare strip between two worn edges; where trails meet, the edges open
+  for(const l of trails.lines)for(const s of[-1,1]){let was=null;l.forEach((q,i)=>{const a=l[Math.max(0,i-2)],b=l[Math.min(l.length-1,i+2)],L=Math.hypot(b[0]-a[0],b[1]-a[1])||1,x=q[0]-(b[1]-a[1])/L*TRAIL/2*s,y=q[1]+(b[0]-a[0])/L*TRAIL/2*s,e=trails.on(x,y,TRAIL*.43)||noise(x*.09+4,y*.09+s*9)<.13?null:[x,y,height(x,y)+.3];if(e&&was)add(...was,...e,noise(x*.05+30,y*.05)<.5?4:5);was=e})}
+  // short ticks up the bank on the side the trail was dug from, longer where the slope is steeper
+  for(const l of trails.lines)for(let i=2;i<l.length-2;i+=2){const q=l[i],a=l[i-2],b=l[i+2],L=Math.hypot(b[0]-a[0],b[1]-a[1])||1,nx=-(b[1]-a[1])/L,ny=(b[0]-a[0])/L,e=TRAIL/2+sx,up=height(q[0]+nx*e,q[1]+ny*e)-height(q[0]-nx*e,q[1]-ny*e),k=up>0?1:-1,t=Math.abs(up)/(2*e);if(t<.28||r()<.12)continue;
+    const c=TRAIL/2+.6,d=c+clamp(t*5,2,6)*(.7+r()*.6),x0=q[0]+nx*c*k,y0=q[1]+ny*c*k,x1=q[0]+nx*d*k,y1=q[1]+ny*d*k;if(!trails.on(x0,y0,TRAIL*.43)&&!trails.on(x1,y1,TRAIL*.6))add(x0,y0,height(x0,y0)+.3,x1,y1,height(x1,y1)+.3,3)}
+  return{W,D,GX,GY,sx,sy,Z,height,rows,cols,rise,trails}}
+function build(){
+  P=DATA[project];$('projects').value=project;
+  peaks=P.caps.map((cap,i)=>{const no=i+1,m=new Map;cap.stories.forEach(s=>{if(!m.has(s.tree))m.set(s.tree,[]);m.get(s.tree).push(s)});
+    const cairns=[...m].map(([id,l])=>{const t=stack(cap.id+id,l,seedStones);t.title=l[0].epicTitle||null;return t}).sort((a,b)=>b.N-a.N),r=rng(hash(cap.id+seedStones+'g'));
+    // the largest cairn stands on the summit, the others around it
+    cairns.forEach((t,k)=>{if(!k)return;const a0=r()*TAU;for(let q=0;;q++){const a=a0+q*.55,d=q*1.5;t.x=Math.cos(a)*d;t.y=Math.sin(a)*d;if(cairns.slice(0,k).every(o=>Math.hypot(o.x-t.x,o.y-t.y)>(o.foot+t.foot)*1.2+5))break}});
+    const c={done:0,open:0,waiting:0};cap.stories.forEach(s=>c[s.state]++);const Rc=Math.max(...cairns.map(t=>Math.hypot(t.x,t.y)+t.foot))+9;
+    return{no,cap,cairns,c,Rc,R:Rc*1.55+30+heightFor(cap.stories.length)*.3,x:0,y:0}});
+  const r=rng(hash('sites'+seedLand)),pad=0;let area=peaks.reduce((a,g)=>a+Math.pow(g.R+pad/2,2)*Math.PI,0),D=Math.sqrt(area/1.12/1.2),W,ok=false;
+  while(!ok){W=D*1.2;peaks.forEach(g=>{g.x=(r()-.5)*(W-2*g.R);g.y=(r()-.5)*(D-2*g.R)});for(let it=0;it<700&&!ok;it++){ok=true;for(let i=0;i<peaks.length;i++)for(let j=i+1;j<peaks.length;j++){const a=peaks[i],b=peaks[j],dx=b.x-a.x||.1,dy=b.y-a.y||.1,d=Math.hypot(dx,dy),m=(a.R+b.R)*.74+pad;if(d<m){ok=ok&&m-d<1;const k=(m-d)/d*.5;a.x-=dx*k;a.y-=dy*k;b.x+=dx*k;b.y+=dy*k}}
+      for(const g of peaks){const lx=Math.max(0,W/2-g.R*.86),ly=Math.max(0,D/2-g.R*.86);if(Math.abs(g.x)>lx+1||Math.abs(g.y)>ly+1)ok=false;g.x=clamp(g.x,-lx,lx);g.y=clamp(g.y,-ly,ly)}}
+    if(!ok)D*=1.04}
+  spot=new Map;peaks.forEach(g=>g.cairns.forEach(t=>{t.peak=g;t.gx=g.x+t.x;t.gy=g.y+t.y;t.nodes.forEach(n=>{n.cairn=t;spot.set(n.s.id,n)})}));
+  peaks.forEach(q=>{q.needs=new Map;q.ways=new Map;q.usedBy=new Set});
+  peaks.forEach(q=>q.cap.stories.forEach(v=>v.deps.forEach(i=>{const n=spot.get(i),to=n&&n.cairn.peak;if(!to||to===q)return;const e=q.needs.get(to)||{all:new Set,left:new Set};e.all.add(i);if(n.s.state!=='done')e.left.add(i);q.needs.set(to,e);to.usedBy.add(q)})));
+  land=makeLand(W,D,seedLand,peaks);gather();
+  for(const g of peaks){g.z=land.height(g.x,g.y);g.cairns.forEach(t=>{const c=land.height(t.gx,t.gy);let m=c;for(let i=0;i<8;i++)m=Math.min(m,land.height(t.gx+Math.cos(i*TAU/8)*t.foot*.7,t.gy+Math.sin(i*TAU/8)*t.foot*.7));t.gz=c*.65+m*.35})}
+  for(const n of spot.values()){const t=n.cairn;n.w=[t.gx+n.p[0],t.gy+n.p[1],t.gz+n.p[2]]}
+  const many=peaks.length;$('index').style.setProperty('--row',clamp(Math.floor((vh-40)/many),25,42)+'px');$('index').style.setProperty('--name',(many>18?15.5:many>10?18:21)+'px');
+  $('index').replaceChildren(...peaks.map(q=>{const li=document.createElement('li'),b=document.createElement('button');b.innerHTML=`<span class="no">${q.no}</span><span class="name">${esc(q.cap.title.replace(/ \(.*\)$/,''))}</span><span class="n">${q.c.done} of ${q.cap.stories.length}</span>`;b.onpointerenter=b.onfocus=()=>{if(!focus)point(q)};b.onpointerleave=b.onblur=()=>{if(pointed)point(null)};b.onclick=()=>focus===q?leave():enter(q);li.append(b);return li}));
+  focus=picked=null;$('back').hidden=true;untrace();drawLinks()}
+
+/* ---- the view: turn (a), tilt (e), scale (k), centre ---- */
+const mid=()=>vw/2;let spot,focus=null,cam={a:-.27,e:.47,k:1,x:0,y:0,z:0,ox:0,oy:0},manual=false,traced=null,pointed=null,picked=null,labels=[],vw=1,vh=1,dpr=1,queued=false,pull=null,ca,sa,ce,se;
+/* The map is painted in layers from far to near, with a bank of mist between each two, so a peak can stand behind the mist or in front of it. */
+const BANKS=5,slices=[],banks=[];for(let k=0;k<=BANKS;k++){const c=document.createElement('canvas');$('scene').append(c);slices.push(c.getContext('2d'));if(k<BANKS){const b=document.createElement('div');b.className='bank';$('scene').append(b);banks.push(b)}}
+let g=slices[0];const over=$('over'),o=over.getContext('2d'),still=()=>matchMedia('(prefers-reduced-motion: reduce)').matches||location.hash.includes('still');
+function setView(){ca=Math.cos(cam.a);sa=Math.sin(cam.a);ce=Math.cos(cam.e);se=Math.sin(cam.e)}
+const px=(x,y)=>mid()+((x-cam.x)*ca-(y-cam.y)*sa+cam.ox)*cam.k,py=(x,y,z)=>vh/2-((z-cam.z)*ce+((x-cam.x)*sa+(y-cam.y)*ca)*se-cam.oy)*cam.k,far=(x,y)=>x*sa+y*ca;
+function fit(){const c=Math.cos(cam.a),q=Math.sin(cam.a),C=Math.cos(cam.e),E=Math.sin(cam.e),{W,D,GX,GY,sx,sy,Z}=land;let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;const hit=(x,y,z,w=0)=>{const u=x*c-y*q,v=-(z*C+(x*q+y*c)*E);x0=Math.min(x0,u-w);x1=Math.max(x1,u+w);y0=Math.min(y0,v-w*E);y1=Math.max(y1,v+w*E)};
+  for(let i=0;i<=GX;i+=4)for(const j of[0,GY])hit(i*sx-W/2,j*sy-D/2,Z(i,j));for(let j=0;j<=GY;j+=4)for(const i of[0,GX])hit(i*sx-W/2,j*sy-D/2,Z(i,j));for(const x of[-W/2,W/2])for(const y of[-D/2,D/2])hit(x,y,-14);
+  for(const gr of peaks)for(const t of gr.cairns)hit(t.gx,t.gy,t.gz+t.H,t.half);
+  cam.x=cam.y=cam.z=0;cam.ox=-(x0+x1)/2;cam.oy=-(y0+y1)/2;cam.k=Math.min((vw-56)/(x1-x0),(vh-44)/(y1-y0))}
+const tone=(d,q)=>{const a=q*lerp(1,.5,clamp(d,0,1)),m=(i,p)=>Math.round(i*a+p*(1-a));return`rgb(${m(23,217)},${m(23,214)},${m(26,205)})`}; // nearer lines are darker
+// 3 the bank of a trail, close up only, 4-5 its edges, 6-9 every fifth contour from light to heavy, 10-13 the ones between; all lighter than a finished stone
+const STYLES=[3,10,11,12,13,6,7,8,9,4,5],WEIGHT=[0,0,0,.55,.8,1.15,.55,.8,1.15,1.6,.28,.42,.6,.85],DARK=[0,0,0,.66,.84,.88,.6,.66,.72,.76,.42,.46,.5,.55];
+// a straight or running edge, in uneven ink
+const wear=(pts,w,color)=>{const lots=[[],[],[],[]];for(let i=1;i<pts.length;i++){const v=Math.sin(i*.31+1)+Math.sin(i*.83)*.8+Math.sin(i*1.9+2)*.45;lots[v<-.9?0:v<.1?1:v<1.1?2:3].push(i)}
+  lots.forEach((lot,b)=>{if(!lot.length)return;g.beginPath();for(const i of lot){g.moveTo(...pts[i-1]);g.lineTo(...pts[i])}g.lineCap='round';g.lineWidth=w*[.5,.85,1.25,1.8][b];g.strokeStyle=color;g.stroke()})};
+const along=(a,b)=>{const n=Math.max(2,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1])/9));return Array.from({length:n+1},(_,i)=>[lerp(a[0],b[0],i/n)+(i%n?Math.sin(i*2.3)*.35:0),lerp(a[1],b[1],i/n)+(i%n?Math.sin(i*3.1)*.35:0)])};
+function draw(){
+  queued=false;if(!manual&&focus===null)fit();setView();for(g of slices){g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,vw,vh);g.lineCap='round';g.lineJoin='round'}g=slices[0];
+  const{W,D,GX,GY,sx,sy,Z}=land,byRow=Math.abs(ca)>=Math.abs(sa),n=byRow?GY:GX,m=byRow?GX:GY,down=(byRow?ca:sa)>0,reach=(W*Math.abs(sa)+D*Math.abs(ca))/2,depth=d=>(d/reach+1)/2,q=clamp(Math.sqrt(cam.k),.75,2);
+  // a peak never hides its own cairns: they wait until the near side of its top is drawn
+  const late=t=>(t.peak.Rc+(byRow?t.y:t.x)*(down?1:-1))/(byRow?sy:sx)*(down?-1:1),bins=Array.from({length:n},()=>[]);for(const gr of peaks)for(const t of gr.cairns){t.d=far(t.gx,t.gy);bins[clamp(Math.round((byRow?(t.gy+D/2)/sy:(t.gx+W/2)/sx)+late(t)),0,n-1)].push(t)}
+  const X=i=>i*sx-W/2,Y=j=>j*sy-D/2;
+  // the sheet's far edges, or all four from straight above
+  for(const[count,at,nx,ny]of[[GX,i=>[X(i),-D/2,Z(i,0)],0,-1],[GX,i=>[X(i),D/2,Z(i,GY)],0,1],[GY,j=>[-W/2,Y(j),Z(0,j)],-1,0],[GY,j=>[W/2,Y(j),Z(GX,j)],1,0]]){if(se<=.985&&-(nx*sa+ny*ca)>.02)continue;const e=[];for(let i=0;i<=count;i++){const v=at(i);e.push([px(v[0]+nx*2,v[1]+ny*2),py(v[0]+nx*2,v[1]+ny*2,v[2])])}wear(e,1.1,tone(se>.985?0:1,.9))}
+  for(let v=0;v<n;v++){g=slices[Math.floor(v/n*(BANKS+1))];const i0=down?n-1-v:v,strip=byRow?land.rows[i0]:land.cols[i0];
+    // paper hides whatever this strip of ground stands in front of
+    g.beginPath();let ax,ay,bx,by;for(let u=0;u<=m;u++){const[i,j,i2,j2]=byRow?[u,i0,u,i0+1]:[i0,u,i0+1,u],x1=X(i),y1=Y(j),x2=X(i2),y2=Y(j2),cx=px(x1,y1),cy=py(x1,y1,Z(i,j)),dx=px(x2,y2),dy=py(x2,y2,Z(i2,j2));
+      if(u){const area=(bx-ax)*(dy-ay)-(by-ay)*(dx-ax)+(dx-ax)*(cy-ay)-(dy-ay)*(cx-ax);g.moveTo(ax,ay);if(area>0){g.lineTo(bx,by);g.lineTo(dx,dy);g.lineTo(cx,cy)}else{g.lineTo(cx,cy);g.lineTo(dx,dy);g.lineTo(bx,by)}g.closePath()}ax=cx;ay=cy;bx=dx;by=dy}
+    g.fillStyle=g.strokeStyle=PAPER;g.fill();g.lineWidth=.8;g.stroke();
+    const mid=byRow?depth(Y(i0+.5)*ca):depth(X(i0+.5)*sa),fade=focus===null?1:.6;
+    const lots=[];for(const c of strip)(lots[c[6]]||(lots[c[6]]=[])).push(c);
+    for(const s of STYLES){const lot=lots[s];if(!lot||s===3&&cam.k<.62)continue;g.beginPath();for(const c of lot){g.moveTo(px(c[0],c[1]),py(c[0],c[1],c[2]));g.lineTo(px(c[3],c[4]),py(c[3],c[4],c[5]))}g.lineWidth=WEIGHT[s]*q;g.strokeStyle=tone(mid,DARK[s]*fade);g.stroke()}
+    if(bins[i0].length)bins[i0].sort((a,b)=>b.d-a.d).forEach(t=>{t.slice=Math.floor(v/n*(BANKS+1));drawCairn(t,depth(t.d),q)})}
+  g=slices[BANKS];drawEdge(depth);drawLabels();drawNorth();hang();if(traced)drawTrace();else if(pointed)drawPoint()}
+const hullOf=(n,X,Y)=>hull(n.scr=n.st.P.map((v,i)=>[X(v[0]+n.p[0],v[1]+n.p[1]),Y(v[0]+n.p[0],v[1]+n.p[1],v[2]+n.p[2]),i]));
+// the near side of a rim, and the seams that run down from the top
+function creases(st,scr,k=cam.k){const out=[],flat=([x,y,z])=>[(x*ca-y*sa)*k,-(z*ce+(x*sa+y*ca)*se)*k],mix=(a,b,t)=>[lerp(scr[a][0],scr[b][0],t),lerp(scr[a][1],scr[b][1],t)];
+  if(st.pits.length){const o=flat(st.P[0]),x=scr[0][0]-o[0],y=scr[0][1]-o[1];for(const{n,ring,big}of st.pits)if(n[2]*se-far(n[0],n[1])*ce>.34){const l=ring.map(v=>{const q=flat(v);return[x+q[0],y+q[1]]});l.pore=!big;out.push(l)}}
+  for(const{ring:T,n,sink,near}of st.rims){const m=T.length,mx=T.reduce((a,i)=>a+st.P[i][0],0)/m,my=T.reduce((a,i)=>a+st.P[i][1],0)/m,see=T.map(i=>far(st.P[i][0]-mx,st.P[i][1]-my)/Math.max(st.a,st.b)<(sink||n<9?-.1:.12+se*se*.5)),at=i=>sink?mix(T[i],near[i],sink):scr[T[i]];let run=null,left=n;
+    for(let i=0;i<=m;i++){const a=i%m,b=(i+1)%m;if(i<m&&see[a]&&see[b]&&left-->0){if(!run){run=[at(a)];out.push(run)}run.push(at(b))}else run=null}}
+  for(const[i,j,t]of st.seams)if(far(st.P[j][0],st.P[j][1])<-.12*st.b)out.push([scr[i],mix(i,j,t)]);return out}
+function drawCairn(t,d,q){
+  const k=cam.k,off=focus!==null&&t.peak!==focus,front=off&&far(t.gx,t.gy)<far(focus.x,focus.y),A=off?(focus.needs.has(t.peak)?(front?.2:.34):front?.1:.16):1,X=(x,y)=>px(t.gx+x,t.gy+y),Y=(x,y,z)=>py(t.gx+x,t.gy+y,t.gz+z),x0=X(0,0),y0=Y(0,0,0),pad=(t.H+t.half)*k;
+  t.nodes.forEach(n=>n.h=null);if(x0<-pad||x0>vw+pad||y0<-pad||y0-pad>vh)return;
+  const nodes=t.nodes,dark=tone(d*.6,.97),soft=tone(d,.62);for(const n of nodes)n.d=far(n.p[0],n.p[1])*ce-n.p[2]*se;nodes.sort((a,b)=>b.d-a.d);
+  for(const n of nodes){n.h=hullOf(n,X,Y);n.sx=X(n.p[0],n.p[1]);n.sy=Y(...n.p);n.vd=n.d+far(t.gx,t.gy)*ce-t.gz*se;const w=weigh(n);paintStone(g,n.h,n.st,k,n.s.state==='done',{A,ink:dark,soft,weight:w,lines:n.R*k>6?creases(n.st,n.scr):null})}g.globalAlpha=1}
+const weigh=n=>clamp(Math.min(n.R*.135,n.st.h*.42)*cam.k,1.35,5);
+function drawEdge(depth){const{W,D,GX,GY,sx,sy,Z}=land,zb=-14;g.lineCap='butt';
+  const side=(count,at,nx,ny)=>{if(-(nx*sa+ny*ca)*1<=.02||se>.985)return;const p=Array.from({length:count+1},(_,i)=>at(i));g.beginPath();p.forEach((v,i)=>g[i?'lineTo':'moveTo'](px(v[0],v[1]),py(...v)));g.lineTo(px(p[count][0],p[count][1]),py(p[count][0],p[count][1],zb));g.lineTo(px(p[0][0],p[0][1]),py(p[0][0],p[0][1],zb));g.closePath();g.fillStyle=PAPER;g.fill();const d=depth(far(p[count>>1][0],p[count>>1][1]));const c0=[px(p[0][0],p[0][1]),py(p[0][0],p[0][1],zb)],c1=[px(p[count][0],p[count][1]),py(p[count][0],p[count][1],zb)],ink1=tone(d,.92),topEdge=p.map(v=>[px(v[0],v[1]),py(...v)]);wear(topEdge,1.5,ink1);for(const l of[along(topEdge[0],c0),along(c0,c1),along(c1,topEdge[count])])wear(l,1,ink1);
+    g.beginPath();for(let i=1;i<count;i++){const v=p[i],tall=i%8===0,z0=tall?zb:lerp(v[2],zb,.0)-3-((i*7)%5);g.moveTo(px(v[0],v[1]),py(...v));g.lineTo(px(v[0],v[1]),py(v[0],v[1],Math.max(zb,z0)))}g.lineWidth=.55;g.strokeStyle=tone(d,.55);g.stroke()};
+  side(GX,i=>[i*sx-W/2,-D/2,Z(i,0)],0,-1);side(GX,i=>[i*sx-W/2,D/2,Z(i,GY)],0,1);side(GY,j=>[-W/2,j*sy-D/2,Z(0,j)],-1,0);side(GY,j=>[W/2,j*sy-D/2,Z(GX,j)],1,0)}
+function drawLabels(){labels=[];const K=cam.k,blocks=peaks.filter(p=>!focus||p===focus).flatMap(p=>p.cairns.map(t=>{const x=px(t.gx,t.gy),y=py(t.gx,t.gy,t.gz);return[x-t.half*K*.8,x+t.half*K*.8,y-t.H*ce*K,y+t.half*se*K]}));const R=peaks.length>12&&!focus?8.5:10.5;for(const q of peaks){if(focus&&focus!==q&&!focus.needs.has(q))continue;const ring=focus&&focus!==q;
+    // on the shoulder nearest you, sliding along it if another disc is there
+    let x,y;for(const t of[0,.3,-.3,.6,-.6,.9,-.9,1.2,-1.2,1.6,-1.6,0]){const a=-Math.PI/2-cam.a+t,wx=q.x+Math.cos(a)*q.Rc*1.12,wy=q.y+Math.sin(a)*q.Rc*1.12,cx=clamp(wx,-land.W/2,land.W/2),cy=clamp(wy,-land.D/2,land.D/2);x=px(cx,cy);y=py(cx,cy,land.height(cx,cy));if(!labels.some(l=>Math.hypot(l.x-x,l.y-y)<R*2+5)&&!blocks.some(b=>x>b[0]-R&&x<b[1]+R&&y>b[2]-R&&y<b[3]+R))break}
+    labels.push({x,y,w:R*2,q});disc(g,x,y,R,q.no,`rgb(${INK})`,ring)}}
+function disc(c,x,y,R,no,color,open){c.beginPath();c.arc(x,y,R+3.5,0,TAU);c.fillStyle=PAPER;c.fill();c.beginPath();c.arc(x,y,R,0,TAU);if(open){c.lineWidth=1.3;c.strokeStyle=color;c.stroke()}else{c.fillStyle=color;c.fill()}c.font=`700 ${R>9?12:10.5}px "Helvetica Neue",Arial,sans-serif`;c.textAlign='center';c.fillStyle=open?color:PAPER;c.fillText(no,x,y+(R>9?4.2:3.7))}
+const rowAt=q=>{const b=$('index').children[q.no-1].firstChild,r=b.querySelector('.no').getBoundingClientRect(),t=$('stage').getBoundingClientRect(),i=$('index').getBoundingClientRect(),y=r.top+r.height/2;return{x:i.right-t.left,y:clamp(y,i.top+2,i.bottom-2)-t.top,seen:y>i.top&&y<i.bottom}};
+function drawLinks(){let d='';const mx=$('map').offsetLeft,h=$('stage').clientHeight,put=(path,c)=>d+=`<path d="${path}" fill="${c}"/>`,ink0=`rgb(${INK})`;
+  put(ink([[mx-.5,14],[mx-.5,h-14]],1.1,.8,rng(77),{gap:.012,step:7}),ink0);
+  const linked=!!(focus&&focus.needs.size);$('index').classList.toggle('linked',linked);[...$('index').children].forEach((li,i)=>li.firstChild.classList.toggle('need',linked&&focus.needs.has(peaks[i])));
+  if(linked){ // one bracket: a ring at the capability, a spine, and an arm to each capability it needs
+    const me=rowAt(focus),x=me.x+34,ends=[...focus.needs].map(([q,e])=>({...rowAt(q),left:e.left.size})),ys=[me.y,...ends.map(e=>e.y)],r=rng(focus.no*7+3);
+    put(ink([[me.x+15,me.y],[x+.8,me.y]],1.6,1.6,r,{gap:0,step:4}),RED);put(ink([[x,Math.min(...ys)-.8],[x,Math.max(...ys)+.8]],2.2,1.5,r,{gap:.006,step:5}),ink0);
+    d+=`<circle cx="${me.x+10}" cy="${me.y}" r="4.6" fill="none" stroke="${RED}" stroke-width="1.6"/>`;
+    for(const e of ends){if(!e.seen)continue;if(e.left)d+=`<path d="M${x} ${f(e.y)}H${e.x+7}" stroke="${ink0}" stroke-width="1.5" stroke-dasharray="4 3.4" fill="none"/>`;else put(ink([[x,e.y],[e.x+7,e.y]],1.7,1.1,r,{gap:0,step:4}),ink0)}}
+  if(pull){const l=labels.find(l=>l.q===pull);if(l){const a=rowAt(pull),X=l.x+mx,dy=l.y-a.y,bend=Math.max(a.x+30,X-Math.abs(dy)),D=Math.hypot(X-bend,dy)||1,q=l.w/2+3;d+=`<path d="M${a.x+8} ${f(a.y)}H${f(bend)}L${f(X-(X-bend)/D*q)} ${f(l.y-dy/D*q)}" fill="none" stroke="${RED}" stroke-width="1.2"/>`}}
+  $('links').innerHTML=d}
+function leader(q){const l=labels.find(l=>l.q===q);pull=q;drawLinks();if(l)disc(o,l.x,l.y,l.w/2,q.no,RED)}
+function mark(){document.querySelectorAll('#index button').forEach((b,i)=>{b.classList.toggle('at',peaks[i]===(traced?traced.cairn.peak:pointed));b.classList.toggle('in',peaks[i]===focus)})}
+function drawNorth(){const x=vw-54,y=52,R=21,p=a=>[x+Math.cos(a)*R,y-Math.sin(a)*R*Math.max(se,.12)];g.beginPath();for(let i=0;i<=40;i++)g[i?'lineTo':'moveTo'](...p(i/40*TAU));g.lineWidth=.9;g.strokeStyle=tone(0,.8);g.setLineDash([1,3]);g.stroke();g.setLineDash([]);const n=p(Math.PI/2+cam.a),s=p(-Math.PI/2+cam.a);g.beginPath();g.moveTo(...s);g.lineTo(...n);g.lineWidth=1.2;g.stroke();g.font='700 12px "Helvetica Neue",Arial,sans-serif';g.textAlign='center';g.fillStyle=`rgb(${INK})`;const t=[x+(n[0]-x)*1.55,y+(n[1]-y)*1.55];g.fillText('N',t[0],t[1]+4)}
+const redraw=()=>{if(!queued){queued=true;requestAnimationFrame(draw)}};
+
+/* ---- mist: soft banks that drift low between the peaks. It means nothing, so it stays thin enough to read a stone through ---- */
+const CW=1024,CH=380;let mist=true;
+const clouds=Array.from({length:16},(_,i)=>{const el=document.createElement('canvas'),c=el.getContext('2d'),r=rng(hash('mist'+i)),ph=r()*TAU;el.width=CW;el.height=CH;const mid=u=>CH*(.52+Math.sin(u*5+ph)*.07),full=u=>Math.pow(Math.sin(Math.PI*clamp(u,0,1)),.7);
+  // a flat, long foot with billows standing on it
+  for(let k=0;k<110;k++){const foot=k<60,u=foot?.1+.8*(k+r())/60:.2+.6*r(),e=full(u),R=(foot?24+r()*40:34+r()*44)*e+6,x=u*CW,y=mid(u)+CH*(foot?.12+(r()-.5)*.14:-.02-r()*.2)*e;c.save();c.translate(x,y);c.scale(foot?2.6:1.35,foot?.62:.92);const p=c.createRadialGradient(0,0,0,0,0,R);p.addColorStop(0,'rgba(240,238,232,.42)');p.addColorStop(.5,'rgba(240,238,232,.2)');p.addColorStop(1,'rgba(240,238,232,0)');c.fillStyle=p;c.fillRect(-R,-R,2*R,2*R);c.restore()}
+  c.globalCompositeOperation='destination-in';c.fillStyle='rgba(0,0,0,.84)';c.fillRect(0,0,CW,CH);c.globalCompositeOperation='source-over';
+  // a few long strokes give the mist an edge on bare paper
+  for(let k=0;k<7;k++){const a=.1+r()*.45,b=Math.min(.92,a+.16+r()*.34),lift=((k+.5)/7-.35)*CH*.42,wave=r()*TAU,pts=[];for(let j=0;j<=40;j++){const u=lerp(a,b,j/40);pts.push([u*CW,mid(u)+lift*full(u)+Math.sin(u*11+wave)*5])}
+    const n=pts.length-1,thick=j=>1.25*Math.sin(j/n*Math.PI);c.beginPath();pts.forEach(([x,y],j)=>c[j?'lineTo':'moveTo'](x,y-thick(j)));for(let j=n;j>=0;j--)c.lineTo(pts[j][0],pts[j][1]+thick(j));c.closePath();const fade=c.createLinearGradient(a*CW,0,b*CW,0);for(const[at,q]of[[0,0],[.3,.36],[.7,.36],[1,0]])fade.addColorStop(at,`rgba(${INK},${q})`);c.fillStyle=fade;c.fill()}
+  return{el,bank:-1,x:0,y:0,z:0,w:1,v:0}});
+// a new land gets its own weather
+function gather(){const{W,D,rise}=land,r=rng(hash('weather'+seedLand+project)),n=clamp(Math.round(peaks.length*.5)+6,7,16);clouds.forEach((c,i)=>{c.on=i<n;c.x=((i*.618+r()*.2)%1-.5)*W;c.y=((i+.2+r()*.6)/n-.5)*D*.92;c.z=rise*(.2+r()*.3);c.w=W*(.2+r()*.2);c.v=W*(.004+r()*.005)})}
+// where each bank of mist is now, and between which two layers
+function hang(){const{W,D}=land,byRow=Math.abs(ca)>=Math.abs(sa),down=(byRow?ca:sa)>0,near=(x,y)=>{const i=byRow?y/D+.5:x/W+.5;return down?1-i:i},tilt=clamp((1.35-cam.e)/.4,0,1),mine=focus?near(focus.x,focus.y):0,piles=peaks.flatMap(p=>p.cairns).map(t=>[px(t.gx,t.gy),py(t.gx,t.gy,t.gz+t.H/2),t.slice]);
+  for(const c of clouds){const t=near(c.x,c.y),b=clamp(Math.round(t*(BANKS+1)),1,BANKS)-1,rim=clamp((W/2-Math.abs(c.x))/(W*.14),0,1)*clamp((D/2-Math.abs(c.y))/(D*.05),0,1);
+    // from straight above there is no mist to look through, and none drifts in front of the peak you are in
+    c.a=c.on&&mist?rim*tilt*(focus&&(b+1)/(BANKS+1)>mine-.02?0:1):0;const s=c.w*cam.k/CW,X=px(c.x,c.y),Y=py(c.x,c.y,c.z);
+    // it thins out over a cairn behind it, so done and not done can still be told apart
+    if(c.a)c.a*=piles.reduce((m,[x,y,k])=>k<=b?Math.min(m,.26+.74*clamp((Math.hypot((x-X)/(CW*s*.5),(y-Y)/(CH*s*.5))-.5)/.5,0,1)):m,1);if(b!==c.bank){banks[b].append(c.el);c.bank=b}c.el.style.opacity=c.a.toFixed(3);c.el.style.transform=`translate(${(X-CW*s/2).toFixed(2)}px,${(Y-CH*s/2).toFixed(2)}px) scale(${s.toFixed(4)})`}}
+// it drifts to the right of the view, along the layers, and comes back on the other side once it has faded out
+function drift(sec){const{W,D}=land,byRow=Math.abs(ca)>=Math.abs(sa),s=byRow?Math.sign(ca):-Math.sign(sa);for(const c of clouds){const k=byRow?'x':'y',L=byRow?W:D;c[k]+=s*c.v*sec;if(Math.abs(c[k])>L/2)c[k]-=Math.sign(c[k])*L}hang()}
+let blown=0;const blow=now=>{requestAnimationFrame(blow);const gone=now-blown;if(gone<30)return;blown=now;if(mist&&!still()&&cam.e<1.34)drift(Math.min(gone,100)/1000)};
+$('mist').onclick=()=>{mist=!mist;$('mist').setAttribute('aria-pressed',mist);hang()};
+
+/* ---- reading a stone ---- */
+/* Links of the story being read. Red: what it needs, dashed where that is not done. Black, for a selected story: what needs it. A line that leaves the picture says where it goes. */
+let signs=[];const inside=q=>q[0]>4&&q[1]>4&&q[0]<vw-4&&q[1]<vh-4,usersOf=n=>n.users||(n.users=[...spot.values()].filter(v=>v!==n&&v.s.deps.includes(n.s.id))),home$=v=>v.cairn.peak;
+function ties(n){const a=n.s.deps.some(i=>i!==n.s.id&&spot.get(i)),b=usersOf(n).length;return(a?' Red lines lead to what it needs.':'')+(b?' Black lines come from what needs it.':'')}
+function tie(A,C,B,v,color,dash){const at=t=>[0,1].map(i=>(1-t)*(1-t)*A[i]+2*t*(1-t)*C[i]+t*t*B[i]),out=!inside(B);let end=1;if(out&&inside(A)){end=0;for(let i=1;i<=80&&inside(at(i/80));i++)end=i/80}
+  o.beginPath();for(let i=0;i<=40;i++)o[i?'lineTo':'moveTo'](...at(i/40*end));o.strokeStyle=o.fillStyle=color;o.lineWidth=color===RED?1.5:1.1;o.setLineDash(dash?[7,5]:[]);o.stroke();o.setLineDash([]);if(!out){o.beginPath();o.arc(...B,color===RED?3.2:2.6,0,TAU);o.fill();return}
+  if(!inside(A)||signs.length>11)return;const e=at(end),name=v.s.title.length>38?v.s.title.slice(0,36).trim()+'…':v.s.title,text=name+(home$(v)!==home$(traced)?' ('+home$(v).no+')':'');o.font='500 12px "Helvetica Neue",Arial,sans-serif';o.textAlign='left';const w=o.measureText(text).width,x=clamp(e[0]-w/2,10,vw-w-10);let y=clamp(e[1],20,vh-12);
+  const up=y>vh/2?-1:1;while(signs.some(s=>Math.abs(s[1]-y)<18&&x<s[0]+s[2]+12&&s[0]<x+w+12))y+=18*up;signs.push([x,y,w,text,color])}
+// the names go on last, so no line runs through them
+function nameEnds(){o.font='500 12px "Helvetica Neue",Arial,sans-serif';o.textAlign='left';for(const[x,y,w,text,color]of signs){o.fillStyle=PAPER;o.fillRect(x-5,y-12,w+10,17);o.fillStyle=color;o.fillText(text,x,y)}}
+function drawTrace(){signs=[];o.setTransform(dpr,0,0,dpr,0,0);o.clearRect(0,0,vw,vh);const n=traced,needs=n.s.deps.map(i=>spot.get(i)).filter(v=>v&&v!==n),users=n===picked?usersOf(n):[],all=[n,...needs,...users],S=v=>[px(v[0],v[1]),py(...v)];
+  for(const v of all){if(!v.h)continue;paintStone(o,v.h,v.st,cam.k,v.s.state==='done',{ink:v===n?RED:`rgb(${INK})`,soft:v===n?RED:`rgb(${INK})`,weight:weigh(v)*1.15,lines:v.R*cam.k>6?creases(v.st,v.scr):null})}
+  for(const[v,red]of[...users.map(v=>[v,false]),...needs.map(v=>[v,true])]){const a=n.w,b=v.w,d=dist(a,b),c=[(a[0]+b[0])/2,(a[1]+b[1])/2,Math.max(a[2],b[2])+d*.3+12],A=S(a),B=S(b),C=S(c);tie(A,C,B,v,red?RED:`rgb(${INK})`,red&&v.s.state!=='done')}nameEnds()}
+function trace(n){if(traced===n)return;traced=n;mark();$('scene').style.opacity=n===picked?.62:.38;drawTrace();const need=n.s.deps.map(i=>spot.get(i)).filter(v=>v&&v.s.state!=='done').map(v=>v.s.title+(v.cairn.peak!==n.cairn.peak?' ('+v.cairn.peak.cap.title+')':'')),word={done:'Done',open:'Not done, nothing in its way',waiting:'Not done, waiting on another story'}[n.s.state];
+  $('read').innerHTML=`<h2>${esc(n.s.title)}</h2><p>${word}. ${esc(n.cairn.peak.cap.title)}${n.s.epicTitle?', '+esc(n.s.epicTitle):''}. Status: ${esc(n.s.status)}.${n===picked?ties(n)+' Drag to turn the map about it, Escape to let it go.':''}</p>${need.length?`<p class="red">Needs first: ${need.map(esc).join('; ')}</p>`:''}`}
+const short=q=>esc(q.cap.title.replace(/ \(.*\)$/,'')),needsLine=q=>{const n=q.needs.size,left=[...q.needs].filter(([,e])=>e.left.size).sort((a,b)=>b[1].left.size-a[1].left.size),u=q.usedBy.size;if(!n&&!u)return'';
+  return`<p>${n?`Needs ${n} other ${n===1?'capability':'capabilities'}${left.length?`. Still unfinished there: ${left.map(([c,e])=>`${e.left.size} in ${short(c)}`).join(', ')}.`:', and those stories are finished.'}`:'Needs no other capability.'}${u?` Needed by ${u} ${u===1?'other':'others'}.`:''}</p>`};
+const piles=q=>{const c=q.cairns.filter(t=>t.N>1||t.title).length,l=q.cairns.length-c,s=(n,a,b)=>n+' '+(n===1?a:b);return[c&&s(c,'cairn','cairns'),l&&s(l,'loose stone','loose stones')].filter(Boolean).join(' and ')},tally=q=>`${q.cap.stories.length} ${q.cap.stories.length===1?'story':'stories'}: ${q.c.done} done, ${q.c.open+q.c.waiting} not done${q.c.waiting?`, ${q.c.waiting} of those waiting on another story`:''}`;
+const HOW='Drag to turn and tilt the map, scroll to zoom, click a peak to go in, point at a stone to read it, click it to turn the map about it.';
+function untrace(){traced=null;if(pull){pull=null;drawLinks()}mark();$('scene').style.opacity=1;o.setTransform(1,0,0,1,0,0);o.clearRect(0,0,over.width,over.height);
+  if(focus){const q=focus;$('read').innerHTML=`<h2>${esc(q.cap.title)}</h2><p>${piles(q)}. ${tally(q)}.</p>${needsLine(q)}`;return}
+  const left=q=>q.c.open+q.c.waiting,b=[...peaks].sort((a,b)=>left(b)-left(a))[0];
+  $('read').innerHTML=left(b)?`<h2>Most still to lay: ${esc(b.cap.title)}</h2><p>${left(b)} of its ${b.cap.stories.length} stories are not done. ${HOW}</p>`:`<h2>Every stone is laid</h2><p>${HOW}</p>`}
+function drawPoint(){const q=pointed;o.setTransform(dpr,0,0,dpr,0,0);o.clearRect(0,0,vw,vh);
+  const n=60;o.beginPath();for(let i=0;i<=n;i++){const a=i/n*TAU,x=clamp(q.x+Math.cos(a)*q.Rc*1.05,-land.W/2,land.W/2),y=clamp(q.y+Math.sin(a)*q.Rc*1.05,-land.D/2,land.D/2);o[i?'lineTo':'moveTo'](px(x,y),py(x,y,land.height(x,y)))}o.strokeStyle=RED;o.lineWidth=1.6;o.stroke();
+  o.lineCap='butt';o.lineJoin='round';for(const[to,way]of q.ways){o.beginPath();way.forEach(([x,y],i)=>o[i?'lineTo':'moveTo'](px(x,y),py(x,y,land.height(x,y))));o.lineWidth=2.4;o.setLineDash(q.needs.get(to).left.size?[7,4]:[]);o.stroke();o.setLineDash([])}leader(q)}
+function point(q){if(q===pointed)return;pointed=q;if(!q){rest();return}traced=null;$('scene').style.opacity=1;mark();
+  drawPoint();
+  $('read').innerHTML=`<h2>${esc(q.cap.title)}</h2><p>${piles(q)}. ${tally(q)}.${q.needs.size?` The red ${q.needs.size===1?'trail leads':'trails lead'} to what it needs${[...q.needs.values()].some(e=>e.left.size)?', dashed where that is not done yet':''}.`:''} Click to go in.</p>`}
+const holds=(h,x,y)=>{for(let i=0;i<h.length;i++){const a=h[i],b=h[(i+1)%h.length];if((b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0])<0)return false}return true};
+function nearest(x,y){let best=null,bd=1e9,near=null,nd=7;for(const q of focus?[focus]:peaks)for(const t of q.cairns)for(const n of t.nodes){if(!n.h)continue;const d=Math.hypot(n.sx-x,n.sy-y);if(d>n.R*cam.k*1.6+7)continue;if(holds(n.h,x,y)){if(n.vd<bd){bd=n.vd;best=n}}else if(d<nd){nd=d;near=n}}return best||near}
+function peakAt(x,y){const l=labels.find(l=>Math.hypot(l.x-x,l.y-y)<l.w/2+6);if(l)return l.q;let best=null,bd=1e9;for(const q of peaks){const dx=(px(q.x,q.y)-x)/(q.R*cam.k),dy=(py(q.x,q.y,q.z)-y)/(q.R*cam.k),d=Math.hypot(dx,dy>0?dy/Math.max(1,2.2*ce+se):dy/Math.max(se,.3));if(d<1&&d<bd){bd=d;best=q}}return best}
+
+/* ---- a selected story: the view turns about it ---- */
+function rest(){if(pull){pull=null;drawLinks()}if(picked)trace(picked);else untrace()}
+function choose(n){picked=n;traced=pointed=null;if(n)trace(n);else untrace()}
+
+/* ---- moving around ---- */
+let anim;function fly(to,ms=520){cancelAnimationFrame(anim);const a={...cam},t0=performance.now();to={...cam,...to};const step=now=>{const u=still()?1:clamp((now-t0)/ms,0,1),e=1-Math.pow(1-u,3);for(const k in to)cam[k]=lerp(a[k],to[k],e);if(u<1)anim=requestAnimationFrame(step);else if(focus===null&&flying){flying=false;manual=false}draw()};step(t0)}
+let flying=false;const homeCam=(a,e)=>{const s={...cam};cam.a=a;cam.e=e;fit();const h={...cam};Object.assign(cam,s);return h};
+// a close view that holds every cairn of the peak
+function frame(q,a,e){const c=Math.cos(a),s=Math.sin(a),C=Math.cos(e),E=Math.sin(e);let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const t of q.cairns){const u=t.gx*c-t.gy*s,v=t.gz*C+(t.gx*s+t.gy*c)*E,w=t.half+6;x0=Math.min(x0,u-w);x1=Math.max(x1,u+w);y0=Math.min(y0,v-w*E-6);y1=Math.max(y1,v+t.H*C+w*E)}return{x:0,y:0,z:0,ox:-(x0+x1)/2,oy:(y0+y1)/2,k:Math.min((vw-150)/(x1-x0),(vh-110)/(y1-y0),4.2)}}
+function enter(q){pointed=null;pull=null;if(picked&&picked.cairn.peak!==q)picked=null;traced=null;o.clearRect(0,0,vw,vh);focus=q;manual=true;$('back').hidden=false;rest();drawLinks();const e=clamp(cam.e,.3,.75);fly({...frame(q,cam.a,e),e})}
+function leave(a=cam.a,e=cam.e){focus=picked=null;pull=null;manual=true;flying=true;$('back').hidden=true;untrace();drawLinks();fly(homeCam(a,e))}
+// the point the view turns about: the selected stone, or else the middle of the view at the depth of the open peak
+function pivot(w){setView();cam.ox=(px(w[0],w[1])-mid())/cam.k;cam.oy=(py(...w)-vh/2)/cam.k;[cam.x,cam.y,cam.z]=w}
+function centre(){setView();if(Math.hypot(cam.ox,cam.oy)<1e-6)return[cam.x,cam.y,cam.z];const w=focus?[focus.x,focus.y,focus.z]:[0,0,0],u=(px(w[0],w[1])-mid())/cam.k,v=(vh/2-py(...w))/cam.k;return[w[0]-u*ca-v*sa*se,w[1]+u*sa-v*ca*se,w[2]-v*ce]}
+function hold(){if(picked){manual=true;$('back').hidden=false}if(manual)pivot(picked?picked.w:centre())}
+function turn(da,de){hold();cam.a+=da;cam.e=clamp(cam.e+de,.1,Math.PI/2);redraw()}
+function scale(k){k=clamp(k,.15,9);manual=true;if(picked){hold();cam.ox*=cam.k/k;cam.oy*=cam.k/k}cam.k=k;redraw()}
+function look(a,e){if(picked){hold();fly({a,e})}else if(focus)fly({...frame(focus,a,e),a,e});else leave(a,e)}
+const held=new Map;let moved=0,pinch=0;
+over.addEventListener('pointerdown',e=>{over.setPointerCapture(e.pointerId);held.set(e.pointerId,[e.offsetX,e.offsetY]);moved=0;pinch=0;cancelAnimationFrame(anim);if(flying){flying=false;$('back').hidden=false}});
+over.addEventListener('pointermove',e=>{const p=held.get(e.pointerId);if(!p){const n=nearest(e.offsetX,e.offsetY);over.classList.toggle('stone',!!n);if(n){pointed=null;trace(n)}else if(picked){pointed=null;rest()}else{if(traced)untrace();point(focus?null:peakAt(e.offsetX,e.offsetY))}return}
+  const dx=e.offsetX-p[0],dy=e.offsetY-p[1];held.set(e.pointerId,[e.offsetX,e.offsetY]);moved+=Math.abs(dx)+Math.abs(dy);if(moved<4)return;if(traced||pointed){pointed=null;rest()}over.classList.add('drag');
+  if(held.size===2){const[a,b]=[...held.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)scale(cam.k*d/pinch);pinch=d}
+  else if(e.shiftKey){manual=true;setView();const u=-dx/cam.k,v=dy/cam.k/Math.max(se,.25);cam.x+=u*ca+v*sa;cam.y+=-u*sa+v*ca}
+  else turn(dx*.0065,dy*.005);redraw()});
+const up=e=>{held.delete(e.pointerId);over.classList.remove('drag');if(e.type==='pointerup'&&moved<4&&!held.size){const X=e.offsetX,Y=e.offsetY,n=nearest(X,Y),disc=labels.some(l=>Math.hypot(l.x-X,l.y-Y)<l.w/2+6),q=peakAt(X,Y);if(n)choose(n===picked?null:n);else if(picked&&!disc)choose(null);else if(q&&q!==focus)enter(q)}};
+over.addEventListener('pointerup',up);over.addEventListener('pointercancel',up);over.addEventListener('pointerleave',()=>{if(!held.size&&(traced||pointed)){pointed=null;rest()}});
+over.addEventListener('wheel',e=>{e.preventDefault();cancelAnimationFrame(anim);flying=false;manual=true;setView();const k=clamp(cam.k*Math.exp(-e.deltaY*(e.ctrlKey?.01:.0016)),.15,9),u=(e.offsetX-mid())*(1/cam.k-1/k),v=-(e.offsetY-vh/2)*(1/cam.k-1/k)/Math.max(se,.3);cam.x+=u*ca+v*sa;cam.y+=-u*sa+v*ca;cam.k=k;if(traced||pointed){pointed=null;rest()}redraw()},{passive:false});
+over.addEventListener('keydown',e=>{const s={ArrowLeft:[-.12,0],ArrowRight:[.12,0],ArrowUp:[0,.08],ArrowDown:[0,-.08]}[e.key];if(s){e.preventDefault();turn(...s)}else if('+=-'.includes(e.key))scale(cam.k*(e.key==='-'?.85:1.18))});
+addEventListener('keydown',e=>{if(e.key==='Escape')picked?choose(null):leave()});
+$('back').onclick=()=>leave();$('above').onclick=()=>look(Math.round(cam.a/Math.PI)*Math.PI,Math.PI/2);$('side').onclick=()=>look(cam.a,.16);
+const fresh=()=>Math.random().toString(36).slice(2),again=()=>{cancelAnimationFrame(anim);flying=false;manual=false;build();draw()};
+$('land').onclick=()=>{seedLand=fresh();again()};$('shuffle').onclick=()=>{seedStones=fresh();again()};
+DATA.forEach((p,i)=>$('projects').add(new Option(p.name,i)));$('projects').onchange=e=>{project=+e.target.value;again()};
+/* ---- the key ---- */
+setView();
+const pen=()=>{let d='';return{d:()=>d,moveTo(x,y){d+=`M${f(x)} ${f(y)}`},lineTo(x,y){d+=`L${f(x)} ${f(y)}`},quadraticCurveTo(a,b,x,y){d+=`Q${f(a)} ${f(b)} ${f(x)} ${f(y)}`},closePath(){d+='Z'}}};
+const svg=s=>`<svg viewBox="-13 -15 26 30" aria-hidden="true">${s}</svg>`;
+const drawn=(done,seed,a=11,y=0,w=2,sort='block')=>{const n={st:cutStone(sort,a*Math.min(1.15,SORTS[sort].wide),a*.8*SORTS[sort].deep,a*.52*SORTS[sort].tall,seed,rng(seed)),p:[0,0,0]};let h=hullOf(n,(x,y)=>x*ca-y*sa,(x,q,z)=>y-(z*ce+(x*sa+q*ca)*se));const c=pen();h=outline(h,n.st),chip(c,h,n.st.S.chip);if(!done)return`<path d="${c.d()}" fill="none" stroke="var(--ink)" stroke-width="1.5" stroke-linecap="round" stroke-dasharray=".1 3"/>`;chip(c,inner(h,w,n.st.nib),n.st.S.chip,true);const l=creases(n.st,n.scr,1).map(v=>'M'+v.map(p=>f(p[0])+' '+f(p[1])).join('L')).join('');return`<path d="${c.d()}" fill="var(--ink)"/>${w>1.5?`<path d="${l}" fill="none" stroke="#6d6b66" stroke-width=".7"/>`:''}`};
+const cairnIcon=svg([[11,10],[8.5,2.5],[6.2,-4],[4.2,-9.2]].map(([a,y],i)=>drawn(true,i+21,a,y,1.4,['boulder','slab','block','crag'][i])).join('')),peakIcon=svg([[12,9.5,0],[8.6,6,.4],[5.4,2,.2],[2.5,-2,.5]].map(([w,y,o])=>`<path d="M${-w} ${y}C${-w*.9} ${y-w*.75-2} ${w*.2+o} ${y-w*.95-3} ${w*.75} ${y-w*.4-1}S${w*.7} ${y+w*.5} ${o} ${y+w*.42}S${-w*1.02} ${y+w*.35} ${-w} ${y}Z" fill="var(--paper)" stroke="var(--ink)" stroke-width="1"/>`).join(''));
+const STATES=[[[[3,'slate'],[9,'lava']].map(([i,k])=>svg(drawn(true,i,11,0,2,k))),'Done','thick outline'],[[[3,'slate'],[9,'lava']].map(([i,k])=>svg(drawn(false,i,11,0,2,k))),'Not done','dotted outline'],[[cairnIcon],'Cairn','an epic, built from its stories'],[[peakIcon],'Peak','a capability; higher has more']];
+$('key').innerHTML=STATES.map(([i,b,t])=>`<div><i>${i.join('')}</i><p style="margin:0"><b>${b}</b><span>${t}</span></p></div>`).join('');
+$('keybtn').firstChild.innerHTML=STATES.map(([i])=>i[0]).join('');
+/* The drawings in the key fly into the button and become its icon; opening sends them back out. */
+let keyRun=0,keyTimer,keyOpen=true;
+async function setKey(open){clearTimeout(keyTimer);keyOpen=open;const key=$('key'),btn=$('keybtn'),mine=++keyRun,slots=[...btn.querySelectorAll('.slots svg')].map(e=>e.getBoundingClientRect()),said=v=>{btn.setAttribute('aria-expanded',v);btn.lastChild.textContent=v?'Hide key':'Show key'};
+  key.getAnimations({subtree:true}).forEach(a=>a.cancel());try{localStorage.setItem('cairn-key-seen','1')}catch{}
+  if(open){key.hidden=false;said(true)}
+  if(!still()){const jobs=[];[...key.children].forEach((div,i)=>{[...div.querySelectorAll('svg')].forEach((stone,j)=>{const a=stone.getBoundingClientRect();if(!a.width)return;const b=slots[i],to=`translate(${b.left-a.left}px,${b.top-a.top}px)`,arc=`translate(${(b.left-a.left)*.5}px,${b.top-a.top-26-j*3}px) rotate(${j%2?14:-12}deg)`,late=j?0:1;
+        jobs.push(stone.animate([{transform:'none',opacity:1},{transform:arc,opacity:1,offset:.5},{transform:to,opacity:late}],{duration:760,delay:(open?3-i:i)*90+j*28,easing:'cubic-bezier(.5,0,.2,1)',fill:'both',direction:open?'reverse':'normal'}))});
+      jobs.push(div.lastChild.animate([{opacity:1},{opacity:0}],{duration:240,delay:open?480:0,fill:'both',direction:open?'reverse':'normal'}))});
+    await Promise.allSettled(jobs.map(j=>j.finished));if(mine!==keyRun)return}
+  if(!open){key.hidden=true;said(false)}key.getAnimations({subtree:true}).forEach(a=>a.cancel())}
+$('keybtn').onclick=()=>setKey(!keyOpen);
+function firstLook(){const want=new URLSearchParams(location.hash.slice(1)).get('key');let seen=false;try{seen=!!localStorage.getItem('cairn-key-seen')}catch{}
+  const open=want?want==='open':!seen;keyOpen=open;$('key').hidden=!open;$('keybtn').setAttribute('aria-expanded',open);$('keybtn').lastChild.textContent=open?'Hide key':'Show key';if(!open||want)return;
+  // long enough to read four short labels; it waits while the pointer rests on it or the page is in the background
+  let left=9000;const tick=()=>{if(!keyOpen)return;if(!document.hidden&&!$('key').matches(':hover')&&!$('keybtn').matches(':hover,:focus-visible'))left-=250;left<=0?setKey(false):keyTimer=setTimeout(tick,250)};tick()}
+firstLook();
+function size(){dpr=Math.min(devicePixelRatio||1,2);vw=$('map').clientWidth;vh=$('map').clientHeight;for(const c of[...slices.map(x=>x.canvas),over]){c.width=vw*dpr;c.height=vh*dpr}document.querySelectorAll('canvas.rule').forEach((c,i)=>{const w=c.clientWidth;c.width=w*dpr;c.height=10*dpr;const x=c.getContext('2d'),r=rng(31+i);x.scale(dpr,dpr);x.fillStyle='#17171a';x.fill(new Path2D(ink([[24,4],[w-30,5.4]],1.3,1,r,{gap:.01,step:8})+dots([[32,8],[w*.42,8.3]],.55,4,r)))})}
+addEventListener('resize',()=>{size();redraw();drawLinks()});$('index').addEventListener('scroll',()=>drawLinks());
+const q=new URLSearchParams(location.hash.slice(1));project=q.has('p')?Math.max(0,DATA.findIndex(d=>d.name===decodeURIComponent(q.get('p')))):0;if(q.has('land'))seedLand=q.get('land');if(q.has('a'))cam.a=+q.get('a');if(q.has('e'))cam.e=+q.get('e');
+size();build();draw();if(q.has('peak'))enter(peaks[+q.get('peak')]);if(q.has('stone'))trace(peaks[+(q.get('peak')||0)].cairns[0].nodes[+q.get('stone')]);
+requestAnimationFrame(blow);
+document.fonts.ready.then(()=>{redraw();drawLinks()});
+</script></body></html>
