@@ -28,6 +28,8 @@ process, localization etc."
   the change covers both.
 - Agents can propose from the command line. They cannot approve. An approval is
   given on the served page and records who gave it.
+  - 2026-12-30: For the exception for named automated reviewers, see
+    [Automated translation review](automated-translation-review.md).
 - A stale page never overwrites a newer change. It keeps what was typed and asks
   the person to look again.
 - This review is separate from build acceptance and owner questions.

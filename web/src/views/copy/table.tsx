@@ -1,7 +1,9 @@
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
 
 import { languageName, type CopyProps } from "./api";
-import { appUnit, createCopyTable, discussionKeys, entryId, formNames, type CopyEntry } from "./copy-table-model";
+import {
+  appUnit, createCopyTable, discussionKeys, entryId, formNames, reviewLabel, type CopyEntry,
+} from "./copy-table-model";
 import { Editor, type Editing } from "./editor";
 import { hasNoWords, SlotText, Words } from "./slots";
 
@@ -11,16 +13,7 @@ function Wording({ entry, language }: { entry: CopyEntry; language: string }) {
       {formNames(entry, language).map((form) => {
         const app = appUnit(entry, language, form);
         const review = entry.review?.[language]?.[form];
-        const status =
-          review?.state === "proposed"
-            ? "Proposed"
-            : review?.state === "approved"
-              ? review.waiting
-                ? "Approved, not in the app yet"
-                : "Approved"
-              : review?.state === "sent back"
-                ? "Sent back"
-                : "";
+        const status = reviewLabel(review);
         const compare =
           review && (review.state === "proposed" || review.waiting || review.state === "sent back");
         return (
@@ -74,7 +67,9 @@ const Cells = memo(function Cells({ entry, layout }: { entry: CopyEntry; layout:
     <>
       <td>
         {showKey ? <code>{entry.key}</code> : null}
-        {source && entry.languages?.[source] ? <Wording entry={entry} language={source} /> : <SlotText text={entry.text} />}
+        {source && entry.languages?.[source] ? (
+          <Wording entry={entry} language={source} />
+        ) : <SlotText text={entry.text} />}
         {hasNoWords(entry.text) ? <small className="copy-note">No words to translate.</small> : null}
         {entry.discussion && discussionKeys(entry).has("open") ? (
           <span className="copy-badge">Open discussion</span>

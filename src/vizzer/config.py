@@ -32,6 +32,10 @@ _REVIEW_PLACEHOLDER_RE = re.compile(
 )
 
 
+def is_automated_reviewer(name: str) -> bool:
+    return name.endswith(".auto")
+
+
 class ConfigError(Exception):
     pass
 
