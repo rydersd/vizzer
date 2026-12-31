@@ -1,6 +1,6 @@
 # Bring open owner questions forward and fade everything else
 
-> Status: building
+> Status: shipped
 > Deps: []
 > Release: R1
 > Tags: constellation, owner-decisions, readability

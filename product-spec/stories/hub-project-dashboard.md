@@ -1,6 +1,6 @@
 # The hub opens on every project's key figures and to-dos
 
-> Status: building
+> Status: shipped
 > Deps: [hub-master-dashboard](hub-master-dashboard.md), [hub-lists-every-question](hub-lists-every-question.md)
 > Release: R1
 > Tags: hub, dashboard, questions
