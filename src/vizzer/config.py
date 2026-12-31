@@ -583,8 +583,10 @@ class Config:
             label = f"copy_reviewer #{index}"
             if not catalogs:
                 raise ConfigError(f"{label} requires copy_catalog")
-            if not isinstance(reviewer, dict) or set(reviewer) != {"name", "languages"}:
-                raise ConfigError(f"{label} needs only name and languages")
+            if not isinstance(reviewer, dict) or set(reviewer) - {"automated"} != {"name", "languages"}:
+                raise ConfigError(f"{label} needs name, languages and optionally automated")
+            if not isinstance(reviewer.get("automated", False), bool):
+                raise ConfigError(f"{label} automated must be true or false")
             name, codes = reviewer["name"], reviewer["languages"]
             if not isinstance(name, str) or not COPY_AUTHOR.fullmatch(name):
                 raise ConfigError(f"{label} has an invalid name")

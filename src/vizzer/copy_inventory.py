@@ -393,6 +393,8 @@ def _catalog_snapshot(root: Path, cfg: Config) -> tuple[list[dict], list[dict], 
         allowed = {source_language, *cfg.get("interface_copy.languages")}
         for index, reviewer in enumerate(cfg.get("copy_reviewer", []), 1):
             for code in reviewer["languages"]:
+                if reviewer.get("automated") and code == source_language:
+                    raise ConfigError(f"Automated copy_reviewer #{index} cannot review the source language {code!r}.")
                 if code not in allowed:
                     raise ConfigError(f"copy_reviewer #{index} names unconfigured language {code!r}")
         return entries, specs, target_languages, source_language, ref

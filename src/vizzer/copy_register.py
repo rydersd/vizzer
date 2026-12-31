@@ -17,7 +17,7 @@ import secrets
 from .config import COPY_AUTHOR, Config
 from .copy_inventory import (CopyInventoryError, _catalog_snapshot, _confirmation_lock,
                              _read_regular_file, _story_flags, _story_sources)
-from .copy_wording import digest, fold_review, wording
+from .copy_wording import digest, effective_source, fold_review, wording
 
 
 _EVENT_FIELDS = {"id", "at", "by", "action", "catalog", "key", "basis", "fields"}
@@ -370,15 +370,38 @@ def _ensure_line(folder_fd: int, name: str, line: str) -> None:
         _write_bytes(folder_fd, name, f"{current}{separator}{line}\n".encode("utf-8"))
 
 
-def _word_change(change: dict, entry: dict, cfg: Config, source: str, by: str, seen: set) -> dict:
+def _check_verdict(change: dict, entry: dict, source: str, by: str, label: str,
+                   latest: dict, automated: set[str]) -> None:
+    language, form = change["language"], change.get("form", "")
+    current = entry["review"][language][form]
+    # A change in the catalog can reopen a decision without a new proposal.
+    # The last event still tells us whether a person decided this wording.
+    if latest.get("action") in ("approve", "return") and latest["by"] not in automated:
+        raise CopyInventoryError(f"A person has already decided {label}.")
+    if current["state"] == "proposed" and current["by"] == by:
+        raise CopyInventoryError(f"{by} cannot review its own proposal for {label}.")
+    threads = entry.get("discussion", {})
+    if any(threads.get(code, {}).get("open") for code in ("", language)):
+        raise CopyInventoryError(f"There is an open discussion for {label}.")
+    if change.get("text") != current["text"]:
+        raise CopyInventoryError(f"The translation for {label} does not match the text reviewed.")
+    english = effective_source(entry["review"][source])
+    expected = next(iter(english.values())) if len(english) == 1 else english.get(form, english)
+    if change.get("english") != expected:
+        raise CopyInventoryError(f"The English for {label} does not match the text reviewed.")
+
+
+def _word_change(change: dict, entry: dict, cfg: Config, source: str, by: str, seen: set,
+                 *, words: dict, automated: set[str], review_languages: set[str]) -> dict:
     action, language, form = change["action"], change.get("language"), change.get("form", "")
+    row = entry["catalog"], entry["key"]
     if not isinstance(language, str) or language not in [source, *cfg.get("interface_copy.languages")]:
-        raise CopyInventoryError(f"Language {language!r} is not configured for review")
+        raise CopyInventoryError(f"Language {language!r} is not configured for review of {'/'.join(row)}.")
     forms = entry["review"][language]
     if not isinstance(form, str) or form not in forms:
         choices = ", ".join(repr(name) for name in forms)
-        raise CopyInventoryError(f"Unknown {language} form {form!r}. Choose from {choices}.")
-    target = entry["catalog"], entry["key"], language, form
+        raise CopyInventoryError(f"Unknown {language} form {form!r} for {'/'.join(row)}. Choose from {choices}.")
+    target = (*row, language, form)
     label = "/".join(part for part in target if part)
     if target in seen:
         raise CopyInventoryError(f"Repeated wording change for {label}")
@@ -386,10 +409,16 @@ def _word_change(change: dict, entry: dict, cfg: Config, source: str, by: str, s
     if action == "propose":
         text = change.get("text")
     else:
-        if not any(r["name"] == by and language in r["languages"] for r in cfg.get("copy_reviewer", [])):
-            raise CopyInventoryError(f"{by} cannot review {language}")
+        if language not in review_languages:
+            raise CopyInventoryError(f"{by} cannot review {language} for {label}.")
         current = forms[form]
-        use_review = current["state"] == "proposed" or (action == "return" and current["waiting"])
+        if by in automated:
+            latest = words.get(row, {}).get((language, form), {})
+            _check_verdict(change, entry, source, by, label, latest, automated)
+        # A person can override either automated verdict on the reviewed
+        # wording, even when it has not reached the app.
+        use_review = (current["state"] == "proposed" or current["by"] in automated
+                      or (action == "return" and current["waiting"]))
         text = current["text"] if use_review else current["inApp"]
         if not text:
             raise CopyInventoryError(f"{label} has no text to review")
@@ -409,20 +438,20 @@ def _batch(changes: list, mode: str, known: dict) -> tuple[list, dict]:
     """Resolve the target rows before computing their versions."""
     allowed = {"set": _COPY_FIELDS, "propose": {"language", "form", "text"},
                "approve": {"language", "form"}, "return": {"language", "form", "reason"}, **_DISCUSSION}
+    actions = {"set": ("set",), "propose": ("propose",), "discuss": _DISCUSSION,
+               "decide": ("approve", "return"), "review": ("approve", "return"), "page": allowed}
+    inputs = {"text", "english"} if mode == "review" else {"version"}
     rows, batch = {}, []
     for change in changes:
         if not isinstance(change, dict):
             raise CopyInventoryError("copy change must be an object")
-        action = change.get("action", mode)
-        if (not isinstance(action, str) or action not in allowed
-                or (mode == "decide" and action not in ("approve", "return"))
-                or (mode == "discuss" and action not in _DISCUSSION)
-                or (mode in ("set", "propose") and action != mode)):
-            raise CopyInventoryError(f"Invalid copy action {action!r}")
-        extra = set(change) - {"catalog", "key", "action", "version"} - allowed[action]
-        if extra:
-            raise CopyInventoryError(f"copy change has unknown field {next(iter(extra))!r}")
         catalog, key = change.get("catalog"), change.get("key")
+        action = change.get("action", mode)
+        if not isinstance(action, str) or action not in actions.get(mode, ()):
+            raise CopyInventoryError(f"Invalid copy action {action!r} for {catalog}/{key}.")
+        extra = set(change) - {"catalog", "key", "action"} - inputs - allowed[action]
+        if extra:
+            raise CopyInventoryError(f"Copy change for {catalog}/{key} has unknown field {next(iter(extra))!r}.")
         if (not isinstance(catalog, str) or not isinstance(key, str) or not key
                 or (catalog, key) not in known):
             raise CopyInventoryError(f"copy change names unknown catalog or key {catalog!r}/{key!r}")
@@ -446,9 +475,17 @@ def _write_locked(root, cfg, folder_fd, name, relative, changes, by, mode):
     entries, _, languages, source, _ = _catalog_snapshot(root, cfg)
     known = {(e["catalog"], e["key"]): e for e in entries}
     batch, rows = _batch(changes, mode, known)
+    reviewers = cfg.get("copy_reviewer", [])
+    automated = {r["name"] for r in reviewers if r.get("automated")}
+    review_languages = {code for r in reviewers if r["name"] == by for code in r["languages"]}
+    first = "/".join(next(iter(rows)))
+    if mode == "review" and by not in automated:
+        raise CopyInventoryError(f"{by} is not an automated reviewer for {first}.")
+    if mode in ("page", "decide") and by in automated:
+        raise CopyInventoryError(f"{by} is an automated reviewer. Use copy review for {first}.")
     # Keep raw comment authority for refolding just the affected rows.
-    comments = {key: row["_copy_comment"] for key, row in rows.items()}
-    _fold(cfg, entries, source, languages, events, review_keys=rows)
+    comments = {key: row["_copy_comment"] for key, row in rows.items()} if mode == "page" else {}
+    words = _fold(cfg, entries, source, languages, events, review_keys=rows)
     stale = {(row["catalog"], row["key"]): row for change, row in batch
              if "version" in change and change["version"] != row["version"]}
     # Reading every Story is slow, and only the fields can change its flags.
@@ -490,7 +527,8 @@ def _write_locked(root, cfg, folder_fd, name, relative, changes, by, mode):
                     raise CopyInventoryError(f"There is no open discussion for {label}.")
                 event["flag"] = change.get("flag", thread["id"])
         else:
-            event.update(_word_change(change, entry, cfg, source, by, seen))
+            event.update(_word_change(change, entry, cfg, source, by, seen, words=words,
+                                      automated=automated, review_languages=review_languages))
         additions.append(_validate_event(event, len(events) + offset + 1))
         if action in _DISCUSSION:
             if action != "flag" and event["flag"] != threads[language]["id"]:

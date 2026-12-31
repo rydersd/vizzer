@@ -47,6 +47,7 @@ def copy_props(root: Path, cfg: Config) -> dict:
         }
 
     props["projectName"] = cfg.get("project.name", "project")
+    props["automatedReviewers"] = [r["name"] for r in cfg.get("copy_reviewer", []) if r.get("automated")]
     return props
 
 

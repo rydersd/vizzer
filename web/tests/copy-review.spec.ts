@@ -64,6 +64,44 @@ const editor = (page: Page) => page.getByRole("region", { name: /^Edit / });
 const edit = (page: Page, key: string, app: string) => page.getByRole("button", { name: `Edit ${key} in ${app}`, exact: true }).click();
 const expand = (page: Page, language: string) => editor(page).locator("summary").filter({ hasText: language }).click();
 
+test("an_automated_review_is_named_as_one", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("vizzer.copy.reviewer", "reader"));
+  const approved = { ...proposed("Trocknen", "Dry (de)"), by: "reader", state: "approved", waiting: true };
+  const returned = { ...proposed("Nass"), by: "reader", state: "sent back", reason: "Use a verb." };
+  const posts = await open(page, [
+    entry("mac", "Dry", { review: { de: { "": approved } } }),
+    entry("mac", "Wet", { languages: { en: { text: "Wet", state: "translated" } },
+      review: { de: { "": returned } } }),
+  ], undefined, { automatedReviewers: ["reader"] });
+
+  const chooser = page.getByLabel("Reviewing as");
+  await expect(chooser).toHaveValue("");
+  await expect(chooser.locator("option", { hasText: "reader" })).toHaveCount(0);
+  await expect(row(page, "mac/Dry")).toContainText("Approved by automated review, not in the app yet · reader");
+  await expect(row(page, "mac/Wet")).toContainText("Sent back by automated review · reader — Use a verb.");
+  await chooser.selectOption("other:");
+  await page.getByLabel("Your name").fill("reader");
+  await edit(page, "Dry", "Mac");
+  await expand(page, "German");
+  const approve = editor(page).getByRole("button", { name: "Approve German" });
+  const sendBack = editor(page).getByRole("button", { name: "Send German back" });
+  await expect(approve).toBeDisabled();
+  await chooser.selectOption("Ryder");
+  await expect(sendBack).toBeEnabled();
+  await approve.click();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0]).toMatchObject({ by: "Ryder", changes: [{ action: "approve", key: "Dry" }] });
+
+  await edit(page, "Wet", "Mac");
+  await expand(page, "German");
+  await expect(approve).toBeEnabled();
+  await expect(sendBack).toBeEnabled();
+  await editor(page).getByLabel("German", { exact: true }).fill("Anfeuchten");
+  await editor(page).getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => posts.length).toBe(2);
+  expect(posts[1]).toMatchObject({ by: "Ryder", changes: [{ action: "propose", key: "Wet", text: "Anfeuchten" }] });
+});
+
 test("one_filter_shows_german_waiting_for_review", async ({ page }) => {
   await open(page, [entry("mac", "Dry", { review: { de: { "": proposed("Trocknen", "Dry (de)") } } }), entry("mac", "Wet")]);
   await page.getByLabel("Review", { exact: true }).selectOption({ label: "German: proposed (1)" });

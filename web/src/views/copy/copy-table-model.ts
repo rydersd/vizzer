@@ -25,6 +25,13 @@ export interface Review {
   reopened?: string;
 }
 
+export function reviewLabel(review: Review | undefined, automated: Set<string>) {
+  if (review?.state === "proposed") return "Proposed";
+  if (review?.state !== "approved" && review?.state !== "sent back") return "";
+  const status = review.state === "approved" ? "Approved" : "Sent back";
+  return automated.has(review.by) ? `${status} by automated review` : status;
+}
+
 export const topics = { meaning: "Meaning", culture: "Cultural", length: "Length", other: "Other" };
 export type Topic = keyof typeof topics;
 

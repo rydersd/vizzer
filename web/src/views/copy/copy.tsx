@@ -135,6 +135,7 @@ export function CopyView(initial: CopyProps) {
     catalogs = NO_CATALOGS,
     languages = NO_LANGUAGES,
     sourceLanguage,
+    automatedReviewers,
     gitRef,
   } = live ?? initial;
 
@@ -155,8 +156,10 @@ export function CopyView(initial: CopyProps) {
         }
         try {
           const stored = localStorage.getItem(reviewerKey) ?? "";
-          setName(stored);
-          setCustomName(!!stored && !page.reviewers.some((r) => r.name === stored));
+          if (!page.automatedReviewers?.includes(stored.trim())) {
+            setName(stored);
+            setCustomName(!!stored && !page.reviewers.some((r) => r.name === stored));
+          }
         } catch {
           // Local storage is optional.
         }
@@ -187,7 +190,8 @@ export function CopyView(initial: CopyProps) {
     }
   }
 
-  const by = name.trim();
+  const automated = useMemo(() => new Set(automatedReviewers), [automatedReviewers]);
+  const by = automated.has(name.trim()) ? "" : name.trim();
   const save: Save = async (changes) => {
     if (!live || pending.current || !by || !changes.length) return false;
     pending.current = true;
@@ -248,12 +252,13 @@ export function CopyView(initial: CopyProps) {
   const layout = useMemo(
     () => ({
       stories,
+      automated,
       source: sourceLanguage,
       languages: languages.filter((code) => code !== sourceLanguage),
       apps: new Map(catalogs.map((catalog) => [catalog.id, catalog.title])),
       hasRule: entries.some((entry) => entry.rule),
     }),
-    [entries, catalogs, languages, sourceLanguage, stories],
+    [entries, catalogs, languages, sourceLanguage, stories, automated],
   );
   // The box shows each key at once; drawing a page of new rows may follow a frame later.
   const settled = useDeferredValue(filters);
@@ -368,11 +373,13 @@ export function CopyView(initial: CopyProps) {
           ) : null}
           {!live.reviewers.length ? (
             <small className="copy-note">
-              No reviewers are configured. You can edit, propose and discuss text. Approval and send back are
+              No reviewers are configured for this page. You can edit, propose and discuss text. Approval and send back are
               unavailable.
             </small>
           ) : null}
-          {!by ? (
+          {automated.has(name.trim()) ? (
+            <small className="copy-note">That name belongs to an automated reviewer. Enter your own name.</small>
+          ) : !by ? (
             <small className="copy-note">Choose or enter your name to save, discuss or review.</small>
           ) : null}
           {saving ? <span role="status">Saving…</span> : null}

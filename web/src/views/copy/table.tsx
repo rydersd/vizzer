@@ -1,26 +1,19 @@
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
 
 import { languageName, type CopyProps } from "./api";
-import { appUnit, createCopyTable, discussionKeys, entryId, formNames, type CopyEntry } from "./copy-table-model";
+import {
+  appUnit, createCopyTable, discussionKeys, entryId, formNames, reviewLabel, type CopyEntry,
+} from "./copy-table-model";
 import { Editor, type Editing } from "./editor";
 import { hasNoWords, SlotText, Words } from "./slots";
 
-function Wording({ entry, language }: { entry: CopyEntry; language: string }) {
+function Wording({ entry, language, automated }: { entry: CopyEntry; language: string; automated: Set<string> }) {
   return (
     <>
       {formNames(entry, language).map((form) => {
         const app = appUnit(entry, language, form);
         const review = entry.review?.[language]?.[form];
-        const status =
-          review?.state === "proposed"
-            ? "Proposed"
-            : review?.state === "approved"
-              ? review.waiting
-                ? "Approved, not in the app yet"
-                : "Approved"
-              : review?.state === "sent back"
-                ? "Sent back"
-                : "";
+        const status = reviewLabel(review, automated);
         const compare =
           review && (review.state === "proposed" || review.waiting || review.state === "sent back");
         return (
@@ -31,7 +24,7 @@ function Wording({ entry, language }: { entry: CopyEntry; language: string }) {
             </span>
             {status ? (
               <small className="copy-note">
-                {status} · {review?.by}
+                {status}{review?.waiting ? ", not in the app yet" : ""} · {review?.by}
                 {review?.reason ? ` — ${review.reason}` : ""}
               </small>
             ) : null}
@@ -57,6 +50,7 @@ function ruleNote({ sources }: CopyEntry) {
 }
 
 type Layout = {
+  automated: Set<string>;
   stories: CopyProps["stories"];
   languages: string[];
   apps: Map<string, string>;
@@ -66,7 +60,7 @@ type Layout = {
 
 // Unchanged cells can stay in place through selection, edits and saves.
 const Cells = memo(function Cells({ entry, layout }: { entry: CopyEntry; layout: Layout }) {
-  const { languages, source, apps, stories, hasRule } = layout;
+  const { languages, source, apps, stories, hasRule, automated } = layout;
   const copyChanged = entry.owner !== null && stories[entry.owner]?.copyChanged;
   const showKey = entry.text !== entry.key && entry.text.replace(/%\d+\$/g, "%") !== entry.key;
   const missing = entry.missing?.filter((code) => !entry.review?.[code]);
@@ -74,7 +68,9 @@ const Cells = memo(function Cells({ entry, layout }: { entry: CopyEntry; layout:
     <>
       <td>
         {showKey ? <code>{entry.key}</code> : null}
-        {source && entry.languages?.[source] ? <Wording entry={entry} language={source} /> : <SlotText text={entry.text} />}
+        {source && entry.languages?.[source] ? (
+          <Wording entry={entry} language={source} automated={automated} />
+        ) : <SlotText text={entry.text} />}
         {hasNoWords(entry.text) ? <small className="copy-note">No words to translate.</small> : null}
         {entry.discussion && discussionKeys(entry).has("open") ? (
           <span className="copy-badge">Open discussion</span>
@@ -95,7 +91,7 @@ const Cells = memo(function Cells({ entry, layout }: { entry: CopyEntry; layout:
               <div key={code} className="copy-translation">
                 <span className="copy-note">{languageName(code)}</span>
                 <div>
-                  <Wording language={code} entry={entry} />
+                  <Wording language={code} entry={entry} automated={automated} />
                 </div>
               </div>
             ))}
@@ -202,6 +198,7 @@ function Row({
                 .map((app) => byId.get(`${app}/${entry.key}`))
                 .filter((row): row is CopyEntry => !!row)}
               apps={layout.apps}
+              automated={layout.automated}
               editing={editing}
               close={close}
             />

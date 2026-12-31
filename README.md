@@ -304,7 +304,7 @@ The one file you edit. Keys and defaults:
 | `interface_copy.confirmation_ledger_path` | `"vizzer/interface-copy-confirmations.json"` | Project-relative confirmation ledger for copy and Story change flags. |
 | `interface_copy.register_path` | `"vizzer/interface-copy-register.jsonl"` | Project-relative append-only decisions register for multi-catalog interface text. |
 | `[[copy_catalog]]` | none | Multi-app catalog with unique `id`, display `title`, and project-relative `path`; declared order is display order. |
-| `[[copy_reviewer]]` | none | A unique `name` (1–64 letters, digits, dots, underscores or hyphens) and a nonempty `languages` list. Requires `[[copy_catalog]]`. Each language must be the source language or listed in `interface_copy.languages`. |
+| `[[copy_reviewer]]` | none | A unique `name` (1–64 letters, digits, dots, underscores or hyphens) and a nonempty `languages` list. Requires `[[copy_catalog]]`. Each language must be the source language or listed in `interface_copy.languages`. With `automated = true`, only translations are allowed. |
 | `[[copy_rule]]` | none | Ordered regular-expression matcher for multi-catalog copy `note`, `text`, or `key`; sets `kind` and/or `category`. The first matching rule that sets a field decides it. Write backslashes once (`\b`), because the config keeps them as typed. The patterns run on every read, so avoid nested repeats such as `(a+)+`. |
 | `render.releases` | `["R0","R1","R2","R3"]` | Release wave names/order. |
 | `render.recommended` | `[]` | Item ids highlighted as next steps in the constellation. |
@@ -405,12 +405,46 @@ name = "Sam"
 languages = ["en", "de"]
 ```
 
-Only a listed reviewer for that language can approve or send text back with
-a reason, and only on the served page. A name records who acted on this
+People listed for a language can approve or send text back with a reason
+on the served page. A name records who acted on this
 machine. It is not a sign-in. The page reads `GET /api/interface-copy` and
 saves versioned edits and unversioned discussion notes with a same-origin, token-checked
 `POST /api/interface-copy`. A conflict returns the current rows for comparison.
 Opening the HTML file directly or using `catalog_path` gives a read-only table.
+
+To file verdicts from your own automated reviewer, give it a separate name
+and list the translations it may review. Leave out the catalog's source language.
+
+```toml
+[[copy_reviewer]]
+name = "translation-check"
+languages = ["de", "ja"]
+automated = true
+```
+
+Run `vizzer copy review verdicts.json --by translation-check --root PROJECT`
+with a JSON array like this one, or use `-` to read it from standard input.
+
+```json
+[
+  {"catalog":"desktop","key":"Save","language":"de","action":"approve","text":"Sichern","english":"Save"},
+  {"catalog":"desktop","key":"Open","language":"de","action":"return","text":"Offen","english":"Open","reason":"Use a verb for the button."}
+]
+```
+
+Copy the exact translation and English the reviewer read, including spaces.
+Use the current proposal when present. For English, use approved wording
+waiting for the app, otherwise the app text. Include `form` for a plural or
+device. Supply the matching English form or the only English form. If there
+are several and none matches, supply all of them as an object in `english`,
+for example `{"one":"Image","other":"Images"}`. Only a return takes a reason,
+which is required.
+
+One invalid verdict or changed text rejects the whole batch. An automated
+reviewer cannot decide its own proposal, override a person's decision, or
+review a translation while discussion is open for that language or the whole
+text. A new proposal can be reviewed again. The page labels automated decisions
+by name. People can override them or propose new wording.
 
 Approving new source wording immediately reopens affected translations. The
 page leaves app catalogs untouched. Copy review is separate from Story
