@@ -149,13 +149,14 @@ class Hub:
 
         output = hub_facts.section(config, "render").get("output_dir", "vizzer/views")
         page = _inside(root, output + "/constellation.html") if isinstance(output, str) else None
-        route = self._cached((root, "page"), _identity(page), lambda: page and _parsed(
-            page, 1 << 27, hub_facts.story_route))
+        page_facts = self._cached((root, "page"), _identity(page), lambda: page and _parsed(
+            page, 1 << 27, lambda data: (hub_facts.story_route(data), hub_facts.page_views(data))))
+        route, views = page_facts or (None, set())
 
         return {**dict.fromkeys(hub_facts.FIGURES), **(figures or {}),
                 "hasGraph": identity is not None, "readable": figures is not None,
                 "lastRefreshed": _timestamp(graph_path) if identity else None,
-                "ledger": ledger, "route": route}
+                "ledger": ledger, "route": route, "views": views}
 
     def scan_themes(self) -> None:
         """Keep private themes and the fonts they name in memory, current with disk."""
@@ -258,6 +259,19 @@ class Hub:
                     url, fact.get("route"), story_id)
                     if question.get("storyStatus") == "known" else None)
                 questions.append(question)
+            blocking = fact.get("blockingStories", set())
+            def todo_order(question):
+                stamp = question.get("openedAt")
+                try:
+                    date = hub_facts.parse_stamp(stamp) if stamp else None
+                except (ValueError, TypeError, OverflowError):
+                    date = None
+                return (question.get("canonicalStoryId", question.get("storyId")) not in blocking,
+                        date is None, date or now)
+            ordered = sorted(questions, key=todo_order)
+            todos = [{key: question.get(key) for key in ("id", "storyId", "prompt", "url", "reason")}
+                     | {"blocking": question.get("canonicalStoryId", question.get("storyId")) in blocking}
+                     for question in ordered[:3]]
             rows.append({
                 "id": project.id, "name": project.name, "root": str(project.root),
                 "family": project.family, "hidden": project.hidden,
@@ -269,6 +283,11 @@ class Hub:
                 "shippedRecently": (hub_facts.shipped_recently(fact.get("ledger"), now)
                                     if data == "fresh" else None),
                 "questions": questions,
+                "todos": todos,
+                "moreQuestions": (max(0, len(questions) - 3)
+                                  if fact.get("openQuestions") is not None else None),
+                "views": [{"id": name, "label": label, "url": url + "#" + name if url else None}
+                          for name, label in hub_facts.VIEWS if name in fact.get("views", set())],
                 "questionError": fact.get("questionError", ""),
                 "questionUrl": next(
                     (question.get("url") for question in questions if question.get("url")),
@@ -278,7 +297,14 @@ class Hub:
                 "refreshError": watch.error, "refreshErrorAt": watch.error_at,
                 "retryAt": watch.retry_at,
             })
-        rows.sort(key=lambda row: (not row["family"], row["family"].lower(), row["family"],
+        def rank(row):
+            return 0 if row["openQuestions"] else 1 if row["data"] == "fresh" else 2
+        families = {}
+        for row in rows:
+            if not row["hidden"]:
+                families[row["family"]] = min(families.get(row["family"], 2), rank(row))
+        rows.sort(key=lambda row: (families.get(row["family"], 2), not row["family"],
+                                   row["family"].lower(), row["family"], rank(row),
                                    row["name"].lower(), row["id"]))
         shown = [row for row in rows if not row["hidden"]]
         return {"schema": 1, "projects": rows, "summary": hub_facts.summary(shown),
