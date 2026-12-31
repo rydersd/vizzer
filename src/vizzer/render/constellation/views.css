@@ -131,7 +131,7 @@ html.question-focus :is(#workqueue>*,#historydock>*,#hint,#fui-field,.path-capti
 html.question-answering :is(#rail,#search,#viewpanel){opacity:var(--question-fade);transition:opacity .15s}
 html.question-answering #dbody>:not(form.questioncard):not(.questionblocker):not(.questioneditor){opacity:.82;transition:opacity .15s}
 /* The owner sets this picture's strength on the element itself; fade from there. */
-html.question-focus #cluster-background{filter:opacity(.45)}
+html.question-focus #cluster-background{filter:opacity(var(--question-fade))}
 html.question-focus :is(#workqueue,#historydock):is(:hover,:focus-within)>*,
 html.question-focus :is(.path-caption,#top>*):is(:hover,:focus-within),
 html.question-answering :is(#rail,#search,#viewpanel,#dbody>*):is(:hover,:focus-within){opacity:1!important}

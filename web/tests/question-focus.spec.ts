@@ -75,12 +75,14 @@ test("question focus ends when a phone-sized page zooms to the story and hides t
 
 test("a background picture fades from the strength the owner chose", async ({ page }) => {
   await ask(page);
-  const strength = await page.locator('#cluster-background').evaluate((layer) => {
+  const strength = () => page.locator('#cluster-background').evaluate((layer) => {
     (layer as HTMLElement).style.opacity = '0.5';
     const style = getComputedStyle(layer);
     return Number(style.opacity) * Number(/opacity\(([\d.]+)\)/.exec(style.filter)?.[1] ?? 1);
   });
-  expect(strength).toBeCloseTo(0.5 * 0.45);
+  expect(await strength()).toBeCloseTo(0.5 * 0.45);
+  await page.emulateMedia({ forcedColors: 'active' });
+  expect(await strength()).toBeCloseTo(0.5);
 });
 
 test("story text beside a question keeps readable contrast", async ({ page }) => {
