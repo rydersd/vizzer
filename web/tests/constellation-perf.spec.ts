@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 
 type ConstellationDriver = {
-  data(): { nodes: { t: string; oq?: unknown[] }[]; work: unknown[] };
+  data(): { nodes: { id: string; t: string; oq?: unknown[] }[]; work: unknown[] };
   point(index: number): { x: number; y: number } | null;
   open(index: number): void;
   switchView(view: string): void;
@@ -148,10 +148,10 @@ test("cluster_strip_never_overlaps_chrome", async ({ page }) => {
     expect(bounds.top.bottom).toBeLessThanOrEqual(bounds.search.top + 0.5);
     expect(bounds.top.bottom).toBeLessThanOrEqual(bounds.rail.top + 0.5);
     expect(bounds.top.bottom).toBeLessThanOrEqual(bounds.dossier.top + 0.5);
-    // The Background popover opens under its trigger, never across the strip or the header row above it.
+    // The Background panel opens under the header its trigger sits in, never across that or the strip.
     await page.evaluate(() => (document.getElementById("background-open") as HTMLElement).click());
     const popover = await page.evaluate(() => ({
-      trigger: document.getElementById("background-open")!.getBoundingClientRect().bottom,
+      trigger: document.getElementById("top")!.getBoundingClientRect().bottom,
       panel: document.getElementById("background-panel")!.getBoundingClientRect().top,
     }));
     expect(popover.panel).toBeGreaterThanOrEqual(popover.trigger);
@@ -224,6 +224,11 @@ async function interactionSamples(page: import("@playwright/test").Page, interac
     // An earlier search would leave one story to draw instead of 1,500.
     const searchBox = document.querySelector<HTMLInputElement>("#searchinput")!;
     if (searchBox.value) { searchBox.value = ""; searchBox.dispatchEvent(new InputEvent("input", { bubbles: true })); }
+    const menu = document.querySelector<HTMLDetailsElement>(kind === "status" || kind === "release" || kind === "filters-reset" ? "#filtermenu" : kind === "theme" ? "#lookmenu" : "#viewmenu");
+    if (menu && (kind === "status" || kind === "release" || kind === "theme" || kind.startsWith("view:"))) menu.open = true;
+    // Reviews arrive from the service, so give the counter the way it gets them.
+    if (kind === "counter:review") dispatchEvent(new CustomEvent("vizzer-review-stories", { detail: data.nodes.slice(0, 200).map((node) => node.id) }));
+    if (kind === "filters-reset") click(document.querySelector("button[data-group]"));
     await rafs();
     await painted();
     const started = performance.now();
@@ -237,6 +242,13 @@ async function interactionSamples(page: import("@playwright/test").Page, interac
     } else if (kind === "question-next") click(document.querySelector("[data-question-nav-next]"));
     else if (kind === "status") click(document.querySelector("button[data-group]"));
     else if (kind === "release") click(document.querySelector("#chips .seg button"));
+    else if (kind.startsWith("counter:")) {
+      const counter = document.querySelector<HTMLButtonElement>(`#${kind.slice(8)}filter`)!, was = counter.getAttribute("aria-pressed");
+      if (counter.disabled) throw new Error(`${kind} has nothing waiting in this fixture`);
+      click(counter);
+      if (counter.getAttribute("aria-pressed") === was) throw new Error(`${kind} did nothing`);
+    }
+    else if (kind === "filters-reset") click(document.querySelector(".filters-reset"));
     else if (kind === "search") {
       const input = document.querySelector<HTMLInputElement>("#searchinput");
       if (!input) throw new Error("missing search input");
@@ -289,7 +301,7 @@ test("interactions_within_60ms", async ({ page }) => {
   await expect(page.locator("#cv")).toBeAttached();
   const interactions = [
     "rail-open", "map-open", "question-next", "status", "release", "search", "rail-expand",
-    ...IN_APP_VIEWS.map((view) => `view:${view}`), "theme", "zoom", "orbit", "panel-resize", "panel-close",
+    ...IN_APP_VIEWS.map((view) => `view:${view}`), "theme", "counter:review", "counter:question", "filters-reset", "zoom", "orbit", "panel-resize", "panel-close",
   ];
   const results: Measurement[] = [];
   for (const interaction of interactions) {

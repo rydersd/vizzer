@@ -451,6 +451,13 @@ function spreadPos(n){
   const k=(d+push)/d;
   return {x:c.x+dx*k,y:c.y+dy*k,z:c.z+dz*k};
 }
+const chosenCounters = new Set();
+let waitingTests = new Set(), waitingReviews = new Set(), forwardIds = new Set();
+function refreshForwardIds(){forwardIds=new Set([...chosenCounters.has('tests')?waitingTests:[],...chosenCounters.has('review')?waitingReviews:[]]);}
+const broughtForward = n => (questionOnly && nodeHasOwnerQuestions(n)) || forwardIds.has(n.id);
+const countersActive = () => questionOnly || chosenCounters.size>0;
+function setWaitingStories(tests,reviews){waitingTests=tests;waitingReviews=reviews;refreshForwardIds();}
+function toggleCounter(key){if(chosenCounters.has(key))chosenCounters.delete(key);else chosenCounters.add(key);refreshForwardIds();}
 const nodeHasOwnerQuestions = n => (n.oq||[]).length>0;
 const hierarchyGroups=new Map((DATA.groups||[]).map(group=>[group.id,group]));
 const nodeBelongsToGroup=(node,groupId)=>{
@@ -475,13 +482,13 @@ const passesMapFilters = n => filt[n.g] && rfilt[relKey(n)]
   && (roleFocus==='all'||(n.role||'delivery')===roleFocus)
   && passesAreaFilters(n);
 const passesSharedFilters = n => passesMapFilters(n)
-  && (!questionOnly || nodeHasOwnerQuestions(n));
+  && (!countersActive() || broughtForward(n));
 const passesHierarchyFocus=n=>groupFocus?nodeBelongsToGroup(n,groupFocus):(!capFocus||n.c===capFocus);
 function visible(n){ return passesSharedFilters(n) && passesHierarchyFocus(n); }
 function retarget(){
   let sx=0, sy=0, sz=0, k=0;
   for (const n of DATA.nodes) if (visible(n)){ sx+=n.x; sy+=n.y; sz+=n.z; k++; }
-  const all = k===0 || (!questionOnly && !capFocus && !hasAreaFacets && roleFocus==='all' && Object.values(filt).every(v=>v) && Object.values(rfilt).every(v=>v));
+  const all = k===0 || (!countersActive() && !capFocus && !hasAreaFacets && roleFocus==='all' && Object.values(filt).every(v=>v) && Object.values(rfilt).every(v=>v));
   ct = all ? {x:0,y:0,z:0} : {x:sx/k, y:sy/k, z:sz/k};
   // A focused cluster owns the camera until exit (exitClusterFocus clears it first).
   if(clusterFocus!==null){ const c=clusterCentroid(clusterFocus); if(c) ct=c; }
@@ -649,7 +656,8 @@ const QUESTION_KNOCKBACK=.4;
 // keeps the selection, and a reference document has no answer form.
 const questionPanelActive = () => sel>=0&&nodeHasOwnerQuestions(DATA.nodes[sel])
   &&DATA.nodes[sel].role!=='reference'&&document.getElementById('dossier').classList.contains('open');
-const questionFocusActive = () => questionOnly||questionPanelActive();
+const questionFocusActive = () => countersActive()||questionPanelActive();
+const focusStory = (n,answering) => broughtForward(n) || (answering && nodeHasOwnerQuestions(n));
 function syncQuestionFocus(){
   document.documentElement.classList.toggle("question-focus",questionFocusActive());
   document.documentElement.classList.toggle("question-answering",questionPanelActive());
@@ -724,7 +732,7 @@ const outsideCluster=n=>Boolean(capFocus||groupFocus)&&!passesHierarchyFocus(n)&
 function setCurrentView(value){return currentView=value;}
 function setRoleFocus(value){return roleFocus=value;}
 function setSizeMode(value){return sizeMode=value;}
-function setQuestionOnly(value){return questionOnly=value;}
+function setQuestionOnly(value){questionOnly=value;if(value)chosenCounters.add('questions');else chosenCounters.delete('questions');return questionOnly;}
 function setSearchTerms(value){return searchTerms=value;}
 function setSearchMatches(value){return searchMatches=value;}
 function setCapFocus(value){return capFocus=value;}
@@ -740,7 +748,7 @@ function setDependencyFocus(value){return dependencyFocus=value;}
 
 export {
   ACCEPTED_PLAN, C, GLAB, R, RELS, releaseLabel, RENDER_ID, REPO, RGB, ROLE_LABELS, ROUTE_VIEWS, actionableQuestion,
-  activeNode, ageDays, areaDefinitions, areaFocus, areaMode, availableRoles, canvasVisible, capFocus,
+  broughtForward, chosenCounters, countersActive, focusStory, setWaitingStories, toggleCounter, activeNode, ageDays, areaDefinitions, areaFocus, areaMode, availableRoles, canvasVisible, capFocus,
   capReach, caps, cc, clearDependencyFocus, clearDependencyPeriphery, clusterFocus, clusterSpread,
   clusterSpreadTarget, clusterTier, contrastNodeColor, ct, currentArea, currentView, dependencyClosure,
   dependencyFocus, dependencyPeriphery, drawsHollowCircle, enterClusterFocus, esc, exitClusterFocus, filt,
@@ -749,7 +757,7 @@ export {
   mixA, nbr, nodeAreaValues, nodeBelongsToGroup, nodeById, nodeColor, nodeHasOwnerQuestions, nodeProgress,
   openCapabilityDependencyPeriphery, openDependencyPeriphery, openGroupDependencyPeriphery, outsideCluster,
   ownerCourse, ownerCourseText, ownerDecisions, ownerDeferred, ownerImpactText, ownerOrdered, ownerPromoted,
-  ownerQuestions, questionFocusActive, syncQuestionFocus, QUESTION_KNOCKBACK, passesAreaFilters, passesHierarchyFocus, progressEvents, progressOpacity, progressText,
+  ownerQuestions, questionPanelActive, questionFocusActive, syncQuestionFocus, QUESTION_KNOCKBACK, passesMapFilters, passesAreaFilters, passesHierarchyFocus, progressEvents, progressOpacity, progressText,
   puntImpactLinks, puntedBy, questionNavFocusId, questionOnly, questionTargetsStory, recolor, reducedMotion,
   relKey, relNbr, requestedView, requestedViewParams, retarget, rfilt, rgbCss, rgbOf, roleFocus,
   searchMatches, searchTerms, sel, setAreaFocus, setAreaMode, setCapFocus, setCc, setCt, setCurrentView,

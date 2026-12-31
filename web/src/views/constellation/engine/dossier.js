@@ -190,8 +190,11 @@ function openNode(i,{inPlace=false}={}){
   if(!inPlace&&typeof revealNodeInRail==='function')revealNodeInRail(n);
   dbody.querySelector('[data-scroll-preserver]')?.remove();
   // Before drawing: question styling changes heights, and a step to a question scrolls to its card at once.
-  dossier.classList.add('open');dossier.setAttribute('aria-hidden','false');
-  document.documentElement.classList.add('dossier-open');
+  // On a phone, zooming to the story puts its panel away; data that arrives later must not bring it back.
+  if(!(inPlace&&!changingStory&&zoomReturn&&!dossier.classList.contains('open'))){
+    dossier.classList.add('open');dossier.setAttribute('aria-hidden','false');
+    document.documentElement.classList.add('dossier-open');
+  }
   syncQuestionFocus();
   drawPanel('story',i);
   // Reconciliation can replace long question forms with compact answer cards.

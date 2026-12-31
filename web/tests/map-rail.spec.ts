@@ -125,7 +125,10 @@ const LIST = ["#rail", "#top", "#search", "#railcollapsed", "#dossier.open #doss
 
 test("the_list_looks_the_same_after_every_step", async ({ browser }) => {
   test.setTimeout(90_000);
-  const click = (selector: string, nth = 0) => (page: Page) => page.locator(selector).nth(nth).click();
+  const click = (selector: string, nth = 0) => async (page: Page) => {
+    if (selector.startsWith("#chips") && await page.locator("#filtermenu").count() && !await page.locator("#filtermenu").evaluate((node: HTMLDetailsElement) => node.open)) await page.locator("#filtermenu > summary").click();
+    await page.locator(selector).nth(nth).click();
+  };
   const choice = (nth: number) => (page: Page) => page.locator(".railrow:visible .railcheck").nth(nth).click();
   // The old page showed longer, unfiltered counts from a full redraw until the next filter or search.
   const recounted = async (page: Page) => {
@@ -228,9 +231,11 @@ for (const [name, path] of Object.entries(PAGES)) {
       await expect(row(page, "story:desk-01").locator(".railcheck")).toBeDisabled();
       await field.click();
       await expect(row(page, "story:desk-01").locator(".railcheck")).toBeEnabled();
+      if (await page.locator("#filtermenu").count() && !await page.locator("#filtermenu").evaluate((node: HTMLDetailsElement) => node.open)) await page.locator("#filtermenu > summary").click();
       await page.locator('#chips [data-group="shipped"]').click();
       await expect(count).not.toHaveText(before.count);
       await expect(bar).not.toHaveAttribute("style", before.bar!);
+      if (await page.locator("#filtermenu").count() && !await page.locator("#filtermenu").evaluate((node: HTMLDetailsElement) => node.open)) await page.locator("#filtermenu > summary").click();
       await page.locator('#chips [data-group="shipped"]').click();
       await expect(count).toHaveText(before.count);
       await page.locator("#searchinput").fill("field note");

@@ -9,6 +9,7 @@ import {
   errorMessage,
   finishReviewSend,
   loadReviewContext,
+  reviewAwaitsOwner,
   reviewDraft,
   reviewKey,
   reviewState,
@@ -148,7 +149,7 @@ function ReviewOwnerForm({ context, plan, row }: { context: ReviewContext; plan:
 function ReviewRow({ context, plan, row }: { context: ReviewContext; plan: ReviewPlan; row: ReviewRow }) {
   const agent = row.latest.agent;
   const owner = row.latest.owner;
-  const ownerCurrent = owner && (!agent || owner.revision > agent.revision);
+  const ownerCurrent = owner && !reviewAwaitsOwner(row);
   const summary = ownerCurrent ? `owner ${owner.verdict}` : agent ? `awaiting owner · agent ${agent.verdict}` : "awaiting agent";
   const verdict = ownerCurrent ? owner.verdict : agent?.verdict || "pending";
   return <details className="reviewrow" data-review-plan={plan.id} data-review-row={row.id} open><summary><span><b>{row.title}</b>

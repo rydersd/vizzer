@@ -2,15 +2,12 @@ import { memo, type PointerEvent } from "react";
 
 type Actions = Record<string, (...args: any[]) => void>;
 
-export function Meter({ model, actions }: { model: any; actions: Actions }) {
-  return <>
-    <div id="meterbar">
-      <i id="meterfill" style={{ width: `${model.completionPrecise}%` }} />
-    </div>
-    <div id="meterlab">
-      <span id="shippedcount">{model.shipped}</span> · <span id="defectcount" className="defectcount">{model.defects}</span> · <button type="button" id="questionfilter" className={`questioncount${model.questionOnly ? " on" : ""}`} aria-pressed={model.questionOnly} aria-controls="cv" disabled={model.questionDisabled} title={model.questionTitle} aria-label={model.questionAriaLabel} onClick={actions.toggleQuestions}>{model.questionLabel}</button> · <span id="completioncount">{model.completion}%</span>
-    </div>
-  </>;
+export function Meter({ model }: { model: any }) {
+  return <><div id="meterbar" role="progressbar" aria-label={`Delivery progress: ${model.completion}%`} aria-valuenow={model.completion} aria-valuemin={0} aria-valuemax={100} title={[`${model.completion}% complete`, model.shipped, model.defects].filter(Boolean).join(" · ")}><i id="meterfill" style={{ width: `${model.completionPrecise}%` }} /></div>
+    <div id="meterlab"><span id="shippedcount">{model.shipped}</span>{model.defects ? <> · <span id="defectcount" className="defectcount">{model.defects}</span></> : null}</div></>;
+}
+export function Counters({ model, actions }: { model: any; actions: Actions }) {
+  return <>{model.items.map((item: any) => <button key={item.key} type="button" id={item.key === "questions" ? "questionfilter" : `${item.key}filter`} className={`counter ${item.key === "questions" ? "questioncount" : ""}${item.on ? " on" : ""}`} aria-pressed={item.on} aria-controls="cv" disabled={item.disabled} title={item.title} aria-label={item.ariaLabel} onClick={() => actions.toggle(item.key)}>{item.label} <span>{item.count}</span></button>)}</>;
 }
 
 export function Search({ model, actions }: { model: any; actions: Actions }) {
@@ -68,5 +65,6 @@ export function FilterChips({ model, actions }: { model: any; actions: Actions }
     <div className="seg" role="group" aria-label="Graph lenses">
       {model.lenses.map((item: any) => <button key={item.key} className={item.on ? "on" : ""} aria-pressed={item.on} aria-label={`${item.label} lens`} onClick={() => actions.lens(item.key)}>{item.label}</button>)}
     </div>
+    <button className="filters-reset" type="button" disabled={!model.changed} onClick={actions.resetAll}>Put all filters back</button>
   </>;
 }

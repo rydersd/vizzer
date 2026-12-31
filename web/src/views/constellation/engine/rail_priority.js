@@ -123,6 +123,8 @@ function railVisibleRowIds() {
 // the plain model again. React owns the disabled and filtered presentation.
 function railAfterViewState() {
   if (!railPrio.ready) return;
+  // A menu for stories that just left the list would act on what is no longer shown.
+  if (railMenu && !railMenu.targets.every(railStoryPasses)) closeRailMenu();
   const dropped = pruneBulkSelection(railStoryPasses);
   if (!dropped) renderRail();
 }

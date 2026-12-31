@@ -15,6 +15,7 @@ declare const DATA: { nodes: { id: string }[]; work: unknown[] };
 declare const P: { x: number; y: number }[];
 declare const RENDER_ID: string;
 declare function openNode(index: number): void;
+declare function renderWorkQueue(): void;
 
 const noon = Date.parse("2026-12-23T12:00:00Z") / 1000;
 const session = (id: string, provider: string, title: string, model: string | null, extra = {}) => ({
@@ -108,19 +109,28 @@ async function same(browser: Browser, areas: string[], steps: Step<Service>[], o
   await Promise.all(contexts.map((context) => context.close()));
 }
 
-const click = (selector: string, nth = 0) => (page: Page) => page.locator(selector).nth(nth).click();
+const reveal = async (page: Page, selector: string) => {
+  const menu = selector.startsWith("#chips") ? "#filtermenu" : /#themechoice|#sidebartype|#background-open/.test(selector) ? "#lookmenu" : "";
+  if (menu && await page.locator(menu).count() && !await page.locator(menu).evaluate((node: HTMLDetailsElement) => node.open)) {
+    await page.locator(`${menu} > summary`).click();
+    // The old page had no menu to open, so opening one here must not leave the focus behind.
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  }
+};
+const click = (selector: string, nth = 0) => async (page: Page) => { await reveal(page, selector); await page.locator(selector).nth(nth).click(); };
 // For what the live-work box may cover.
 const push = (selector: string) => (page: Page) => page.locator(selector).first().evaluate((node) => (node as HTMLElement).click());
 const later = (ms: number) => (page: Page) => page.clock.runFor(ms);
 const key = (name: string) => (page: Page) => page.keyboard.press(name);
 const story = (id: string) => (page: Page) => page.evaluate((name) => openNode(DATA.nodes.findIndex((node) => node.id === name)), id);
 const hover = (selector: string, nth = 0) => async (page: Page) => {
+  await reveal(page, selector);
   const box = (await page.locator(selector).nth(nth).boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 };
 const press = (selector: string, nth = 0) => async (page: Page) => { await hover(selector, nth)(page); await page.mouse.down(); };
 const release = async (page: Page) => page.mouse.up();
-const pick = (selector: string, value: string) => (page: Page) => page.locator(selector).selectOption(value);
+const pick = (selector: string, value: string) => async (page: Page) => { await reveal(page, selector); await page.locator(selector).selectOption(value); };
 const answer = (path: string, reply: unknown) => async (_: Page, service: Service) => { service.replies[path] = reply; };
 const all = (...acts: ((page: Page, service: Service) => Promise<unknown>)[]) => async (page: Page, service: Service) => {
   for (const act of acts) await act(page, service);
@@ -174,7 +184,7 @@ test("search_counts_clears_and_says_when_nothing_is_left", async ({ browser }) =
     ["words again", (page) => page.locator("#searchinput").pressSequentially("ink")],
     ["Escape", key("Escape")],
     ["Enter sends nothing", key("Enter"), "nothing changes"],
-    ["every state off", async (page) => { for (const chip of await page.locator("#chips [data-group]").all()) await chip.click(); }],
+    ["every state off", async (page) => { await reveal(page, "#chips"); for (const chip of await page.locator("#chips [data-group]").all()) await chip.click(); }],
   ]);
 });
 
@@ -220,6 +230,7 @@ test("a_slider_is_saved_once_when_it_is_let_go", async ({ context }) => {
       IDBObjectStore.prototype.put = function (...value) { (window as any).saves += 1; return put.apply(this, value); };
     });
     const saves = () => page.evaluate(() => (window as any).saves);
+    await reveal(page, "#background-open");
     await page.locator("#background-open").click();
     await page.locator("#background-file").setInputFiles({ name: "dot.png", mimeType: "image/png", buffer: IMAGE });
     await expect(page.locator("#background-remove")).toBeEnabled();
@@ -321,6 +332,8 @@ test("trails_are_chosen_and_their_records_read", async ({ browser }) => {
 
 test("a_story_on_the_map_has_a_menu", async ({ browser }) => {
   const chosen = async (page: Page) => {
+    // The live-work box would cover the story, and the right-click below would miss it.
+    await page.evaluate(() => { DATA.work = []; renderWorkQueue(); });
     await page.evaluate((name) => openNode(DATA.nodes.findIndex((node) => node.id === name)), "story:full-03");
     await page.clock.runFor(3000);
     await page.locator("#cv").focus();
@@ -424,6 +437,7 @@ test("a_redraw_keeps_the_same_elements", async ({ context }) => {
     const kept = ["#questionfilter", '#chips [data-group="shipped"]', "#searchinput", "#historysession", "#themechoice"];
     await page.evaluate((names) => names.forEach((name) => { (document.querySelector(name) as any).kept = true; }), kept);
     await page.locator("#searchinput").fill("full");
+    await reveal(page, "#chips");
     await page.locator("#chips [data-group]").nth(1).click();
     await page.locator("#questionfilter").click();
     await expect(page.locator("#questionfilter")).toBeFocused();

@@ -132,7 +132,7 @@ const ink=i=>{project();draw();const p=P[i],k=nodeCtx.canvas.width/W,r=Math.ceil
   let most=0;for(let at=3;at<px.length;at+=4)most=Math.max(most,px[at]);return most;};
 out.before={other:ink(other),asks:ink(asks),classes:classes()};
 setQuestionFilter(true);out.filter={other:ink(other),asks:ink(asks),classes:classes()};
-const menu=document.querySelector('#top>:not(#meter) button, #top>:not(#meter) select'),part=menu.closest('#top>*');
+const menu=document.querySelector('#top>details>summary'),part=menu.closest('#top>*');
 part.id=part.id||'focus-part';out.faded=opacity('#'+part.id);menu.focus();out.restored=opacity('#'+part.id);menu.blur();
 setQuestionFilter(false);openNode(asks);
 await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));

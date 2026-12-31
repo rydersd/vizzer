@@ -184,7 +184,7 @@ def test_rail_disclosure_persistence_is_project_scoped_and_storage_failures_are_
 const fs=require('fs'),vm=require('vm'),input=JSON.parse(fs.readFileSync(0,'utf8'));
 const stored=new Map();
     function context(projectId,storage,configured=true){
-          const sandbox={DATA:{projectId,projectIdConfigured:configured},location:{pathname:'/project/'+projectId},sessionStorage:storage,Object,JSON,String,Boolean,encodeURIComponent};
+          const sandbox={countersActive:()=>false,DATA:{projectId,projectIdConfigured:configured},location:{pathname:'/project/'+projectId},sessionStorage:storage,Object,JSON,String,Boolean,encodeURIComponent};
   sandbox.globalThis=sandbox;const cx=vm.createContext(sandbox);
   vm.runInContext(input.source,cx);
   return {cx,key:vm.runInContext('railDisclosureKey',cx)};

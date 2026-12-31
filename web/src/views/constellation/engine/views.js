@@ -11,7 +11,11 @@ import { openNode } from "./dossier.js";
 // Every panel below reads the exact DATA object; React receives that object directly.
 const viewPanel=document.getElementById('viewpanel');
 const viewMenu=document.getElementById('viewmenu');
-const exportMenu=document.getElementById('exportmenu');
+const topMenus=['filtermenu','lookmenu','viewmenu','exportmenu'].map(id=>document.getElementById(id)).filter(Boolean);
+for(const menu of topMenus)menu.addEventListener('toggle',()=>{if(menu.open)for(const other of topMenus)if(other!==menu)other.open=false;});
+// On the press, not the click: a filter held and let go outside must not fold its menu.
+addEventListener('pointerdown',event=>{for(const menu of topMenus)if(menu.open&&!menu.contains(event.target))menu.open=false;});
+addEventListener('keydown',event=>{if(event.key!=='Escape')return;const menu=topMenus.find(item=>item.open);if(menu){event.preventDefault();event.stopImmediatePropagation();menu.open=false;menu.querySelector('summary')?.focus();}},true);
 const viewBackdrop=document.getElementById('bgcv');
 const viewCanvas=document.getElementById('cv');
 const viewEntries=()=>DATA.nodes.map((node,index)=>({node,index})).filter(({node,index})=>
@@ -49,7 +53,7 @@ function switchView(view,focus=false){
     const active=link.dataset.view===currentView;
     if(active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
   });
-  viewMenu.open=false;exportMenu.open=false;
+  for(const menu of topMenus)menu.open=false;
   renderCurrentView();
   if(focus)(currentView==='constellation'?viewCanvas:viewPanel).focus();
 }

@@ -57,6 +57,7 @@ test("the_size_is_kept_and_other_pages_follow_it", async ({ context }) => {
   await other.goto("/release-guide.html");
   const body = () => other.locator("body").evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
   const before = await body();
+  await page.locator("#lookmenu > summary").click();
   await page.locator("#sidebartype button").nth(2).click();
   await expect.poll(body).toBeCloseTo(before * 16 / 12, 1);
   await page.reload();
