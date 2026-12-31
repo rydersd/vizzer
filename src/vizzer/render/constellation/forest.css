@@ -1,0 +1,32 @@
+/* The forest: a numbered list of groves in the place of the story list, the land beside it, a text below. */
+:root[data-view="forest"] body{background:var(--bg)}
+/* The active-work box would cover groves, so it stays away here, as in Journeys. */
+:root[data-view="forest"] :is(#rail,#railcollapsed,#railresize,#workqueue){display:none}
+:root[data-view="forest"] #viewpanel{left:0;bottom:var(--attention-space,0px);overflow:hidden;scrollbar-gutter:auto;padding:0;background:none}
+.forest{display:grid;grid-template-columns:max(236px,var(--rail-width)) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;height:100%;background:var(--bg);color:var(--ink)}
+.forest-list{grid-row:1/3;overflow-y:auto;margin:8px 0 0 12px;padding:0 0 20px;border-top:4px solid var(--ink);list-style:none;scrollbar-width:thin}
+.forest-list li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:baseline;padding:7px 0 8px;
+  background-image:radial-gradient(circle,var(--line) .8px,transparent 1.1px);background-position:0 100%;background-size:5px 2px;background-repeat:repeat-x}
+.forest-no{font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+.forest-name{padding-right:10px;font-size:14px;line-height:1.25;overflow-wrap:anywhere}
+.forest-done{color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.forest-map{position:relative;min-width:0;min-height:0;overflow:hidden}
+.forest-map canvas{position:absolute;inset:0;width:100%;height:100%}
+.forest-map[data-hidden] *{visibility:hidden}
+.forest-wait{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 14px;background:var(--bg);color:var(--mut);font-size:14px;text-align:center}
+.forest-foot{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;padding:10px 16px 14px 28px}
+.forest-text{max-width:70ch;padding-top:7px;color:var(--mut);font-size:14px;line-height:1.4;text-wrap:pretty}
+.forest-buttons{display:flex;flex:none;gap:8px}
+.forest-buttons button{min-height:32px;padding:4px 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font-family:inherit;font-size:12px;font-weight:500;line-height:1.2;cursor:pointer}
+.forest-buttons button:hover{border-color:var(--accent)}
+.forest-buttons button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.forest-none{grid-column:1/3;align-self:center;justify-self:center;padding:28px;color:var(--mut);font-size:14px}
+@media(max-width:760px){
+  .forest{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto minmax(0,34%)}
+  .forest-map{grid-row:1}
+  .forest-foot{grid-row:2;flex-wrap:wrap;gap:4px 12px;padding:6px 12px 10px}
+  .forest-list{grid-row:3;margin:0 12px}
+  .forest-none{grid-column:1;padding:14px}
+}
+/* The forest has its own words for a project without stories. */
+:root[data-view="forest"]:has(.forest-none) #viewempty{display:none}

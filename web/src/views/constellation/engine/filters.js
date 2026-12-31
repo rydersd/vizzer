@@ -11,7 +11,7 @@ import {
   nodeHasOwnerQuestions, openCapabilityDependencyPeriphery, passesAreaFilters, passesHierarchyFocus,
   questionOnly, reducedMotion, relKey, retarget, rfilt, roleFocus, searchMatches, searchTerms, setAreaFocus,
   setAreaMode, setCapFocus, setGroupFocus, setQuestionOnly, setRoleFocus, setSearchMatches, setSearchTerms,
-  setSizeMode, sizeMode, visible, syncQuestionFocus,
+  setSizeMode, sizeMode, storageScope, visible, syncQuestionFocus,
 } from "./state.js";
 import { syncChromeMetrics } from "./chrome_layout.js";
 import { syncQuestionCountAttention } from "./attention.js";
@@ -186,8 +186,7 @@ updateSearch();
 const rail = document.getElementById('rail');
 const structuralKindLabel=kind=>({capability:'capability',subcapability:'sub-capability',tool:'tool',utility:'utility',assistance:'assistance'}[kind]||kind||'');
 const structuralTitle=group=>group.title.replace(/^(?:Subcapability|Tool|Utility|Assistance)\s*·\s*/i,'');
-const railStorageScope=`${String(DATA.projectId||DATA.title||'project')}|${String(location.pathname||'')}`;
-const railDisclosureKey=`vizzer.rail.expanded.${encodeURIComponent(railStorageScope)}`;
+const railDisclosureKey=`vizzer.rail.expanded.${encodeURIComponent(storageScope)}`;
 let savedRailDisclosure={};
 if(DATA.projectIdConfigured){try{savedRailDisclosure=JSON.parse(sessionStorage.getItem(railDisclosureKey)||'{}');if(!savedRailDisclosure||typeof savedRailDisclosure!=='object'||Array.isArray(savedRailDisclosure))savedRailDisclosure={};}catch(_){savedRailDisclosure={};}}
 function railDisclosureOpen(id,fallback=false){if(countersActive())return !foldedInCounter.has(id);return Object.prototype.hasOwnProperty.call(savedRailDisclosure,id)?Boolean(savedRailDisclosure[id]):fallback;}
@@ -207,12 +206,11 @@ function foundationalGroup(group,nodes=[]){
   }
   return nodes.some(node=>nodeFoundationTier(node)!==null);
 }
-const groupsById=new Map((DATA.groups||[]).map(group=>[group.id,group]));
 function nodeFoundationTier(node){
   if(node.foundational===true||(node.tags||[]).some(tag=>/^(foundation|foundational)$/i.test(tag)))return 'tagged';
   let groupId=node.group||'',seen=new Set();
   while(groupId&&!seen.has(groupId)){
-    seen.add(groupId);const group=groupsById.get(groupId);if(!group)break;
+    seen.add(groupId);const group=hierarchyGroups.get(groupId);if(!group)break;
     if(group.foundationTier!=null)return group.foundationTier;
     if(group.kind==='foundation'||group.foundational===true)return 'foundation';
     groupId=group.parent||'';

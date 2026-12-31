@@ -1,6 +1,6 @@
 # See a project as groves of trees
 
-> Status: specced
+> Status: shipped
 > Deps: [constellation-submenu](constellation-submenu.md)
 > Release: R2
 > Tags: constellation, forest
@@ -49,7 +49,13 @@ more accurate to the tree type"; the list "shouldn't conflict with the backgroun
 
 Turning the view, reading a leaf, the key, other themes than the present one, and movement: the other children.
 
-## Named tests (planned)
+## Decided here, not by Ryder
+
+The numbered list takes the place of the story list on the left. Groves are listed by name; stories without a
+capability form the last grove. The active-work box is hidden while the forest is open, because it would cover groves.
+Leaves have no colour until [the themes Story](forest-themes.md).
+
+## Named tests
 
 - `web/tests/forest-model.test.ts::every_delivery_story_is_one_leaf`
 - `web/tests/forest-model.test.ts::groves_match_the_map_clusters`
@@ -72,9 +78,17 @@ Turning the view, reading a leaf, the key, other themes than the present one, an
 - `web/tests/forest-model.test.ts::counts_come_from_all_stories_and_ties_go_to_the_first_grove`
 - `web/tests/forest-land.test.ts::new_land_and_new_trees_change_only_their_own`
 - `web/tests/forest-land.test.ts::the_seven_kinds_branch_differently`
+- `web/tests/forest-model.test.ts::a_group_that_is_no_epic_makes_no_tree`
+- `web/tests/forest-land.test.ts::a_line_from_bank_to_bank_leaves_the_water_free`
+- `web/tests/forest-land.test.ts::a_long_line_and_a_bank_stop_at_every_river_they_cross`
+- `web/tests/forest-land.test.ts::a_large_tree_and_a_large_grove_grow_in_small_pieces`
 - `web/tests/forest.spec.ts::leaf_marks_match_the_status`
 - `web/tests/forest.spec.ts::filters_that_leave_nothing_say_so`
 - `web/tests/constellation-perf.spec.ts::forest_opens_with_list_and_counts_within_60ms`
+- `web/tests/forest.spec.ts::the_forest_opens_without_browser_storage`
+- `web/tests/forest.spec.ts::a_resize_while_drawing_fits_the_new_size`
+- `web/tests/forest.spec.ts::leaving_before_it_is_drawn_stops_the_work`
+- `web/tests/forest.spec.ts::a_story_outside_the_forest_says_so`
 
 ## Test plan (RC, not automated)
 

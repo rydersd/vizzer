@@ -6,6 +6,7 @@ import {
   syncDependencyPeriphery, zoom,
 } from "./canvas.js";
 import { dependencyExit, syncDependencyExit } from "./node_menu.js";
+import { firstView, storedView } from "./last_view.js";
 
 // DATA, SERVED and HISTORY_WINDOW_HOURS come from the script the page writes just before this bundle.
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -368,7 +369,9 @@ let capFocus = null, groupFocus = null, sel = -1, hover = -1, questionOnly = fal
 // in a later fragment is in its dead zone until that fragment runs.
 let questionNavFocusId = '';
 let clusterFocus = null, clusterFocusReturnZoom = null;
-const ROUTE_VIEWS=new Set(['constellation','dashboard','velocity','journeys','roadmap','structure','features','completion','workstreams','reviews','ledgers']);
+// Names this project at this address, for what the browser remembers.
+const storageScope=`${String(DATA.projectId||DATA.title||'project')}|${String(location.pathname||'')}`;
+const ROUTE_VIEWS=new Set(['constellation','forest','dashboard','velocity','journeys','roadmap','structure','features','completion','workstreams','reviews','ledgers']);
 const requestedView=()=>{
   const candidate=location.hash.replace(/^#/,'').split('?')[0];
   return ROUTE_VIEWS.has(candidate)?candidate:'constellation';
@@ -385,7 +388,10 @@ const requestedViewParams=()=>{
   }
   return {get:key=>values[key]||null};
 };
-let currentView=requestedView();
+const opening=firstView(location.hash||'',storedView(storageScope),ROUTE_VIEWS);
+// In place of the empty address, so that the back button leaves the page and does not ask again.
+if(opening.address){try{history.replaceState(history.state,'',opening.address);}catch(_){}}
+let currentView=opening.view;
 // codex-sequence-2026-08-08: every whitespace-delimited query token must occur
 // in the same renderer-built item index. Search dims; it never changes layout.
 let searchTerms = [];
@@ -747,7 +753,7 @@ function setHover(value){return hover=value;}
 function setDependencyFocus(value){return dependencyFocus=value;}
 
 export {
-  ACCEPTED_PLAN, C, GLAB, R, RELS, releaseLabel, RENDER_ID, REPO, RGB, ROLE_LABELS, ROUTE_VIEWS, actionableQuestion,
+  ACCEPTED_PLAN, C, GLAB, R, RELS, releaseLabel, RENDER_ID, REPO, RGB, ROLE_LABELS, ROUTE_VIEWS, actionableQuestion, storageScope,
   broughtForward, chosenCounters, countersActive, focusStory, setWaitingStories, toggleCounter, activeNode, ageDays, areaDefinitions, areaFocus, areaMode, availableRoles, canvasVisible, capFocus,
   capReach, caps, cc, clearDependencyFocus, clearDependencyPeriphery, clusterFocus, clusterSpread,
   clusterSpreadTarget, clusterTier, contrastNodeColor, ct, currentArea, currentView, dependencyClosure,

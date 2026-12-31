@@ -323,6 +323,47 @@ test("interactions_within_60ms", async ({ page }) => {
   }
 });
 
+/** Clicks one drawing in the menu of a newly opened page: time to the painted view, to the finished drawing, and the longest pause. */
+async function openingSample(page: Page, drawing: "constellation" | "forest") {
+  await page.goto("about:blank");
+  await page.goto(`${MAP_PATH}#${drawing === "forest" ? "constellation" : "forest"}`);
+  if (drawing === "constellation") await expect(page.locator(".forest-map canvas")).toHaveAttribute("data-ready", "true", { timeout: 20_000 });
+  await page.waitForTimeout(500);
+  return page.evaluate(async (name) => {
+    const painted = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+    const tasks: number[] = [];
+    new PerformanceObserver((list) => tasks.push(...list.getEntries().map((entry) => entry.duration))).observe({ type: "longtask" });
+    document.querySelector<HTMLDetailsElement>("#viewmenu")!.open = true;
+    await painted();
+    await painted();
+    const started = performance.now();
+    document.querySelector<HTMLElement>(`#drawings [data-view="${name}"]`)!.click();
+    await painted();
+    const forest = () => document.querySelectorAll(".forest-list li").length === 25 && /barest grove/.test(document.querySelector(".forest-text")?.textContent ?? "");
+    const shown = () => document.documentElement.dataset.view === name && (name === "forest" ? forest() : document.querySelector<HTMLElement>("#viewpanel")!.hidden);
+    while (!shown()) await painted();
+    const shownMs = performance.now() - started;
+    while (name === "forest" && !document.querySelector(".forest-map canvas[data-ready]")) await painted();
+    const drawnMs = performance.now() - started;
+    await painted();
+    return { shownMs, drawnMs, longestTaskMs: Math.max(0, ...tasks) };
+  }, drawing);
+}
+
+async function expectQuickOpening(page: Page, drawing: "constellation" | "forest") {
+  for (let sample = 1; sample <= 5; sample += 1) {
+    const { shownMs, drawnMs, longestTaskMs } = await openingSample(page, drawing);
+    console.log(`${drawing} ${sample}: shown ${shownMs.toFixed(1)} ms, drawn ${drawnMs.toFixed(0)} ms, longest task ${longestTaskMs.toFixed(0)} ms`);
+    expect.soft(shownMs, `${drawing}, sample ${sample}`).toBeLessThanOrEqual(60);
+  }
+}
+
+// Story: product-spec/stories/forest-map.md
+test("forest_opens_with_list_and_counts_within_60ms", async ({ page }) => { await expectQuickOpening(page, "forest"); });
+
+// Story: product-spec/stories/constellation-submenu.md
+test("changing_the_drawing_answers_within_60ms", async ({ page }) => { await expectQuickOpening(page, "constellation"); });
+
 declare global {
   interface Window { VizzerTestDriver: ConstellationDriver; }
 }

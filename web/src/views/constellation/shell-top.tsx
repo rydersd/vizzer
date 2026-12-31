@@ -1,3 +1,4 @@
+import { DrawingsMenu, ViewsButton } from "./drawings-menu";
 import type { Region } from "./shell";
 import { Counters, FilterChips, Meter, Search, ViewEmpty } from "./top-filters";
 import { HistoryDock, HistoryIsolation } from "./top-history";
@@ -10,6 +11,8 @@ import { WorkQueue } from "./top-work-queue";
 export const topRegions: Record<string, Region> = {
   meter: { container: "meter", Component: Meter },
   counters: { container: "counters", Component: Counters },
+  drawings: { container: "drawings", Component: DrawingsMenu },
+  viewsbutton: { container: "viewsbutton", Component: ViewsButton },
   chips: { container: "chips", Component: FilterChips },
   search: { container: "search", Component: Search },
   viewempty: { container: "viewempty", Component: ViewEmpty },

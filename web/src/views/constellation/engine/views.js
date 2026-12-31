@@ -1,11 +1,14 @@
 import "./attention.js"; // runs first
 import {
   GLAB, RELS, releaseLabel, ROLE_LABELS, ROUTE_VIEWS, currentView, filt, nodeById, requestedView, requestedViewParams,
-  searchMatches, searchTerms, setCurrentView, visible,
+  searchMatches, searchTerms, sel, setCurrentView, storageScope, visible,
 } from "./state.js";
 import { openStoryReader } from "./story_reader.js";
 import { applyViewState, foundationalGroup, renderFilterChips, setQuestionFilter } from "./filters.js";
 import { openNode } from "./dossier.js";
+import { capabilityTitle } from "./canvas.js";
+import { rememberView } from "./last_view.js";
+import { DRAWINGS } from "../drawings.ts";
 
 // ---- routed interactive views ----
 // Every panel below reads the exact DATA object; React receives that object directly.
@@ -22,7 +25,8 @@ const viewEntries=()=>DATA.nodes.map((node,index)=>({node,index})).filter(({node
   !node.foundation&&visible(node)&&searchMatches[index]);
 function reactSnapshot(){
   return {entries:viewEntries(),data:DATA,rels:RELS,relLabels:Object.fromEntries(RELS.map(release=>[release,releaseLabel(release)])),glab:GLAB,roleLabels:ROLE_LABELS,
-    searchActive:searchTerms.length>0,served:SERVED,
+    searchActive:searchTerms.length>0,served:SERVED,selected:sel,storageScope,
+    groveName:cluster=>cluster?capabilityTitle(cluster):DATA.projectName,
     isFoundational:(group,nodes)=>foundationalGroup(group,nodes)};
 }
 function reactActions(){
@@ -49,6 +53,10 @@ function switchView(view,focus=false){
   viewBackdrop.hidden=currentView!=='constellation';
   viewCanvas.hidden=currentView!=='constellation';
   document.getElementById('hint').hidden=currentView!=='constellation';
+  rememberView(storageScope,currentView,location.hash||'');
+  const menu={drawings:DRAWINGS,current:currentView};
+  globalThis.VizzerReact?.renderRegion?.('drawings',menu,{});
+  globalThis.VizzerReact?.renderRegion?.('viewsbutton',menu,{});
   viewMenu.querySelectorAll('[data-view]').forEach(link=>{
     const active=link.dataset.view===currentView;
     if(active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');

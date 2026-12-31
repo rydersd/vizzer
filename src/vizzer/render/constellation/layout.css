@@ -34,6 +34,13 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
 #top :is(#viewmenu,#exportmenu) a{padding:6px 8px;border-radius:5px;color:var(--mut);text-decoration:none;white-space:nowrap}
 #top :is(#viewmenu,#exportmenu) a:is(:hover,:focus-visible){color:var(--ink);background:var(--bg2);outline:none}
 #top #viewmenu a[aria-current="page"]{color:var(--accent);font-weight:700}
+#drawings{display:grid}
+#drawings>div{display:grid;margin-bottom:5px;padding-bottom:5px;border-bottom:1px solid var(--line)}
+#drawings b{padding:6px 8px 4px;color:var(--ink);font-weight:600}
+#top #drawings div>a{display:grid;gap:3px;padding-left:20px}
+#drawings small{color:var(--mut);font-size:11px;font-weight:400}
+.views-word{white-space:pre}
+@media(max-width:900px){.views-word{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}}
 #top #lookmenu>div{display:grid;gap:10px;min-width:180px;padding:10px}
 #top :is(#chips,#lookmenu) :is(button,select){min-height:32px;padding-left:8px;padding-right:8px}
 #top #sidebartype{height:auto;justify-self:stretch}#top #sidebartype button{flex:1;width:auto}
@@ -269,9 +276,9 @@ input::placeholder{color:var(--mut);opacity:1}
 /* A phone gets two rows: title, Look, Views and Export stay put; the second row is swiped. */
 @media(max-width:760px){
   #top{align-items:flex-end;gap:6px;height:80px;padding:0 8px 4px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
-  #title{position:fixed;left:8px;right:236px;top:calc(var(--cluster-load-height,0px) + 8px);letter-spacing:0}
+  #title{position:fixed;left:8px;right:244px;top:calc(var(--cluster-load-height,0px) + 8px);letter-spacing:0}
   #top :is(#lookmenu,#viewmenu,#exportmenu){position:fixed;top:calc(var(--cluster-load-height,0px) + 4px)}
-  #lookmenu{right:158px}#viewmenu{right:84px}#exportmenu{right:8px}
+  #lookmenu{right:166px}#viewmenu{right:84px}#exportmenu{right:8px}
   #runners{top:calc(var(--cluster-load-height,0px) + 80px)}
   #meter{order:1;height:32px}
   #top details>div{position:fixed;left:auto;right:8px;top:calc(var(--cluster-load-height,0px) + 85px);max-width:calc(100vw - 16px)}

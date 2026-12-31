@@ -1,6 +1,6 @@
 # Choose how the constellation is drawn
 
-> Status: specced
+> Status: shipped
 > Deps: []
 > Release: R2
 > Tags: constellation, views, navigation
@@ -52,8 +52,9 @@ Peaks and the gardens add their entries when they are built. Until then their pa
 
 The drawings themselves, and showing two at once.
 
-## Named tests (planned)
+## Named tests
 
+- `web/tests/constellation-submenu.spec.ts::every_view_opens_at_start_up`
 - `web/tests/constellation-submenu.spec.ts::lists_only_the_drawings_that_exist`
 - `web/tests/constellation-submenu.spec.ts::one_drawing_leaves_a_plain_entry`
 - `web/tests/constellation-submenu.spec.ts::changing_the_drawing_keeps_selection_search_filters_and_theme`
@@ -68,10 +69,12 @@ The drawings themselves, and showing two at once.
 - `web/tests/constellation-submenu.spec.ts::a_journey_link_keeps_its_step`
 - `web/tests/constellation-submenu.spec.ts::projects_with_the_same_name_do_not_share_the_last_view`
 - `web/tests/constellation-perf.spec.ts::changing_the_drawing_answers_within_60ms`
+- `web/tests/constellation-submenu.spec.ts::the_header_stays_one_row_with_the_longest_name`
+- `web/tests/constellation-submenu.spec.ts::the_page_opens_on_the_map_without_browser_storage`
 
 ## Decided here, not by Ryder
 
-The names of the entries, the submenu being always open instead of flying out, links to stories opening the map, and
+The names of the entries, the short button ("Forest" without "Views:") below 900 px, the submenu being always open instead of flying out, links to stories opening the map, and
 not remembering pages with a file of their own.
 
 ## Approval

@@ -1,3 +1,5 @@
+import "./last_view.js"; // runs first
+
 // Open prerequisite selection is deliberately data-only.  It runs before any
 // canvas work, so a large graph pays for its traversal once and filters never
 // alter the dependency truth it returns.

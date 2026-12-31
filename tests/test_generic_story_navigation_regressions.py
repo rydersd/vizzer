@@ -176,8 +176,9 @@ def test_rail_disclosure_persistence_is_project_scoped_and_storage_failures_are_
                       only={"constellation"})["constellation.html"]
     scripts = re.findall(r"<script>([\s\S]*?)</script>", readable_page(html))
     script = next((candidate for candidate in scripts if "railDisclosureKey" in candidate), "")
-    source = re.search(r"const railStorageScope=[\s\S]*?(?=const capTail=)", script)
-    assert source
+    scope = re.search(r"^const storageScope=.*$", script, re.MULTILINE)
+    source = re.search(r"const railDisclosureKey=[\s\S]*?(?=const capTail=)", script)
+    assert scope and source
     node = shutil.which("node")
     assert node is not None, "Node is required for disclosure persistence regression"
     harness = r'''
@@ -208,7 +209,7 @@ process.stdout.write(JSON.stringify({
 }));
 '''
     completed = subprocess.run(
-        [node, "-e", harness], input=json.dumps({"source": source.group(0)}),
+        [node, "-e", harness], input=json.dumps({"source": scope.group(0) + "\n" + source.group(0)}),
         text=True, capture_output=True, timeout=5,
     )
     assert completed.returncode == 0, completed.stderr

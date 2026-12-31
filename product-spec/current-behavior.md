@@ -65,6 +65,20 @@ live in the [main guide](../README.md).
 | Local serving | Loopback serving supports configured ports and identity checks; restart after code/config changes. | [CLI](../src/vizzer/cli.py), [startup](../src/vizzer/startup.py) | [Tests](../tests/test_startup.py), [identity tests](../tests/test_render_identity.py) |
 | Archiving | Archiving is opt-in and adapter-scoped. | [Guide](../README.md#archiving-opt-in-off-by-default) | [CLI tests](../tests/test_cli.py) |
 
+## Drawings of a project's stories
+
+In the Views menu, Constellation lists the ways to draw a project: Map and Forest. The button names the one in use.
+Changing the drawing keeps the selected story, its panel, the search, the filters and the theme. A project opens on the
+view last used for it in that browser; a link to a story opens the map and changes nothing that is remembered. See
+[the submenu Story](stories/constellation-submenu.md).
+
+The forest (`#forest`) draws each capability as a numbered grove, each epic as a tree and each delivery story as a leaf:
+filled when finished, an outline when open, a dotted bud when it waits for something unfinished. Below the map a text
+names the barest grove. **New land** and **New trees** give another drawing and are kept for the project in that
+browser. While the forest is open, its list takes the place of the story list, and the active-work box is hidden. The
+view cannot be turned, and leaves cannot be opened, until the next Stories of
+[the forest epic](stories/forest-view.md). See [the forest Story](stories/forest-map.md).
+
 ## Self-hosting acceptance contract
 
 - A clone can run documented refresh/check/serve commands without a second engine.
