@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 
 import { forEntry, languageName, type Edit, type Fields, type LivePage, type Save } from "./api";
-import { appUnit, entryId, formNames, type CopyEntry } from "./copy-table-model";
+import { appUnit, entryId, formNames, isAutomatedReviewer, reviewLabel, type CopyEntry } from "./copy-table-model";
 import { DiscussionBlock, type DiscussionDraft } from "./discussion";
 import { SlotLegend, SlotText, Words } from "./slots";
 
@@ -98,11 +98,6 @@ function initial(entry: CopyEntry, language: string, form: string) {
   return entry.review?.[language]?.[form]?.text ?? appUnit(entry, language, form)?.text ?? "";
 }
 
-function decisionText(entry: CopyEntry, language: string, form: string) {
-  const review = entry.review?.[language]?.[form];
-  return review?.state === "proposed" || review?.waiting ? review.text : appUnit(entry, language, form)?.text;
-}
-
 function sameSource(left: CopyEntry, right: CopyEntry, source: string) {
   if (left.text !== right.text) return false;
   const a = left.languages?.[source]?.forms ?? {};
@@ -139,7 +134,8 @@ function LanguageSection({
   }, [filtered]);
   const states = forms.map((form) => {
     const review = entry.review?.[language]?.[form];
-    if (review?.waiting) return "Approved, not in the app yet";
+    const label = reviewLabel(review);
+    if (review && label) return isAutomatedReviewer(review.by) ? `${label} · ${review.by}` : label;
     const state = review?.state ?? (appUnit(entry, language, form) ? "unreviewed" : "missing");
     return state[0].toUpperCase() + state.slice(1);
   });
@@ -206,6 +202,15 @@ export function Editor({
     const target = JSON.stringify([language, form]);
     const label = languageName(language) + (form ? `, ${form}` : "");
     const value = initial(entry, language, form);
+    const review = entry.review?.[language]?.[form];
+    const decision = review && isAutomatedReviewer(review.by) && review.state !== "proposed";
+    function decisionText(row: CopyEntry) {
+      const item = row.review?.[language]?.[form];
+      if (item && (item.state === "proposed" || item.waiting || isAutomatedReviewer(item.by))) {
+        return item.text;
+      }
+      return appUnit(row, language, form)?.text;
+    }
     const typed = draft.texts[target];
     const reason = draft.reasons[target] ?? "";
     const unlike = targets.find((row) => !formNames(row, language).includes(form));
@@ -219,12 +224,15 @@ export function Editor({
             ? `${by} cannot review ${languageName(language)}.`
             : typed !== undefined && typed !== value
               ? "Save this text first."
-              : targets.some((row) => !decisionText(row, language, form))
+              : targets.some((row) => !decisionText(row))
                 ? "There is no text to review."
                 : "";
     const approvalNote =
       why ||
-      (targets.some((row) => row.review?.[language]?.[form]?.waiting)
+      (targets.some((row) => {
+        const item = row.review?.[language]?.[form];
+        return item?.waiting && !isAutomatedReviewer(item.by);
+      })
         ? "Already approved and waiting for the app."
         : "");
     return (
@@ -234,17 +242,18 @@ export function Editor({
           <div className="copy-text">
             <Words text={appUnit(entry, language, form)?.text} language={language} />
           </div>
-          {entry.review?.[language]?.[form] ? (
+          {review ? (
             <small className="copy-note copy-text">
-              Current review · <Words text={value} language={language} />
+              {decision ? `${reviewLabel(review)} · ${review.by}` : "Current review"} ·{" "}
+              <Words text={value} language={language} />
             </small>
           ) : null}
-          {entry.review?.[language]?.[form]?.state === "sent back" ? (
+          {review?.state === "sent back" && !decision ? (
             <small className="copy-note">Approval covers the app text. Edit to propose again.</small>
           ) : null}
           {targets.slice(1).map((other) => (
             <small className="copy-note copy-text" key={entryId(other)}>
-              {apps.get(other.catalog!)} · <Words text={decisionText(other, language, form)} language={language} />
+              {apps.get(other.catalog!)} · <Words text={decisionText(other)} language={language} />
             </small>
           ))}
         </div>
@@ -269,7 +278,7 @@ export function Editor({
               type="button"
               disabled={!!approvalNote}
               title={approvalNote}
-              onClick={() => send([{ action: "approve", language, form }])}
+              onClick={() => send([{ action: "approve", language, form, reviewed: true }])}
             >
               Approve {label}
             </button>
@@ -297,7 +306,7 @@ export function Editor({
                 type="button"
                 disabled={!!why || !reason.trim()}
                 onClick={async () => {
-                  if (await send([{ action: "return", language, form, reason: reason.trim() }])) {
+                  if (await send([{ action: "return", reviewed: true, language, form, reason: reason.trim() }])) {
                     const reasons = { ...draft.reasons };
                     delete reasons[target];
                     remember({ reasons });

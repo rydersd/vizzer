@@ -15,6 +15,7 @@ import {
 import {
   discussionKeys,
   entryId,
+  isAutomatedReviewer,
   matchingEntries,
   replaceEntries,
   reviewKeys,
@@ -153,14 +154,17 @@ export function CopyView(initial: CopyProps) {
           setOffline(READ_ONLY);
           return;
         }
+        const reviewers = page.reviewers.filter((r) => !isAutomatedReviewer(r.name));
         try {
           const stored = localStorage.getItem(reviewerKey) ?? "";
-          setName(stored);
-          setCustomName(!!stored && !page.reviewers.some((r) => r.name === stored));
+          if (!isAutomatedReviewer(stored.trim())) {
+            setName(stored);
+            setCustomName(!!stored && !reviewers.some((r) => r.name === stored));
+          }
         } catch {
           // Local storage is optional.
         }
-        setLive(page);
+        setLive({ ...page, reviewers });
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setOffline(error instanceof Refused ? error.message : READ_ONLY);
@@ -187,7 +191,8 @@ export function CopyView(initial: CopyProps) {
     }
   }
 
-  const by = name.trim();
+  const automated = isAutomatedReviewer(name.trim());
+  const by = automated ? "" : name.trim();
   const save: Save = async (changes) => {
     if (!live || pending.current || !by || !changes.length) return false;
     pending.current = true;
@@ -368,11 +373,13 @@ export function CopyView(initial: CopyProps) {
           ) : null}
           {!live.reviewers.length ? (
             <small className="copy-note">
-              No reviewers are configured. You can edit, propose and discuss text. Approval and send back are
+              No reviewers are configured for this page. You can edit, propose and discuss text. Approval and send back are
               unavailable.
             </small>
           ) : null}
-          {!by ? (
+          {automated ? (
+            <small className="copy-note">That name belongs to an automated reviewer. Enter your own name.</small>
+          ) : !by ? (
             <small className="copy-note">Choose or enter your name to save, discuss or review.</small>
           ) : null}
           {saving ? <span role="status">Saving…</span> : null}

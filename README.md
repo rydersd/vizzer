@@ -304,7 +304,7 @@ The one file you edit. Keys and defaults:
 | `interface_copy.confirmation_ledger_path` | `"vizzer/interface-copy-confirmations.json"` | Project-relative confirmation ledger for copy and Story change flags. |
 | `interface_copy.register_path` | `"vizzer/interface-copy-register.jsonl"` | Project-relative append-only decisions register for multi-catalog interface text. |
 | `[[copy_catalog]]` | none | Multi-app catalog with unique `id`, display `title`, and project-relative `path`; declared order is display order. |
-| `[[copy_reviewer]]` | none | A unique `name` (1–64 letters, digits, dots, underscores or hyphens) and a nonempty `languages` list. Requires `[[copy_catalog]]`. Each language must be the source language or listed in `interface_copy.languages`. |
+| `[[copy_reviewer]]` | none | A unique `name` (1–64 letters, digits, dots, underscores or hyphens) and a nonempty `languages` list. Requires `[[copy_catalog]]`. Each language must be the source language or listed in `interface_copy.languages`. Names ending in `.auto` identify automated reviewers, who can review only translations. |
 | `[[copy_rule]]` | none | Ordered regular-expression matcher for multi-catalog copy `note`, `text`, or `key`; sets `kind` and/or `category`. The first matching rule that sets a field decides it. Write backslashes once (`\b`), because the config keeps them as typed. The patterns run on every read, so avoid nested repeats such as `(a+)+`. |
 | `render.releases` | `["R0","R1","R2","R3"]` | Release wave names/order. |
 | `render.recommended` | `[]` | Item ids highlighted as next steps in the constellation. |
@@ -405,12 +405,50 @@ name = "Sam"
 languages = ["en", "de"]
 ```
 
-Only a listed reviewer for that language can approve or send text back with
-a reason, and only on the served page. A name records who acted on this
+People listed for a language can approve or send text back with a reason
+on the served page. A name records who acted on this
 machine. It is not a sign-in. The page reads `GET /api/interface-copy` and
 saves versioned edits and unversioned discussion notes with a same-origin, token-checked
 `POST /api/interface-copy`. A conflict returns the current rows for comparison.
 Opening the HTML file directly or using `catalog_path` gives a read-only table.
+
+Names ending in `.auto` are reserved for automated review, even after a reviewer
+is removed from the settings. People cannot use those names on the page.
+To file verdicts, configure the reviewer and list the translations it may
+review. Leave out the catalog's source language.
+
+```toml
+[[copy_reviewer]]
+name = "translation-check.auto"
+languages = ["de", "ja"]
+```
+
+Run `vizzer copy review verdicts.json --by translation-check.auto --root PROJECT`
+with a JSON array like this one, or use `-` to read it from standard input.
+
+```json
+[
+  {"catalog":"desktop","key":"Save","language":"de","action":"approve","text":"Sichern","english":"Save"},
+  {"catalog":"desktop","key":"Open","language":"de","action":"return","text":"Offen","english":"Open","reason":"Use a verb for the button."}
+]
+```
+
+Copy the exact translation and English the reviewer read, including spaces.
+Use the current proposal when present. For English, use approved wording
+waiting for the app, otherwise the app text. Include `form` for a plural or
+device. Supply the matching English form or the only English form. If there
+are several and none matches, supply all of them as an object in `english`,
+for example `{"one":"Image","other":"Images"}`. Only a return takes a reason,
+which is required.
+
+One invalid verdict or changed text rejects the whole batch. An automated
+reviewer cannot decide wording it was the last to propose, even after another
+reviewer's verdict. Once a person approves or sends back wording for a catalog
+key, language and form, automated review cannot decide that same wording again,
+even after a new proposal or an English change. Different wording can be reviewed.
+An open discussion for the language or the whole text also blocks automated
+review. The page names automated reviewers. People can override their decisions
+or propose new wording.
 
 Approving new source wording immediately reopens affected translations. The
 page leaves app catalogs untouched. Copy review is separate from Story

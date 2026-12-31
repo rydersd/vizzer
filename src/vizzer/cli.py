@@ -39,7 +39,7 @@ from .activity import (
     question_attention_summary,
     unresolved_blocker_records,
 )
-from .config import Config, ConfigError
+from .config import Config, ConfigError, is_automated_reviewer
 from . import hub_address
 from .friction import friction_signals
 from .friction_patterns import friction_patterns, record_patterns, unavailable_signals
@@ -947,8 +947,9 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                     hub_url = hub_address.current()
                     if hub_url:
                         props["hubUrl"] = hub_url
+                    people = [r for r in live.get("copy_reviewer", []) if not is_automated_reviewer(r["name"])]
                     self._send_json(200, {**props, "csrfToken": csrf_token,
-                                          "reviewers": live.get("copy_reviewer", []),
+                                          "reviewers": people,
                                           "editableLanguages": live.get("interface_copy.languages")})
                     return
                 body = self._read_json_body("interface text", maximum=4 * 1024 * 1024)
@@ -3215,9 +3216,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     for command, summary in (("set", "set registered interface text fields from a JSON array"),
                              ("propose", "propose wording from a JSON array"),
+                             ("review", "file translation verdicts from a JSON array as an automated reviewer"),
                              ("discuss", "flag, answer or close discussions from a JSON array")):
-        help_text = summary + ". Only the served page can approve or send back text."
-        edit_copy = copy_commands.add_parser(command, help=help_text, description=help_text)
+        edit_copy = copy_commands.add_parser(command, help=summary, description=summary)
         edit_copy.add_argument("file", help="JSON changes file, or - for standard input")
         edit_copy.add_argument("--by", required=True, help="plain-name author of these decisions")
         edit_copy.add_argument("--root", default=".")

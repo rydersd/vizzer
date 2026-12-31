@@ -23,7 +23,10 @@ export type Fields = Partial<Record<"kind" | "category" | "story" | "rule", stri
 export type Edit =
   | ({ action: "set" } & Fields)
   | ({ language: string; form: string } & (
-      { action: "propose"; text: string } | { action: "approve" } | { action: "return"; reason: string }
+      | { action: "propose"; text: string }
+      // The page showed the reviewed wording, not only the text in the app.
+      | { action: "approve"; reviewed: true }
+      | { action: "return"; reason: string; reviewed: true }
     ));
 
 export type DiscussionChange = Pick<CopyEntry, "catalog" | "key"> & { language: string } & (
