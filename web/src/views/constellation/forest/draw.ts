@@ -100,8 +100,8 @@ function drawGround(scene: Scene): void {
   const { sin, cos } = view.turn, byRow = Math.abs(cos) >= Math.abs(sin), down = (byRow ? cos : sin) > 0;
   const strips = byRow ? land.rows : land.columns, across = byRow ? land.columns : land.rows;
   const sx = cellX(planted.land), sy = cellY(planted.land), line = land.columns + 1;
-  const place = (i: number, j: number): Point => {
-    const px = i * sx - land.width / 2, py = j * sy - land.depth / 2;
+  const place = (i: number, j: number, outX = 0, outY = 0): Point => {
+    const px = i * sx - land.width / 2 + outX, py = j * sy - land.depth / 2 + outY;
     return [view.x(px, py), view.y(px, py, land.heights[j * line + i]!)];
   };
   // A tree is drawn after the ground its lowest branches hang over.
@@ -143,7 +143,8 @@ function drawGround(scene: Scene): void {
   }
 }
 
-function drawFarEdges(scene: Scene, place: (i: number, j: number) => Point): void {
+/** The edges behind the land, a little outside it, so that the ground does not cover them. */
+function drawFarEdges(scene: Scene, place: (i: number, j: number, outX: number, outY: number) => Point): void {
   const { planted: { land }, view, tone } = scene, above = view.tilt.sin > 0.985;
   const edges: [number, (i: number) => [number, number], number, number][] = [
     [land.columns, (i) => [i, 0], 0, -1], [land.columns, (i) => [i, land.rows], 0, 1],
@@ -151,7 +152,7 @@ function drawFarEdges(scene: Scene, place: (i: number, j: number) => Point): voi
   ];
   for (const [count, at, nx, ny] of edges) {
     if (!above && -(nx * view.turn.sin + ny * view.turn.cos) > 0.02) continue;
-    worn(scene, Array.from({ length: count + 1 }, (_, i) => place(...at(i))), 1.1, tone(above ? 0 : 1, 0.9));
+    worn(scene, Array.from({ length: count + 1 }, (_, i) => place(...at(i), nx * 2, ny * 2)), 1.1, tone(above ? 0 : 1, 0.9));
   }
 }
 

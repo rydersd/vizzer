@@ -1,6 +1,6 @@
 # See a project as groves of trees
 
-> Status: specced
+> Status: shipped
 > Deps: [constellation-submenu](constellation-submenu.md)
 > Release: R2
 > Tags: constellation, forest
@@ -49,7 +49,7 @@ more accurate to the tree type"; the list "shouldn't conflict with the backgroun
 
 Turning the view, reading a leaf, the key, other themes than the present one, and movement: the other children.
 
-## Named tests (planned)
+## Named tests
 
 - `web/tests/forest-model.test.ts::every_delivery_story_is_one_leaf`
 - `web/tests/forest-model.test.ts::groves_match_the_map_clusters`
@@ -75,6 +75,10 @@ Turning the view, reading a leaf, the key, other themes than the present one, an
 - `web/tests/forest.spec.ts::leaf_marks_match_the_status`
 - `web/tests/forest.spec.ts::filters_that_leave_nothing_say_so`
 - `web/tests/constellation-perf.spec.ts::forest_opens_with_list_and_counts_within_60ms`
+- `web/tests/forest.spec.ts::the_forest_opens_without_browser_storage`
+- `web/tests/forest.spec.ts::a_resize_while_drawing_fits_the_new_size`
+- `web/tests/forest.spec.ts::leaving_before_it_is_drawn_stops_the_work`
+- `web/tests/forest.spec.ts::a_story_outside_the_forest_says_so`
 
 ## Test plan (RC, not automated)
 
