@@ -74,6 +74,12 @@ test("a group folded in a counter's list does not fold the usual list", async ({
   await counter(page, "Questions").click();
   await expect(page.locator("#rail details[data-rail-id]:not([open])")).toHaveCount(0);
   await page.locator("#rail details[data-rail-id] > summary").first().click({ position: { x: 14, y: 14 } });
+  const fold = page.locator("#rail details[data-rail-id]").first();
+  await expect(fold).not.toHaveAttribute("open");
+  // Drawn again with the counter still on, it stays folded.
+  await page.locator("#searchinput").fill("full");
+  await page.locator("#searchinput").fill("");
+  await expect(fold).not.toHaveAttribute("open");
   await counter(page, "Questions").click();
   await expect.poll(states).toEqual(before);
 });

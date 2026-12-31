@@ -38,6 +38,25 @@ describe("reviews recorded elsewhere", () => {
     down = true;
     await refreshReviewContext();
     expect(reviewState().context?.plans?.[0].rows).toHaveLength(1);
+    await loadReviewContext(); // asked for, so its failure is shown
+    expect(reviewState().error).not.toBe("");
+    down = false;
+    await refreshReviewContext(); // and a later refresh recovers
+    expect(reviewState().context?.plans?.[0].rows).toHaveLength(1);
     expect(reviewState().error).toBe("");
+  });
+  it("never replace the reply after a submission", async () => {
+    vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal("document", { hidden: false });
+    vi.stubGlobal("RENDER_ID", "now");
+    let answer = (_: unknown) => {};
+    const fetched = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+    vi.stubGlobal("fetch", fetched);
+    const submitted = loadReviewContext();
+    await refreshReviewContext();
+    expect(fetched).toHaveBeenCalledTimes(1);
+    answer({ status: 200, ok: true, json: async () => ({ renderId: "now", csrfToken: "after", plans: [] }) });
+    await submitted;
+    expect(reviewState().context?.csrfToken).toBe("after");
   });
 });

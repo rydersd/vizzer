@@ -178,11 +178,15 @@ declare const RENDER_ID: string;
 
 let latestLoad = 0;
 
-let reviewIds = "";
+let reviewIds = "", asked = false, off = false, waiting = 0;
 /** Quiet: a background refresh. It keeps what is shown when the service does not answer. */
 export async function loadReviewContext({ quiet = false } = {}) {
   // A slow reply must not replace a newer one: its token may be out of date.
-  const load = ++latestLoad;
+  // A background refresh never replaces a reply that somebody is waiting for.
+  if (quiet && waiting) return;
+  const load = quiet ? latestLoad : ++latestLoad;
+  asked = true;
+  if (!quiet) waiting += 1;
   const publishLatest = (change: Pick<ReviewState, "context" | "error">) => {
     if (load === latestLoad) {
       publish({ ...state, ...change });
@@ -196,7 +200,8 @@ export async function loadReviewContext({ quiet = false } = {}) {
   try {
     const response = await fetch("/api/reviews", { cache: "no-store" });
     const body = await response.json() as ReviewContext & { error?: string };
-    if (response.status === 404) {
+    off = response.status === 404;
+    if (off) {
       publishLatest({ context: null, error: "Reviews are disabled for this project." });
     } else if (!response.ok) {
       throw new Error(body.error || "reviews unavailable");
@@ -207,12 +212,14 @@ export async function loadReviewContext({ quiet = false } = {}) {
     }
   } catch (error) {
     if (!quiet) publishLatest({ context: null, error: errorMessage(error) });
+  } finally {
+    if (!quiet) waiting -= 1;
   }
 }
 
 /** Reviews recorded by an agent or in another window; a project without reviews is not asked again. */
 export async function refreshReviewContext() {
-  if (state.context && !document.hidden) await loadReviewContext({ quiet: true });
+  if (asked && !off && !document.hidden) await loadReviewContext({ quiet: true });
 }
 
 export function reviewVerdict(outcomes: string[]) {

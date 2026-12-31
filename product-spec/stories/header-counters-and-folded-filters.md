@@ -1,6 +1,6 @@
 # One slim header row, with counters for waiting work and the filters folded
 
-> Status: building
+> Status: shipped
 > Deps: [owner-question-focus](owner-question-focus.md)
 > Release: R1
 > Tags: constellation, header, owner-decisions, readability

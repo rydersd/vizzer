@@ -81,7 +81,7 @@ const filterActions={
 };
 // A button that goes quiet drops the focus; the menu that can bring it back takes it.
 function keepHeaderFocus(pressed){
-  if(pressed?.disabled)document.getElementById('filtermenu')?.querySelector?.('summary')?.focus();
+  if(pressed?.disabled&&pressed.closest?.('#top'))document.getElementById('filtermenu')?.querySelector?.('summary')?.focus();
 }
 function changedFilters(){
   return [...Object.values(filt),...Object.values(rfilt),...Object.values(lens)].filter(value=>!value).length
@@ -130,7 +130,9 @@ function updateVisibleCounts(){
   }});
   syncQuestionCountAttention(questions>0);
 }
-addEventListener('vizzer-review-stories',event=>{reviewStoryIds=new Set(event.detail||[]);updateViewStatus();});
+addEventListener('vizzer-review-stories',event=>{
+  const pressed=document.activeElement;reviewStoryIds=new Set(event.detail||[]);updateViewStatus();keepHeaderFocus(pressed);
+});
 function updateViewStatus(){
   updateVisibleCounts();
   let visibleCount=0, matchingCount=0, visibleQuestionCount=0;
@@ -330,7 +332,8 @@ const railRootId=capability=>`root:${railRootGroup(capability)?.id||capability}`
 let railPlanningAreaModels=[];
 function renderCapabilityModel(){
   // With a counter on, the list holds that counter's stories and the groups they sit in.
-  const listed=countersActive()?new Set(deliveryNodes.filter(visible)):null,lists=node=>!listed||listed.has(node);
+  // Every role counts there: a decision can wait for an answer as well.
+  const listed=countersActive()?itemNodes.filter(visible):null,pool=listed||deliveryNodes;
   const heading=DATA.clusterLevel?clusterLevelHeading(DATA.clusterLevel):(DATA.groups||[]).some(group=>!group.parent&&group.kind==='platform')?'Platforms':'Capabilities';
   const groups=DATA.groups||[];
   const capOrder=(a,b)=>DATA.caps[b].total-DATA.caps[a].total||a.localeCompare(b);
@@ -338,7 +341,7 @@ function renderCapabilityModel(){
   const capabilities=orderedCaps.map((capability,index)=>{
     const clusterGroups=railClusterGroups(capability),root=railRootGroup(capability);
     const summaryNodes=deliveryNodes.filter(node=>node.c===capability),rootRailId=railRootId(capability);
-    if(listed&&!summaryNodes.some(lists))return null;
+    if(listed&&!listed.some(node=>node.c===capability))return null;
     const clusterTitle=DATA.clusterTitles?.[capability]||root?.title||capability.replace(/-/g,' ')||'Project';
     const feedbackText=feedbackBadgeText(DATA.feedback[capability]);
     const kindOrder={platform:0,capability:1,epic:2,tool:3,subcapability:4,utility:5,assistance:6};
@@ -350,10 +353,10 @@ function renderCapabilityModel(){
     const renderGroup=(group,depth,label='')=>{
       const title=label||structuralTitle(group);
       const nodes=railGroupNodes(group.id);
-      if(!nodes.some(lists))return null;
+      if(!(listed?listed.some(node=>nodeBelongsToGroup(node,group.id)):nodes.length))return null;
       railListedGroups.add(group.id);
       const childGroups=(childrenByParent.get(group.id)||[]).slice().sort(railGroupCompare(byKindThenTitle));
-      const direct=deliveryNodes.filter(node=>node.group===group.id);
+      const direct=pool.filter(node=>node.group===group.id);
       const hasChildren=childGroups.length>0||direct.length>0;
       const foundational=foundationalGroup(group,nodes),rank=railPrioHasRanks()?railGroupRankModel(railGroupInfoFor(group)):undefined;
       if(!hasChildren){
@@ -367,9 +370,9 @@ function renderCapabilityModel(){
         meter:railMeterModel(`${capability}\u0000${group.id}`,title,nodes,{kind:group.kind,foundational,rank}),
         all:railMeterModel(`all:${group.id}`,`All ${structuralKindLabel(group.kind)||'work'}`,nodes,{kind:group.kind,foundational}),
         selected:groupFocus===group.id,
-        children:[...childGroups.map(child=>renderGroup(child,depth+1)).filter(Boolean),...railSortStories(direct.filter(lists)).map(railStoryModel)]};
+        children:[...childGroups.map(child=>renderGroup(child,depth+1)).filter(Boolean),...railSortStories(direct).map(railStoryModel)]};
     };
-    const children=railSortStories(deliveryNodes.filter(node=>lists(node)&&(node.group===root?.id||(node.c===capability&&!node.group)))).map(railStoryModel);
+    const children=railSortStories(pool.filter(node=>node.group===root?.id||(node.c===capability&&!node.group))).map(railStoryModel);
     if(clusterGroups.length>1){
       const byId=new Map(groups.map(group=>[group.id,group]));
       children.push(...clusterGroups.map(group=>renderGroup(group,1,structuralTitle(byId.get(group.parent)||group))).filter(Boolean));

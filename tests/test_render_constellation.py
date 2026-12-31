@@ -1419,7 +1419,7 @@ def test_constellation_pulses_only_actionable_owner_questions(tmp_path):
     assert "DATA.work[wi]?.state==='blocked'" in html
     assert "const actionableQuestion = i => ownerQuestions(i).length>0" in html
     assert "questionStopsWork(i)||Boolean(DATA.nodes[i].rec)" in html
-    assert "if((questionMode?asksOwner(i):actionableQuestion(i))&&!dim)" in html
+    assert "if((questionMode?asksForward(i):actionableQuestion(i))&&!dim)" in html
     assert "ctx.strokeStyle=C.owner;ctx.lineWidth=1.5" in html
     assert "const [innerRadius,outerRadius]=questionRingRadii(i)" in html
     assert "questionRingHitTolerance" not in html

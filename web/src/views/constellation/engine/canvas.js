@@ -772,13 +772,15 @@ function draw(){
   const asksOwner=i=>(DATA.nodes[i].oq||[]).length>0;
   const answering=questionPanelActive();
   const forward=i=>focusStory(DATA.nodes[i],answering);
+  // With only Tests or In review on, a question is not what the owner asked to see.
+  const asksForward=i=>asksOwner(i)&&forward(i);
   // Searching for something else never fades the question being answered.
   const searchFaded=i=>searchTerms.length>0&&!searchMatches[i]&&!inDependencyFocus(i)&&!(i===sel&&asksOwner(i));
   // Faded stories keep their trails; outside question focus a filter still hides them.
   const trailShown=questionMode?canvasVisible:visible;
   for (const [a,b] of DATA.edges){
     if (!P[a].on || !P[b].on) continue;
-    const asked=questionMode&&(asksOwner(a)||asksOwner(b));
+    const asked=questionMode&&(asksForward(a)||asksForward(b));
     const lit = selSet.has(a) && selSet.has(b) && (Boolean(chain)||a===sel||b===sel);
     const activeCount=Number(activeNode(a))+Number(activeNode(b));
     if (!((lens.structure||chain)&&lit) && !activeCount && !asked) continue;
@@ -802,7 +804,7 @@ function draw(){
     if (!P[a].on || !P[b].on) continue;
     const lit=lens.structure&&sel>=0&&(a===sel||b===sel);
     const activeCount=Number(activeNode(a))+Number(activeNode(b));
-    const asked=questionMode&&(asksOwner(a)||asksOwner(b));
+    const asked=questionMode&&(asksForward(a)||asksForward(b));
     if (!lit&&!activeCount&&!asked) continue;
     ctx.lineWidth=lit?1.5:(activeCount===2?2:1);
     const searchEdgeDim=searchTerms.length>0&&!searchMatches[a]&&!searchMatches[b];
@@ -898,11 +900,11 @@ function draw(){
       ctx.globalAlpha=reducedMotion?.12:.1+.22*activeWave;
       ctx.beginPath();ctx.arc(p.x,p.y,rr*(reducedMotion?2.45:2.35+.42*activeWave),0,7);ctx.stroke();
     }
-    if(questionMode&&asksOwner(i)&&!dim){
+    if(questionMode&&asksForward(i)&&!dim){
       ctx.globalAlpha=i===sel?.34:.2;ctx.fillStyle=C.owner;
       ctx.beginPath();ctx.arc(p.x,p.y,rr*(i===sel?2.9:2.3),0,7);ctx.fill();
     }
-    if((questionMode?asksOwner(i):actionableQuestion(i))&&!dim){
+    if((questionMode?asksForward(i):actionableQuestion(i))&&!dim){
       const [innerRadius,outerRadius]=questionRingRadii(i);
       ctx.globalAlpha=reducedMotion?.72:.42+.48*activeWave;ctx.strokeStyle=C.owner;ctx.lineWidth=1.5;
       ctx.beginPath();ctx.arc(p.x,p.y,innerRadius,0,7);ctx.stroke();
@@ -1079,8 +1081,9 @@ function draw(){
     if(P[i].distant)continue;
     const p=P[i],rr=nodeRadius(i),unresolved=ownerQuestions(i);
     if(!unresolved.length||dimmed(i))continue;
-    if(i!==sel)waiting.push(i); // an open story already has the owner's attention
-    ctx.globalAlpha=.95;
+    const faded=questionMode&&!forward(i);
+    if(i!==sel&&!faded)waiting.push(i); // an open story already has the owner's attention
+    ctx.globalAlpha=.95*(faded?QUESTION_KNOCKBACK:1);
     if(indicatorGlyphFits(rr*.72)){
       ctx.strokeStyle=C.owner;ctx.lineWidth=1.5;xPath(p.x,p.y,Math.max(4,rr*.72));ctx.stroke();
       if(unresolved.length>1){ctx.fillStyle=C.owner;ctx.font=`${Math.max(6,rr*.52)}px ui-monospace,monospace`;ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(String(unresolved.length),p.x+rr*.82,p.y);}
