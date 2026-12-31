@@ -50,7 +50,17 @@ down further. (also for all views)" and "applies to the cluster view as well." O
 - Ryder, 2026-12-31, to the garden session: "if the size is unknown, probably need to do a grilling session about the story,
   right?" Proposed, waiting for Ryder: only "can't tell" asks for one. It starts from what the story leaves open, and the
   story is estimated again afterwards.
-- Whether the hub estimates by itself in the background. Until that is decided, only the command does.
+- Whether the hub estimates by itself (`question:when-to-estimate-sizes`). Until that is answered, only the command does.
+
+## Tried first
+
+2026-12-31, one run on 15 stories with a written size of S, M or L, the size hidden, 15 in one request, low effort:
+
+- `gpt-6-luna` gave no usable rating for 8 of 15. `gpt-6.1-terra` rated 12 and could not tell for 3, in 19 seconds and about
+  3,300 tokens for each story.
+- Terra's effort put 81 of 100 comparable pairs, net of wrong ones, in the order people did; the largest of the three ratings 42.
+  8 of 12 sizes were within one step, and most were too high. So the instructions must say what each step means, with examples,
+  and be measured again on more stories before the views use the sizes.
 
 ## Not included
 
