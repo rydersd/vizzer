@@ -35,7 +35,8 @@ def running(made, monkeypatch, url="http://127.0.0.1:1/constellation.html"):
 
 def test_projects_come_before_the_question_list():
     page = render_page("token")
-    assert page.index('id="projects"') < page.index('id="questions"')
+    # The list opens from a count in the header; closed, the projects are the first thing in the page.
+    assert page.index('id="questions"') < page.index("</header>") < page.index('id="projects"')
     fold = page[:page.index('id="question-groups"')].rsplit("<details", 1)[1]
     assert "</details>" not in fold and " open" not in fold.split(">", 1)[0]
 

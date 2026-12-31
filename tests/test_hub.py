@@ -990,6 +990,7 @@ const byId = {};
 global.document = {hidden: false, activeElement: null, createElement: make, documentElement: make("html"),
   getElementById: id => byId[id] || (byId[id] = make(id)), addEventListener() {}};
 global.CSS = {escape: text => text};
+global.addEventListener = () => {};
 global.setInterval = () => 0;
 global.fetch = async () => ({ok: true, json: async () => JSON.parse(process.argv[2])});
 """
@@ -1028,7 +1029,7 @@ setTimeout(() => {
     assert evil in text and "img" not in drawn["tags"]
     assert text.count("hub watch '<project name>' on") == 1
     for expected in ("2 of 3 shipped", "66%", "Data from 49 days ago",
-                     "Automatic refresh off", "no work graph",
+                     "Off for: Old", "no work graph",
                      "Automatic refresh is off for 1 project. To turn it on for one:",
                      "2 of 3 projects have old or no data"):
         assert expected in text, expected

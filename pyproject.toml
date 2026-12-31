@@ -22,6 +22,7 @@ where = ["src"]
   "constellation/*.css",
   "constellation/*.js",
   "constellation/third-party/*",
+  "hub/*",
   "developer_flow_assets/*",
   "developer_flow_assets/third-party/*",
   "web/*",
