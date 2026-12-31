@@ -1,0 +1,69 @@
+# See a project as groves of trees
+
+> Status: backlog
+> Deps: []
+> Release: R2
+> Tags: constellation, forest
+
+Part of [the forest epic](forest-view.md), which holds the rulings that apply here.
+
+## Owner intent
+
+Ryder, 31 Dec 2026: "the groves should be by capability, and the groves could be laid out on a randomly generated
+topographic map"; trees "should have outlines for unfinished transparent fills for finished"; "ginko, birch, oak",
+"a couple of valley oaks, and a sycamore", "and an ash variant", "add willows"; "it would be good to get the branching
+more accurate to the tree type"; the list "shouldn't conflict with the background".
+
+## Acceptance
+
+- The Views menu has **Forest**, after Constellation. It opens at `#forest`, from the service and from a file, and the
+  hub offers it with a project's other views.
+- Every delivery story is one leaf, once. Groves are the same clusters as on the map, with the same names, so a
+  project's `cluster_level` applies here too. References, documents and
+  the map's added foundation nodes are not leaves.
+- In a grove, a tree is an epic. Where stories have no epic, a tree is a set of stories joined by dependencies. A story
+  that another one in the same tree needs sits further out on that story's twig.
+- A story whose status counts as done is a leaf with outline, veins and a transparent fill. Any other story is an
+  outline. One that waits for an unfinished story is a dotted bud on a dotted twig, so its tree looks bare.
+- The seven kinds are oak, valley oak, sycamore, ash, ginkgo, birch and willow, each with its own way of branching. A
+  grove has one kind. Shapes vary from tree to tree.
+- The land is drawn as ink contours with uneven weight, and hides what is behind it. No tree stands in a river, and no
+  contour or grove edge crosses one.
+- Each grove has a numbered disc on the land. A list in its own column gives number, name and "finished of all". The map
+  never runs under the list. Text below names the grove with the largest share of waiting stories.
+- The same project gives the same land and trees each time. A changed status changes that leaf and what waits for it;
+  nothing moves. **New land** and **New trees** make others, and the choice is kept for that project in that browser.
+- A project without capabilities is one grove. A project without stories says so, in the words the map uses.
+- A story that depends on itself, on a missing story or in a circle is still drawn once, and the view opens.
+
+## Not included
+
+Turning the view, reading a leaf, the key, other themes than the present one, and movement: the other children.
+
+## Named tests (planned)
+
+- `web/tests/forest-model.test.ts::every_delivery_story_is_one_leaf`
+- `web/tests/forest-model.test.ts::groves_match_the_map_clusters`
+- `web/tests/forest-model.test.ts::trees_are_epics_or_stories_joined_by_dependencies`
+- `web/tests/forest-model.test.ts::a_needed_story_sits_further_out_on_the_same_twig`
+- `web/tests/forest-model.test.ts::the_barest_grove_has_the_largest_waiting_share`
+- `web/tests/forest-model.test.ts::a_story_is_waiting_only_while_a_dependency_is_unfinished`
+- `web/tests/forest-model.test.ts::circles_missing_and_self_dependencies_still_draw_once`
+- `web/tests/forest-land.test.ts::no_tree_stands_in_water_and_rivers_run_downhill`
+- `web/tests/forest-land.test.ts::contours_and_grove_edges_stop_at_the_banks`
+- `web/tests/forest-land.test.ts::a_status_change_moves_nothing`
+- `web/tests/forest.spec.ts::forest_opens_from_the_views_menu_and_from_a_file`
+- `web/tests/forest.spec.ts::list_and_map_do_not_overlap`
+- `web/tests/forest.spec.ts::new_land_is_kept_for_the_project`
+- `web/tests/forest.spec.ts::projects_without_capabilities_or_stories_open`
+- `tests/test_hub_dashboard.py::test_the_view_names_this_engine_writes_are_the_ones_its_page_opens` (exists; gains the forest)
+
+## Test plan (RC, not automated)
+
+In Safari, open the forest for a project with epics, one with capabilities and no epics, and one with neither. Check that
+the seven kinds can be told apart, and that the barest grove named in the text looks barest.
+
+## Approval
+
+- 2026-12-31: Ryder approved the drawing ("forrest is good … otherwise ship it") and asked for the epic and its Stories
+  ("create the epic and stories"). The wording below the title is a draft and waits for Ryder's confirmation.

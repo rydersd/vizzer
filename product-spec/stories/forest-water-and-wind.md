@@ -1,0 +1,49 @@
+# Rivers that flow and leaves that stir
+
+> Status: backlog
+> Deps: [forest-map](forest-map.md), [forest-turn-and-zoom](forest-turn-and-zoom.md)
+> Release: R2
+> Tags: constellation, forest
+
+Part of [the forest epic](forest-view.md), which holds the rulings that apply here.
+
+## Owner intent
+
+Ryder, 31 Dec 2026: "just draw the streams with dotted lines, sparse dots, create clean intersections (join at
+connections)"; rivers "should have borders that define the mask for the topographic lines"; "water dots shouldn't be
+aligned and they should have currents / eddies"; "there is a slight wind shuffling the leaves."
+
+## Acceptance
+
+- Rivers run downhill between two bank lines. A side river ends on the one it joins. Nothing of the land shows between the
+  banks.
+- Sparse dots drift with a current: fastest in mid-river and in the narrows, wandering from bank to bank, and turning back
+  in small eddies inside bends and below joins. They never form rows, never leave the water and never bunch up.
+- Leaves sway and flutter in gusts that cross the land, so one grove stirs after another. Willow and birch move most,
+  valley oak least. Trunks stand still, and leaves stay behind what hides them.
+- Leaves hold still while one is being read.
+- With reduced motion nothing moves. Movement also stops when another view is open or the page is hidden.
+- Movement never delays a click: at rest it uses at most a sixth of the time, on a project with 1,500 stories too.
+
+## Not included
+
+Weather, seasons and sound. Water or wind that means something.
+
+## Named tests (planned)
+
+- `web/tests/forest-land.test.ts::side_rivers_end_on_the_river_they_join`
+- `web/tests/forest-water.test.ts::dots_stay_in_the_water_apart_and_out_of_rows`
+- `web/tests/forest-water.test.ts::current_is_fastest_in_mid_river_and_in_the_narrows`
+- `web/tests/forest-water.test.ts::some_dots_turn_back_in_eddies`
+- `web/tests/forest.spec.ts::leaves_move_at_rest_and_hold_while_one_is_read`
+- `web/tests/forest.spec.ts::nothing_moves_with_reduced_motion_or_in_another_view`
+- `web/tests/constellation-perf.spec.ts::forest_movement_uses_a_sixth_of_the_time_at_most`
+
+## Test plan (RC, not automated)
+
+Leave the forest open for 20 minutes on a laptop. Check that the fan stays quiet and the dots are still evenly spread.
+
+## Approval
+
+- 2026-12-31: Ryder approved the drawing ("forrest is good … otherwise ship it") and asked for the epic and its Stories
+  ("create the epic and stories"). The wording below the title is a draft and waits for Ryder's confirmation.

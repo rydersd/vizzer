@@ -1,0 +1,63 @@
+# Epic: see a project as a forest
+
+> Status: backlog
+> Deps: [forest-map](forest-map.md), [forest-turn-and-zoom](forest-turn-and-zoom.md), [forest-read-a-story](forest-read-a-story.md), [forest-key](forest-key.md), [forest-themes](forest-themes.md), [forest-water-and-wind](forest-water-and-wind.md), [forest-large-projects](forest-large-projects.md)
+> Release: R2
+> Tags: constellation, forest, dependencies
+
+## Owner intent
+
+Ryder, 31 Dec 2026: "what would be interesting would be to see the cluster elements in flow diagrams / trees showing
+dependencies to the capability, rather than a kind of random grouping show it as the capability on the bottom, and then
+the dependencies that build it as a tree (as a kind of forest sim)". And: "forrest should see which trees leaves are
+sparse (dependencies not met)", "the leaves are the stories", "this view type should avail to all projects".
+
+## Who uses it
+
+The owner, when choosing what to work on or checking how a project stands. On the present map the place of a cluster
+means nothing, and waiting stories have to be looked up one by one. In the forest a bare grove shows at a glance where
+work is held up. Expected use: weekly, and daily in a project with many dependencies.
+
+## What it is
+
+One more view in the constellation page, beside the map. Each capability is a grove, each epic a tree and each story a
+leaf, on land that can be turned and tilted. [The approved mockup and its decisions](../../wiki/themes/forest-view.md)
+are the reference for how it looks.
+
+## Children
+
+| Story | What the owner can do when it ships |
+| --- | --- |
+| [forest-map](forest-map.md) | open the forest for any project and see what is finished, open and waiting |
+| [forest-turn-and-zoom](forest-turn-and-zoom.md) | turn, tilt and zoom the land, and go into a grove |
+| [forest-read-a-story](forest-read-a-story.md) | point at a leaf, see what it needs, and open the story |
+| [forest-key](forest-key.md) | look up what the marks mean, then put the key away |
+| [forest-themes](forest-themes.md) | see the forest in any theme |
+| [forest-water-and-wind](forest-water-and-wind.md) | see rivers flow and leaves stir |
+| [forest-large-projects](forest-large-projects.md) | use it on 1,500 stories without waiting |
+
+The first is built first. Key, themes, and water and wind can follow in any order. The epic ships when every child has,
+and Ryder has passed it on a real project.
+
+## Rulings that apply to every child
+
+- "all using line art". Labels never sit on the contours: numbered discs on the land, names in the list.
+- Red, or the theme's attention color, is only for what is selected.
+- Kind of tree, shape of the land, rivers and wind carry no meaning. Ryder approved them as drawn. The key says so.
+- The present map stays, and stays the first view. The forest is an addition.
+
+## Not included
+
+- Trees that grow as time is played back.
+- Height of the land, or kind of tree, showing priority, age or effort.
+- Changing a story from the forest. The story panel does that.
+- The forest on the hub's own page, and the other two map mockups.
+
+## Approval
+
+- 2026-12-31: Ryder approved the drawing ("forrest is good … otherwise ship it") and asked for the epic and its Stories
+  ("create the epic and stories"). The wording below the title is a draft and waits for Ryder's confirmation.
+
+## Design
+
+[The forest view](../../docs/superpowers/specs/2026-12-31-forest-view-design.md)
