@@ -49,6 +49,12 @@ more accurate to the tree type"; the list "shouldn't conflict with the backgroun
 
 Turning the view, reading a leaf, the key, other themes than the present one, and movement: the other children.
 
+## Decided here, not by Ryder
+
+The numbered list takes the place of the story list on the left. Groves are listed by name. The active-work box is
+hidden while the forest is open, because it would cover groves. Leaves have no colour until
+[the themes Story](forest-themes.md).
+
 ## Named tests
 
 - `web/tests/forest-model.test.ts::every_delivery_story_is_one_leaf`
