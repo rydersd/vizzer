@@ -36,6 +36,8 @@ export interface StoryPanelModel {
   sections: PlainRecord[];
   links: PlainRecord[];
   dependencies: PlainRecord[];
+  /** Stories a mark at the map's edge stands for, once it is opened. */
+  linkList: PlainRecord[];
   reference: boolean;
   fullStory: boolean;
   footer?: PlainRecord | null;
