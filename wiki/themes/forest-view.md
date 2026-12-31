@@ -46,7 +46,7 @@ dependencies that build it as a tree (as a kind of forest sim)", and to "see whi
 | "water dots shouldn't be aligned and they should have currents / eddies" | the dot paths were replaced by a current that carries each dot. It is fastest in mid-river and in the narrows, wanders from bank to bank, and turns back in small eddies inside bends and below each join. Dots keep a little apart and never form rows |
 | "it should look more even" (the water), without being "super taxing" on the processor | dots are now placed by their distance on screen, one distance for all rivers, and a new one appears where the water is emptiest. At most about 1,500 dots |
 | "orbit around selected when user clicks a story" | a click on a leaf selects it, and the land turns about it. Escape or a click on the ground lets go. A grove is entered by its number, or by its ground while nothing is selected |
-| "when i click on a story, keep the relationships visible" | lines to what the story needs, and thinner ones to what needs it, stay while turning, zooming and in another grove. A line that leaves the map says where it goes |
+| "when i click on a story, keep the relationships visible" | red lines to what the story needs, and thin ones in ink to what needs it, stay while turning, zooming and in another grove. A line that leaves the map says where it goes |
 | "the forest adapts to the theme" | a theme menu and a light/dark button. Everything on the page takes the theme's colours and fonts; see below |
 | "there is a slight wind shuffling the leaves" | leaves sway and flutter in gusts that cross the land, so one grove stirs after another. Willow and birch move most, valley oak least. Leaves hold still while one is being read, and when the system asks for reduced motion |
 

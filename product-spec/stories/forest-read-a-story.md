@@ -19,8 +19,8 @@ list." Later the same day, for all views: "when i click on a story, keep the rel
   another one. The rest of the forest fades, and lines join the leaf to the stories it needs.
 - Clicking a leaf selects its story, without moving the view, and opens the story panel the map uses. Closing it returns
   to the same angle and grove.
-- While a story is selected, its links stay drawn at full strength: to what it needs, ending in a dot, and to what needs
-  it, in a thinner line. They stay while the view turns or zooms, inside a grove, in another grove, and while another
+- While a story is selected, its links stay drawn at full strength: to what it needs, in the attention color and
+  ending in a dot, and to what needs it, in a thinner line in ink. They stay while the view turns or zooms, inside a grove, in another grove, and while another
   leaf is pointed at. Where an end is out of sight, the line leaves toward it, and its name stands where the line leaves
   the map. Several ends in one grove out of sight share a name, such as "3 in Lending".
 - A story selected on the map is selected when the forest opens, and the other way round.

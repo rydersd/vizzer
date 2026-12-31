@@ -397,8 +397,8 @@ const redraw=()=>{if(!queued){queued=true;requestAnimationFrame(draw)}};
 
 /* ---- reading a leaf ---- */
 function drawTrace(){o.setTransform(dpr,0,0,dpr,0,0);o.clearRect(0,0,vw,vh);if(picked)paintTrace(picked);if(traced)paintTrace(traced)}
-const inView=w=>{const x=px(w[0],w[1]),y=py(...w);return x>=0&&x<=vw&&y>=0&&y<=vh};
-/* The selected story keeps its links in full strength: what it needs, ending in a dot, and what needs it. An end that is out of sight
+/* The selected story keeps its links in full strength: what it needs, in red and
+   ending in a dot, and what needs it, in thin ink. An end that is out of sight
    gets its name where the line leaves the map. */
 function paintTrace(n){if(n===picked)paintLinks(n);const all=[n,...n.s.deps.map(i=>spot.get(i)).filter(v=>v&&v!==n)],S=v=>[px(v[0],v[1]),py(...v)];
   for(const v of all){if(!v.view||v.tree.out)continue;place(o,v);if(v.shape){o.globalAlpha=.6;o.fillStyle=TINT[v.tint];o.fill(v.shape);o.globalAlpha=1}o.fillStyle=v===n?RED:`rgb(${INK})`;o.fill(v.line)}o.setTransform(dpr,0,0,dpr,0,0);
@@ -409,13 +409,13 @@ function paintLinks(n){const S=w=>[px(w[0],w[1]),py(...w)],ends=[...n.s.deps.map
   const say=(key,p,text)=>{const e=out.get(key)||{p,n:0,text};e.n++;out.set(key,e)};
   for(const[v,need]of ends){const a=n.w,b=v.w,d=dist(a,b),A=S(a),B=S(b),C=S([(a[0]+b[0])/2,(a[1]+b[1])/2,Math.max(a[2],b[2])+d*.3+12]),P=Array.from({length:49},(_,i)=>{const u=i/48;return[0,1].map(m=>(1-u)*(1-u)*A[m]+2*u*(1-u)*C[m]+u*u*B[m])});
     const from=P.findIndex(inside);if(from<0)continue;let to=48;while(!inside(P[to]))to--;const wall=(p,q)=>{let a=p,b=q;for(let i=0;i<12;i++){const m=[(a[0]+b[0])/2,(a[1]+b[1])/2];inside(m)?a=m:b=m}return a};
-    o.beginPath();P.forEach((p,i)=>i?o.lineTo(...p):o.moveTo(...p));o.strokeStyle=RED;o.lineWidth=need?1.6:1;o.setLineDash((need?v:n).s.state==='done'?[]:[7,5]);o.stroke();o.setLineDash([]);
-    if(to<48)say((need?'n':'u')+v.tree.grove.no,wall(P[to],P[to+1]),v);else if(need){o.beginPath();o.arc(...B,3.4,0,TAU);o.fillStyle=RED;o.fill()}else if(!v.tree.out){place(o,v);o.fillStyle=RED;o.fill(v.line);o.setTransform(dpr,0,0,dpr,0,0)}
+    o.beginPath();P.forEach((p,i)=>i?o.lineTo(...p):o.moveTo(...p));const c=need?RED:`rgb(${INK})`;o.strokeStyle=c;o.lineWidth=need?1.8:1;o.setLineDash((need?v:n).s.state==='done'?[]:[7,5]);o.stroke();o.setLineDash([]);
+    if(to<48)say((need?'n':'u')+v.tree.grove.no,wall(P[to],P[to+1]),v);else if(need){o.beginPath();o.arc(...B,3.4,0,TAU);o.fillStyle=RED;o.fill()}else if(!v.tree.out){place(o,v);o.fillStyle=c;o.fill(v.line);o.setTransform(dpr,0,0,dpr,0,0)}
     if(from>0)say('self',wall(P[from],P[from-1]),n)}
   // names on paper of their own, moved apart where they would meet
   const boxes=[[vw-92,18,92,46]];o.font='500 13px '+LABEL;o.textBaseline='middle';for(const[key,e]of out){const v=e.text,cut=s=>s.length>38?s.slice(0,36).trimEnd()+'…':s,word=e.n>1&&key!=='self'?`${e.n} in ${v.tree.grove.cap.title.replace(/ \(.*\)$/,'')}`:v.s.title,text=(key==='self'?'Selected: ':key[0]==='n'?'Needs ':'Needed by ')+cut(word),w=o.measureText(text).width+12,h=22;
     let x=clamp(e.p[0]-(e.p[0]>vw/2?w:0),6,vw-w-6),y=clamp(e.p[1]-h/2,6,vh-h-6),way=e.p[1]>vh/2?-1:1;for(let i=0;i<30&&boxes.some(b=>x<b[0]+b[2]+4&&x+w+4>b[0]&&y<b[1]+(b[3]||h)+3&&y+h+3>b[1]);i++)y+=way*(h+3);y=clamp(y,6,vh-h-6);
-    boxes.push([x,y,w]);o.fillStyle=PAPER;o.fillRect(x,y,w,h);o.fillStyle=RED;o.fillText(text,x+6,y+h/2+1)}}
+    boxes.push([x,y,w]);o.fillStyle=PAPER;o.fillRect(x,y,w,h);o.fillStyle=key[0]==='u'?`rgb(${INK})`:RED;o.fillText(text,x+6,y+h/2+1)}}
 function tell(n){const need=n.s.deps.map(i=>spot.get(i)).filter(v=>v&&v.s.state!=='done').map(v=>v.s.title+(v.tree.grove!==n.tree.grove?' ('+v.tree.grove.cap.title+')':'')),word={done:'Finished',open:'Unfinished, nothing in its way',waiting:'Waiting'}[n.s.state];
   $('read').innerHTML=`<h2>${esc(n.s.title)}</h2><p>${word}. ${esc(n.tree.grove.cap.title)}${n.s.epicTitle?', '+esc(n.s.epicTitle):''}. Status: ${esc(n.s.status)}.${n===picked?` Needs ${n.s.deps.filter(i=>spot.has(i)).length}, needed by ${n.users.length}. Escape lets go.`:''}</p>${need.length?`<p class="red">Needs first: ${need.map(esc).join('; ')}</p>`:''}`}
 const short=q=>esc(q.cap.title.replace(/ \(.*\)$/,'')),needsLine=q=>{const n=q.needs.size,left=[...q.needs].filter(([,e])=>e.left.size).sort((a,b)=>b[1].left.size-a[1].left.size),u=q.usedBy.size;if(!n&&!u)return'';
@@ -433,16 +433,16 @@ function groveAt(x,y){const l=discAt(x,y);if(l)return l;let best=null,bd=1e9;for
 
 /* ---- moving around ---- */
 /* Every turn goes through here. With a story selected, the land turns about that leaf: it keeps its exact place and size, because the
-   view shifts by what the turn would have moved it. Without one, or while it is out of sight, the land turns about
-   its centre, or the centre of the grove. */
-function turnTo(a,e){setView();const p=picked&&inView(picked.w)&&picked.w,at=()=>{setView();const x=p[0]-cam.x,y=p[1]-cam.y;return[x*ca-y*sa,(p[2]-cam.z)*ce+(x*sa+y*ca)*se]},was=p&&at();cam.a=a;cam.e=clamp(e,.1,Math.PI/2);
+   view shifts by what the turn would have moved it. Without one, the land turns about its centre, or the centre
+   of the grove. */
+function turnTo(a,e){const p=picked&&picked.w,at=()=>{setView();const x=p[0]-cam.x,y=p[1]-cam.y;return[x*ca-y*sa,(p[2]-cam.z)*ce+(x*sa+y*ca)*se]},was=p&&at();cam.a=a;cam.e=clamp(e,.1,Math.PI/2);
   if(p){const now=at();cam.ox+=was[0]-now[0];cam.oy+=now[1]-was[1];manual=true}}
 const pick=n=>{traced=pointed=null;picked=n;untrace()},unpick=()=>{picked=null;untrace()};
 let anim;function fly(to,ms=520,about=false){cancelAnimationFrame(anim);const a={...cam},t0=performance.now();to={...cam,...to};const step=now=>{const u=still()?1:clamp((now-t0)/ms,0,1),e=1-Math.pow(1-u,3);if(about)turnTo(lerp(a.a,to.a,e),lerp(a.e,to.e,e));else for(const k in to)cam[k]=lerp(a[k],to[k],e);if(u<1)anim=requestAnimationFrame(step);else if(focus===null&&flying){flying=false;manual=false}draw()};step(t0)}
 let flying=false;const homeCam=(a,e)=>{const s={...cam};cam.a=a;cam.e=e;fit();const h={...cam};Object.assign(cam,s);return h};
 function enter(q){pointed=null;pull=null;o.clearRect(0,0,vw,vh);focus=q;manual=true;$('back').hidden=false;untrace();drawLinks();const tall=Math.max(...q.trees.map(t=>t.H)),e=clamp(cam.e,.2,.75),k=Math.min((vw-120)/(2*q.R),(vh-90)/(1.35*q.R*Math.sin(e)+tall*Math.cos(e)));fly({ox:0,oy:0,x:q.x,y:q.y,z:q.z+tall*.42*Math.cos(e),k:Math.min(k,5),e})}
 function leave(a=cam.a,e=cam.e){focus=null;pull=null;manual=true;flying=true;$('back').hidden=true;untrace();drawLinks();fly(homeCam(a,e))}
-function look(a,e){if(picked&&inView(picked.w)){flying=false;fly({a,e},520,true)}else if(focus){fly({a,e})}else leave(a,e)}
+function look(a,e){if(picked){flying=false;fly({a,e},520,true)}else if(focus){fly({a,e})}else leave(a,e)}
 const held=new Map;let moved=0,pinch=0;
 over.addEventListener('pointerdown',e=>{over.setPointerCapture(e.pointerId);held.set(e.pointerId,[e.offsetX,e.offsetY]);moved=0;pinch=0;cancelAnimationFrame(anim);flying=false});
 over.addEventListener('pointermove',e=>{const p=held.get(e.pointerId);if(!p){const n=leafAt(e.offsetX,e.offsetY);over.classList.toggle('leaf',!!n);if(n&&n!==picked){pointed=null;trace(n)}else{if(traced)untrace();point(n||focus?null:(picked?discAt:groveAt)(e.offsetX,e.offsetY)||null)}return}

@@ -20,8 +20,8 @@ around selected when user clicks a story".
   place and size on screen, with drag, touch, arrow keys, From above and From the side alike, in a grove and when zoomed
   in. This is [the map's own rule](orbit-about-selection.md).
 - Selecting a story does not move the view, and the first turn does not make it jump.
-- With nothing selected, the land turns about its own centre, or the grove's. The same holds while the selected leaf is
-  out of sight. Closing the story does not move the view.
+- The same holds when the leaf is off the map, as on the present map.
+- With nothing selected, the land turns about its own centre, or the grove's. Closing the story does not move the view.
 - **From above** and **From the side** go to those views. **Whole forest** returns to the start.
 - Choosing a grove in the list or its disc flies into it and fades the others. Escape and Whole forest fly out.
 - What stands behind a hill or a trunk is hidden from every angle.
@@ -57,5 +57,4 @@ On an iPad, turn and pinch with fingers. On a Mac, use a trackpad and a mouse wh
 - 2026-12-31: Ryder approved the drawing ("forrest is good … otherwise ship it") and asked for the epic and its Stories
   ("create the epic and stories").
 - 2026-12-31: Ryder confirmed the wording: "Yes, build as written" (`question:forest-stories-approval`).
-- 2026-12-31, afterwards: Ryder asked for turning about the selected story. Not decided by Ryder: turning about the
-  centre while the leaf is out of sight.
+- 2026-12-31, afterwards: Ryder asked for turning about the selected story. It follows the present map in every case.
