@@ -18,6 +18,8 @@ FRONTEND_RESOURCES = {
     "vizzer/render/web/constellation-boot.js",
     "vizzer/render/web/constellation-engine.js",
     "vizzer/render/web/hub-appearance.js",
+    "vizzer/render/hub/hub.css",
+    "vizzer/render/hub/hub.js",
 }
 DEVELOPER_FLOW_RESOURCES = {
     "vizzer/render/developer_flow_assets/shell.html",

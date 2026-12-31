@@ -1,0 +1,614 @@
+// The hub page. Data arrives through /api/projects and reaches the page as text only.
+(() => {
+  const byId = id => document.getElementById(id);
+  const themeChoice = byId("themechoice");
+  let themeAction = () => {};
+  window.VizzerReact = {renderRegion(name, model, actions) {
+    if (name === "sidebartype") {
+      const group = byId("typesize"), at = [...group.children].indexOf(document.activeElement);
+      group.replaceChildren(...model.sizes.map(size => {
+        const button = document.createElement("button"); button.type = "button"; button.textContent = "A";
+        button.setAttribute("aria-label", size + " pixel text");
+        button.setAttribute("aria-pressed", String(size === model.size));
+        button.addEventListener("click", () => { actions.size(size); layout(); });
+        return button;
+      }));
+      group.children[at]?.focus();
+      return;
+    }
+    if (name !== "themes") return;
+    themeAction = actions.theme;
+    themeChoice.replaceChildren(...model.options.map(item => {
+      const parent = document.createElement(item.options ? "optgroup" : "option");
+      if (item.options) {
+        parent.label = item.label;
+        parent.append(...item.options.map(option => {
+          const child = document.createElement("option"); child.value = option.value; child.textContent = option.label; return child;
+        }));
+      } else { parent.value = item.value; parent.textContent = item.label; }
+      return parent;
+    }));
+    themeChoice.value = model.theme;
+  }};
+  themeChoice.addEventListener("change", () => themeAction(themeChoice.value));
+/*APPEARANCE*/
+  const csrf = "__CSRF__";
+  const list = byId("projects"), side = byId("side"), notice = byId("notice"), live = byId("live");
+  const questionFold = byId("questions"), questionGroups = byId("question-groups");
+  const hiddenFold = byId("hidden"), watchFold = byId("watch");
+  const SORTS = [["suggested", "Suggested order"], ["mine", "My order"], ["unblocks", "Unblocks the most"], ["name", "Name"]];
+
+  let rows = [], totals = null, addCommand = "", watchCommand = "";
+  let selected = null; // the project whose details are open
+  let asked = 0, answered = 0; // an answer older than the last one used is dropped
+  let saving = 0, saves = Promise.resolve(); // moves are saved one after the other
+  let held = false, waiting = false; // a press or a drag puts redrawing off
+  const opening = new Set(), openingAt = new Map(); // project id -> the question, step or view to go to
+  const unfolded = new Set(); // questions someone is reading
+  const drawnAs = new Map(); // part of the page -> what it was last drawn from
+  const cards = new Map(); // project id -> {from, node}
+  const sorts = new Map();
+
+  const element = (tag, text, className) => {
+    const made = document.createElement(tag);
+    if (className) made.className = className;
+    if (text) made.textContent = text;
+    return made;
+  };
+  const counted = (count, noun) => count + " " + noun + (count === 1 ? "" : "s");
+  const shownRows = () => rows.filter(project => !project.hidden);
+  const rowOf = id => rows.find(project => project.id === id);
+  // True once for every new value: a poll redraws only what changed.
+  const changed = (part, value) => {
+    const text = JSON.stringify(value);
+    if (drawnAs.get(part) === text) return false;
+    drawnAs.set(part, text);
+    return true;
+  };
+  function button(label, key, action, spoken) {
+    const made = element("button", label); made.type = "button";
+    if (key) made.dataset.focus = key;
+    if (spoken) { made.setAttribute("aria-label", spoken); made.title = spoken; }
+    made.addEventListener("click", action);
+    return made;
+  }
+  function relative(value) {
+    if (!value) return "not refreshed";
+    const seconds = Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 1000));
+    if (seconds < 60) return "just now";
+    if (seconds < 3600) return Math.floor(seconds / 60) + "m ago";
+    if (seconds < 86400) return Math.floor(seconds / 3600) + "h ago";
+    return Math.floor(seconds / 86400) + "d ago";
+  }
+  function headline(summary) {
+    if (!summary || !summary.projects) return "";
+    const current = summary.projects - summary.oldOrNoData;
+    const total = (figure, one, many, eligible = current) => {
+      if (figure.value == null) return many + " unknown";
+      const partial = figure.projects < eligible ? " (" + figure.projects + " of " + eligible + " projects)" : "";
+      return figure.value + " " + (figure.value === 1 ? one : many) + partial;
+    };
+    return [total(summary.openQuestions, "open question", "open questions", summary.projects),
+      total(summary.inProgress, "in progress", "in progress"),
+      total(summary.shippedRecently, "shipped in the last 7 days", "shipped in the last 7 days"),
+      summary.oldOrNoData ? summary.oldOrNoData + " of " + counted(summary.projects, "project") + " have old or no data, not counted" : "all data current",
+    ].join(" \u00b7 ");
+  }
+  function age(project) {
+    if (project.data === "none") return project.state === "missing" ? "No data" : "No data yet: no work graph";
+    if (project.data === "unreadable") return "The work graph could not be read";
+    if (project.data === "old") return project.ageDays == null ? "Data of unknown age" : "Data from " + counted(project.ageDays, "day") + " ago";
+    return "Updated " + relative(project.lastRefreshed);
+  }
+  const hasData = project => project.data === "fresh" || project.data === "old";
+  const stateOf = project => opening.has(project.id) ? "starting" : project.state;
+
+  // How much of a plan has shipped: a bar and the words, or why there is none.
+  function bar(parent, label, shipped, total, only) {
+    const words = text => parent.append(element("span", text, "meta"));
+    if (shipped == null || total == null) return words(label + ": " + (total == null ? "progress unknown" : "shipped unknown of " + total));
+    if (!total) return words(only ? "No items yet" : label + ": no items");
+    const share = shipped + " of " + total + " shipped", percent = Math.floor(100 * shipped / total) + "%";
+    const meter = element("progress"); meter.max = total; meter.value = shipped;
+    meter.setAttribute("aria-label", label + ": " + share + ", " + percent);
+    if (only) { words(share); words(percent); } // on a card, what does not fit drops out whole
+    else words(label + ": " + share + ", " + percent);
+    parent.append(meter);
+  }
+  // A link while the project runs; otherwise a button that starts it and then goes there.
+  function goControl(project, label, url, at, key) {
+    let control;
+    if (project.state === "running" && project.url) { control = element("a", label); control.href = url || project.url; }
+    else { control = element("button", label); control.type = "button"; control.addEventListener("click", () => open(project, at)); }
+    control.dataset.focus = project.id + ":" + key;
+    return control;
+  }
+  function figureLine(value, words, className) {
+    const line = element("span", "", className);
+    if (value == null) line.append(words + ": unknown");
+    else line.append(element("strong", String(value)), " " + words);
+    return line;
+  }
+  function questionFigure(project) {
+    const control = goControl(project, "", project.questionUrl, {question: (project.todos || project.questions || [])[0]}, "questions");
+    control.className = "you";
+    control.setAttribute("aria-label", counted(project.openQuestions, "open question") + " in " + project.name);
+    control.append(element("strong", String(project.openQuestions)), " for you");
+    return control;
+  }
+
+  // Cards
+  function card(project) {
+    const node = element("li", "", "project" + (project.data === "fresh" ? "" : " old") + (selected === project.id ? " selected" : ""));
+    node.dataset.id = project.id;
+    const head = element("div", "", "card-head"), title = element("h2");
+    const name = button(project.name, project.id + ":card", () => {});
+    name.title = project.root;
+    name.setAttribute("aria-expanded", String(selected === project.id));
+    title.append(name);
+    head.append(title);
+    const state = stateOf(project), aside = [state === "stopped" ? state : "", project.family ? project.family + " family" : ""].filter(Boolean);
+    if (aside.length) head.append(element("span", aside.join(" \u00b7 "), "card-family meta"));
+    node.append(head);
+    const bad = state === "failed" || state === "missing" || Boolean(project.refreshError);
+    const status = [state === "running" || state === "stopped" ? "" : state, project.refreshError ? "refresh failed" : "", project.data === "fresh" ? "" : age(project)].filter(Boolean);
+    if (status.length) node.append(element("span", status.join(" \u00b7 "), "card-status meta" + (bad ? " bad" : "")));
+    if (hasData(project)) {
+      const progress = element("div", "", "card-progress");
+      bar(progress, "All items", project.shipped, project.total, true);
+      node.append(progress);
+    }
+    const figures = element("div", "", "figures");
+    if (project.openQuestions) figures.append(questionFigure(project));
+    if (hasData(project)) {
+      if (project.bugs) figures.append(figureLine(project.bugs, project.bugs === 1 ? "bug" : "bugs", "bugs"));
+      if (project.inProgress) figures.append(figureLine(project.inProgress, "in progress"));
+      if (project.blocked) figures.append(figureLine(project.blocked, "blocked"));
+      if (project.shippedRecently) figures.append(figureLine(project.shippedRecently, "shipped in 7 days"));
+    }
+    node.append(figures);
+    const steps = stepsOf(project).slice(0, 6);
+    if (steps.length) {
+      const next = element("ol", "", "card-next");
+      next.setAttribute("aria-label", "Next steps in " + project.name);
+      steps.forEach(step => { const line = element("li"); line.append(element("span", step.title)); next.append(line); });
+      node.append(next);
+    }
+    node.addEventListener("click", event => {
+      if (!event.target.closest(".you")) choose(project.id);
+    });
+    draggable(node, {kind: "project", id: project.id});
+    return node;
+  }
+  function choose(id) {
+    const before = selected;
+    selected = selected === id ? null : id;
+    draw();
+    // Beside the cards focus stays where it was; over them it goes along and comes back.
+    if (!selected) focusOn(before + ":card");
+    else if (window.matchMedia?.("(max-width:700px)").matches) focusOn(id + ":close");
+    else focusOn(id + ":card");
+  }
+  function drawCards(shown) {
+    const nodes = shown.map(project => {
+      const from = JSON.stringify([project, selected === project.id, sortOf(project.id), opening.has(project.id), age(project)]);
+      const kept = cards.get(project.id);
+      if (kept?.from === from) return kept.node;
+      const node = card(project);
+      cards.set(project.id, {from, node});
+      return node;
+    });
+    if (!shown.length) nodes.push(element("li", rows.length ? "Every project is hidden." : "No projects yet. Run " + addCommand, "empty"));
+    const now = [...list.children];
+    if (now.length !== nodes.length || nodes.some((node, i) => node !== now[i])) list.replaceChildren(...nodes);
+  }
+  // Columns for the room there is, then only figures and next steps that fit whole.
+  function layout() {
+    const count = shownRows().length, width = list.clientWidth, height = list.clientHeight;
+    if (!count || !width) return;
+    let best = 1, bestScore = Infinity;
+    for (let columns = 2; columns <= Math.min(8, count) && width / columns >= 205; columns++) {
+      const across = Math.ceil(count / columns), shape = (width / columns) / (height / across);
+      const score = Math.abs(Math.log(shape / 1.25)) + (columns * across - count) * .02;
+      if (score < bestScore) { bestScore = score; best = columns; }
+    }
+    const phone = window.innerWidth <= 700, columns = String(phone ? 1 : best);
+    if (list.dataset.cols !== columns) list.dataset.cols = columns;
+    for (const node of list.querySelectorAll("[data-tight]")) node.removeAttribute("data-tight");
+    // Read every position first, then write: one layout pass however many cards there are.
+    const fits = [...list.querySelectorAll(".project")].map(node => {
+      const end = node.getBoundingClientRect().bottom + (phone ? 1 : -4);
+      return [node, [...node.querySelectorAll(".figures>*,.card-next li")].map(part => [part, part.getBoundingClientRect().bottom <= end])];
+    });
+    for (const [node, parts] of fits) {
+      // A question for the owner is always in view: on a tiny card the progress makes room.
+      const you = parts.find(([part]) => part.classList.contains("you"));
+      if (you && !you[1]) { node.setAttribute("data-tight", ""); you[1] = true; }
+      for (const [part, whole] of parts) whole ? part.removeAttribute("data-cut") : part.setAttribute("data-cut", "");
+      node.querySelector(".card-next")?.classList.toggle("none", !node.querySelector(".card-next li:not([data-cut])"));
+    }
+  }
+
+  // Next steps
+  function sortOf(id) {
+    if (!sorts.has(id)) {
+      let kept = null;
+      try { kept = localStorage.getItem("vizzer-hub-sort:" + id); } catch (_) { /* storage refused */ }
+      sorts.set(id, SORTS.some(([value]) => value === kept) ? kept : "suggested");
+    }
+    return sorts.get(id);
+  }
+  function setSort(id, value) {
+    sorts.set(id, value);
+    try { localStorage.setItem("vizzer-hub-sort:" + id, value); } catch (_) { /* kept for this visit */ }
+  }
+  const stepsOf = project => project.nextSteps?.lists?.[sortOf(project.id)] || [];
+  function stepList(project) {
+    const place = element("div", "", "steps"), head = element("div", "", "row"), state = project.nextSteps || {};
+    const sort = element("select");
+    sort.setAttribute("aria-label", "Sort next steps");
+    sort.dataset.focus = project.id + ":sort";
+    sort.append(...SORTS.map(([value, label]) => { const option = element("option", label); option.value = value; return option; }));
+    sort.value = sortOf(project.id);
+    sort.addEventListener("change", () => { setSort(project.id, sort.value); letGo(); draw(); });
+    head.append(element("h3", "Proposed next steps"), sort);
+    place.append(head);
+    if (state.error) place.append(element("p", state.error, "error"));
+    const steps = stepsOf(project);
+    if (!steps.length) { place.append(element("span", "No stories to propose yet", "meta")); return place; }
+    const items = element("ol", "", "side-steps");
+    steps.forEach((step, i) => {
+      const line = element("li"), text = element("div"), key = "step:" + step.id;
+      line.dataset.id = step.id;
+      const control = goControl(project, step.title, step.url, {step: step.id}, key);
+      if (!control.href) control.className = "step";
+      text.append(control, element("span", step.reason, "meta"));
+      const moves = element("div", "", "moves");
+      moves.append(...[["\u2191", "Move up", i - 1], ["\u2193", "Move down", i + 1], ["\u21c8", "Move to top", 0]].map(([sign, words, to]) =>
+        button(sign, project.id + ":" + key + ":" + words, () => moveStep(project.id, step.id, to), words + ": " + step.title)));
+      line.append(text, moves);
+      draggable(line, {kind: "step", id: step.id, project: project.id});
+      items.append(line);
+    });
+    place.append(items);
+    if (state.total > steps.length) place.append(element("span", "and " + (state.total - steps.length) + " more", "meta"));
+    return place;
+  }
+
+  // Moving. The page shows the result at once; what the hub answers wins.
+  function moved(items, id, to) {
+    const next = [...items], from = next.findIndex(item => item.id === id);
+    const [item] = next.splice(from, 1), at = Math.max(0, Math.min(to, next.length));
+    if (from < 0 || at === from) return null;
+    next.splice(at, 0, item);
+    live.textContent = (item.title || item.name) + " is now number " + (at + 1) + " of " + next.length;
+    // Only what the move needs gets a fixed place; the rest stays as suggested.
+    return {next, order: next.slice(0, at + 1).map(entry => entry.id)};
+  }
+  function save(path, body, use) {
+    saving += 1;
+    saves = saves.then(async () => {
+      let problem = "";
+      try {
+        const response = await fetch(path, {method: "POST", headers: {"X-Vizzer-CSRF": csrf, "Content-Type": "application/json"}, body: JSON.stringify(body())});
+        const data = await response.json();
+        use(data);
+        if (!response.ok) problem = data.error || "The change could not be saved.";
+      } catch (_) { problem = "The change could not be saved: the hub does not answer."; }
+      notice.textContent = problem;
+      saving -= 1;
+      if (saving) return;
+      answered = ++asked; // whatever was asked before the change is out of date now
+      await refresh();
+    });
+  }
+  function moveProject(id, to) {
+    const result = moved(shownRows(), id, to);
+    if (!result) return;
+    rows = [...result.next, ...rows.filter(project => project.hidden)];
+    draw();
+    save("/api/order", () => ({projects: result.order}), () => {});
+  }
+  function moveStep(projectId, id, to) {
+    const project = rowOf(projectId), result = project && moved(stepsOf(project), id, to);
+    if (!result) return;
+    project.nextSteps.lists.mine = result.next;
+    setSort(projectId, "mine");
+    draw();
+    save("/api/projects/" + encodeURIComponent(projectId) + "/next-steps",
+      () => ({revision: rowOf(projectId)?.nextSteps?.revision ?? 0, order: result.order}),
+      data => {
+        const row = rowOf(projectId);
+        if (!data.nextSteps || !row) return;
+        // A later move of this list is still on its way: take the revision, keep what is shown.
+        row.nextSteps = saving > 1 ? {...row.nextSteps, revision: data.nextSteps.revision} : data.nextSteps;
+        draw();
+      });
+  }
+
+  // Dragging, with a mouse at once and by touch after a short hold, so a swipe still scrolls.
+  let drag = null, skipClick = false;
+  function draggable(node, what) {
+    node.addEventListener("pointerdown", event => {
+      if (event.button || event.target.closest(".moves,.you,select")) return;
+      drag = {...what, node, x: event.clientX, y: event.clientY, touch: event.pointerType === "touch", active: false, ready: false, over: null};
+      if (drag.touch) { const mine = drag; setTimeout(() => { if (drag === mine) { mine.ready = true; startDrag(); } }, 350); }
+    });
+    node.addEventListener("dragstart", event => event.preventDefault()); // links have a drag of their own
+  }
+  function startDrag() { drag.active = true; drag.node.classList.add("moving"); }
+  function endDrag(drop) {
+    const done = drag;
+    drag = null;
+    if (!done?.active) return;
+    done.node.classList.remove("moving");
+    done.over?.classList.remove("drop");
+    skipClick = true;
+    setTimeout(() => { skipClick = false; }, 50);
+    if (!drop || !done.over) return;
+    const siblings = [...done.over.parentNode.children].map(node => node.dataset.id);
+    letGo();
+    if (done.kind === "project") moveProject(done.id, siblings.indexOf(done.over.dataset.id));
+    else moveStep(done.project, done.id, siblings.indexOf(done.over.dataset.id));
+  }
+  document.addEventListener("pointermove", event => {
+    if (held && !event.buttons && !drag) return release(); // a menu closed without telling
+    if (!drag) return;
+    const far = Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 8;
+    if (!drag.active) {
+      if (!far) return;
+      if (drag.touch) { drag = null; return; }
+      startDrag();
+    }
+    const over = document.elementFromPoint(event.clientX, event.clientY)?.closest(drag.kind === "project" ? "#projects .project" : ".side-steps li");
+    const target = over && over !== drag.node ? over : null;
+    if (target === drag.over) return;
+    drag.over?.classList.remove("drop");
+    target?.classList.add("drop");
+    drag.over = target;
+  });
+  document.addEventListener("touchmove", event => { if (drag?.active) event.preventDefault(); }, {passive: false});
+  document.addEventListener("contextmenu", event => { if (drag?.touch) event.preventDefault(); });
+  document.addEventListener("click", event => {
+    if (skipClick) { skipClick = false; event.preventDefault(); event.stopImmediatePropagation(); }
+  }, true);
+
+  // A press is over before anything under it is replaced.
+  function letGo() { held = false; }
+  function release() {
+    letGo();
+    if (waiting) setTimeout(() => { if (!held) draw(); }, 0);
+  }
+  document.addEventListener("pointerdown", event => {
+    held = true;
+    for (const fold of [questionFold, hiddenFold, watchFold]) if (fold.open && !fold.contains(event.target)) fold.open = false;
+  }, true);
+  document.addEventListener("pointerup", event => {
+    endDrag(true);
+    if (event.target.closest?.("select")) return; // its menu is open now
+    release();
+  });
+  document.addEventListener("pointercancel", () => { endDrag(false); release(); });
+  document.addEventListener("keydown", event => {
+    if (event.key === " ") held = true;
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (drag?.active) { endDrag(false); return; }
+    const fold = [questionFold, hiddenFold, watchFold].find(item => item.open);
+    if (fold) { fold.open = false; fold.querySelector("summary").focus(); }
+    else if (selected) choose(selected);
+  });
+  document.addEventListener("keyup", event => { if (event.key === " ") release(); });
+
+  // Details
+  function todoList(project) {
+    const place = element("div", "", "todos"), todos = project.todos || [];
+    place.append(element("h3", "Your to-dos"));
+    todos.forEach(todo => {
+      const text = todo.prompt || todo.id;
+      const control = goControl(project, text, todo.url, {question: todo}, "todo:" + todo.id + ":" + todo.storyId);
+      control.title = text;
+      place.append(control);
+      const why = todo.reason || (project.state === "running" && !todo.url ? "Opens the map: this project's pages cannot open one story yet" : "");
+      if (why) place.append(element("span", why, "meta"));
+    });
+    if (project.moreQuestions) {
+      const more = button("and " + project.moreQuestions + " more", project.id + ":more", () => {
+        questionFold.open = true;
+        const group = [...questionGroups.children].find(item => item.dataset.project === project.id);
+        if (group) { group.scrollIntoView(); group.querySelector("summary").focus({preventScroll: true}); }
+      }, project.moreQuestions + " more questions in " + project.name);
+      more.className = "more";
+      place.append(more);
+    }
+    if (project.questionError) place.append(element("span", project.questionError, "error"));
+    else if (!todos.length) place.append(element("span", project.openQuestions == null ? "Questions could not be read" : "Nothing waiting for you", "meta"));
+    return place;
+  }
+  function details(project) {
+    const parts = [], head = element("div", "", "row"), go = element("div", "", "row");
+    head.append(element("h2", project.name), button("Close", project.id + ":close", () => choose(project.id), "Close details"));
+    go.append(goControl(project, "Open project", project.url, null, "open"), hideControl(project));
+    parts.push(head, go);
+    const problem = (project.refreshError && "Refresh failed: " + project.refreshError) || project.detail;
+    if (problem) parts.push(element("p", problem, "error"));
+    const figures = element("div", "", "figures");
+    figures.append(project.openQuestions ? questionFigure(project) : figureLine(project.openQuestions, project.openQuestions == null ? "questions" : "need your answer", "you"));
+    // No graph means no figures at all, rather than a row of zeros.
+    if (hasData(project)) {
+      figures.append(figureLine(project.inProgress, "in progress"), figureLine(project.bugs, project.bugs === 1 ? "bug" : "bugs", project.bugs ? "bugs" : ""),
+        figureLine(project.blocked, "blocked"), figureLine(project.shippedRecently, "shipped in 7 days"));
+    }
+    parts.push(figures);
+    if (hasData(project)) {
+      const progress = element("div");
+      if (project.release) bar(progress, "Toward " + project.release.label, project.release.shipped, project.release.total);
+      bar(progress, "All items", project.shipped, project.total);
+      parts.push(progress);
+    }
+    parts.push(todoList(project), stepList(project));
+    if ((project.views || []).length) {
+      const views = element("nav");
+      views.setAttribute("aria-label", "Views of " + project.name);
+      project.views.forEach(view => views.append(goControl(project, view.label, view.url, {view: view.id}, "view:" + view.id)));
+      parts.push(views);
+    }
+    const shown = shownRows(), at = shown.findIndex(row => row.id === project.id), order = element("div", "", "row");
+    order.append(element("span", "Place " + (at + 1) + " of " + shown.length, "meta"),
+      ...[["Earlier", at - 1], ["Later", at + 1], ["First", 0]].map(([words, to]) =>
+        button(words, project.id + ":" + words, () => moveProject(project.id, to), words + ": " + project.name)));
+    parts.push(order);
+    const engine = project.engineVersion || "version unknown";
+    parts.push(element("p", [stateOf(project), age(project), project.watch ? "Automatic refresh on" : "Automatic refresh off",
+      engine.startsWith("shared ") ? "Shared engine " + engine.slice(7) : "Own copy of the engine, " + engine].join(" \u00b7 "), "meta"));
+    return parts;
+  }
+  function drawSide(shown) {
+    const project = shown.find(row => row.id === selected);
+    if (!project) selected = null;
+    const from = project && [project, sortOf(project.id), shown.map(row => row.id), opening.has(project.id), age(project)];
+    if (!changed("side", from || null)) return;
+    const top = side.dataset.project === selected ? side.scrollTop : 0;
+    side.hidden = !project;
+    side.dataset.project = selected || "";
+    side.className = project && project.data !== "fresh" ? "old" : "";
+    side.replaceChildren(...(project ? details(project) : []));
+    side.scrollTop = top;
+  }
+  function field(place, name, value) { place.append(element("dt", name), element("dd", value || "(not provided)")); }
+  function questionDetails(project, question, key) {
+    const place = element("details", "", "question");
+    // A redraw never closes a question someone is reading.
+    place.open = unfolded.has(key);
+    place.addEventListener("toggle", () => place.open ? unfolded.add(key) : unfolded.delete(key));
+    const summary = element("summary");
+    summary.dataset.focus = key;
+    summary.append(element("span", question.prompt || question.id, "question-prompt"));
+    if (question.reason) summary.append(element("span", question.reason, "meta"));
+    const values = element("dl"), options = element("dd"), optionList = element("ul");
+    field(values, "Story", question.storyStatus === "not checked" ? question.storyId + " (story not checked)" : question.storyId);
+    (question.options || []).forEach(option => optionList.append(element("li", (option.label || option.id || "Option") + ": " + (option.tradeoff || "(tradeoff not provided)"))));
+    options.append(optionList);
+    values.append(element("dt", "Options"), options);
+    const recommendation = question.recommendation || {};
+    const pick = (question.options || []).find(option => option.id === recommendation.optionId);
+    field(values, "Recommended", ((pick && pick.label) || recommendation.optionId || "(not provided)") + (recommendation.rationale ? ": " + recommendation.rationale : ""));
+    field(values, "If you don't answer", question.default);
+    field(values, "Asked", question.openedAt ? relative(question.openedAt) : "time not recorded");
+    const answer = goControl(project, "Answer in " + project.name, question.url, {question}, "answer");
+    answer.dataset.focus = key + ":answer";
+    place.append(summary, values, answer);
+    return place;
+  }
+  function drawQuestions(shown) {
+    const count = shown.reduce((sum, project) => sum + (project.questions || []).length, 0);
+    const unread = shown.some(project => project.questionError || project.openQuestions == null && project.data !== "none");
+    questionFold.hidden = !count && !unread;
+    byId("question-summary").textContent = unread ? (count ? "At least " + counted(count, "open question") : "Open questions could not be read")
+      : count === 1 ? "1 open question" : "All " + count + " open questions";
+    if (!changed("questions", shown.map(project => [project.id, project.name, project.questions, project.questionError, project.state, project.url]))) return;
+    questionGroups.replaceChildren(...shown.filter(project => (project.questions || []).length || project.questionError).map(project => {
+      const group = element("li", "", "question-group"), repeats = new Map();
+      group.dataset.project = project.id;
+      group.append(element("h2", project.name + " \u00b7 " + counted((project.questions || []).length, "question")));
+      if (project.questionError) group.append(element("p", project.questionError, "error"));
+      (project.questions || []).forEach(question => {
+        const base = project.id + ":" + question.id + ":" + (question.folder || ""), nth = (repeats.get(base) || 0) + 1;
+        repeats.set(base, nth);
+        group.append(questionDetails(project, question, base + ":" + nth));
+      });
+      return group;
+    }));
+  }
+  function hideControl(project) {
+    const label = project.hidden ? "Show" : "Hide";
+    return button(label, project.id + ":" + label, () => setHidden(project, !project.hidden), label + " " + project.name);
+  }
+  function drawHidden(projects) {
+    if (!changed("hidden", [projects, [...opening]])) return;
+    hiddenFold.hidden = !projects.length;
+    if (!projects.length) hiddenFold.open = false;
+    const questions = projects.reduce((sum, project) => sum + (project.openQuestions || 0), 0);
+    const unknown = projects.some(project => project.openQuestions == null || project.questionError);
+    const summary = element("summary", counted(projects.length, "hidden project") + " \u00b7 " + (!unknown ? counted(questions, "open question") : questions ? "at least " + counted(questions, "open question") : "questions unknown"));
+    summary.dataset.focus = "hidden";
+    const kept = element("ul");
+    kept.append(...projects.map(project => {
+      const row = element("li");
+      row.append(goControl(project, project.name, project.url, null, "name"), element("span", stateOf(project) + " \u00b7 " + (project.openQuestions == null ? "questions unknown" : counted(project.openQuestions, "question")), "meta"), hideControl(project));
+      if (project.questionError) row.append(element("span", project.questionError, "error"));
+      return row;
+    }));
+    hiddenFold.replaceChildren(summary, kept);
+  }
+  function drawWatch(shown) {
+    const off = shown.filter(project => !project.watch).map(project => project.name);
+    if (!changed("watch", [off, watchCommand])) return;
+    watchFold.hidden = !off.length || !watchCommand;
+    const help = element("div");
+    help.append(" To turn it on for one: ", element("code", watchCommand || ""), element("p", "Off for: " + off.join(", "), "meta"));
+    watchFold.replaceChildren(element("summary", "Automatic refresh is off for " + counted(off.length, "project") + "."), help);
+  }
+  function draw() {
+    if (held || drag?.active) { waiting = true; return; }
+    waiting = false;
+    const focused = document.activeElement?.dataset?.focus, shown = shownRows();
+    byId("summary").textContent = byId("summary").title = headline(totals);
+    drawSide(shown);
+    drawCards(shown);
+    drawQuestions(shown);
+    drawHidden(rows.filter(project => project.hidden));
+    drawWatch(shown);
+    layout();
+    if (focused && document.activeElement?.dataset?.focus !== focused) focusOn(focused);
+  }
+  function focusOn(key) { document.querySelector('[data-focus="' + CSS.escape(key) + '"]')?.focus({preventScroll: true}); }
+
+  async function setHidden(project, hidden) {
+    notice.textContent = "";
+    let problem = "";
+    try {
+      const response = await fetch("/api/projects/" + encodeURIComponent(project.id) + (hidden ? "/hide" : "/show"), {method: "POST", headers: {"X-Vizzer-CSRF": csrf}});
+      if (!response.ok) problem = (await response.json()).error;
+    } catch (_) { problem = "The change could not be saved: the hub does not answer."; }
+    if (problem) { notice.textContent = problem; return; }
+    answered = ++asked; // whatever was asked before the change is out of date now
+    await refresh();
+    // Redrawing removed the button that was used; focus someone moved meanwhile stays put.
+    if (!document.activeElement || document.activeElement === document.body) focusOn(hidden ? "hidden" : project.id + ":card");
+  }
+  async function open(project, at) {
+    if (at) openingAt.set(project.id, at); else openingAt.delete(project.id);
+    opening.add(project.id); draw();
+    try { await fetch("/api/projects/" + encodeURIComponent(project.id) + "/open", {method: "POST", headers: {"X-Vizzer-CSRF": csrf}}); }
+    finally { await refresh(); }
+  }
+  function whereTo(project) {
+    const at = openingAt.get(project.id) || {};
+    const found = at.view ? (project.views || []).find(view => view.id === at.view)
+      : at.step ? Object.values(project.nextSteps?.lists || {}).flat().find(step => step.id === at.step)
+      : (project.questions || []).find(question => at.question && question.id === at.question.id && question.storyId === at.question.storyId);
+    return (found && found.url) || project.url;
+  }
+  async function refresh() {
+    if (document.hidden || saving) return;
+    const turn = ++asked;
+    let payload;
+    try {
+      const response = await fetch("/api/projects", {cache: "no-store"});
+      if (!response.ok) return;
+      payload = await response.json();
+    } catch (_) { return; }
+    if (turn < answered || saving) return; // an older answer, arrived late, or a move is being saved
+    answered = turn;
+    rows = payload.projects || []; totals = payload.summary || null;
+    addCommand = payload.addCommand || ""; watchCommand = payload.watchCommand || "";
+    for (const project of rows) {
+      if (opening.has(project.id) && project.state === "running" && project.url) { location.assign(whereTo(project)); return; }
+      if (project.state === "failed" || project.state === "missing") { opening.delete(project.id); openingAt.delete(project.id); }
+    }
+    draw();
+  }
+  document.addEventListener("visibilitychange", refresh);
+  window.addEventListener("resize", layout);
+  refresh(); setInterval(refresh, 3000);
+})();

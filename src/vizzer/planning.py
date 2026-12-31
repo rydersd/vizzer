@@ -455,6 +455,13 @@ def apply_change(graph: Graph, cfg, root: Path, state: dict, *, expected_revisio
         analysis = analyze_change(graph, cfg, root, normalized)
     if analysis.get("baseRevision") != expected_revision:
         raise StaleRevisionError("analysis was produced from a stale planning revision")
+    overlay = _build_overlay(current, normalized, rationale, analysis, event)
+    _write_overlay(_overlay_path(cfg, root), overlay)
+    return overlay
+
+
+def _build_overlay(current: dict, normalized: dict, rationale: str,
+                   analysis: dict | None = None, event: dict | None = None) -> dict:
     revision = current["revision"] + 1
     timestamp = _now()
     entry = {
@@ -463,8 +470,9 @@ def apply_change(graph: Graph, cfg, root: Path, state: dict, *, expected_revisio
         "author": "owner",
         "rationale": rationale.strip(),
         "state": normalized,
-        "analysis": analysis,
     }
+    if analysis is not None:
+        entry["analysis"] = analysis
     if event is not None:
         entry["event"] = dict(event)
     history = list(current.get("history", []))
@@ -488,6 +496,22 @@ def apply_change(graph: Graph, cfg, root: Path, state: dict, *, expected_revisio
         "state": normalized,
         "history": history,
     }
+    return overlay
+
+
+def place_order(cfg, root: Path, order: list[str], known: set[str], *,
+                expected_revision: int) -> dict:
+    """Save a prefix without analyzing or changing promote/defer."""
+    current, _ = read_overlay(cfg, root)
+    if expected_revision != current["revision"]:
+        raise StaleRevisionError(
+            f"stale planning revision {expected_revision}; current is {current['revision']}")
+    prefix = _validate_ids(order, "order", known)
+    selected = set(prefix)
+    state = dict(current["state"])
+    state["order"] = prefix + [item for item in state["order"] if item not in selected]
+    state = validate_state(state)
+    overlay = _build_overlay(current, state, "Order next steps")
     _write_overlay(_overlay_path(cfg, root), overlay)
     return overlay
 

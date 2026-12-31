@@ -27,6 +27,7 @@ class Project:
     engine: str = "own"  # or "shared": the hub's Vizzer
     family: str = ""  # projects shown together
     hidden: bool = False  # kept, but folded away on the hub
+    place: int | None = None
 
 
 def registry_path() -> Path:
@@ -58,13 +59,15 @@ def _read_projects(path: Path) -> list[Project]:
             engine = entry.get("engine", "own")
             family = entry.get("family", "")
             hidden = entry.get("hidden", False)
+            place = entry.get("place")
             if (not isinstance(project_id, str) or not project_id
                     or not isinstance(name, str) or not name
                     or not isinstance(root, str) or not root
                     or not isinstance(watch, bool) or engine not in ("own", "shared")
-                    or not isinstance(family, str) or not isinstance(hidden, bool)):
+                    or not isinstance(family, str) or not isinstance(hidden, bool)
+                    or (place is not None and (type(place) is not int or place < 0))):
                 raise ValueError("invalid project entry")
-            projects.append(Project(project_id, name, Path(root), watch, engine, family, hidden))
+            projects.append(Project(project_id, name, Path(root), watch, engine, family, hidden, place))
         return projects
     except (OSError, UnicodeError, ValueError, TypeError, KeyError) as exc:
         raise HubError(f"could not read hub registry: {exc}") from exc
@@ -101,7 +104,7 @@ def _write_projects(path: Path, projects: list[Project]) -> None:
         "projects": [
             {"id": project.id, "name": project.name, "root": str(project.root),
              "watch": project.watch, "engine": project.engine,
-             "family": project.family, "hidden": project.hidden}
+             "family": project.family, "hidden": project.hidden, "place": project.place}
             for project in projects
         ],
     }
@@ -246,3 +249,18 @@ def set_engine(name_or_id, engine: str, *, drop_local_changes: bool = False) -> 
         return updated, updated != project
 
     return _update(mutate)
+
+
+def place_projects(ids: list[str]) -> None:
+    def mutate(projects):
+        if (not isinstance(ids, list) or not all(isinstance(i, str) for i in ids)
+                or len(set(ids)) != len(ids) or not set(ids) <= {p.id for p in projects}):
+            raise ValueError("unknown or repeated project id")
+        selected = set(ids)
+        earlier = sorted((p for p in projects if p.place is not None and p.id not in selected),
+                         key=lambda p: p.place)
+        ranks = {item: index for index, item in enumerate(ids + [p.id for p in earlier])}
+        for index, project in enumerate(projects):
+            projects[index] = replace(project, place=ranks.get(project.id))
+        return None, bool(ids)
+    _update(mutate)

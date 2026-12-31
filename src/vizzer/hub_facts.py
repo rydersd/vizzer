@@ -77,6 +77,148 @@ def _release(planned: list[dict], done: set[str], config: dict) -> dict | None:
             "shipped": sum(item["status"] in done for item in items)}
 
 
+def next_steps(graph: dict, config: dict | None, state: dict | None = None) -> list[dict]:
+    """Suggest unfinished stories without modifying the graph or planning overlay.
+
+    The graph's vocabulary, rather than the hub's vocabulary, determines whether
+    a status is active, ready, done or on hold. Missing prerequisites are
+    conservatively treated as unfinished.
+    """
+    vocabulary = _vocabulary(graph)
+    items = graph.get("items")
+    if vocabulary is None or not isinstance(items, list):
+        return []
+    source = section(section(config, "sources"), "spec_tree")
+    kind = source.get("item_kind", "story")
+    if not isinstance(kind, str) or not kind:
+        return []
+    by_id = {item["id"]: item for item in items if isinstance(item, dict)
+             and isinstance(item.get("id"), str) and isinstance(item.get("status"), str)}
+    done = vocabulary.done_statuses()
+    statuses = {status["name"] for status in vocabulary.vocab["statuses"]}
+    state = state if isinstance(state, dict) else {}
+    deferred = set(value for value in state.get("defer", []) if isinstance(value, str))
+
+    def dependencies(item):
+        value = item.get("deps", [])
+        return [dep for dep in value if isinstance(dep, str)] if isinstance(value, list) else []
+
+    stories = {key: item for key, item in by_id.items() if key.startswith(kind + ":")}
+    unfinished = {key for key, item in stories.items() if item["status"] not in done}
+    # Collapse cycles, then propagate bitsets through the component DAG. Each
+    # edge is traversed a bounded number of times, even for long chains.
+    edges = {key: [dep for dep in dependencies(stories[key]) if dep in unfinished]
+             for key in unfinished}
+    reverse = {key: [] for key in unfinished}
+    for key, deps in edges.items():
+        for dep in deps:
+            reverse[dep].append(key)
+    seen, finish = set(), []
+    for key in unfinished:
+        if key in seen:
+            continue
+        seen.add(key)
+        stack = [(key, iter(edges[key]))]
+        while stack:
+            node, children = stack[-1]
+            child = next(children, None)
+            if child is None:
+                finish.append(node)
+                stack.pop()
+            elif child not in seen:
+                seen.add(child)
+                stack.append((child, iter(edges[child])))
+    component, groups = {}, []
+    for key in reversed(finish):
+        if key in component:
+            continue
+        index = len(groups)
+        group, stack = [], [key]
+        component[key] = index
+        while stack:
+            node = stack.pop()
+            group.append(node)
+            for child in reverse[node]:
+                if child not in component:
+                    component[child] = index
+                    stack.append(child)
+        groups.append(group)
+    outgoing = [set() for _ in groups]
+    indegree = [0] * len(groups)
+    for key, deps in edges.items():
+        for dep in deps:
+            a, b = component[key], component[dep]
+            if a != b and b not in outgoing[a]:
+                outgoing[a].add(b)
+                indegree[b] += 1
+    masks = [(1 << len(group)) - 1 for group in groups]
+    # Bit positions must be unique across components.
+    offset = 0
+    for i, group in enumerate(groups):
+        masks[i] <<= offset
+        offset += len(group)
+    queue = [i for i, degree in enumerate(indegree) if degree == 0]
+    for index in queue:
+        for target in outgoing[index]:
+            masks[target] |= masks[index]
+            indegree[target] -= 1
+            if indegree[target] == 0:
+                queue.append(target)
+    unblocks = {key: bin(masks[component[key]]).count("1") - 1 for key in unfinished}
+    metadata = {entry["name"]: entry for entry in vocabulary.vocab["statuses"]}
+
+    result = []
+    for key, item in stories.items():
+        status = item["status"]
+        if (status not in statuses or status in done or status == "unknown"
+                or metadata[status].get("emoji") == "❔" or key in deferred):
+            continue
+        role = vocabulary.status_role(status)
+        meta = metadata[status]
+        bug = (role == "regression" or meta.get("emoji") == "🐛"
+               or status == "bug-gap" and "emoji" not in meta)
+        if role not in ("active", "ready", "regression"):
+            continue
+        waiting = any(dep not in by_id or by_id[dep]["status"] not in done
+                      for dep in dependencies(item))
+        if waiting and not (bug or role == "active"):
+            continue
+        idea = meta.get("emoji") == "💡" or (status == "idea" and "emoji" not in meta)
+        group = 0 if bug else 1 if role == "active" else 3 if idea else 2
+        reason = ("Bug" if bug else "In progress" if role == "active" else
+                  "Idea" if group == 3 else "Ready to build")
+        count = unblocks[key]
+        if count:
+            reason += " · unblocks " + str(count) + (" story" if count == 1 else " stories")
+        title = item.get("title")
+        result.append({"id": key, "title": title if isinstance(title, str) and title else key,
+                       "reason": reason, "unblocks": count, "group": group})
+    result.sort(key=lambda row: (row["group"], -row["unblocks"], row["title"].casefold(), row["id"]))
+    order = state.get("order", [])
+    if isinstance(order, list):
+        ranks = {item: index for index, item in enumerate(order) if isinstance(item, str)}
+        result.sort(key=lambda row: ranks.get(row["id"], len(ranks)))
+    return result
+
+
+def step_lists(suggested: list[dict], overlay: dict | None, error: str = "") -> dict:
+    state = overlay["state"] if overlay else {}
+    placed = state.get("order", [])
+    deferred = set(state.get("defer", []))
+    ranks = {item: index for index, item in enumerate(placed)}
+    rows = [{key: value for key, value in step.items() if key != "group"}
+            for step in suggested if step["id"] not in deferred]
+    for row in rows:
+        row["placed"] = row["id"] in ranks
+        row["url"] = None
+    mine = sorted(rows, key=lambda row: ranks.get(row["id"], len(ranks)))
+    unblocks = sorted(rows, key=lambda row: (-row["unblocks"], row["title"].casefold(), row["id"]))
+    name = sorted(rows, key=lambda row: (row["title"].casefold(), row["id"]))
+    return {"total": len(rows), "revision": overlay["revision"] if overlay else 0,
+            "error": error, "lists": {"suggested": rows[:12], "mine": mine[:12],
+                                      "unblocks": unblocks[:12], "name": name[:12]}}
+
+
 def graph_figures(graph: dict, config: dict | None) -> dict:
     facts = dict.fromkeys(FIGURES)
     questions = graph.get("owner_questions", [])  # left out when there are none
@@ -93,6 +235,11 @@ def graph_figures(graph: dict, config: dict | None) -> dict:
     planned = [item for item in items if not item["id"].startswith(("phase:", "todo:"))]
     delivery = [item for item in planned if item.get("role", "delivery") == "delivery"]
     facts["total"] = len(delivery)
+    facts["_suggested"] = next_steps(graph, config)
+    source = section(section(config, "sources"), "spec_tree")
+    kind = source.get("item_kind", "story")
+    facts["_storyIds"] = {item["id"] for item in items
+                          if isinstance(kind, str) and item["id"].startswith(kind + ":")}
     vocabulary = _vocabulary(graph)
     if vocabulary is None:
         return facts

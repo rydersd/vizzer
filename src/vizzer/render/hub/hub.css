@@ -1,0 +1,160 @@
+/* The hub: every project on one screen. Sizes follow the reader's text size; colours are theme tokens only. */
+:root{font:calc(16px*var(--type-scale,1))/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:var(--bg);color:var(--ink);font-size:.875rem}
+main{height:100dvh;display:flex;flex-direction:column;gap:8px;padding:8px 16px}
+h1,h2,h3,p{margin:0}
+ul,ol{list-style:none;margin:0;padding:0}
+[hidden]{display:none!important}
+button,select{font:inherit;color:var(--ink);background:none;border:1px solid var(--line);border-radius:6px;min-height:32px;padding:0 10px;cursor:pointer}
+select{appearance:none;-webkit-appearance:none;padding-right:26px;background:linear-gradient(45deg,transparent 50%,var(--mut) 50%) calc(100% - 14px) 50%/5px 5px no-repeat,linear-gradient(135deg,var(--mut) 50%,transparent 50%) calc(100% - 9px) 50%/5px 5px no-repeat}
+option,optgroup{background:var(--panel);color:var(--ink)}
+a{color:var(--active);display:inline-flex;align-items:center;min-height:32px}
+summary{cursor:pointer}
+:is(button,select,a,summary):focus-visible{outline:2px solid var(--active);outline-offset:2px}
+.meta{color:var(--mut);font-size:.75rem}
+.error{color:var(--buggap);font-size:.8125rem;overflow-wrap:anywhere}
+.empty{color:var(--mut)}
+.spoken{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+code{font:inherit;color:var(--ink);user-select:all;overflow-wrap:anywhere}
+
+header{display:flex;align-items:center;gap:8px 14px;flex:none}
+h1{font-size:1rem;white-space:nowrap}
+#summary{flex:1;min-width:0;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#typesize{display:flex}
+#typesize button{min-width:34px;border-radius:0}
+#typesize button+button{border-left:0}
+#typesize button:first-child{border-radius:6px 0 0 6px}
+#typesize button:last-child{border-radius:0 6px 6px 0}
+#typesize button:nth-child(2){font-size:1.17em}
+#typesize button:nth-child(3){font-size:1.33em}
+#typesize [aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+#notice:empty{position:absolute} /* no room taken, still there for screen readers */
+
+/* Folds that open over the page, so nothing moves. */
+.fold{position:relative;flex:none}
+.fold>summary{min-height:32px;padding:6px 0;color:var(--mut)}
+.fold>:not(summary){position:absolute;z-index:4;padding:10px 14px;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:auto}
+#questions>summary{color:var(--ink)}
+#questions>:not(summary){top:100%;right:0;width:min(46rem,calc(100vw - 32px));max-height:calc(100dvh - 72px)}
+footer{display:flex;flex-wrap:wrap;gap:0 24px;flex:none}
+footer .fold>:not(summary){bottom:100%;left:0;width:max-content;max-width:min(40rem,calc(100vw - 32px));max-height:60dvh}
+
+#stage{flex:1;min-height:0;display:flex;gap:12px}
+#projects{flex:1;min-width:0;display:grid;gap:10px;grid-auto-rows:minmax(6.25rem,1fr);overflow:auto}
+#projects[data-cols="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+#projects[data-cols="3"]{grid-template-columns:repeat(3,minmax(0,1fr))}
+#projects[data-cols="4"]{grid-template-columns:repeat(4,minmax(0,1fr))}
+#projects[data-cols="5"]{grid-template-columns:repeat(5,minmax(0,1fr))}
+#projects[data-cols="6"]{grid-template-columns:repeat(6,minmax(0,1fr))}
+#projects[data-cols="7"]{grid-template-columns:repeat(7,minmax(0,1fr))}
+#projects[data-cols="8"]{grid-template-columns:repeat(8,minmax(0,1fr))}
+
+.project{display:flex;flex-direction:column;gap:5px;min-width:0;min-height:0;overflow:hidden;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);cursor:pointer;user-select:none;-webkit-user-select:none}
+.project.selected{outline:2px solid var(--active);outline-offset:-2px}
+.project.moving,.side-steps li.moving{opacity:.5}
+.project.drop{outline:2px dashed var(--active);outline-offset:-2px}
+/* A family name that does not fit beside the project name wraps out of sight. */
+.card-head{display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;gap:1rem 8px;flex:none;height:2rem;min-height:32px;overflow:hidden}
+.card-head h2{flex:0 1 auto;min-width:0;max-width:100%;font-size:1rem;display:flex}
+.card-head button{min-width:32px;padding:0 8px;margin-left:-8px;border:0;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card-head button:focus-visible{outline-offset:-2px}
+.card-family{margin-left:auto;flex:none;line-height:32px;white-space:nowrap}
+.card-status{flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.old .card-status{color:var(--accent)}
+.card-status.bad{color:var(--buggap)}
+/* So does a bar that would be shorter than 2.5rem: the words say the same. */
+.card-progress{display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;gap:1rem 8px;flex:none;height:1.125rem;overflow:hidden;white-space:nowrap}
+.card-progress progress{flex:1 0 2.5rem;margin:0}
+.card-progress .meta{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.figures{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;flex:none;color:var(--mut);font-size:.75rem}
+.figures:empty{display:none}
+.figures>*{display:inline-flex;align-items:baseline;gap:4px;white-space:nowrap;min-height:1.5rem}
+.figures strong{font-size:1.125rem;color:var(--ink);font-variant-numeric:tabular-nums}
+.figures .bugs strong{color:var(--buggap)}
+.figures .you{min-height:32px;align-items:center;color:var(--ink)}
+.figures .you:is(a,button){border:1px solid var(--owner-override);border-radius:6px;padding:0 8px;text-decoration:none;font-size:.75rem}
+.figures .you strong{color:var(--owner-override)}
+.old .figures strong{color:var(--mut)}
+.card-next{flex:1;min-height:0;overflow:hidden;border-top:1px solid var(--line);padding-top:4px;font-size:.8125rem;counter-reset:step}
+.card-next.none{border-color:transparent}
+.card-next li{counter-increment:step;display:grid;grid-template-columns:1.1rem minmax(0,1fr);margin-bottom:3px}
+.card-next li::before{content:counter(step);color:var(--mut);font-variant-numeric:tabular-nums}
+.card-next li span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+[data-cut]{visibility:hidden}
+[data-tight] .card-progress{display:none}
+
+progress{appearance:none;-webkit-appearance:none;display:block;width:100%;height:8px;margin:4px 0;border:1px solid var(--line);--track:color-mix(in srgb,var(--ink) 8%,var(--bg));background:var(--track)}
+progress::-webkit-progress-bar{background:var(--track)}
+progress::-webkit-progress-value{background:var(--progress-fill)}
+progress::-moz-progress-bar{background:var(--progress-fill)}
+.old progress::-webkit-progress-value{background:var(--mut)}
+.old progress::-moz-progress-bar{background:var(--mut)}
+
+#side{width:min(26rem,42vw);flex:none;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:14px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+#side>*{flex:none}
+#side h2{font-size:1.125rem;overflow-wrap:anywhere}
+#side h3{font-size:.8125rem;font-weight:650}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.row>:first-child{flex:1;min-width:0}
+.todos{display:flex;flex-direction:column;align-items:flex-start}
+.todos :is(a,button){display:block;max-width:100%;line-height:32px;padding:0;border:0;color:var(--ink);text-align:left;text-decoration:underline;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.todos button.more{color:var(--mut);padding:0 8px;margin-left:-8px}
+.side-steps{counter-reset:step}
+.side-steps li{counter-increment:step;display:grid;grid-template-columns:1.25rem minmax(0,1fr) auto;gap:8px;align-items:center;padding:4px 0;border-top:1px solid var(--line);cursor:grab;user-select:none;-webkit-user-select:none}
+.side-steps li::before{content:counter(step);color:var(--mut);text-align:right;font-variant-numeric:tabular-nums}
+.side-steps li.drop{box-shadow:0 -2px 0 var(--active)}
+.side-steps :is(a,button.step){display:block;width:100%;min-height:32px;padding:4px 0;border:0;color:var(--ink);text-align:left;text-decoration:none;overflow-wrap:anywhere}
+.side-steps :is(a,button.step):hover{text-decoration:underline}
+.moves{display:flex;gap:4px}
+.moves button{min-width:32px;padding:0 8px}
+nav{display:flex;flex-wrap:wrap;gap:0 14px}
+nav button{border:0;padding:0 8px;margin:0 -8px;color:var(--active);text-decoration:underline}
+
+.question-group{padding:10px 0;border-bottom:1px solid var(--line)}
+.question-group:last-child{border:0}
+.question-group>h2{font-size:.9375rem}
+.question summary{padding:6px 0;min-height:32px;list-style-position:outside;margin-left:18px}
+.question summary .meta{display:block}
+.question-prompt{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.question[open] .question-prompt{-webkit-line-clamp:unset;font-weight:600}
+.question :is(dl,a,button){margin-left:18px}
+.question dl{margin-block:0 4px}
+.question dt{font-weight:600;margin-top:8px}
+.question dd{margin-left:0;overflow-wrap:anywhere}
+.question ul{list-style:disc;margin:4px 0;padding-left:22px}
+#hidden li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:3px 0}
+#hidden li>:first-child{flex:1;min-width:8rem;text-align:left;border:0;font-weight:600;color:var(--ink)}
+
+@media(max-width:700px){
+  main{padding:4px 10px;gap:4px}
+  header{flex-wrap:wrap;gap:0 10px}
+  h1{flex:1}
+  #summary{display:none}
+  #themechoice{flex:1 1 9rem;order:3}
+  #typesize{order:4}
+  button,select,a{min-height:44px;min-width:44px}
+  .fold>summary{min-height:44px;padding:12px 0}
+  #questions>:not(summary){right:-1px;width:calc(100vw - 20px);max-height:calc(100dvh - 60px)}
+  footer .fold>:not(summary){max-width:calc(100vw - 20px)}
+  #projects{gap:4px;grid-auto-rows:minmax(44px,1fr)}
+  /* One short row: what does not fit wraps below it and is not shown, never cut. */
+  .project{flex-direction:row;align-items:center;gap:10px;padding:0 12px}
+  .card-head{flex:1 0 auto;max-width:60%;height:44px}
+  .card-family,.card-next,.card-status:not(.bad),.card-progress .meta{display:none}
+  .card-status.bad{flex:0 1 auto;min-width:0}
+  .project:has(.you) .card-head{max-width:50%}
+  .card-progress{order:3;flex:0 0 56px;height:auto}
+  .card-progress progress{flex:1 0 56px}
+  .figures,.figures:empty{display:flex;height:44px;gap:0 10px;overflow:hidden;justify-content:flex-end}
+  .project .figures{flex:0 1 auto;min-width:0;margin-left:auto}
+  .figures>*,.figures .you{min-height:44px;align-items:center}
+  .figures .you:is(a,button){min-height:44px;border:0}
+  .figures strong{font-size:1rem}
+  #side{position:fixed;inset:0;z-index:5;width:auto;border:0;border-radius:0}
+  #side .figures{height:auto;justify-content:flex-start}
+  .todos :is(a,button){line-height:44px}
+}
+@media(prefers-reduced-motion:no-preference){.project,.side-steps li{transition:opacity .12s}}
+@media(forced-colors:active){.project.selected,.project.drop{outline-color:Highlight}.side-steps li.drop{border-top:3px solid Highlight}}

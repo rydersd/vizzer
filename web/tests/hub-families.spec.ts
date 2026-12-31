@@ -41,10 +41,12 @@ test("projects sit under their family, and a hidden one can be brought back", as
   });
   await page.goto("/hub.html");
   const list = page.locator("#projects"), hidden = page.locator("#hidden"), questions = page.locator("#questions");
-  const family = (name: string) => list.locator(".family", { has: page.getByRole("heading", { name, exact: true }) });
-  await expect(list.locator(".family > h2")).toHaveText(["metal family", "Other projects"]);
-  await expect(family("metal family").locator(".project")).toHaveCount(2);
-  await expect(family("Other projects").locator(".project")).toHaveCount(1);
+  const cards = list.locator(".project");
+  await expect(cards).toHaveCount(3);
+  await expect(cards.nth(0)).toContainText("metal family");
+  await expect(cards.nth(1)).toContainText("metal family");
+  await expect(cards.nth(2)).toContainText("Alone");
+  await cards.first().getByRole("button", { name: "Tin", exact: true }).click();
   await expect(hidden).toBeHidden();
   await expect(questions).toContainText("Tin");
 
@@ -84,8 +86,9 @@ test("projects sit under their family, and a hidden one can be brought back", as
   await page.setViewportSize({ width: 390, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await show.press("Enter");
-  await expect(hide).toBeFocused();
+  await expect(page.locator("#projects .project").getByRole("button", { name: "Tin", exact: true })).toBeFocused();
   await expect(hidden).toBeHidden();
+  await page.locator("#projects .project").getByRole("button", { name: "Tin", exact: true }).click();
 
   // The change is saved but the list does not answer; the older answer still loses. Focus
   // the reader moved meanwhile stays where they put it.
