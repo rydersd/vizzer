@@ -1,8 +1,8 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { Snapshot } from "../model";
-import { buildPeaks, type Peaks as PeaksModel } from "./model";
-import { PeaksMap } from "./peaks-map";
+import { buildPeaks, type Peak, type Peaks as PeaksModel } from "./model";
+import { PeaksMap, type MapControls } from "./peaks-map";
 import { useSeeds } from "./seeds";
 
 function mostLeftText({ mostLeft }: PeaksModel): string {
@@ -11,6 +11,8 @@ function mostLeftText({ mostLeft }: PeaksModel): string {
   return `“${title}” has the most left: ${total - done} of ${total} ${total === 1 ? "story is" : "stories are"} not finished.`;
 }
 
+const peakText = ({ title, done, total }: Peak) => `“${title}”: ${done} of ${total} ${total === 1 ? "story is" : "stories are"} finished.`;
+
 /** A project as mountains: peaks are capabilities, cairns are epics, stones are stories. */
 export function Peaks({ snapshot }: { snapshot: Snapshot }) {
   const { data, selected } = snapshot;
@@ -18,25 +20,47 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
   const peaks = useMemo(() => buildPeaks(data, snapshot.groveName), [data]);
   const stones = useMemo(() => new Set(peaks.peaks.flatMap((peak) => peak.cairns.flatMap((cairn) => cairn.stones.map((stone) => stone.index)))), [peaks]);
   const [seeds, renew] = useSeeds(snapshot.storageScope, data.projectId ?? "");
+  const map = useRef<MapControls>(null);
+  const [chosen, choose] = useState<string | null>(null), inside = peaks.peaks.findIndex(({ id }) => id === chosen), peak = peaks.peaks[inside];
+  const enter = (index: number) => { choose(peaks.peaks[index]!.id); map.current?.enter(index); };
+  const leave = () => { choose(null); map.current?.look("whole"); };
+  const isInside = inside >= 0;
+  useEffect(() => {
+    if (!isInside) return;
+    // Let the story panel, menus and search take Escape first, as in the forest.
+    const escape = (event: KeyboardEvent) => {
+      const typed = event.target instanceof HTMLInputElement && event.target.value;
+      if (event.key !== "Escape" || event.defaultPrevented || typed || document.getElementById("dossier")?.classList.contains("open")) return;
+      event.preventDefault();
+      leave();
+    };
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  }, [isInside]);
   const story = data.nodes[selected];
   const elsewhere = story && !stones.has(selected) && <> “{story.t}” is not on a peak, because it is not a delivery story.</>;
   if (!peaks.peaks.length) return <section className="peaks"><p className="peaks-none" role="status">No delivery stories in this project.{elsewhere}</p></section>;
 
   return <section className="peaks" aria-label="Peaks">
     <ol className="peaks-list" aria-label="Peaks, with finished stories">
-      {peaks.peaks.map((peak) => <li key={peak.id}>
-        <span className="peaks-no">{peak.no}</span>
-        <span className="peaks-name">{peak.title}</span>
-        <span className="peaks-done">{peak.done} of {peak.total}</span>
+      {peaks.peaks.map((peak, index) => <li key={peak.id}>
+        <button type="button" aria-current={index === inside || undefined} onClick={() => enter(index)}>
+          <span className="peaks-no">{peak.no}</span>
+          <span className="peaks-name">{peak.title}</span>
+          <span className="peaks-done">{peak.done} of {peak.total}</span>
+        </button>
       </li>)}
     </ol>
-    <PeaksMap peaks={peaks} seeds={seeds} hidden={!snapshot.entries.length} />
+    <PeaksMap peaks={peaks} seeds={seeds} hidden={!snapshot.entries.length} selected={selected} inside={inside} onPeak={enter} controls={map} />
     <div className="peaks-foot">
       <p className="peaks-text" role="status">
-        {mostLeftText(peaks)}
+        {peak ? peakText(peak) : mostLeftText(peaks)}
         {elsewhere}
       </p>
       <div className="peaks-buttons">
+        <button type="button" onClick={() => map.current?.look("above")}>From above</button>
+        <button type="button" onClick={() => map.current?.look("side")}>From the side</button>
+        <button type="button" onClick={leave}>Whole range</button>
         <button type="button" onClick={() => renew("land")}>New land</button>
         <button type="button" onClick={() => renew("stones")}>New stones</button>
       </div>

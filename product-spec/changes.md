@@ -5,6 +5,7 @@ history; downstream changes enter here only after comparison.
 
 | Integrated change | Commit or PR | Contract / evidence |
 | --- | --- | --- |
+| Turn, tilt and zoom Peaks, and go into one peak, with the same controls as the forest | This change | [Read any stone or peak](stories/peaks-read.md) |
 | Peaks: a project as cairns on mountain peaks, one more drawing in the submenu under Constellation | This change | [Peaks](stories/peaks-map.md) |
 | Forest: a project as groves of trees, in a submenu under Constellation; each project opens on the view last used | This change | [Forest](stories/forest-map.md), [submenu](stories/constellation-submenu.md) |
 | Slim header with waiting-work counters and folded filters | This change | [Story](stories/header-counters-and-folded-filters.md) |
