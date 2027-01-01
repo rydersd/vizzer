@@ -106,6 +106,7 @@ test("a_map_without_room_never_makes_a_broken_view", () => {
   const none = { ...START, scale: 0 };
   expect(carry(CLOSE, START, none)).toEqual(CLOSE);
   expect(carry(none, none, START).scale).toBe(START.scale);
+  expect(zoomAt(START, SIZE, 590, 380, 0, { least: 0, most: 12 })).toEqual(START);
   const views = [turnBy(none, LEAF, 1, 1), zoomAt(none, SIZE, 10, 10, 2, LIMITS), between(none, START, 0.5, LEAF), between(START, none, 0.5, LEAF)];
   for (const view of views) for (const value of Object.values(view)) expect(Number.isFinite(value)).toBe(true);
 });

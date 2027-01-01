@@ -33,8 +33,9 @@ export const turnBy = (camera: Camera, place: Place, turn: number, tilt: number)
 
 /** Zooms at a point of the screen. A view that is already outside the limits stays there, and can only come back. */
 export function zoomAt(camera: Camera, size: Size, screenX: number, screenY: number, factor: number, { least, most }: Limits): Camera {
-  if (!camera.scale) return camera;
-  const scale = clamp(camera.scale * factor, Math.min(least, camera.scale), Math.max(most, camera.scale)), moved = 1 / scale - 1 / camera.scale;
+  const scale = clamp(camera.scale * factor, Math.min(least, camera.scale), Math.max(most, camera.scale));
+  if (!scale || !camera.scale) return camera;
+  const moved = 1 / scale - 1 / camera.scale;
   return { ...camera, scale, shiftX: camera.shiftX + (screenX - size.width / 2) * moved, shiftY: camera.shiftY + (screenY - size.height / 2) * moved };
 }
 
