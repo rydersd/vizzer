@@ -25,7 +25,9 @@ export interface Projection {
   tilt: { sin: number; cos: number };
 }
 
-const START = { turn: -0.5, tilt: 0.56 };
+export type Angle = Pick<Camera, "turn" | "tilt">;
+/** Where the forest is seen from at first. */
+export const START: Angle = { turn: -0.5, tilt: 0.56 };
 const SIDE = 28, ENDS = 22;
 /** Depth of the slab of ground below the land's lowest point. */
 export const SLAB = -14;
@@ -41,9 +43,9 @@ export function project(camera: Camera, size: Size): Projection {
   };
 }
 
-/** The camera that shows the whole land and every tree. */
-export function fitCamera(planted: Planted, size: Size): Camera {
-  const flat = { ...START, scale: 1, x: 0, y: 0, z: 0, shiftX: 0, shiftY: 0 };
+/** The camera that shows the whole land and every tree from an angle. */
+export function fitCamera(planted: Planted, size: Size, { turn, tilt: lean }: Angle = START): Camera {
+  const flat = { turn, tilt: lean, scale: 1, x: 0, y: 0, z: 0, shiftX: 0, shiftY: 0 };
   const { x, y, tilt } = project(flat, { width: 0, height: 0 }), { land, trees } = planted;
   let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
   const include = (px: number, py: number, pz: number, half = 0) => {

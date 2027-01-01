@@ -142,6 +142,15 @@ export function* plant(forest: Forest, seeds: Seeds, roughness = ROUGHNESS): Gen
   };
 }
 
+/** Where the leaf of a story is, or null for a story without one. */
+export function leafPlace({ trees }: Planted, story: number): Point3 | null {
+  for (const { grown, x, y, z } of trees) {
+    const found = grown.leaves.find(({ leaf }) => leaf.index === story);
+    if (found) return [x + found.at[0], y + found.at[1], z + found.at[2]];
+  }
+  return null;
+}
+
 /** Runs work in short pieces, so that the page keeps answering in between. */
 export function inPieces<T>(work: Generator<void, T>, signal: AbortSignal, budgetMs = 8): Promise<T> {
   return new Promise((done, failed) => {
