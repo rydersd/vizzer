@@ -26,9 +26,9 @@
 .storycommentstatus{font:700 10px var(--sans,system-ui,sans-serif);text-transform:uppercase;letter-spacing:.08em;color:var(--accent)}
 .storycommentloose{font:700 10px var(--sans,system-ui,sans-serif);text-transform:uppercase;color:var(--buggap)}
 .storycommentitem button,.storycommentform button,.storycommentadd{font:600 12px var(--sans,system-ui,sans-serif);color:var(--ink);background:var(--bg2);border:1px solid var(--line);border-radius:6px;padding:4px 10px;cursor:pointer}
-.storycommentadd{position:fixed;z-index:1002;color:var(--bg);background:var(--accent);border-color:var(--accent)}
+.storycommentadd{position:fixed;z-index:1002;color:var(--ink);background:var(--panel);border-color:var(--accent)}
 mark.storycommentmark{background:color-mix(in srgb,var(--accent) 35%,transparent);color:inherit;border-radius:2px}
-.storycommentform{position:fixed;z-index:1003;width:320px;padding:12px;border:1px solid var(--accent);border-radius:8px;background:var(--panel);box-shadow:0 8px 28px rgba(0,0,0,.45)}
+.storycommentform{position:fixed;z-index:1003;width:320px;padding:12px;border:1px solid var(--accent);border-radius:8px;background:var(--panel);box-shadow:0 8px 28px color-mix(in srgb,var(--bg) 45%,transparent)}
 .storycommentform blockquote{margin:0 0 8px;padding-left:8px;border-left:3px solid var(--accent);color:var(--mut);font:11px/1.4 var(--sans,system-ui,sans-serif);overflow-wrap:anywhere}
 .storycommentform textarea{width:100%;box-sizing:border-box;min-height:84px;font:12px/1.5 var(--sans,system-ui,sans-serif);color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;resize:vertical}
 .storycommentactions{display:flex;gap:8px;margin-top:8px}
@@ -44,3 +44,48 @@ mark.storycommentmark{background:color-mix(in srgb,var(--accent) 35%,transparent
 .storyreader .questioneditor .milkdown .ProseMirror{font-size:13px}
 .storyreader .questioneditor .editorhint{flex:1;min-width:0;width:auto}
 .questioneditor button.quiet{background:transparent;color:var(--ink);border-color:var(--line)}
+
+/* The same mounted reader moves between its two places. */
+.storyreaderpane{position:absolute;z-index:9}
+.storyreaderbar{flex-wrap:wrap;gap:6px;padding:8px}
+/* The buttons share the first line, Edit at its end; the file's place is under them. */
+.storyreaderpath{flex:1 1 100%;order:1}
+.storyreader button{min-height:32px;padding-inline:8px}
+.storyreader button[hidden]{display:none}
+.storyreader button[aria-pressed="true"]{outline:2px solid var(--accent);outline-offset:-2px;font-weight:700}
+.storyreaderreading{flex:1;min-width:0;min-height:0;display:flex}
+.storyreaderbody{min-width:0;min-height:0}
+/* Without room for columns: the index is a menu on top and the comments follow the story. */
+.storyreadercompact .storyreaderreading{flex-direction:column}
+.storyreadercompact .storyreaderbody{max-width:none;padding:16px 16px 48px}
+.storyreadercompact .storycomments{width:auto;max-height:none;border:0;border-top:1px solid var(--line);margin-top:24px;padding:12px}
+.storysections{flex:none;width:min(20%,200px);overflow:auto;padding:12px 8px;border-right:1px solid var(--line);font:12px/1.4 var(--sans,system-ui,sans-serif)}
+.storysections>b{padding-left:10px}
+.storysections ol{list-style:none;margin:4px 0;padding:0}
+.storysections li{margin:0;padding:0}
+.storysections li.mdh3{padding-left:12px}
+.storysections li.mdh4{padding-left:24px}
+.storysections li.mdh5{padding-left:36px}
+.storysections li.mdh6{padding-left:48px}
+.storysections button{width:100%;padding:4px 8px;text-align:left;color:var(--mut);background:none;border:0;border-left:2px solid transparent;border-radius:0;font:inherit;text-transform:none;letter-spacing:normal;overflow-wrap:anywhere;cursor:pointer}
+.storysections button:is(:hover,[aria-current="true"]){color:var(--ink)}
+.storysections button[aria-current="true"]{border-left-color:var(--accent);font-weight:700}
+.storyreadercompact .storysections{width:auto;max-height:40%;padding:0 8px;border-right:0;border-bottom:1px solid var(--line)}
+.storyreadercompact .storysections>button{position:sticky;top:0;z-index:1;display:flex;gap:8px;align-items:center;background:var(--panel);color:var(--ink)}
+.storysections>button::before{content:"";flex:none;border:4px solid transparent;border-left-color:currentColor;border-right-width:0}
+.storysections>button[aria-expanded="true"]::before{border:4px solid transparent;border-top-color:currentColor;border-bottom-width:0}
+.storysections>button span{min-width:0;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.storyreaderwriting .storyreaderlayout{flex-direction:row}
+.storyreaderwriting .questioneditor,.storyreaderwriting .storyreaderreading{flex:1 1 50%;min-width:0}
+.storyreaderwriting .storyreaderreading{border-left:1px solid var(--line)}
+.storyreaderwriting .questioneditor textarea:not([hidden]){height:60vh;resize:vertical;overflow:auto}
+.storyreaderwriting .questioneditor :is(footer,.markdownmode){flex-wrap:wrap}
+.storyreaderswitch{display:none}
+.storycommentadd,.storycommentform{left:50%;bottom:16px;transform:translateX(-50%)}
+.storycommentform{max-width:calc(100% - 24px);box-sizing:border-box}
+.storyreaderpane :is(.storycommentadd,.storycommentform){position:absolute}
+@media(max-width:899px){
+  .storyreaderswitch{display:flex;gap:8px;padding:8px}
+  .storyreaderwriting:not(.storyreaderread) .storyreaderreading,.storyreaderwriting.storyreaderread .questioneditor{display:none}
+}
+@media(max-width:759px){.storyreader button{min-height:44px}}

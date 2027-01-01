@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type MouseEvent } from "react";
 
 import { Editor, type EditorActions, type EditorModel } from "./editor";
 import { Markdown } from "./panel-markdown";
@@ -8,6 +8,10 @@ const StoryMarkdown = memo(Markdown);
 
 export interface StoryReaderModel {
   session: number;
+  place: "pane" | "page";
+  hasPane: boolean;
+  preview: Pick<StoryReaderModel, "title" | "fields" | "bodyHtml"> | null;
+  previewSection: number | null;
   status: "loading" | "ready" | "error";
   slug: string;
   storyId: string;
@@ -29,6 +33,7 @@ export interface StoryReaderModel {
 
 export interface StoryReaderActions {
   close(): void;
+  togglePlace(): void;
   previous(): void;
   openStory(storyId: string): void;
   findQuoteSegments(texts: string[], quote: string, occurrence: number): Array<{ node: number; start: number; end: number }> | null;
@@ -45,10 +50,6 @@ interface ComposeState {
   quote: string;
   heading: string;
   occurrence: number;
-  left: number;
-  top: number;
-  buttonLeft: number;
-  buttonTop: number;
 }
 
 function textNodes(root: HTMLElement) {
@@ -124,7 +125,7 @@ function CommentForm({ compose, actions, close }: { compose: ComposeState; actio
       area.current?.focus();
     }
   };
-  return <form className="storycommentform" style={{ left: compose.left, top: compose.top }} onSubmit={(event) => void submit(event)}>
+  return <form className="storycommentform" onSubmit={(event) => void submit(event)}>
     <blockquote>{compose.quote.length > 240 ? `${compose.quote.slice(0, 240)}…` : compose.quote}</blockquote>
     <textarea ref={area} maxLength={4000} aria-label="Your comment" required />
     <div className="storycommentactions"><button type="submit" disabled={saving}>Save</button><button type="button" data-cancel="" onClick={close}>Cancel</button></div>
@@ -132,9 +133,95 @@ function CommentForm({ compose, actions, close }: { compose: ComposeState; actio
   </form>;
 }
 
+const narrowWindow = window.matchMedia?.("(max-width: 820px)");
+const isNarrow = () => Boolean(narrowWindow?.matches);
+function watchNarrow(changed: () => void) {
+  narrowWindow?.addEventListener("change", changed);
+  return () => narrowWindow?.removeEventListener("change", changed);
+}
+
 export function StoryReader({ model, actions }: { model: StoryReaderModel; actions: StoryReaderActions }) {
   const back = useRef<HTMLButtonElement>(null);
+  const placeButton = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
+  const text = useRef<HTMLDivElement>(null);
+  const [sections, setSections] = useState<HTMLElement[]>([]);
+  const [current, setCurrent] = useState(0);
+  const [menu, setMenu] = useState(false);
+  const [mobileRead, setMobileRead] = useState(false);
+  const chosen = useRef<{ index: number; top: number } | null>(null);
+  const readingPlace = useRef<{ index: number; offset: number; top: number } | null>(null);
+  const content = model.editor && model.preview ? model.preview : model;
+  const pane = model.place === "pane" && !model.editor;
+  // Without room for columns the index is a menu and the comments follow the story.
+  const narrow = useSyncExternalStore(watchNarrow, isNarrow), compact = pane || Boolean(model.editor) || narrow;
+  const remember = () => {
+    const scroller = body.current;
+    if (!scroller) return;
+    const top = scroller.getBoundingClientRect().top;
+    const all = text.current?.querySelectorAll<HTMLElement>(".storyfull > *") || [];
+    let index = -1;
+    Array.from(all).forEach((block, i) => {
+      if (block.getClientRects().length && block.getBoundingClientRect().top <= top + 1) index = i;
+    });
+    readingPlace.current = { index, offset: index < 0 ? 0 : all[index].getBoundingClientRect().top - top, top: scroller.scrollTop };
+  };
+  useLayoutEffect(() => {
+    const scroller = body.current;
+    const all = Array.from(text.current?.querySelectorAll<HTMLElement>(".storyfull > .mdh") || []);
+    const visible = all.filter(heading => !(heading.matches(".mdh1") && heading === heading.parentElement?.firstElementChild));
+    visible.forEach(heading => {
+      heading.setAttribute("role", "heading");
+      heading.setAttribute("aria-level", heading.className.match(/mdh([1-6])/)?.[1] || "2");
+    });
+    setSections(visible);
+    if (!scroller || model.status !== "ready") return;
+    if (!model.editor && readingPlace.current) {
+      const saved = readingPlace.current;
+      const block = text.current?.querySelectorAll<HTMLElement>(".storyfull > *")[saved.index];
+      const rect = block?.getBoundingClientRect();
+      scroller.scrollTop = rect
+        ? scroller.scrollTop + rect.top - scroller.getBoundingClientRect().top - Math.max(saved.offset, 1 - rect.height)
+        : saved.top;
+      readingPlace.current = null;
+    }
+    if (model.editor && model.previewSection !== null) {
+      const heading = all[model.previewSection];
+      const start = heading?.getClientRects().length ? heading : text.current?.querySelector(".storyreadertitle");
+      const next = all[model.previewSection + 1];
+      if (start) {
+        const rect = start.getBoundingClientRect(), bounds = scroller.getBoundingClientRect();
+        // Reading within a long section is already following it; only move when
+        // the section itself has left the visible area.
+        if (rect.top >= bounds.bottom || (next && next.getBoundingClientRect().top <= bounds.top)) {
+          scroller.scrollTop += rect.top - bounds.top;
+        }
+      }
+    }
+  }, [content.bodyHtml, model.place, model.editor?.key, model.status, model.previewSection, mobileRead]);
+  useLayoutEffect(() => {
+    const scroller = body.current;
+    if (!scroller || !sections.length) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const view = scroller.getBoundingClientRect();
+      let active = 0;
+      sections.forEach((heading, index) => { if (heading.getBoundingClientRect().top <= view.top + 12) active = index; });
+      // The last sections may be too short to reach the top: at the end the last one in view is being read,
+      // unless another one was just chosen in the index.
+      if (chosen.current?.top === scroller.scrollTop) active = chosen.current.index;
+      else if (scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1) {
+        sections.forEach((heading, index) => { if (heading.getBoundingClientRect().top < view.bottom) active = index; });
+      }
+      setCurrent(active);
+    };
+    const scroll = () => { if (!frame) frame = requestAnimationFrame(update); };
+    update();
+    scroller.addEventListener("scroll", scroll, { passive: true });
+    return () => { scroller.removeEventListener("scroll", scroll); cancelAnimationFrame(frame); };
+  }, [sections, compact, mobileRead, menu]);
+
   const [anchored, setAnchored] = useState(new Set<string>());
   const [offer, setOffer] = useState<ComposeState | null>(null);
   const [compose, setCompose] = useState<ComposeState | null>(null);
@@ -143,19 +230,19 @@ export function StoryReader({ model, actions }: { model: StoryReaderModel; actio
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      if (pane && event.target !== document.body && !(event.target as HTMLElement)?.closest?.("#dossier")) return;
       // The editor closes its own menus with Escape first.
       if (editing && (event.target as HTMLElement)?.closest?.(".questioneditor")) return;
       event.preventDefault(); event.stopImmediatePropagation();
-      if (editing) actions.leaveEditor();
-      else if (compose) { setCompose(null); setOffer(null); } else actions.close();
+      if (compose) { setCompose(null); setOffer(null); } else if (editing) actions.leaveEditor(); else actions.close();
     };
     document.addEventListener("keydown", key, true);
     return () => document.removeEventListener("keydown", key, true);
-  }, [actions, compose, editing]);
+  }, [actions, compose, editing, pane]);
   // Comments may quote the title and the front matter too, and their copy numbers count
   // from there, so the marks go over everything the reader shows.
   useLayoutEffect(() => {
-    const root = body.current;
+    const root = text.current;
     if (!root) return;
     unwrapMarks(root);
     const found = new Set<string>();
@@ -176,49 +263,76 @@ export function StoryReader({ model, actions }: { model: StoryReaderModel; actio
     }
     setAnchored(found);
     return () => unwrapMarks(root);
-  }, [actions, model.storyId, model.bodyHtml, model.comments, model.status, editing]);
+  }, [actions, model.storyId, content.bodyHtml, model.comments, model.status, editing]);
   useLayoutEffect(() => {
     if (body.current) body.current.scrollTop = 0;
+    readingPlace.current = null;
+    chosen.current = null;
+    setMenu(false);
+    setMobileRead(false);
     setOffer(null); setCompose(null);
   }, [model.storyId]);
   const selected = () => window.setTimeout(() => {
-    if (compose || model.status !== "ready" || !model.canComment || !body.current) return;
+    if (compose || model.status !== "ready" || !model.canComment || !text.current) return;
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || !selection.rangeCount) return;
     const range = selection.getRangeAt(0);
-    if (!body.current.contains(range.commonAncestorContainer)) return;
+    if (!text.current.contains(range.commonAncestorContainer)) return;
     const quote = actions.selectionQuote(selection.toString());
     if (!quote) return;
-    const rect = range.getBoundingClientRect();
-    const nodes = textNodes(body.current);
+    const nodes = textNodes(text.current);
     const startNode = nodes.indexOf(range.startContainer as Text);
     const occurrence = startNode < 0 ? 0 : actions.quoteOccurrenceAt(nodes.map((node) => node.data), quote, startNode, range.startOffset);
-    setOffer({ quote, heading: headingAbove(body.current, range), occurrence,
-      left: Math.max(8, Math.min(rect.left, window.innerWidth - 340)),
-      top: Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - 230)),
-      buttonLeft: Math.max(8, Math.min(rect.right, window.innerWidth - 100)),
-      buttonTop: Math.max(8, rect.bottom + 6) });
+    setOffer({ quote, heading: headingAbove(text.current, range), occurrence });
   }, 0);
   const linked = (event: MouseEvent<HTMLDivElement>) => {
     const link = (event.target as HTMLElement).closest<HTMLElement>("[data-md-story]");
     if (!link?.dataset.mdStory) return;
-    event.preventDefault(); actions.openStory(link.dataset.mdStory);
+    event.preventDefault();
+    if (!editing) actions.openStory(link.dataset.mdStory);
   };
-  if (model.editor) return <div className="storyreader" role="dialog" aria-modal="true" aria-label="Edit story">
-    <Editor key={model.editor.key} model={model.editor} actions={actions.editor} />
-  </div>;
-  return <div className="storyreader" role="dialog" aria-modal="true" aria-label="Story">
-    <header className="storyreaderbar"><button ref={back} type="button" className="storyreaderback" data-story-reader-back="" onClick={actions.close}>{model.backLabel}</button>
-      <button type="button" className="storyreaderprev" data-story-reader-prev="" hidden={!model.hasPrevious} onClick={actions.previous}>← Previous story</button>
+  const index = sections.length >= 2 && <nav aria-label="Sections" className="storysections">
+    {compact ? <button type="button" aria-label="Sections" aria-expanded={menu} onClick={() => setMenu(!menu)}><b>Sections</b><span>{sections[current]?.textContent}</span></button> : <b>Sections</b>}
+    {(!compact || menu) && <ol>{sections.map((heading, i) => <li key={i} className={heading.className}>
+      <button type="button" aria-current={current === i ? "true" : undefined} onClick={() => {
+        setMenu(false);
+        heading.tabIndex = -1;
+        heading.scrollIntoView({ block: "start" });
+        heading.focus({ preventScroll: true });
+        chosen.current = { index: i, top: body.current!.scrollTop };
+        setCurrent(i);
+      }}>{heading.textContent}</button>
+    </li>)}</ol>}
+  </nav>;
+  const comments = <CommentList model={model} anchored={anchored} actions={actions} />;
+  return <div className={`storyreader ${pane ? "storyreaderpane" : "storyreaderpage"}${compact ? " storyreadercompact" : ""}${editing ? " storyreaderwriting" : ""}${mobileRead ? " storyreaderread" : ""}`}
+    role={pane ? "region" : "dialog"} aria-modal={pane ? undefined : true} aria-label={editing ? "Edit story" : "Story"}>
+    {!editing && <header className="storyreaderbar"><button ref={back} type="button" className="storyreaderback" data-story-reader-back="" onClick={actions.close}>{model.backLabel}</button>
+      <button type="button" className="storyreaderprev" data-story-reader-prev="" hidden={!model.hasPrevious} onClick={actions.previous}>Previous story</button>
+      {model.hasPane && <button ref={placeButton} type="button" onClick={() => { remember(); actions.togglePlace(); placeButton.current?.focus({ preventScroll: true }); }}>{pane ? "Widen" : "Narrow"}</button>}
       <code className="storyreaderpath">{model.path}</code>
-      {model.canEdit ? <button type="button" className="storyreaderedit" data-story-reader-edit="" onClick={actions.edit}>Edit</button> : null}</header>
+      {model.canEdit ? <button type="button" className="storyreaderedit" data-story-reader-edit="" onClick={() => { remember(); actions.edit(); }}>Edit</button> : null}</header>}
     {model.notice ? <p className="storyreadernotice" role="status">{model.notice}</p> : null}
-    <div className="storyreaderlayout"><div ref={body} className="storyreaderbody" onClick={linked} onMouseUp={selected} onMouseDown={() => { if (!compose) setOffer(null); }}>
-      {model.status === "loading" ? <p className="storysectionmissing">Loading {model.slug}…</p> : null}
-      {model.status === "error" ? <p className="storyreadererror" role="alert"><b>{model.slug}</b> could not be opened. {model.error}</p> : null}
-      {model.status === "ready" ? <Fragment key={model.storyId}><h2 className="storyreadertitle">{model.title}</h2>{model.fields.length ? <dl className="storyfm">{model.fields.map((field, index) => <Fragment key={`${field.key}:${index}`}><dt>{field.key}</dt><StoryMarkdown as="dd" html={field.valueHtml} /></Fragment>)}</dl> : null}<StoryMarkdown className="storymd storyfull" html={model.bodyHtml} /></Fragment> : null}
-    </div><CommentList model={model} anchored={anchored} actions={actions} /></div>
-    {offer && !compose ? <button type="button" className="storycommentadd" style={{ left: offer.buttonLeft, top: offer.buttonTop }} onMouseDown={(event) => event.preventDefault()} onClick={() => { setCompose(offer); setOffer(null); }}>Comment</button> : null}
+    {model.editor && <div className="storyreaderswitch" role="group" aria-label="Story columns">
+      <button type="button" aria-pressed={!mobileRead} onClick={() => setMobileRead(false)}>Write</button>
+      <button type="button" aria-pressed={mobileRead} onClick={() => setMobileRead(true)}>Read</button>
+    </div>}
+    <div className="storyreaderlayout">
+      {model.editor && <Editor key={model.editor.key} model={model.editor} actions={actions.editor} />}
+      <div className="storyreaderreading">
+        {index}
+        <div ref={body} className="storyreaderbody" onClick={linked} onMouseUp={selected} onMouseDown={() => { if (!compose) setOffer(null); }}>
+          <div ref={text}>
+            {model.status === "loading" ? <p className="storysectionmissing">Loading {model.slug}…</p> : null}
+            {model.status === "error" ? <p className="storyreadererror" role="alert"><b>{model.slug}</b> could not be opened. {model.error}</p> : null}
+            {model.status === "ready" ? <Fragment key={model.storyId}><h2 className="storyreadertitle">{content.title}</h2>{content.fields.length ? <dl className="storyfm">{content.fields.map((field, i) => <Fragment key={`${field.key}:${i}`}><dt>{field.key}</dt><StoryMarkdown as="dd" html={field.valueHtml} /></Fragment>)}</dl> : null}<StoryMarkdown className="storymd storyfull" html={content.bodyHtml} /></Fragment> : null}
+          </div>
+          {compact ? comments : null}
+        </div>
+        {compact ? null : comments}
+      </div>
+    </div>
+    {offer && !compose ? <button type="button" className="storycommentadd" onMouseDown={(event) => event.preventDefault()} onClick={() => { setCompose(offer); setOffer(null); }}>Comment</button> : null}
     {compose ? <CommentForm compose={compose} actions={actions} close={() => setCompose(null)} /> : null}
   </div>;
 }

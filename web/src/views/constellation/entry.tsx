@@ -42,15 +42,27 @@ const editorRoots = new WeakMap<HTMLElement, Root>();
 const regionRoots = new Map<string, { container: HTMLElement; root: Root }>();
 let storyReaderRoot: Root | null = null;
 
-function readerRoot() {
-  if (storyReaderRoot) return storyReaderRoot;
+let readerCovered: Array<[HTMLElement, boolean]> = [];
+function uncoverReader() {
+  readerCovered.forEach(([element, inert]) => { element.inert = inert; });
+  readerCovered = [];
+}
+function readerRoot(model: StoryReaderModel) {
   let container = document.getElementById("vizzer-react-story-reader");
   if (!container) {
     container = document.createElement("div");
     container.id = "vizzer-react-story-reader";
     document.body.append(container);
   }
-  storyReaderRoot = createRoot(container);
+  const dossier = document.getElementById("dossier");
+  const parent = model.place === "pane" && !model.editor && dossier ? dossier : document.body;
+  if (container.parentElement !== parent) parent.append(container);
+  if (model.hasPane && dossier && !readerCovered.length) {
+    readerCovered = Array.from(dossier.children).filter((child): child is HTMLElement =>
+      child instanceof HTMLElement && child !== container).map(child => [child, child.inert]);
+    readerCovered.forEach(([child]) => { child.inert = true; });
+  }
+  if (!storyReaderRoot) storyReaderRoot = createRoot(container);
   return storyReaderRoot;
 }
 
@@ -116,10 +128,11 @@ window.VizzerReact = {
     });
   },
   renderStoryReader(model, actions) {
-    flushSync(() => readerRoot().render(<StoryReader model={model} actions={actions} />));
+    flushSync(() => readerRoot(model).render(<StoryReader model={model} actions={actions} />));
   },
   clearStoryReader() {
     if (storyReaderRoot) flushSync(() => storyReaderRoot!.render(null));
+    uncoverReader();
   },
   renderEditor(container, model, actions) {
     let root = editorRoots.get(container);

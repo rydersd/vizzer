@@ -1,5 +1,4 @@
 import { mdInline, mdLinkResolver, renderStoryMarkdown, setMdLinkResolver } from "./markdown.js";
-import { sizeQuestionInput } from "./questions.js";
 
 // ---- the one place a story is read and edited ----
 // Owner directive 2026-11-21: "when a question is about a new story, allow it to
@@ -187,23 +186,29 @@ let storyReaderState=null,storyReaderSession=0;
 function scrollSnapshot(from){
   const saved=[];
   for(let el=from;el&&el!==document.body;el=el.parentElement){
-    if(el.scrollTop>0)saved.push([el,el.scrollTop]);
+    saved.push([el,el.scrollTop]);
   }
+  const body=document.getElementById("dbody");
+  if(body&&!saved.some(([el])=>el===body))saved.push([body,body.scrollTop]);
   return{saved,windowY:window.scrollY||0};
 }
-function closeStoryReader(){
+function closeStoryReader({restoreFocus=true}={}){
   const state=storyReaderState;if(!state||state.editor?.busy)return;
+  clearTimeout(state.editor?.previewTimer);
   storyReaderState=null;
   window.VizzerReact?.clearStoryReader();
-  state.snapshot.saved.forEach(([el,top])=>{el.scrollTop=top;});
-  window.scrollTo(0,state.snapshot.windowY);
-  if(state.opener&&state.opener.isConnected)state.opener.focus({preventScroll:true});
+  if(restoreFocus){
+    state.snapshot.saved.forEach(([el,top])=>{el.scrollTop=top;});
+    window.scrollTo(0,state.snapshot.windowY);
+  }
+  if(restoreFocus&&state.opener&&state.opener.isConnected)state.opener.focus({preventScroll:true});
 }
 function storyReaderModel(state){
   return{session:state.session,status:state.status,slug:state.slug,storyId:state.storyId,path:state.path,
     title:state.content.title,fields:state.content.fields,bodyHtml:state.content.bodyHtml,error:state.error,
     comments:state.comments,commentsError:state.commentsError,canComment:Boolean(state.story&&state.csrf),
-    hasPrevious:Boolean(state.trail.length),backLabel:state.questionId?'← Back to question':'← Back',
+    hasPrevious:Boolean(state.trail.length),backLabel:state.questionId?'Back to question':state.hasPane?'Back to details':'Back',
+    place:state.place,hasPane:state.hasPane,preview:state.editor?.preview||null,previewSection:state.editor?.previewSection??null,
     canEdit:SERVED&&state.status==='ready'&&state.storyId.startsWith('story:'),notice:state.notice,
     editor:state.editor?{...state.editor.model}:null};
 }
@@ -223,10 +228,11 @@ async function fetchReaderItem(id){
 }
 async function showStoryInReader(storyId,notice=''){
   const state=storyReaderState;if(!state)return;
+  clearTimeout(state.editor?.previewTimer);
   state.editor=null;state.notice=notice;
   const slug=storyId.replace(/^story:/,'');
   state.status='loading';state.slug=slug;state.storyId=storyId;state.path='';state.error='';
-  state.story=null;state.content={title:'',fields:[],bodyHtml:''};state.comments=[];state.commentsError='';
+  state.story=null;state.content={title:'',fields:[],bodyHtml:''};state.comments=[];state.commentsError='';state.csrf='';
   drawStoryReader(state);
   // Only the latest request may render: a slower earlier one is dropped.
   const load=state.load=(state.load||0)+1;
@@ -262,6 +268,9 @@ async function editStoryInReader(state){
     const waiting=!draft&&base.latest?.status==='pending-review'&&base.latest.baseHash===base.sourceHash&&base.latest.edited!==base.source?base.latest:null;
     editor.text=typeof draft?.text==='string'?draft.text:waiting?waiting.edited:base.source;
     editor.changed=editor.text!==base.source;
+    editor.preview=storyReaderContent(editor.text,slug);
+    editor.previewText=editor.text;
+    editor.previewAt=performance.now();
     const moved=draft&&draft.sourceHash!==base.sourceHash;
     if(moved){base.sourceHash=draft.sourceHash;base.revision=draft.revision;}
     Object.assign(editor.model,{key:`story:${id}:${++editor.version}`,initialValue:editor.text,ready:true,saved:!editor.changed,
@@ -272,17 +281,31 @@ async function editStoryInReader(state){
   }catch(error){if(state.editor!==editor)return;Object.assign(editor.model,{status:error.message||String(error),alert:true});}
   drawStoryReader(state);
 }
-function keepStoryDraft(state,value){
+function keepStoryDraft(state,value,section){
   const editor=state.editor;if(!editor?.base)return;
   editor.text=value;editor.changed=value!==editor.base.source;editor.model.saved=false;
   try{
     if(editor.changed)localStorage.setItem(storyDraftKey(state.storyId),JSON.stringify({text:value,sourceHash:editor.base.sourceHash,revision:editor.base.revision}));
     else localStorage.removeItem(storyDraftKey(state.storyId));
   }catch(_){}
+  if(section!==undefined)editor.section=section;
+  if(editor.previewTimer||editor.previewText===value)return;
+  // Milkdown already waits 200 ms after its last change. Render on the next
+  // task when the throttle is idle, so that delay does not stack with ours.
+  editor.previewTimer=setTimeout(()=>{
+    editor.previewTimer=null;
+    if(storyReaderState!==state||state.editor!==editor||editor.previewText===editor.text)return;
+    editor.previewText=editor.text;
+    editor.previewAt=performance.now();
+    editor.preview=storyReaderContent(editor.text,state.slug);
+    editor.previewSection=editor.section;
+    drawStoryReader(state);
+  },Math.max(0,150-(performance.now()-editor.previewAt)));
 }
 function leaveStoryEditor(){
   const state=storyReaderState,editor=state?.editor;if(!editor||editor.busy)return;
   const kept=editor.changed;
+  clearTimeout(editor.previewTimer);
   state.editor=null;state.notice=kept?'Your unsaved changes are kept in this browser. Edit to continue.':'';
   drawStoryReader(state);
 }
@@ -309,17 +332,24 @@ const storyReaderActions={
   edit:()=>{if(storyReaderState)editStoryInReader(storyReaderState);},
   leaveEditor:()=>leaveStoryEditor(),
   editor:{
-    input:value=>{if(storyReaderState)keepStoryDraft(storyReaderState,value);},
-    resize:text=>sizeQuestionInput(text),
+    input:(value,section)=>{if(storyReaderState)keepStoryDraft(storyReaderState,value,section);},
+    resize:()=>{},
     back:()=>leaveStoryEditor(),
     submit:value=>saveStoryInReader(value),
     discard:()=>{
       const state=storyReaderState;if(!state?.editor||state.editor.busy)return;
       try{localStorage.removeItem(storyDraftKey(state.storyId));}catch(_){}
+      clearTimeout(state.editor.previewTimer);
       state.editor=null;editStoryInReader(state);
     },
   },
   close:()=>closeStoryReader(),
+  togglePlace:()=>{
+    const state=storyReaderState;if(!state?.hasPane)return;
+    state.place=state.place==='pane'?'page':'pane';
+    try{localStorage.setItem('vizzer:story-place',state.place);}catch(_){}
+    drawStoryReader(state);
+  },
   previous:()=>{const state=storyReaderState;if(!state)return;const back=state.trail.pop();if(back)showStoryInReader(back);},
   openStory:storyId=>{const state=storyReaderState;if(!state)return;state.trail.push(state.storyId);showStoryInReader(storyId);},
   findQuoteSegments,quoteOccurrenceAt,selectionQuote,
@@ -338,7 +368,9 @@ const storyReaderActions={
 function openStoryReader(storyId,opener,{edit=false}={}){
   if(storyReaderState)closeStoryReader();
   if(storyReaderState)return; // a save is still on its way
-  const state={session:++storyReaderSession,opener,snapshot:scrollSnapshot(opener),trail:[],status:'loading',slug:'',
+  const hasPane=Boolean(document.getElementById('dossier')?.classList.contains('open'));
+  let place='pane';try{if(localStorage.getItem('vizzer:story-place')==='page')place='page';}catch(_){}
+  const state={hasPane,place:hasPane?place:'page',session:++storyReaderSession,opener,snapshot:scrollSnapshot(opener),trail:[],status:'loading',slug:'',
     questionId:opener?.closest?.('[data-question-id]')?.dataset.questionId||'',
     storyId:'',story:null,comments:[],commentsError:'',csrf:'',path:'',error:'',notice:'',editor:null,
     content:{title:'',fields:[],bodyHtml:''}};
@@ -362,4 +394,9 @@ if(typeof MutationObserver==='function'&&typeof document!=='undefined'&&document
   observer.observe(document.body,{childList:true,subtree:true});
 }
 
-export { openStoryReader };
+function closeReaderForSelection(){
+  closeStoryReader({restoreFocus:false});
+  return !storyReaderState;
+}
+function storyReaderCoversPane(){return Boolean(storyReaderState?.hasPane);}
+export { openStoryReader, closeReaderForSelection, storyReaderCoversPane };

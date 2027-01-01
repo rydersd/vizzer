@@ -21,7 +21,7 @@ export interface EditorModel {
 }
 
 export interface EditorActions {
-  input(value: string): void;
+  input(value: string, section?: number): void;
   resize(textarea: HTMLTextAreaElement): void;
   back(value: string): void;
   submit(value: string): Promise<void>;
@@ -69,7 +69,30 @@ export function Editor({ model, actions }: { model: EditorModel; actions: Editor
     if (!text.current) return;
     if (value !== undefined) text.current.value = value;
     setCount(text.current.value.length); setHasText(Boolean(text.current.value.trim())); setSaved(false);
-    actions.input(text.current.value);
+    let section: number | undefined;
+    if (model.kind === "story") {
+      if (source) {
+        const [, prefix] = splitFrontMatter(text.current.value.slice(0, text.current.selectionStart));
+        let fence = "", headings = 0;
+        for (const line of prefix.split("\n")) {
+          const marker = line.match(/^\s*(`{3,}|~{3,})/);
+          if (marker) {
+            if (!fence) fence = marker[1][0];
+            else if (fence === marker[1][0]) fence = "";
+          } else if (!fence && /^#{1,6}\s+/.test(line)) headings++;
+        }
+        section = headings - 1;
+      } else {
+        const caret = window.getSelection()?.anchorNode;
+        if (caret && host.current?.contains(caret)) {
+          section = -1;
+          for (const heading of host.current.querySelectorAll("h1,h2,h3,h4,h5,h6")) {
+            if (heading.contains(caret) || heading.compareDocumentPosition(caret) & Node.DOCUMENT_POSITION_FOLLOWING) section++;
+          }
+        }
+      }
+    }
+    actions.input(text.current.value, section);
     actions.resize(text.current);
   };
   useEffect(() => {
