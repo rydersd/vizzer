@@ -26,9 +26,9 @@ test("lists_only_the_drawings_that_exist", async ({ page }) => {
   await page.goto(PAGE);
   await button(page).click();
   const group = page.locator("#viewmenu").getByRole("group", { name: "Constellation" });
-  expect(await group.getByRole("link").allInnerTexts()).toEqual(["Map\nSee every link, and answer questions", "Forest\nSee which capability is held up", "Peaks\nSee how much is built and how much is left"]);
+  expect(await group.getByRole("link").allInnerTexts()).toEqual(["Map\nSee every link, and answer questions", "Forest\nSee which capability is held up", "Garden: sand\nSee how far each capability is, and what leans on it", "Peaks\nSee how much is built and how much is left"]);
   const all = await page.locator("#viewmenu a[data-view]").evaluateAll((links) => links.map((link) => link.getAttribute("href")));
-  expect(all.slice(0, 5)).toEqual(["#constellation", "#forest", "#peaks", "#dashboard", "#velocity"]);
+  expect(all.slice(0, 6)).toEqual(["#constellation", "#forest", "#garden", "#peaks", "#dashboard", "#velocity"]);
   expect(new Set(all).size).toBe(all.length);
 });
 
@@ -227,7 +227,7 @@ test("the_page_opens_on_the_map_without_browser_storage", async ({ page }) => {
 });
 
 test("every_view_opens_at_start_up", async ({ browser }) => {
-  for (const view of ["constellation", "forest", "peaks", "dashboard", "velocity", "journeys", "roadmap", "structure", "features", "completion", "workstreams", "reviews", "ledgers"]) {
+  for (const view of ["constellation", "forest", "garden", "peaks", "dashboard", "velocity", "journeys", "roadmap", "structure", "features", "completion", "workstreams", "reviews", "ledgers"]) {
     const page = await browser.newPage(), errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     // First by its address, then as the view last used.
