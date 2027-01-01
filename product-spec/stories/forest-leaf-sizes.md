@@ -19,13 +19,15 @@ The owner sees in the forest which stories are big, and which have no size yet.
 
 ## Acceptance
 
-- A leaf's area grows with its story's size in five equal steps. Size 3 is as big as a leaf without sizes. Size 5
-  has eight times the area of size 1.
+- A leaf's area grows with its story's size in five steps, each about 1.7 times the one before. Size 3 is as
+  big as a leaf without sizes. Size 5 has eight times the area of size 1.
 - In a project with sizes, an unfinished story without one has a leaf of size 3 with a broken outline. A waiting one has its
   dots in groups. A finished story without a size gets no mark.
 - Leaves with a size do not differ by nature as well.
-- Big leaves get more room in their crown. A new or changed size moves leaves of that tree only, never a tree or the land.
-- Pointing at a leaf says its story's size, or "Size not recorded".
+- Big leaves get more room in their crown, so that tree grows taller and wider. A new or changed size changes that tree
+  only. It never moves a tree or the land.
+- In a project with sizes, pointing at a leaf says its story's size. For an unfinished story without one it says "Size not
+  recorded".
 - A project without any size is drawn exactly as before.
 
 ## Named tests
