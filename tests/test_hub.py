@@ -301,6 +301,19 @@ def test_a_log_link_is_never_followed(make_project, supervisor, tmp_path):
     assert precious.read_text() == "keep me"
 
 
+@pytest.mark.parametrize("says, answer", [
+    ("exit 1", {}),
+    ("echo 'lsof: no pwd entry' >&2; exit 1", None),
+])
+def test_nothing_listening_is_an_answer_and_a_complaint_is_not(tmp_path, monkeypatch, says, answer):
+    # lsof exits 1 both when it found nothing and when it could not look.
+    tool = tmp_path / "lsof"
+    tool.write_text("#!/bin/sh\n" + says + "\n")
+    tool.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
+    assert hub_servers._listening_ports() == answer
+
+
 def test_a_failed_check_never_starts_a_second_server(
         make_project, supervisor, outside, monkeypatch):
     project, port = hub_registry.add(make_project("Busy")), free_port()

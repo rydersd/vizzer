@@ -14,7 +14,7 @@ import {
 import { cv, leaveNodeZoom, zoomPickedNode, zoomReturn } from "./canvas.js";
 import { renderCurrentView } from "./views.js";
 import { applyAreaData, areaViews, drawPanel, scheduleAreaPoll } from "./panel.js";
-import { closeReaderForSelection, storyReaderCoversPane } from "./story_reader.js";
+import { closeReaderForSelection, readerShows } from "./story_reader.js";
 
 // ---- dossier ----
 function storyDeepLink(id){
@@ -183,8 +183,11 @@ function openNode(i,{inPlace=false}={}){
   activePlanningArea=null;areaRequest++;
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
   if(!Number.isInteger(i)||i<0||i>=DATA.nodes.length)return;
-  if(sel===i&&storyReaderCoversPane())return true;
-  if(sel!==i&&!closeReaderForSelection())return false;
+  // Fresh data is drawn under the reader. A choice closes it, unless it shows that very story.
+  if(!inPlace){
+    if(sel===i&&readerShows(DATA.nodes[i].id))return true;
+    if(!closeReaderForSelection())return false;
+  }
   const transfer=sel!==i&&zoomReturn&&zoomReturn.cluster===clusterFocus&&!dependencyFocus;
   if(sel!==i&&!transfer)leaveNodeZoom();
   if(dependencyFocus&&dependencyFocus.root!==i)clearDependencyFocus({restoreCamera:true});

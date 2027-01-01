@@ -37,12 +37,12 @@ export interface StoryReaderActions {
   previous(): void;
   openStory(storyId: string): void;
   findQuoteSegments(texts: string[], quote: string, occurrence: number): Array<{ node: number; start: number; end: number }> | null;
+  carryOccurrence(from: string[], to: string[], quote: string, occurrence: number): number | null;
   quoteOccurrenceAt(texts: string[], quote: string, node: number, offset: number): number;
   selectionQuote(text: string): string;
   saveComment(input: PlainRecord): Promise<void>;
   deleteComment(id: string): Promise<void>;
   edit(): void;
-  leaveEditor(): void;
   editor: EditorActions;
 }
 
@@ -50,6 +50,7 @@ interface ComposeState {
   quote: string;
   heading: string;
   occurrence: number;
+  rewritten: boolean;
 }
 
 function textNodes(root: HTMLElement) {
@@ -57,6 +58,13 @@ function textNodes(root: HTMLElement) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node as Text);
   return nodes;
+}
+
+/** A selection reads as displayed, so a heading shown in capitals comes in capitals; the file has the letters of the range. */
+function asWritten(displayed: string, written: string) {
+  const letters = written.replace(/\s/g, "");
+  let at = 0;
+  return displayed.replace(/\s/g, "").length === letters.length ? displayed.replace(/\S/g, () => letters[at++]) : displayed;
 }
 
 function unwrapMarks(root: HTMLElement) {
@@ -174,7 +182,7 @@ export function StoryReader({ model, actions }: { model: StoryReaderModel; actio
       heading.setAttribute("role", "heading");
       heading.setAttribute("aria-level", heading.className.match(/mdh([1-6])/)?.[1] || "2");
     });
-    setSections(visible);
+    setSections(all.length >= 3 ? visible : []);
     if (!scroller || model.status !== "ready") return;
     if (!model.editor && readingPlace.current) {
       const saved = readingPlace.current;
@@ -226,6 +234,9 @@ export function StoryReader({ model, actions }: { model: StoryReaderModel; actio
   const [offer, setOffer] = useState<ComposeState | null>(null);
   const [compose, setCompose] = useState<ComposeState | null>(null);
   const editing = Boolean(model.editor);
+  // The words as they were last read: comments count their copies in the file, not in the draft beside the editor.
+  const readTexts = useRef<string[] | null>(null);
+  const closeComment = () => { setCompose(null); body.current?.focus({ preventScroll: true }); };
   useEffect(() => { if (!editing) back.current?.focus({ preventScroll: true }); }, [model.session, editing]);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -234,7 +245,10 @@ export function StoryReader({ model, actions }: { model: StoryReaderModel; actio
       // The editor closes its own menus with Escape first.
       if (editing && (event.target as HTMLElement)?.closest?.(".questioneditor")) return;
       event.preventDefault(); event.stopImmediatePropagation();
-      if (compose) { setCompose(null); setOffer(null); } else if (editing) actions.leaveEditor(); else actions.close();
+      if (compose) { closeComment(); setOffer(null); }
+      // The editor's own way back first takes in the words its view has not handed over yet.
+      else if (editing) document.querySelector<HTMLElement>(".storyreader [data-edit-back]")?.click();
+      else actions.close();
     };
     document.addEventListener("keydown", key, true);
     return () => document.removeEventListener("keydown", key, true);
@@ -246,10 +260,14 @@ export function StoryReader({ model, actions }: { model: StoryReaderModel; actio
     if (!root) return;
     unwrapMarks(root);
     const found = new Set<string>();
+    if (!editing) readTexts.current = model.status === "ready" ? textNodes(root).map((node) => node.data) : null;
     if (model.status === "ready") {
       for (const comment of model.comments.filter((value) => value && typeof value === "object")) {
         const nodes = textNodes(root);
-        const segments = actions.findQuoteSegments(nodes.map((node) => node.data), comment.quote, comment.occurrence || 0);
+        const texts = nodes.map((node) => node.data);
+        const occurrence = editing && readTexts.current
+          ? actions.carryOccurrence(readTexts.current, texts, comment.quote, comment.occurrence || 0) : comment.occurrence || 0;
+        const segments = occurrence === null ? null : actions.findQuoteSegments(texts, comment.quote, occurrence);
         if (!segments) continue;
         found.add(comment.id);
         for (const segment of [...segments].reverse()) {
@@ -278,12 +296,14 @@ export function StoryReader({ model, actions }: { model: StoryReaderModel; actio
     if (!selection || selection.isCollapsed || !selection.rangeCount) return;
     const range = selection.getRangeAt(0);
     if (!text.current.contains(range.commonAncestorContainer)) return;
-    const quote = actions.selectionQuote(selection.toString());
+    const quote = actions.selectionQuote(asWritten(selection.toString(), range.toString()));
     if (!quote) return;
     const nodes = textNodes(text.current);
     const startNode = nodes.indexOf(range.startContainer as Text);
-    const occurrence = startNode < 0 ? 0 : actions.quoteOccurrenceAt(nodes.map((node) => node.data), quote, startNode, range.startOffset);
-    setOffer({ quote, heading: headingAbove(text.current, range), occurrence });
+    const texts = nodes.map((node) => node.data);
+    const shown = startNode < 0 ? 0 : actions.quoteOccurrenceAt(texts, quote, startNode, range.startOffset);
+    const occurrence = editing && readTexts.current ? actions.carryOccurrence(texts, readTexts.current, quote, shown) : shown;
+    setOffer({ quote, heading: headingAbove(text.current, range), occurrence: occurrence ?? 0, rewritten: occurrence === null });
   }, 0);
   const linked = (event: MouseEvent<HTMLDivElement>) => {
     const link = (event.target as HTMLElement).closest<HTMLElement>("[data-md-story]");
@@ -291,7 +311,7 @@ export function StoryReader({ model, actions }: { model: StoryReaderModel; actio
     event.preventDefault();
     if (!editing) actions.openStory(link.dataset.mdStory);
   };
-  const index = sections.length >= 2 && <nav aria-label="Sections" className="storysections">
+  const index = sections.length > 0 && <nav aria-label="Sections" className="storysections">
     {compact ? <button type="button" aria-label="Sections" aria-expanded={menu} onClick={() => setMenu(!menu)}><b>Sections</b><span>{sections[current]?.textContent}</span></button> : <b>Sections</b>}
     {(!compact || menu) && <ol>{sections.map((heading, i) => <li key={i} className={heading.className}>
       <button type="button" aria-current={current === i ? "true" : undefined} onClick={() => {
@@ -321,7 +341,7 @@ export function StoryReader({ model, actions }: { model: StoryReaderModel; actio
       {model.editor && <Editor key={model.editor.key} model={model.editor} actions={actions.editor} />}
       <div className="storyreaderreading">
         {index}
-        <div ref={body} className="storyreaderbody" onClick={linked} onMouseUp={selected} onMouseDown={() => { if (!compose) setOffer(null); }}>
+        <div ref={body} tabIndex={-1} className="storyreaderbody" onClick={linked} onMouseUp={selected} onMouseDown={() => { if (!compose) setOffer(null); }}>
           <div ref={text}>
             {model.status === "loading" ? <p className="storysectionmissing">Loading {model.slug}…</p> : null}
             {model.status === "error" ? <p className="storyreadererror" role="alert"><b>{model.slug}</b> could not be opened. {model.error}</p> : null}
@@ -332,7 +352,8 @@ export function StoryReader({ model, actions }: { model: StoryReaderModel; actio
         {compact ? null : comments}
       </div>
     </div>
-    {offer && !compose ? <button type="button" className="storycommentadd" onMouseDown={(event) => event.preventDefault()} onClick={() => { setCompose(offer); setOffer(null); }}>Comment</button> : null}
-    {compose ? <CommentForm compose={compose} actions={actions} close={() => setCompose(null)} /> : null}
+    {offer?.rewritten && !compose ? <p className="storycommentadd" role="status">Save first to comment on words you just wrote.</p>
+      : offer && !compose ? <button type="button" className="storycommentadd" onMouseDown={(event) => event.preventDefault()} onClick={() => { setCompose(offer); setOffer(null); }}>Comment</button> : null}
+    {compose ? <CommentForm compose={compose} actions={actions} close={closeComment} /> : null}
   </div>;
 }

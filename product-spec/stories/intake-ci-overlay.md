@@ -112,6 +112,7 @@ open contract questions above; where it says more than the acceptance above, it 
 - `web/tests/checks.spec.ts::the_list_says_where_and_why_and_links_out`
 - `web/tests/checks.spec.ts::a_story_names_its_checks_and_opens_them`
 - `web/tests/checks.spec.ts::an_unknown_answer_is_never_shown_as_passed`
+- `web/tests/checks.spec.ts::the_list_takes_the_place_of_a_story_being_read`
 
 ## Test plan for the amendment (RC)
 
