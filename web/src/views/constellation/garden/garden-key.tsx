@@ -4,7 +4,7 @@ import { random, TAU } from "../forest/numbers";
 import { isKeySeen, keep } from "./seeds";
 import { wear } from "./stones";
 
-/** What the marks mean. It opens by itself once, then folds into its button. */
+/** What the marks mean. It opens by itself once, then folds into its button: after a while, or to make room for a chosen story. */
 
 const OPEN_MS = 14_000;
 
@@ -36,7 +36,7 @@ function marks(sized: boolean): { name: string; text: string; drawing: ReactNode
   ];
 }
 
-export function GardenKey({ scope, sized }: { scope: string; sized: boolean }) {
+export function GardenKey({ scope, sized, hasStory }: { scope: string; sized: boolean; hasStory: boolean }) {
   const [isOpen, setOpen] = useState(() => !isKeySeen(scope)), id = useId(), box = useRef<HTMLDivElement>(null);
   const first = useRef(isOpen);
   useEffect(() => {
@@ -52,6 +52,7 @@ export function GardenKey({ scope, sized }: { scope: string; sized: boolean }) {
     }, 250);
     return () => clearInterval(timer);
   }, []);
+  useEffect(() => { if (hasStory && first.current) setOpen(false); }, [hasStory]);
   return <div className="garden-key" data-open={isOpen} ref={box}>
     {isOpen && <dl id={id}>{marks(sized).map(({ name, text, drawing }) => <div key={name}>
       <svg viewBox="-13 -15 26 30" aria-hidden="true">{drawing}</svg>

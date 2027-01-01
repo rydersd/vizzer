@@ -112,7 +112,7 @@ function FullGarden({ snapshot, model }: { snapshot: Snapshot; model: GardenMode
         {text.first && <p className="garden-first">{text.first}</p>}
         {missing && <p>“{missing.t}” is not in the garden, because it is not a delivery story.</p>}
       </div>
-      <GardenKey scope={scope} sized={model.sized} />
+      <GardenKey scope={scope} sized={model.sized} hasStory={chosen !== null} />
       <div className="garden-buttons">
         {(isAway || focus !== null) && <button type="button" onClick={leave}>Whole garden</button>}
         <button type="button" onClick={changeLook}>Draw in {other}</button>

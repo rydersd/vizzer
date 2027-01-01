@@ -112,6 +112,18 @@ test("key_opens_once_then_stays_folded", async ({ page }) => {
   await expect(key).toBeVisible();
 });
 
+test("key_makes_room_for_a_chosen_story", async ({ page }) => {
+  await open(page);
+  const key = page.locator(".garden-key dl");
+  await expect(key).toBeVisible();
+  await choose(page, "lending-00");
+  await expect(key).toHaveCount(0);
+  // Someone who asks for the key keeps it, whatever they choose next.
+  await page.locator(".garden-key button").click();
+  await choose(page, "catalogue-00");
+  await expect(key).toBeVisible();
+});
+
 test("pebble_text_names_unfinished_needs", async ({ page }) => {
   await open(page);
   const { x, y } = await placeOf(page, "lending-06");
