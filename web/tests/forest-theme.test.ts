@@ -46,9 +46,10 @@ test("water_is_blue_or_the_strongest_color", () => {
   });
   // Orange has no blue: its most saturated colour.
   expect(themeOf(builtIn.get("orange")!).water).toEqual(hex("#ff7a00"));
-  // The only blue is the attention colour: water takes another.
-  const blue = Object.fromEntries([...builtIn.get("orange")!.keys()].filter((key) => key === "--owner-override").map((key) => [key, "#2f8fff"]));
-  expect(withValues("orange", blue).water).toEqual(hex("#ff7a00"));
+  // The only blue is nearly the attention colour: water takes another. With another attention colour it takes the blue.
+  const blue = { "--active": "#2f8fff", "--agent-trail-1": "#3a94fa" };
+  expect(withValues("orange", { ...blue, "--owner-override": "#2f8fff" }).water).toEqual(hex("#ff7a00"));
+  expect(withValues("orange", blue).water).toEqual(hex("#3a94fa"));
 });
 
 test("water_too_pale_for_the_paper_is_darkened", () => {
@@ -67,6 +68,8 @@ test("leaves_keep_their_kind_and_lean_to_the_theme", () => {
     expect(new Set(own.leaves[kind].map(String)).size, `${kind} has three shades`).toBe(3);
   }
   expect(new Set(Object.values(own.leaves).map(([first]) => String(first))).size).toBe(7);
+  // Kinds avoid a colour another one took. Without that only four would differ here.
+  expect(new Set(Object.values(full.leaves).map(([first]) => String(first))).size).toBeGreaterThanOrEqual(6);
 });
 
 test("a_theme_without_usable_colors_falls_back_to_ink", () => {
