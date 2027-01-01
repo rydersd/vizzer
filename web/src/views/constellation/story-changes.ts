@@ -84,6 +84,9 @@ export function applyChanges(text: string, changes: OpenStoryChange[]) {
   return { text, accepted };
 }
 
+/** A paragraph broken over several lines of the file reads as one; lists, headings and blank lines keep their lines. */
+export const unwrapped = (text: string) => /```|~~~/.test(text) ? lf(text) : lf(text).replace(/([^\n])\n(?!\n|[ \t]*(?:[-*+>|#]|\d+[.)]))[ \t]*/g, "$1 ");
+
 const words = (text: string) => [...text.matchAll(/\p{Lu}+\p{Ll}*|\p{Ll}+|\p{N}+|\s+|./gsu)];
 export function changedWords(old: string, replacement: string) {
   const a = words(old), b = words(replacement);

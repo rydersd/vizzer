@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Markdown } from "./panel-markdown";
-import { changeFit, changeKey, changedWords, type OpenStoryChange, type StoryChange } from "./story-changes";
+import { changeFit, changeKey, changedWords, unwrapped, type OpenStoryChange, type StoryChange } from "./story-changes";
 
 type Agent = "claude" | "codex";
 interface AgentOption { id: Agent; label: string; model: string; available: boolean; project: boolean }
@@ -141,7 +141,7 @@ function ChangeCard({ change, fit, decision, disabled, accept, decline, reveal }
   change: OpenStoryChange; fit: string; decision?: string; disabled: boolean;
   accept: () => void; decline: () => void; reveal: () => void;
 }) {
-  const diff = changedWords(change.old, change.new);
+  const diff = changedWords(unwrapped(change.old), unwrapped(change.new));
   return <article className="storychatcard">
     <button type="button" className="storychatdiff" onClick={reveal} aria-label={`Show change ${change.id} in story`}>
       {diff.before}{diff.removed && <del>{diff.removed}</del>}{diff.added && <ins>{diff.added}</ins>}{diff.after}
@@ -194,7 +194,13 @@ export function StoryChatPanel({ chat, storyId, storageKey, quote, storyText, ge
     else if (!state?.running && wasRunning.current) setAnnouncement(last?.error || "The answer is ready.");
     wasRunning.current = Boolean(state?.running);
   }, [state?.running, last?.error, state?.agent]);
-  useLayoutEffect(() => { if (messages.current) messages.current.scrollTop = messages.current.scrollHeight; }, [last?.id, last?.state]);
+  useLayoutEffect(() => {
+    const box = messages.current, newest = box?.lastElementChild;
+    if (!box) return;
+    box.scrollTop = box.scrollHeight;
+    // A long answer is read from its first line.
+    if (newest) box.scrollTop = Math.min(box.scrollTop, box.scrollTop + newest.getBoundingClientRect().top - box.getBoundingClientRect().top);
+  }, [last?.id, last?.state]);
   const agent = state?.agents.find(option => option.id === state.agent);
   const canSend = Boolean(state && agent?.available && !state.running && !pending && draft.text.trim());
   const send = async (event?: FormEvent) => {
@@ -263,7 +269,7 @@ export function StoryChatPanel({ chat, storyId, storageKey, quote, storyText, ge
     <span className="storychatsr" role="status" aria-live="polite">{announcement}</span>
     <form className="storychatcompose" onSubmit={send}>
       {draft.quote && <div className="storychatrow"><blockquote>{draft.quote}</blockquote><button type="button" aria-label="Remove quote" onClick={() => update({ ...draft, quote: null })}>Remove</button></div>}
-      <textarea ref={area} aria-label="Your message" rows={2} maxLength={8000} value={draft.text} onChange={event => update({ ...draft, text: event.target.value })}
+      <textarea ref={area} aria-label="Your message" placeholder="Ask, or say what should change" rows={2} maxLength={8000} value={draft.text} onChange={event => update({ ...draft, text: event.target.value })}
         onKeyDown={event => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void send(); } }} />
       <div className="storychatrow"><label className="storychatproject"><input type="checkbox" role="switch" checked={project && state.agent === "claude"} disabled={!agent?.project || Boolean(pending)} onChange={event => setProject(event.target.checked)} /> Look into the project</label>
         <button type="submit" className="storychatprimary" disabled={!canSend}>Send</button></div>

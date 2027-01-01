@@ -279,3 +279,13 @@ test("accepted_changes_share_the_editor_draft_and_conflict_protection", async ({
   await reader(page).getByRole("button", { name: "Comments", exact: true }).click();
   await expect(reader(page).locator(".storyfull")).toContainText("The line is drawn.");
 });
+
+test("a_long_answer_opens_at_its_first_line", async ({ page }) => {
+  const { finish } = await fixture(page);
+  await openReader(page); await discuss(page); await send(page);
+  finish([], Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1}.`).join("\n\n"));
+  const answer = discussion(page).locator(".storychatmessage").last();
+  await expect(answer).toContainText("Paragraph 60.");
+  const list = (await discussion(page).locator(".storychatmessages").boundingBox())!;
+  expect(Math.abs((await answer.boundingBox())!.y - list.y)).toBeLessThan(4);
+});

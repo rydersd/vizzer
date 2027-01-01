@@ -396,6 +396,8 @@ function Reader({ model, actions }: { model: StoryReaderModel; actions: StoryRea
     mark?.scrollIntoView({ block: "center" });
   };
   const discussControl = chat.state && <button ref={discussButton} type="button" data-story-discuss="" onMouseDown={event => event.preventDefault()} onClick={() => openDiscussion(offer?.quote)}>Discuss</button>;
+  // Where the column has its own switch, a second button would say the same.
+  const barDiscuss = sharedColumn || replacesStory ? null : discussControl;
   return <div className={`storyreader${replacesStory ? " storychatreplaces" : ""} ${pane ? "storyreaderpane" : "storyreaderpage"}${compact ? " storyreadercompact" : ""}${editing ? " storyreaderwriting" : ""}${mobileRead ? " storyreaderread" : ""}`}
     role={pane ? "region" : "dialog"} aria-modal={pane ? undefined : true} aria-label={editing ? "Edit story" : "Story"}>
     <style>{chatStyles}</style>
@@ -403,8 +405,8 @@ function Reader({ model, actions }: { model: StoryReaderModel; actions: StoryRea
       <button type="button" className="storyreaderprev" data-story-reader-prev="" hidden={!model.hasPrevious} onClick={actions.previous}>Previous story</button>
       {model.hasPane && <button ref={placeButton} type="button" onClick={() => { remember(discuss ? conversationPlace : readingPlace); actions.togglePlace(); placeButton.current?.focus({ preventScroll: true }); }}>{pane ? "Widen" : "Narrow"}</button>}
       <code className="storyreaderpath">{model.path}</code>
-      {model.canEdit ? <button type="button" className="storyreaderedit" data-story-reader-edit="" disabled={model.draftBusy} onClick={() => { remember(); actions.edit(); }}>Edit</button> : null}{discussControl}</header>}
-    {editing && chat.state && <header className="storyreaderbar storychat-editbar">{replacesStory ? <button type="button" onClick={closeDiscussion}>Back to story</button> : discussControl}</header>}
+      {model.canEdit ? <button type="button" className="storyreaderedit" data-story-reader-edit="" disabled={model.draftBusy} onClick={() => { remember(); actions.edit(); }}>Edit</button> : null}{barDiscuss}</header>}
+    {editing && chat.state && !sharedColumn && <header className="storyreaderbar storychat-editbar">{replacesStory ? <button type="button" onClick={closeDiscussion}>Back to story</button> : barDiscuss}</header>}
     {model.notice ? <p className="storyreadernotice" role="status">{model.notice}</p> : null}
     {!editing && model.accepted > 0 && <div className="storyreadernotice storychatrow" role="status">{model.accepted} {model.accepted === 1 ? "change accepted" : "changes accepted"}, not saved yet
       <button type="button" disabled={model.draftBusy || !model.chatReady} onClick={actions.saveChatDraft}>Save</button><button type="button" disabled={model.draftBusy} onClick={actions.edit}>Edit</button><button type="button" disabled={model.draftBusy} onClick={actions.discardChatDraft}>Discard</button></div>}
@@ -429,7 +431,7 @@ function Reader({ model, actions }: { model: StoryReaderModel; actions: StoryRea
         {!compact && !sharedColumn ? comments : null}
       </div>
       {(sharedColumn || visited) && <div className="storychatcolumn" hidden={!sharedColumn && !discuss}>
-        {sharedColumn && <div className="storychatrow storychatswitch" role="group" aria-label="Story discussion"><button type="button" aria-pressed={!discuss} onClick={closeDiscussion}>Comments</button><button type="button" aria-pressed={discuss} onClick={() => openDiscussion()}>Discuss</button></div>}
+        {sharedColumn && <div className="storychatrow storychatswitch" role="group" aria-label="Story discussion"><button type="button" aria-pressed={!discuss} onClick={closeDiscussion}>Comments</button><button ref={discussButton} type="button" data-story-discuss="" aria-pressed={discuss} onMouseDown={event => event.preventDefault()} onClick={() => openDiscussion(offer?.quote)}>Discuss</button></div>}
         {sharedColumn && !discuss && comments}
         {visited && <div className="storychathost" hidden={!discuss}><StoryChatPanel chat={chat} storyId={model.storyId} storageKey={model.chatKey} quote={quote}
           storyText={model.storyText} getStoryText={actions.currentStoryText} renderMarkdown={actions.renderMarkdown}
