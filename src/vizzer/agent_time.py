@@ -24,6 +24,8 @@ from .file_lock import exclusive_file_lock
 
 SCHEMA = 1
 PAUSE = 600
+COMMAND_LIMIT = 7200
+READ_BATCH = 32 * 1024 * 1024
 REPLAY_DAYS = 90
 MAX_LINE = 64 * 1024 * 1024
 NAME = re.compile(r"[A-Za-z0-9_./@+:-]{1,512}\Z")
@@ -112,7 +114,7 @@ def store(folder, *, write=False):
             db.executescript("""
                 BEGIN;
                 CREATE TABLE secret (salt BLOB NOT NULL);
-                CREATE TABLE trees (project TEXT, tree TEXT, folder TEXT,
+                CREATE TABLE trees (project TEXT, tree TEXT,
                     PRIMARY KEY (project, tree));
                 CREATE TABLE cursors (project TEXT, file TEXT, device INTEGER, inode INTEGER,
                     size INTEGER, offset INTEGER, state TEXT, PRIMARY KEY (project, file));
@@ -122,6 +124,8 @@ def store(folder, *, write=False):
                 CREATE TABLE seen (event INTEGER PRIMARY KEY, day INTEGER NOT NULL) WITHOUT ROWID;
                 CREATE TABLE work (project TEXT, agent TEXT, branch TEXT, model TEXT,
                     start REAL, end REAL, PRIMARY KEY (project, agent, branch, model, start));
+                CREATE INDEX work_end ON work (project, agent, end);
+                CREATE TABLE pr_rounds (project TEXT PRIMARY KEY);
                 CREATE TABLE prs (project TEXT, number INTEGER, branch TEXT, opened REAL,
                     merged REAL, closed REAL, stories TEXT, commits TEXT, files TEXT,
                     complete INTEGER NOT NULL, PRIMARY KEY (project, number));
@@ -141,6 +145,7 @@ def store(folder, *, write=False):
         if write:
             os.chmod(path, 0o600)
             os.chmod(folder, 0o700)
+            db.execute("PRAGMA journal_mode=WAL")
         else:
             db.execute("BEGIN")
         yield db
@@ -160,24 +165,32 @@ def _paths(home):
                 yield provider, path
 
 
-def _lines(stream, offset, stop):
-    """Yield complete lines only; drain oversized lines in bounded chunks."""
+def _lines(stream, offset, stop, limit):
+    """Yield complete lines and byte-budget checkpoints within the open snapshot."""
     stream.seek(offset)
-    while not stop.is_set():
-        line = stream.readline(MAX_LINE + 1)
-        if not line:
+    position = complete = offset
+    checkpoint = offset + READ_BATCH
+    line = bytearray()
+    oversized = False
+    while position < limit and not stop.is_set():
+        chunk = stream.readline(min(limit - position, checkpoint - position,
+                                    1024 * 1024 if oversized else MAX_LINE + 1 - len(line)))
+        if not chunk:
             break
-        if len(line) > MAX_LINE:
-            while not line.endswith(b"\n") and not stop.is_set():
-                line = stream.readline(1024 * 1024)
-                if not line:
-                    return
-            if line.endswith(b"\n"):
-                yield stream.tell(), b""
-        elif line.endswith(b"\n"):
-            yield stream.tell(), line
-        else:
-            break
+        position += len(chunk)
+        if not oversized:
+            line.extend(chunk)
+            if len(line) > MAX_LINE:
+                oversized = True
+                line.clear()
+        if chunk.endswith(b"\n"):
+            complete = position
+            yield complete, b"" if oversized else bytes(line)
+            line.clear()
+            oversized = False
+        if position == checkpoint:
+            yield complete, None
+            checkpoint += READ_BATCH
 
 
 def _record(line, provider):
@@ -228,9 +241,10 @@ class Project:
                 match = re.search(r"@\{([^}]+)\}\x00checkout: moving from (\S+) to (\S+)$", line)
                 if match and stamp(match[1]) is not None:
                     history.append((stamp(match[1]), name(match[2]), name(match[3])))
-            self.live[key] = (tree, branch, sorted(history))
+            # Git emits newest first, including checkouts sharing a timestamp.
+            self.live[key] = (tree, branch, sorted(reversed(history), key=lambda entry: entry[0]))
             self.known.add(key)
-            db.execute("INSERT OR IGNORE INTO trees VALUES (?,?,?)", (self.id, key, tree.name))
+            db.execute("INSERT OR IGNORE INTO trees VALUES (?,?)", (self.id, key))
         remote = run_git(self.root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD") or ""
         self.main = {"main", "master", cfg.get("autosync.branch", "main"), remote.removeprefix("origin/")}
 
@@ -265,7 +279,7 @@ class Project:
         _, current, history = self.live[tree]
         if history:
             index = bisect_right(history, (at, "\U0010ffff"))
-            selected = history[index - 1][2] if index else history[0][1]
+            selected = history[index - 1][2] if index else (name(fallback) if recorded else "") or history[0][1]
             return selected if selected and selected != "HEAD" and not SHA.fullmatch(selected) else name(fallback)
         return (name(fallback) if recorded else current) or current or name(fallback)
 
@@ -276,7 +290,11 @@ class Project:
         finish = bisect_left(history, (end,))
         cuts = [start] + sorted({when for when, _, _ in history[begin:finish]}) + [end]
         for left, right in zip(cuts, cuts[1:]):
-            yield self.branch(tree, left, location["branch"], recorded=tree == location["cwd_tree"]), left, right
+            recorded = tree == location["cwd_tree"]
+            fallback = location["record_branch"] if recorded else location["branch"]
+            if not history and not fallback:
+                fallback = location["branch"]
+            yield self.branch(tree, left, fallback, recorded=recorded), left, right
 
     def stories(self, paths):
         if self.cfg.get("sources.spec_tree.item_kind", "story") != "story":
@@ -299,7 +317,7 @@ class Project:
 
 def _fresh_state():
     return {"at": None, "start": None, "cwd": "", "cwd_tree": "", "record_branch": "",
-            "cwd_depth": 0, "tree": "", "branch": "", "model": "", "commands": []}
+            "cwd_depth": 0, "tree": "", "branch": "", "model": "", "commands": {}}
 
 
 def _place(project, state, cwd, branch, at, paths):
@@ -345,6 +363,20 @@ def _place(project, state, cwd, branch, at, paths):
         state["branch"] = project.branch(state["tree"], at, fallback or state["branch"], recorded=recorded)
 
 
+def _command_dir(command, workdir=None):
+    if isinstance(command, str):
+        # Recognize only a literal, leading cd, without evaluating shell syntax.
+        match = re.match(r"""^\s*cd[ \t]+((?:'[^']*'|"[^"]*"|\\[^\n]|[^\s;&|'"\\])+)[ \t]*(?:&&|;|\n)""", command)
+        if match and not any(char in match[1] for char in "$`"):
+            try:
+                directory, = shlex.split(match[1])
+                if Path(directory).is_absolute():
+                    return directory
+            except ValueError:
+                pass
+    return workdir if isinstance(workdir, str) and Path(workdir).is_absolute() else None
+
+
 def _claude(row):
     if row.get("type") not in ("assistant", "user"):
         return None
@@ -362,12 +394,12 @@ def _claude(row):
             if item.get("name") in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
                 paths.extend([args.get("file_path"), args.get("notebook_path")])
             command = args.get("command")
-            if (item.get("name") not in ("Agent", "Task") and isinstance(command, str)
-                    and not _delegates(command)):
-                starts.append(item.get("id"))
+            if isinstance(command, str):
+                running = item.get("name") not in ("Agent", "Task") and not _delegates(command)
+                starts.append((item.get("id"), running, _command_dir(command)))
         elif item.get("type") == "tool_result":
             ends.append(item.get("tool_use_id"))
-    return row.get("cwd"), row.get("gitBranch"), msg.get("model"), paths, starts, ends
+    return row.get("cwd"), row.get("gitBranch"), msg.get("model"), paths, starts, ends, row["type"] == "user" and not ends
 
 
 def _codex(row, state, at):
@@ -379,12 +411,13 @@ def _codex(row, state, at):
         # The metadata line is the session's own start, not the parent's replay.
         state["start"] = at
         info = payload.get("git")
-        return payload.get("cwd"), info.get("branch") if isinstance(info, dict) else None, None, [], [], []
+        return payload.get("cwd"), info.get("branch") if isinstance(info, dict) else None, None, [], [], [], False
     if at < state["start"]:
         return None
     if kind == "turn_context":
-        return payload.get("cwd"), None, payload.get("model"), [], [], []
+        return payload.get("cwd"), None, payload.get("model"), [], [], [], False
     paths, starts, ends = [], [], []
+    person = kind == "event_msg" and payload.get("type") == "user_message"
     if kind == "response_item":
         action = payload.get("type")
         if action in ("custom_tool_call", "function_call"):
@@ -399,12 +432,16 @@ def _codex(row, state, at):
                     args = {}
             if isinstance(args, dict):
                 command = args.get("cmd", args.get("command", command))
-            if (payload.get("name") not in ("wait", "wait_agent", "spawn_agent", "await_agent")
-                    and not _delegates(command)):
-                starts.append(payload.get("call_id"))
+            tool = payload.get("name") or ""
+            running = tool not in ("request_user_input", "request_user_input_async", "wait", "wait_agent",
+                                   "spawn_agent", "await_agent") and not _delegates(command)
+            directory = _command_dir(command, args.get("workdir") if isinstance(args, dict) else None)
+            starts.append((payload.get("call_id"), running, directory))
         elif action in ("custom_tool_call_output", "function_call_output"):
             ends.append(payload.get("call_id"))
-    return None, None, None, paths, starts, ends
+        elif action == "message" and payload.get("role") == "user":
+            person = True
+    return None, None, None, paths, starts, ends, person
 
 
 def _add_work(db, project, agent, branch, model, start, end):
@@ -412,7 +449,7 @@ def _add_work(db, project, agent, branch, model, start, end):
         return
     # If a replaced file introduces different metadata for already-accounted
     # time, preserve the recorded attribution and count only new time.
-    conflicts = list(db.execute("SELECT start,end FROM work WHERE project=? AND agent=? AND (branch<>? OR model<>?) AND end>? AND start<? ORDER BY start",
+    conflicts = list(db.execute("SELECT start,end FROM work INDEXED BY work_end WHERE project=? AND agent=? AND (branch<>? OR model<>?) AND end>? AND start<? ORDER BY start",
                                 (project, agent, branch, model, start, end)))
     cursor = start
     for left, right in conflicts:
@@ -425,10 +462,10 @@ def _add_work(db, project, agent, branch, model, start, end):
 
 def _merge_work(db, project, agent, branch, model, start, end):
     args = (project, agent, branch, model)
-    touching = db.execute("SELECT min(start), max(end) FROM work WHERE project=? AND agent=? AND branch=? AND model=? AND end>=? AND start<=?",
+    touching = db.execute("SELECT min(start), max(end) FROM work INDEXED BY work_end WHERE project=? AND agent=? AND branch=? AND model=? AND end>=? AND start<=?",
                           (*args, start, end)).fetchone()
     if touching[0] is not None:
-        db.execute("DELETE FROM work WHERE project=? AND agent=? AND branch=? AND model=? AND end>=? AND start<=?", (*args, start, end))
+        db.execute("DELETE FROM work INDEXED BY work_end WHERE project=? AND agent=? AND branch=? AND model=? AND end>=? AND start<=?", (*args, start, end))
         start, end = min(start, touching[0]), max(end, touching[1])
     db.execute("INSERT INTO work VALUES (?,?,?,?,?,?)", (*args, start, end))
 
@@ -444,20 +481,39 @@ def _event(db, project, agent, provider, row, state, day):
         event = _claude(row)
     if event is None:
         return
+    cwd, branch, model, paths, starts, ends, person = event
+    commands = state["commands"]
+    ended = {project.hash(call) for call in ends if isinstance(call, str)}
+    matched = [commands[key] for key in ended if key in commands]
     if previous is not None and at < previous:
         # A backwards clock step cannot add time. Still close a completed
         # command so that subsequent pauses are not mistaken for running work.
-        state["commands"] = [item for item in state["commands"] if item not in {
-            project.hash(call) for call in event[5] if isinstance(call, str)}]
+        state["commands"] = {} if person else {key: value for key, value in commands.items() if key not in ended}
         return
-    cwd, branch, model, paths, starts, ends = event
     prior = state.copy()
     _place(project, state, cwd, branch, at, paths)
     if name(model):
         state["model"] = model
     # The edit identifies the place of this piece of work, even if the agent
     # started elsewhere. Otherwise use the location at the start of the gap.
-    location = state if any(isinstance(path, str) and path for path in paths) else prior
+    edits = any(isinstance(path, str) and path for path in paths)
+    opened = {}
+    for call, running, directory in starts:
+        if not isinstance(call, str) or not (running or directory):
+            continue
+        place = None
+        if directory:
+            tree = project.tree(directory)
+            recorded = tree == state["cwd_tree"]
+            fallback = state["record_branch"] if recorded else ""
+            place = {"tree": tree, "branch": project.branch(tree, at, fallback, recorded=recorded),
+                     "cwd_tree": state["cwd_tree"], "record_branch": state["record_branch"]}
+        opened[project.hash(call)] = (running, place)
+    locations = [place for _, place in (matched or list(opened.values()) or list(commands.values())) if place is not None]
+    location = state if edits else prior
+    if not edits and locations:
+        # Different simultaneous command destinations provide no unique place.
+        location = locations[0] if all(place == locations[0] for place in locations) else {"tree": ""}
     uuid = row.get("uuid") if provider == "claude" else None
     fresh = True
     # Only Claude repeats UUIDs across files. Replaying the same file keeps
@@ -468,26 +524,44 @@ def _event(db, project, agent, provider, row, state, day):
                                   "big", signed=True)
         fresh = db.execute("INSERT OR IGNORE INTO seen VALUES (?,?)", (identity, day)).rowcount
     if fresh and previous is not None and location["tree"] and at > previous:
-        end = at if prior["commands"] else min(at, previous + PAUSE)
+        limit = COMMAND_LIMIT if any(running for running, _ in matched) else PAUSE
+        end = min(at, previous + limit)
         for interval_branch, left, right in project.branch_intervals(location, previous, end):
             _add_work(db, project.id, agent, interval_branch, prior["model"] or state["model"], left, right)
-    commands = set(state["commands"])
-    commands.difference_update(project.hash(item) for item in ends if isinstance(item, str))
-    commands.update(project.hash(item) for item in starts if isinstance(item, str))
+    commands = {} if person else {key: value for key, value in commands.items() if key not in ended}
+    commands.update(opened)
+    if not edits and any(place is not None for _, place in (prior["commands"].values() if person else matched)):
+        state["tree"] = state["cwd_tree"]
+        state["branch"] = project.branch(state["tree"], at, state["record_branch"], recorded=True)
     # Reader working state is constant per cursor: one location, one event and
     # at most 256 outstanding command hashes (normal agents close calls promptly).
     # Claude cross-file replay protection outlives source deletion for 90 days.
-    state["commands"] = sorted(commands)[:256]
+    state["commands"] = dict(sorted(commands.items())[:256])
     state["at"] = at
 
 
-def _read_session(db, projects, path, provider, agent, stop, clock, day, attributions, throttle):
+def _read_session(db, projects, path, provider, salt, stop, clock, day, attributions, throttle):
     try:
         stream = path.open("rb")
     except FileNotFoundError:
         return
     with stream:
         stat = os.fstat(stream.fileno())
+        if provider == "codex":
+            first = stream.readline(min(stat.st_size, MAX_LINE + 1))
+            if not first.endswith(b"\n") or len(first) > MAX_LINE:
+                return
+            try:
+                meta = json.loads(first)
+            except (ValueError, RecursionError):
+                return
+            payload = meta.get("payload") if isinstance(meta, dict) and meta.get("type") == "session_meta" else None
+            identity = payload.get("id") if isinstance(payload, dict) else None
+            if not isinstance(identity, str) or not identity:
+                return
+        else:
+            identity = str(path)
+        agent = _digest(salt, provider + ":" + identity)
         cursors = []
         for project in projects:
             row = db.execute("SELECT * FROM cursors WHERE project=? AND file=?", (project.id, agent)).fetchone()
@@ -500,11 +574,23 @@ def _read_session(db, projects, path, provider, agent, stop, clock, day, attribu
             if offset < stat.st_size or not same:
                 cursors.append([project, offset, state])
         if not cursors:
-            return
+            return agent
         # Projects at the same checkpoint share the physical read and decode.
         cpu = time.thread_time()
+        def checkpoint(partial=False):
+            for project, offset, state in cursors:
+                state["partial"] = partial and offset < stat.st_size
+                saved = {key: value for key, value in state.items() if key != "_cwd_path"}
+                db.execute("INSERT OR REPLACE INTO cursors VALUES (?,?,?,?,?,?,?)",
+                           (project.id, agent, stat.st_dev, stat.st_ino, stat.st_size, offset, json.dumps(saved)))
+                _keep_sizes(db, project, clock(), agent=agent, attribution=attributions[project.id])
+            db.commit()
+
         with db:
-            for index, (end, line) in enumerate(_lines(stream, min(cursor[1] for cursor in cursors), stop)):
+            for index, (end, line) in enumerate(_lines(stream, min(cursor[1] for cursor in cursors), stop, stat.st_size)):
+                if line is None:
+                    checkpoint()
+                    continue
                 row = _record(line, provider)
                 for cursor in cursors:
                     project, offset, state = cursor
@@ -518,25 +604,35 @@ def _read_session(db, projects, path, provider, agent, stop, clock, day, attribu
                     if spent >= .05:
                         # Long files yield as well as short files, so a single
                         # initial ingest does not monopolize a core for minutes.
+                        checkpoint()
                         stop.wait(spent)
                         cpu = time.thread_time()
-            for project, offset, state in cursors:
-                state["partial"] = not stop.is_set() and offset < stat.st_size
-                state.pop("_cwd_path", None)
-                db.execute("INSERT OR REPLACE INTO cursors VALUES (?,?,?,?,?,?,?)",
-                           (project.id, agent, stat.st_dev, stat.st_ino, max(stat.st_size, offset), offset, json.dumps(state)))
-                _keep_sizes(db, project, clock(), agent=agent, attribution=attributions[project.id])
+            checkpoint(partial=not stop.is_set())
         if throttle:
             stop.wait(max(.001, time.thread_time() - cpu))
+        return agent
 
 
 def _refresh_prs(db, project, gh, stop):
     """One small GitHub list; derive the expensive commit/file sets from local Git."""
-    try:
-        rows = gh(project.root, ["pr", "list", "--state", "all", "--limit", "1000", "--json",
-                                "number,headRefName,headRefOid,baseRefName,createdAt,mergedAt,closedAt,body,mergeCommit"],
-                  time.monotonic() + checks.GH_TIMEOUT)
-    except (checks.GithubProblem, OSError, subprocess.SubprocessError):
+    limit = 200 if db.execute("SELECT 1 FROM pr_rounds WHERE project=?", (project.id,)).fetchone() else 1000
+    for count in (limit, limit // 4):
+        if stop.is_set():
+            return
+        try:
+            rows = gh(project.root, ["pr", "list", "--state", "all", "--limit", str(count), "--json",
+                                    "number,headRefName,headRefOid,baseRefName,createdAt,mergedAt,closedAt,body,mergeCommit"],
+                      time.monotonic() + checks.GH_TIMEOUT)
+            break
+        except checks.GithubProblem as exc:
+            # The shared client uses "unreadable" for its bounded pipes.
+            if str(exc) not in ("GitHub answer unreadable", "GitHub timed out"):
+                return
+        except subprocess.TimeoutExpired:
+            pass
+        except (OSError, subprocess.SubprocessError):
+            return
+    else:
         return
     if not isinstance(rows, list):
         return
@@ -594,6 +690,8 @@ def _refresh_prs(db, project, gh, stop):
         db.execute("INSERT OR REPLACE INTO prs VALUES (?,?,?,?,?,?,?,?,?,?)",
                    (project.id, number, branch, opened, merged, closed, json.dumps(stories),
                     json.dumps(sorted(commits)), json.dumps(files), int(complete)))
+    if not stop.is_set():
+        db.execute("INSERT OR IGNORE INTO pr_rounds VALUES (?)", (project.id,))
     db.commit()
 
 
@@ -610,6 +708,7 @@ def _refresh_branches(db, project, stop):
         ends = pr_ends[branch]
         if ends and (None in ends or last_work.get(branch, 0) <= max(ends)):
             continue
+        found = False
         for main in sorted(project.main - {""}):
             for head in ("refs/heads/" + branch, "refs/remotes/origin/" + branch):
                 fork = project.git(project.root, "merge-base", "refs/heads/" + main, head)
@@ -622,10 +721,14 @@ def _refresh_branches(db, project, stop):
                                 untracked = project.git(tree, "ls-files", "--others", "--exclude-standard") or ""
                                 stories = sorted(set(stories) | set(project.stories(dirty.splitlines() + untracked.splitlines())))
                         db.execute("INSERT OR REPLACE INTO branches VALUES (?,?,?,0)", (project.id, branch, json.dumps(stories)))
+                        found = True
                     break
             else:
                 continue
             break
+        if ends and not found:
+            # A past PR cannot establish a current branch's changed files.
+            db.execute("DELETE FROM branches WHERE project=? AND branch=?", (project.id, branch))
     # Save the configured main branch(s) as empty mappings, including custom names.
     for branch in project.main - {""}:
         db.execute("INSERT OR REPLACE INTO branches VALUES (?,?,?,1)", (project.id, branch, "[]"))
@@ -655,20 +758,19 @@ class Attribution:
     def story(self, branch, at):
         if branch in self.main:
             return None
-        for pr in self.by_branch[branch]:
-            ended = _pr_end(pr)
-            if ended is None or at < ended:
-                return pr["stories"][0] if len(pr["stories"]) == 1 else None
-        if self.by_branch[branch]:
-            # The old pull request's attribution ended at merge or close. A later
-            # pull request on this name can claim subsequent intervals.
-            return None
+        remaining = [pr for pr in self.by_branch[branch] if _pr_end(pr) is None or at < _pr_end(pr)]
+        if remaining:
+            active = [pr for pr in remaining if pr["opened"] <= at]
+            # Before the next PR opens, its story can claim the preceding work.
+            candidates = active or [pr for pr in remaining if pr["opened"] == remaining[0]["opened"]]
+            stories = {pr["stories"][0] if len(pr["stories"]) == 1 else None for pr in candidates}
+            return next(iter(stories)) if len(stories) == 1 else None
         stories = self.branches.get(branch, [])
         return stories[0] if len(stories) == 1 else None
 
     def pieces(self, branch, start, end):
-        endings = (_pr_end(pr) for pr in self.by_branch[branch])
-        cuts = [start] + sorted({ended for ended in endings if ended is not None and start < ended < end}) + [end]
+        boundaries = (point for pr in self.by_branch[branch] for point in (pr["opened"], _pr_end(pr)))
+        cuts = [start] + sorted({point for point in boundaries if point is not None and start < point < end}) + [end]
         for left, right in zip(cuts, cuts[1:]):
             yield self.story(branch, left), left, right
 
@@ -714,8 +816,8 @@ def _keep_sizes(db, project, now, *, agent=None, attribution=None):
     for story in first.keys() - known:
         snapshot = None
         entry = entries.get(story)
-        if entry and 0 <= now - first[story] <= 86400:
-            snapshot = {field: entry[field] for field in ("effort", "complexity", "risk", "sha256")}
+        if entry and 0 <= now - first[story] <= 86400 and entry["date"] <= iso(first[story])[:10]:
+            snapshot = {field: entry[field] for field in ("effort", "complexity", "risk", "sha256", "date")}
             snapshot["size"] = story_sizes.graph_entry(entry, False)["size"]
         db.execute("INSERT INTO sizes VALUES (?,?,?,?)", (project.id, story, now, json.dumps(snapshot)))
 
@@ -745,7 +847,15 @@ def _read_runs(db, project, home, stop, attribution):
         same = (row and (row["device"], row["inode"]) == (stat.st_dev, stat.st_ino)
                 and stat.st_size >= row["size"] and json.loads(row["state"]).get("matches") == match_key)
         offset = row["offset"] if same else 0
-        for offset, line in _lines(stream, offset, stop):
+        def checkpoint():
+            db.execute("INSERT OR REPLACE INTO cursors VALUES (?,?,?,?,?,?,?)",
+                       (project.id, key, stat.st_dev, stat.st_ino, stat.st_size, offset, json.dumps({"matches": match_key})))
+            db.commit()
+
+        for offset, line in _lines(stream, offset, stop, stat.st_size):
+            if line is None:
+                checkpoint()
+                continue
             try:
                 row = json.loads(line)
             except (ValueError, RecursionError):
@@ -784,8 +894,7 @@ def _read_runs(db, project, home, stop, attribution):
             digest = hmac.new(project.salt, line, hashlib.sha256).hexdigest()
             db.execute("INSERT OR IGNORE INTO runs VALUES (?,?,?,?,?,?,?,?)",
                        (project.id, digest, date, commit, build, test, failed, reason))
-        db.execute("INSERT OR REPLACE INTO cursors VALUES (?,?,?,?,?,?,?)",
-                   (project.id, key, stat.st_dev, stat.st_ino, stat.st_size, offset, json.dumps({"matches": match_key})))
+        checkpoint()
 
 
 def _read_questions(db, project):
@@ -860,9 +969,9 @@ def collect(roots, *, home=None, registry=None, run_git=git, gh=checks._gh, cloc
                 for provider, path in _paths(home):
                     if stop.is_set():
                         return False
-                    agent = _digest(salt, provider + ":" + str(path))
-                    active_files.add(agent)
-                    _read_session(db, projects, path, provider, agent, stop, clock, day, attributions, throttle)
+                    agent = _read_session(db, projects, path, provider, salt, stop, clock, day, attributions, throttle)
+                    if agent:
+                        active_files.add(agent)
                     if throttle and stop.wait(.001):
                         return False
                 for project in projects:
@@ -979,8 +1088,12 @@ def show(root, *, registry=None):
             metrics = _metrics(rows)
             snapshot = snapshots.get(story)
             size = json.loads(snapshot["snapshot"]) if snapshot else None
-            if snapshot and rows and snapshot["kept"] - min(row[2] for row in rows) > 86400:
-                size = None
+            if size is not None:
+                rated = size.pop("date")
+                if rows:
+                    first = min(row[2] for row in rows)
+                    if snapshot["kept"] - first > 86400 or rated > iso(first)[:10]:
+                        size = None
             result["stories"][story] = {**metrics, "size_at_start": size, "size_kept_at": iso(snapshot["kept"]) if snapshot else None,
                 "pull_requests": [{"number": pr["number"], "opened": iso(pr["opened"]),
                                    "merged": iso(pr["merged"]), "closed": iso(pr["closed"])} for pr in prs[story]],

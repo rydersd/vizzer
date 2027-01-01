@@ -93,10 +93,10 @@ class Fixture:
     def story(self, story="one"):
         return self.show()["stories"]["story:" + story]
 
-    def size(self, effort, fingerprint="a" * 64):
+    def size(self, effort, fingerprint="a" * 64, date="2026-01-01"):
         (self.root / "vizzer" / "story-sizes.json").write_text(json.dumps({"schema": 1, "usage": {}, "failed": {}, "items": {
             "story:one": {"effort": effort, "complexity": 4, "risk": 2, "sha256": fingerprint, "canTell": True,
-                          "reason": "private-size-explanation", "open": [], "model": "model-size", "date": "2026-01-01"}}}))
+                          "reason": "private-size-explanation", "open": [], "model": "model-size", "date": date}}}))
 
     def run(self, minute, *, commit=COMMIT[:8], build=0, test=0, outcome="pass", cause="", project=None):
         append(self.home / ".claude" / "test-run-log.jsonl", {"date": at(minute), "project": project or self.root.name,
@@ -242,9 +242,9 @@ def test_only_appended_lines_are_decoded(tmp_path, monkeypatch):
     def record(line, provider):
         seen.append(line)
         return original(line, provider)
-    def lines(stream, offset, stop):
+    def lines(stream, offset, stop, limit):
         offsets.append(offset)
-        yield from original_lines(stream, offset, stop)
+        yield from original_lines(stream, offset, stop, limit)
     monkeypatch.setattr(agent_time, "_record", record)
     monkeypatch.setattr(agent_time, "_lines", lines)
     f.collect()
@@ -301,7 +301,7 @@ def test_only_claude_uuids_have_compact_replay_entries_which_expire(tmp_path):
     first, second, third = f.event(0), f.event(5), f.event(10)
     path = f.claude("a.jsonl", first, second, third)
     f.codex("a.jsonl",
-            {"type": "session_meta", "timestamp": at(0), "payload": {"cwd": str(f.root), "git": {"branch": "feature"}}},
+            {"type": "session_meta", "timestamp": at(0), "payload": {"id": "session-a", "cwd": str(f.root), "git": {"branch": "feature"}}},
             {"type": "turn_context", "timestamp": at(10), "payload": {"cwd": str(f.root), "model": "model-c"}})
     f.collect()
     with sqlite3.connect(f.folder / "work.sqlite3") as db:
@@ -328,7 +328,7 @@ def test_only_claude_uuids_have_compact_replay_entries_which_expire(tmp_path):
 
 def test_replaced_codex_file_merges_replayed_and_overlapping_work(tmp_path):
     f = Fixture(tmp_path)
-    meta = {"type": "session_meta", "timestamp": at(0), "payload": {"cwd": str(f.root), "git": {"branch": "feature"}}}
+    meta = {"type": "session_meta", "timestamp": at(0), "payload": {"id": "session-a", "cwd": str(f.root), "git": {"branch": "feature"}}}
     def context(minute, model):
         return {"type": "turn_context", "timestamp": at(minute), "payload": {"cwd": str(f.root), "model": model}}
     path = f.codex("a.jsonl", meta, context(0, "model-a"), context(10, "model-a"))
@@ -348,14 +348,14 @@ def test_replaced_codex_file_merges_replayed_and_overlapping_work(tmp_path):
 
 def test_forked_codex_session_ignores_parent_events(tmp_path):
     f = Fixture(tmp_path)
-    def meta(minute):
-        return {"type": "session_meta", "timestamp": at(minute), "payload": {"cwd": str(f.root), "id": "private-codex-id", "git": {"branch": "feature"}}}
+    def meta(minute, identity):
+        return {"type": "session_meta", "timestamp": at(minute), "payload": {"cwd": str(f.root), "id": identity, "git": {"branch": "feature"}}}
     def context(minute):
         return {"type": "turn_context", "timestamp": at(minute), "payload": {"cwd": str(f.root), "model": "model-c"}}
     def event(minute, kind, **payload):
         return {"type": "response_item", "timestamp": at(minute), "payload": {"type": kind, **payload}}
-    f.codex("parent.jsonl", meta(0), context(0), event(10, "message"))
-    f.codex("fork.jsonl", meta(20), context(0), event(10, "message"), context(20),
+    f.codex("parent.jsonl", meta(0, "parent"), context(0), event(10, "message"))
+    f.codex("fork.jsonl", meta(20, "fork"), context(0), event(10, "message"), context(20),
             event(20, "function_call", name="exec_command", call_id="x", arguments=json.dumps({"cmd": "make"})),
             event(40, "function_call_output", call_id="x"))
     f.collect()
@@ -367,7 +367,7 @@ def test_forked_codex_session_ignores_parent_events(tmp_path):
 def test_waiting_for_another_agent_is_not_running_command_work(tmp_path):
     f = Fixture(tmp_path)
     for index, content in enumerate((call("Agent"), call("Task"), call("Bash", "codex exec task"),
-                                     call("Bash", "cd /example && claude -p task"))):
+                                     call("Bash", f"cd {f.root} && claude -p task"))):
         f.claude(f"{index}.jsonl", f.event(0, content=content), f.event(30, content=returned()))
     f.collect()
     assert f.story()["agent_minutes"] == 40
@@ -807,3 +807,359 @@ def test_unfinished_command_does_not_extend_past_last_event(tmp_path):
     f.now += 3600
     f.collect()
     assert f.story()["agent_minutes"] == 5
+
+
+def codex_meta(f, identity="session-a"):
+    return {"type": "session_meta", "timestamp": at(0),
+            "payload": {"id": identity, "cwd": str(f.root), "git": {"branch": "feature"}}}
+
+
+def codex_event(minute, kind, **payload):
+    return {"type": "response_item", "timestamp": at(minute), "payload": {"type": kind, **payload}}
+
+
+def test_only_matching_results_extend_a_gap_and_person_clears_old_calls(tmp_path):
+    f = Fixture(tmp_path)
+    f.claude("a.jsonl", f.event(0, content=call("Bash", "make", key="old")),
+             f.event(1440), f.event(1500, kind="user", content=returned("other")),
+             f.event(1560, kind="user", content="continue"),
+             f.event(1620, kind="user", content=returned("old")),
+             f.event(1620, content=call("Bash", "make", key="new")),
+             f.event(1800, kind="user", content=returned("new")))
+    f.collect()
+    assert f.story()["agent_minutes"] == 4 * 10 + 120
+
+
+@pytest.mark.parametrize("tool", ["request_user_input", "wait", "wait_agent", "await_agent", "spawn_agent"])
+def test_codex_question_and_wait_results_do_not_extend_gaps(tmp_path, tool):
+    f = Fixture(tmp_path)
+    f.codex("a.jsonl", codex_meta(f),
+            codex_event(0, "function_call", name=tool, call_id="wait", arguments="{}"),
+            codex_event(60, "function_call_output", call_id="wait"))
+    f.collect()
+    assert f.story()["agent_minutes"] == 10
+
+
+@pytest.mark.parametrize("person", [
+    {"type": "event_msg", "payload": {"type": "user_message"}},
+    {"type": "response_item", "payload": {"type": "message", "role": "user"}},
+])
+def test_codex_person_clears_older_calls(tmp_path, person):
+    f = Fixture(tmp_path)
+    f.codex("a.jsonl", codex_meta(f),
+            codex_event(0, "function_call", name="exec_command", call_id="old", arguments='{"cmd":"make"}'),
+            {**person, "timestamp": at(60)},
+            codex_event(120, "function_call_output", call_id="old"))
+    f.collect()
+    assert f.story()["agent_minutes"] == 20
+
+
+def test_overlapping_prs_are_ambiguous_then_closed_branch_uses_its_files(tmp_path):
+    f = Fixture(tmp_path)
+    f.prs = [f.pr(1, "feature", "one", merged=20),
+             f.pr(2, "feature", "two", opened=10, closed=30, head="b" * 40)]
+    f.branch_files["refs/heads/feature"] = "product-spec/stories/three.md"
+    f.claude("a.jsonl", *(f.event(i) for i in (0, 10, 20, 30, 40)))
+    f.collect()
+    assert f.story("one")["agent_minutes"] == 10
+    assert f.story("two")["agent_minutes"] == 10
+    assert f.story("three")["agent_minutes"] == 10
+    assert f.show()["not_tied"]["agent_minutes"] == 10
+    # A stale branch mapping must not claim work after the last PR when the
+    # branch no longer exists.
+    del f.branch_files["refs/heads/feature"]
+    f.trees[f.root] = "main"
+    f.collect()
+    assert "story:three" not in f.show()["stories"]
+    assert f.show()["not_tied"]["agent_minutes"] == 20
+
+
+def test_reflog_uses_record_before_history_and_git_order_at_equal_times(tmp_path):
+    f = Fixture(tmp_path)
+    f.trees[f.root] = "z"
+    f.reflogs[f.root] = "\n".join([
+        f"HEAD@{{{at(10)}}}\x00checkout: moving from a to z",
+        f"HEAD@{{{at(10)}}}\x00checkout: moving from y to a",
+    ])
+    f.prs = [f.pr(i, branch, branch) for i, branch in enumerate(("recorded", "z", "y", "a"), 1)]
+    f.claude("a.jsonl", f.event(0, branch="recorded", content=call("Bash", "make")),
+             f.event(20, branch="z", kind="user", content=returned()))
+    f.collect()
+    assert f.story("recorded")["agent_minutes"] == 10
+    assert f.story("z")["agent_minutes"] == 10
+    assert f.story("y")["agent_minutes"] == f.story("a")["agent_minutes"] == 0
+
+
+@pytest.mark.parametrize("provider,style", [
+    ("codex", "workdir"), ("codex", "&&"), ("claude", "&&"),
+    ("claude", ";"), ("codex", "\n"),
+])
+def test_command_location_is_used_until_its_result_even_across_collection(tmp_path, provider, style):
+    f = Fixture(tmp_path)
+    tree = tmp_path / "linked checkout"
+    tree.mkdir()
+    f.trees[tree] = "second"
+    f.prs.append(f.pr(2, "second", "two"))
+    command = f'cd "{tree}"{style}make' if style != "workdir" else "make"
+    if provider == "claude":
+        f.claude("a.jsonl", f.event(0), f.event(5, content=call("Bash", command)))
+    else:
+        args = {"cmd": command}
+        if style == "workdir":
+            args["workdir"] = str(tree)
+        f.codex("a.jsonl", codex_meta(f), codex_event(
+            5, "function_call", name="exec_command", call_id="call-id", arguments=json.dumps(args)))
+    f.collect()
+    assert f.story("two")["agent_minutes"] == 5
+    if provider == "claude":
+        f.claude("a.jsonl", f.event(35, kind="user", content=returned()), f.event(40))
+    else:
+        f.codex("a.jsonl", codex_event(35, "function_call_output", call_id="call-id"),
+                codex_event(40, "message", role="assistant"))
+    f.collect()
+    assert f.story("two")["agent_minutes"] == 35
+    assert f.story("one")["agent_minutes"] == 5
+    for stored in f.folder.iterdir():
+        assert str(tree).encode() not in stored.read_bytes()
+
+
+@pytest.mark.parametrize("command", ["cd ~/linked && make", "cd /$TREE && make", "echo cd /linked; make"])
+def test_command_cwd_requires_literal_leading_absolute_cd(command):
+    assert agent_time._command_dir(command) is None
+
+
+def test_edit_path_wins_over_command_location(tmp_path):
+    f = Fixture(tmp_path)
+    tree = tmp_path / "linked"
+    tree.mkdir()
+    f.trees[tree] = "second"
+    f.prs.append(f.pr(2, "second", "two"))
+    f.claude("a.jsonl", f.event(0),
+             f.event(5, content=call("Bash", f"cd '{tree}' && make") +
+                     call("Edit", key="edit", file_path=str(f.root / "file.txt"))),
+             f.event(15, kind="user", content=returned()))
+    f.collect()
+    assert f.story("one")["agent_minutes"] == 5
+    assert f.story("two")["agent_minutes"] == 10
+
+
+def test_codex_session_id_and_offset_survive_file_rename(tmp_path, monkeypatch):
+    f = Fixture(tmp_path)
+    source = f.codex("a.jsonl", codex_meta(f), codex_event(10, "message"))
+    f.collect()
+    size = source.stat().st_size
+    moved = source.with_name("moved.jsonl")
+    source.rename(moved)
+    append(moved, codex_event(20, "message"))
+    offsets = []
+    original = agent_time._lines
+
+    def lines(stream, offset, stop, *args):
+        offsets.append(offset)
+        yield from original(stream, offset, stop, *args)
+
+    monkeypatch.setattr(agent_time, "_lines", lines)
+    f.collect()
+    assert offsets == [size]
+    assert f.story()["agent_minutes"] == f.story()["work_minutes"] == 20
+    assert f.story()["peak_agents"] == 1
+    with sqlite3.connect(f.folder / "work.sqlite3") as db:
+        salt = db.execute("SELECT salt FROM secret").fetchone()[0]
+        agent = agent_time._digest(salt, "codex:session-a")
+        assert db.execute("SELECT agent FROM work").fetchall() == [(agent,)]
+        assert db.execute("SELECT file,offset FROM cursors").fetchall() == [(agent, moved.stat().st_size)]
+
+
+def test_pr_limit_retries_once_and_shrinks_after_complete_round(tmp_path):
+    f = Fixture(tmp_path)
+    limits = []
+    failures = iter(["GitHub answer unreadable", "GitHub timed out", "GitHub timed out",
+                     None, "GitHub answer unreadable", None, None])
+
+    def gh(root, args, deadline):
+        limits.append(int(args[args.index("--limit") + 1]))
+        failure = next(failures)
+        if failure:
+            raise agent_time.checks.GithubProblem(failure)
+        return []
+
+    f.gh = gh
+    for _ in range(4):
+        f.collect()
+    assert limits == [1000, 250, 1000, 250, 200, 50, 200]
+
+
+def test_size_dated_after_start_day_is_unknown_even_within_24_hours(tmp_path):
+    f = Fixture(tmp_path)
+    f.size(2, date="2026-01-02")
+    f.now = ORIGIN + 1450 * 60
+    f.claude("a.jsonl", f.event(1435), f.event(1445))
+    f.collect()
+    assert f.story()["size_at_start"] is None
+
+
+def test_session_read_stops_at_open_size_when_records_are_appended(tmp_path, monkeypatch):
+    f = Fixture(tmp_path)
+    path = f.claude("a.jsonl", f.event(0), f.event(5))
+    size = path.stat().st_size
+    original = agent_time._record
+
+    def record(line, provider):
+        if path.stat().st_size == size:
+            append(path, f.event(10))
+        return original(line, provider)
+
+    monkeypatch.setattr(agent_time, "_record", record)
+    f.collect()
+    assert f.story()["agent_minutes"] == 5
+    with sqlite3.connect(f.folder / "work.sqlite3") as db:
+        assert db.execute("SELECT size,offset FROM cursors").fetchone() == (size, size)
+    f.collect()
+    assert f.story()["agent_minutes"] == 10
+
+
+def test_long_read_commits_work_and_position_before_the_next_batch(tmp_path, monkeypatch):
+    f = Fixture(tmp_path)
+    path = f.claude("a.jsonl", f.event(0), f.event(5))
+    size = path.stat().st_size
+    monkeypatch.setattr(agent_time, "READ_BATCH", size, raising=False)
+    append(path, f.event(10), f.event(15))
+    original = agent_time._event
+    checked = []
+
+    def event(db, project, agent, provider, row, state, day):
+        if row["timestamp"] == at(10):
+            # Open a second, read-only connection during the collection.
+            assert f.story()["agent_minutes"] == 5
+            with agent_time.store(f.folder) as reader:
+                assert reader.execute("SELECT offset FROM cursors").fetchone()[0] == size
+                assert reader.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+            checked.append(True)
+        original(db, project, agent, provider, row, state, day)
+
+    monkeypatch.setattr(agent_time, "_event", event)
+    f.collect()
+    assert checked == [True]
+    assert f.story()["agent_minutes"] == 15
+
+
+def test_readonly_show_can_hold_snapshot_while_writer_commits(tmp_path):
+    f = Fixture(tmp_path)
+    f.claude("a.jsonl", f.event(0), f.event(5))
+    f.collect()
+    with agent_time.store(f.folder, write=True) as writer, agent_time.store(f.folder) as reader:
+        writer.execute("PRAGMA busy_timeout=1")
+        assert reader.execute("SELECT max(end) FROM work").fetchone()[0] == ORIGIN + 5 * 60
+        writer.execute("UPDATE work SET end=?", (ORIGIN + 10 * 60,))
+        assert f.story()["agent_minutes"] == 5
+        writer.commit()
+        assert reader.execute("SELECT max(end) FROM work").fetchone()[0] == ORIGIN + 5 * 60
+        assert f.story()["agent_minutes"] == 10
+
+
+def test_work_lookups_use_project_agent_end_index_and_touching_ranges(tmp_path):
+    f = Fixture(tmp_path)
+    f.collect()
+    with agent_time.store(f.folder, write=True) as db:
+        queries = []
+        db.set_trace_callback(queries.append)
+        agent_time._add_work(db, "project", "agent", "branch", "model", 0, 10)
+        agent_time._add_work(db, "project", "agent", "branch", "model", 20, 30)
+        agent_time._add_work(db, "project", "agent", "branch", "model", 8, 15)
+        db.set_trace_callback(None)
+        assert [tuple(row) for row in db.execute("SELECT start,end FROM work ORDER BY start")] == [(0, 15), (20, 30)]
+        indexes = [row[1] for row in db.execute("PRAGMA index_list(work)")]
+        matching = {index for index in indexes if [row[2] for row in db.execute(
+            f"PRAGMA index_info({index})")] == ["project", "agent", "end"]}
+        assert matching
+        for query in queries:
+            if query.startswith(("SELECT", "DELETE")):
+                plan = " ".join(row[3] for row in db.execute("EXPLAIN QUERY PLAN " + query))
+                assert any(index in plan for index in matching)
+                assert "end>" in plan
+
+
+def test_tree_store_keeps_only_hashes_and_no_folder_names(tmp_path):
+    f = Fixture(tmp_path)
+    tree = tmp_path / "synthetic-checkout-name"
+    tree.mkdir()
+    f.trees[tree] = "feature"
+    f.collect()
+    with sqlite3.connect(f.folder / "work.sqlite3") as db:
+        assert [row[1] for row in db.execute("PRAGMA table_info(trees)")] == ["project", "tree"]
+        assert db.execute("SELECT count(*) FROM trees").fetchone()[0] == 2
+    for stored in f.folder.iterdir():
+        assert tree.name.encode() not in stored.read_bytes()
+
+
+def test_later_discovery_of_earlier_work_invalidates_size_from_next_day(tmp_path):
+    f = Fixture(tmp_path)
+    f.size(2, date="2026-01-02")
+    f.now = ORIGIN + 1450 * 60
+    f.claude("a.jsonl", f.event(1440), f.event(1445))
+    f.collect()
+    assert f.story()["size_at_start"]["effort"] == 2
+    f.claude("b.jsonl", f.event(1435), f.event(1440))
+    f.collect()
+    assert f.story()["size_at_start"] is None
+
+
+def test_throttled_reader_yields_only_after_committing(tmp_path, monkeypatch):
+    f = Fixture(tmp_path)
+    f.claude("a.jsonl", f.event(0), f.event(5))
+    original = agent_time.store
+    writer = []
+    waits = []
+    ticks = iter(range(100))
+
+    from contextlib import contextmanager
+
+    @contextmanager
+    def store(folder, *, write=False):
+        with original(folder, write=write) as db:
+            if write:
+                writer.append(db)
+            yield db
+
+    class Stop(threading.Event):
+        def wait(self, timeout=None):
+            waits.append(timeout)
+            assert not writer[0].in_transaction
+            return self.is_set()
+
+    monkeypatch.setattr(agent_time, "store", store)
+    monkeypatch.setattr(agent_time.time, "thread_time", lambda: next(ticks))
+    f.collect(throttle=True, stop=Stop())
+    assert waits and f.story()["agent_minutes"] == 5
+
+
+def test_run_log_read_also_stops_at_open_size_and_checkpoints(tmp_path, monkeypatch):
+    f = Fixture(tmp_path)
+    f.run(5, test=60)
+    path = f.home / ".claude" / "test-run-log.jsonl"
+    first_size = path.stat().st_size
+    f.run(10, test=120, commit=COMMIT)
+    open_size = path.stat().st_size
+    monkeypatch.setattr(agent_time, "READ_BATCH", first_size, raising=False)
+    original = f.git
+    resolved = []
+
+    def git(root, *args):
+        if args[0] == "rev-parse" and args[1].startswith("--disambiguate="):
+            if not resolved:
+                f.run(15, test=180)
+            else:
+                assert f.story()["test_runs"] == 1
+                with agent_time.store(f.folder) as reader:
+                    assert reader.execute("SELECT offset FROM cursors").fetchone()[0] == first_size
+            resolved.append(args[1])
+        return original(root, *args)
+
+    f.git = git
+    f.collect()
+    assert len(resolved) == 2 and f.story()["test_runs"] == 2
+    with agent_time.store(f.folder) as reader:
+        assert tuple(reader.execute("SELECT size,offset FROM cursors").fetchone()) == (open_size, open_size)
+    f.git = original
+    f.collect()
+    assert f.story()["test_runs"] == 3

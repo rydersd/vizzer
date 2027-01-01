@@ -4,7 +4,7 @@
 > Deps: [story-sizes](story-sizes.md), [release-dates-forecast](release-dates-forecast.md)
 > Release: R1
 > Tags: size, planning, velocity, agents
-> State (2027-01-01): Part 1 (collecting) built, awaiting test execution. Uses a shared private SQLite store, hashed file cursors and durable replay hashes, branch attribution at read time, and local Git for pull request commits and files. The run log's append time minus build and test durations gives its estimated start. Part 2 (estimating) remains unbuilt.
+> State (2027-01-01): Part 1 (collecting) is built with incremental session and run accounting, story attribution and size snapshots, awaiting test execution. The decisions are to keep a shared local SQLite store with hashed identities, attribute work by branch and command or edit location, and estimate run starts from append times and durations, with part 2 not built.
 
 ## Origin
 
