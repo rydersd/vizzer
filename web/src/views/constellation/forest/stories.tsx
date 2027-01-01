@@ -21,9 +21,9 @@ export function Stories({ grove, isOpen, onToggle, selected, excluded, onStory }
   return <div className="forest-stories">
     <button type="button" aria-expanded={isOpen} onClick={onToggle}>Stories</button>
     {isOpen && <ul aria-label={`Stories of “${grove.title}”`}>
-      {stories.map(({ index, title, state }) => {
+      {stories.map(({ index, id, title, state }) => {
         const isOut = excluded.has(index);
-        return <li key={index}>
+        return <li key={id}>
           <button type="button" data-state={state} data-out={isOut || undefined} aria-current={index === selected || undefined}
             aria-label={`${title}, ${WORD[state]}${isOut ? ", filtered out" : ""}`} onClick={(event) => onStory(index, event.currentTarget)}>
             {title}

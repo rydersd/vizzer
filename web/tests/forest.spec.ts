@@ -1652,6 +1652,16 @@ test("closing_returns_the_focus_to_the_list_entry", async ({ page }) => {
   await expect(page.locator("#dossier")).toHaveClass(/open/);
   await page.locator("#close").click();
   await expect(canvas(page)).toBeFocused();
+  // An entry scrolled out of sight comes back into it.
+  await row(page, "Archive").click();
+  const box = page.locator(".forest-stories ul"), first = page.locator(".forest-stories li button").first();
+  await first.click();
+  await box.evaluate((list) => { list.scrollTop = list.scrollHeight; });
+  await expect(first).not.toBeInViewport();
+  await page.locator("#close").click();
+  await expect(first).toBeFocused();
+  await expect(first).toBeInViewport();
+  await row(page, "Lending").click();
   // Without its entry, the grove you are in takes the focus.
   await entry(page, "Lending story 04").click();
   await storiesButton(page).click();

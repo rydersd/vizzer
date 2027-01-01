@@ -137,7 +137,7 @@ function dismissDossier({focusCanvas=true}={}){
   showSelection();
   // The list may have closed in the meantime. Then the grove the owner is in takes the keyboard.
   const opener=storyOpener?.isConnected?storyOpener:storyOpener&&document.querySelector('.forest-list>li>[aria-current]');storyOpener=null;
-  if(focusCanvas)(opener||currentView==='forest'&&document.querySelector('.forest-map canvas')||cv).focus({preventScroll:true});
+  if(focusCanvas)(opener||currentView==='forest'&&document.querySelector('.forest-map canvas')||cv).focus({preventScroll:!opener});
 }
 document.getElementById('close').onclick = ()=>dismissDossier();
 addEventListener('keydown',event=>{
