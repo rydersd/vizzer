@@ -1,6 +1,6 @@
 # Open a story and keep its relationships in view
 
-> Status: building
+> Status: shipped
 > Deps: [forest-point-at-a-leaf](forest-point-at-a-leaf.md), [forest-enter-a-grove](forest-enter-a-grove.md)
 > Release: R2
 > Tags: constellation, forest

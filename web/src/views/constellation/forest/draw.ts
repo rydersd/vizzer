@@ -14,8 +14,11 @@ export interface Paint {
   labelFont: string;
   /** The grove the owner is in, by its place in the list. The others are faint then. */
   inside?: number | null;
+  /** The groves it needs, by their place in the list. Their numbers are hollow. */
+  needed?: readonly number[];
 }
-export interface Disc { grove: number; x: number; y: number; radius: number }
+/** Where the number of a grove is. While one grove is looked at, only its own and those it needs are drawn. */
+export interface Disc { grove: number; x: number; y: number; radius: number; drawn: boolean }
 
 /** How strongly the blade of a finished leaf is filled: in its colour, or in ink where the theme has no colour for it. */
 export const TINT = { color: 0.5, ink: 0.14 };
@@ -558,11 +561,11 @@ function drawTree(scene: Scene, tree: PlantedTree): void {
   }
 }
 
-/** A numbered disc on each grove's near edge, moved along it when another disc is there. In a grove, only its own. */
+/** A numbered disc on each grove's near edge, moved along it when another disc is there. In a grove, only its own and hollow ones for those it needs. */
 function drawDiscs({ context, planted, view, camera, paint, paper, ink, inside }: Scene): Disc[] {
   const { groves, land } = planted, radius = groves.length > 12 && !inside ? 8.5 : 10.5, discs: Disc[] = [];
   groves.forEach((grove, index) => {
-    if (inside && grove !== inside) return;
+    const isNeeded = !!inside && !!paint.needed?.includes(index), drawn = !inside || grove === inside || isNeeded;
     let x = 0, y = 0;
     for (const slide of [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.4]) {
       const angle = -Math.PI / 2 - camera.turn + slide;
@@ -570,18 +573,24 @@ function drawDiscs({ context, planted, view, camera, paint, paper, ink, inside }
       const py = clamp(grove.y + Math.sin(angle) * grove.radius, -land.depth / 2, land.depth / 2);
       x = view.x(px, py);
       y = view.y(px, py, heightAt(land, px, py));
-      if (!discs.some((disc) => Math.hypot(disc.x - x, disc.y - y) < radius * 2 + 5)) break;
+      if (!drawn || !discs.some((disc) => disc.drawn && Math.hypot(disc.x - x, disc.y - y) < radius * 2 + 5)) break;
     }
-    discs.push({ grove: index, x, y, radius });
-    for (const [reach, color] of [[radius + 3.5, paper], [radius, ink]] as const) {
+    discs.push({ grove: index, x, y, radius, drawn });
+    if (!drawn) return;
+    for (const [reach, color] of [[radius + 3.5, paper], [radius, isNeeded ? paper : ink]] as const) {
       context.beginPath();
       context.arc(x, y, reach, 0, TAU);
       context.fillStyle = color;
       context.fill();
     }
+    if (isNeeded) {
+      context.lineWidth = 1.6;
+      context.strokeStyle = ink;
+      context.stroke();
+    }
     context.font = `700 ${radius > 9 ? 12 : 10.5}px ${paint.labelFont}`;
     context.textAlign = "center";
-    context.fillStyle = paper;
+    context.fillStyle = isNeeded ? ink : paper;
     context.fillText(String(grove.grove.no), x, y + (radius > 9 ? 4.2 : 3.7));
   });
   return discs;
