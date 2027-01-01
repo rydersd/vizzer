@@ -34,7 +34,7 @@ function message(id: string, text: string, extra: Partial<Message> = {}): Messag
 async function fixture(page: Page, realTime = true) {
   const stories = await openStory(page, path, storyId, realTime);
   const sent: { action: string; body: any }[] = [];
-  const state = { agent: "claude" as "claude" | "codex", messages: [] as Message[], today: 0, refuse: "", disabled: false, gets: 0 };
+  const state = { agent: "claude" as "claude" | "codex", messages: [] as Message[], today: 0, refuse: "", disabled: false, gets: 0, failGets: false, loseSendResponse: false, sendGate: null as Promise<void> | null };
   let nextAnswer = 1;
   const agents = [{ id: "claude", label: "Claude", model: "sonnet", available: true, project: true },
     { id: "codex", label: "Codex", model: "gpt", available: true, project: false }];
@@ -49,6 +49,7 @@ async function fixture(page: Page, realTime = true) {
     const request = route.request();
     if (request.method() === "GET") {
       state.gets++;
+      if (state.failGets) return route.abort("failed");
       return state.disabled ? route.fulfill({ status: 404, json: { error: "story chat disabled" } }) : route.fulfill({ json: payload() });
     }
     const action = new URL(request.url()).pathname.split("/").at(-1)!, body = request.postDataJSON();
@@ -56,14 +57,26 @@ async function fixture(page: Page, realTime = true) {
     expect(request.headers()["x-vizzer-csrf"]).toBe("chat-token");
     if (state.refuse) return route.fulfill({ status: 409, json: { error: state.refuse } });
     if (action === "agent") { state.agent = body.agent; return route.fulfill({ json: { agent: state.agent, agents, today: state.today, csrfToken: "chat-token" } }); }
-    if (action === "send") { state.agent = body.agent; state.today++; state.messages.push(message(body.messageId, body.text, { quote: body.quote, project: body.project })); }
+    if (action === "send") {
+      if (state.sendGate) await state.sendGate;
+      if (!state.messages.some(row => row.id === body.messageId)) {
+        state.agent = body.agent; state.today++;
+        state.messages.push(message(body.messageId, body.text, { quote: body.quote, project: body.project }));
+      }
+      if (state.loseSendResponse) return route.abort("failed");
+    }
     if (action === "retry") {
       const previous = state.messages.find(row => row.id === body.messageId)!;
       state.messages = [...state.messages.filter(row => row !== previous), { ...previous, state: "running", error: null, elapsed: 0 }]; state.today++;
     }
-    if (action === "stop") { await new Promise(resolve => setTimeout(resolve, 150)); fail("The answer was stopped by you.", "stopped"); }
+    if (action === "stop") { await new Promise(resolve => setTimeout(resolve, 150)); if (state.messages.some(row => row.state === "running")) fail("The answer was stopped by you.", "stopped"); }
     if (action === "delete") state.messages = [];
-    return route.fulfill({ status: action === "send" || action === "retry" ? 202 : 200, json: payload() });
+    try {
+      await route.fulfill({ status: action === "send" || action === "retry" ? 202 : 200, json: payload() });
+    } catch (failure) {
+      // Reload can close the caller of a deliberately delayed Send.
+      if (action !== "send" || !state.sendGate) throw failure;
+    }
   });
   return { stories, sent, state, agents, finish, fail };
 }
@@ -134,9 +147,36 @@ test("declined_changes_leave_no_trace", async ({ page }) => {
 
 test("stop_ends_the_answer_and_the_page_stays_quick", async ({ page }) => {
   const fake = await fixture(page);
-  await openReader(page); await discuss(page); await send(page);
+  const long = STORIES[storyId] + "\n## Long story\n\n" +
+    "A paragraph of original story words about the plan, the details, and the consequences.\n\n".repeat(1400);
+  fake.stories.files[storyId] = long;
+  expect(long.length).toBeGreaterThan(115000);
+  expect(long.length).toBeLessThan(130000);
+  await openReader(page); await wide(page); await discuss(page); await send(page);
   await expect.poll(() => fake.sent.length).toBe(1);
   await expect(discussion(page)).toContainText(/Claude is writing, \d+ s/);
+  await field(page).focus();
+  await page.evaluate(() => {
+    (window as any).chatKeyTiming = new Promise<number>(resolve => {
+      document.addEventListener("keydown", () => {
+        const start = performance.now();
+        requestAnimationFrame(() => resolve(performance.now() - start));
+      }, { once: true, capture: true });
+    });
+  });
+  await page.keyboard.press("x");
+  expect(await page.evaluate(() => (window as any).chatKeyTiming)).toBeLessThan(60);
+  await expect(field(page)).toHaveValue("x");
+  const switchTiming = await reader(page).getByRole("button", { name: "Comments", exact: true }).evaluate(async node => {
+    const start = performance.now(); (node as HTMLButtonElement).click();
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    if (node.getAttribute("aria-pressed") !== "true") throw new Error("Comments did not acknowledge the press");
+    return performance.now() - start;
+  });
+  expect(switchTiming).toBeLessThan(60);
+  await expect(reader(page).locator(".storycomments")).toBeVisible();
+  await discuss(page);
+  await expect(field(page)).toHaveValue("x");
   const elapsed = await discussion(page).getByRole("button", { name: "Stop" }).evaluate(async node => {
     const start = performance.now(); (node as HTMLButtonElement).click();
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
@@ -288,4 +328,121 @@ test("a_long_answer_opens_at_its_first_line", async ({ page }) => {
   await expect(answer).toContainText("Paragraph 60.");
   const list = (await discussion(page).locator(".storychatmessages").boundingBox())!;
   expect(Math.abs((await answer.boundingBox())!.y - list.y)).toBeLessThan(4);
+});
+
+test("discard_and_undo_reopen_accepted_changes_but_save_remembers_them", async ({ page }) => {
+  const fake = await fixture(page);
+  await openReader(page); await wide(page); await discuss(page); await send(page);
+  await expect.poll(() => fake.sent.length).toBe(1); fake.finish();
+  const first = discussion(page).locator(".storychatcard").first();
+  const second = discussion(page).locator(".storychatcard").nth(1);
+  await second.getByRole("button", { name: "Decline" }).click();
+  await first.getByRole("button", { name: "Accept" }).click();
+  await expect(first.getByText("Accepted", { exact: true })).toBeVisible();
+  await reader(page).locator(".storyreadernotice").getByRole("button", { name: "Discard" }).click();
+  await expect(first.getByRole("button", { name: "Accept" })).toBeEnabled();
+  await expect(second.getByText("Declined", { exact: true })).toBeVisible();
+  await click(page, "[data-story-reader-edit]");
+  await expect(page.locator(".markdownmode button")).toBeEnabled();
+  const source = page.locator("#story-editor-text");
+  if (await source.isHidden()) await click(page, ".markdownmode button");
+  await first.getByRole("button", { name: "Accept" }).click();
+  await expect(source).toHaveValue(STORIES[storyId].replace("drawn", "painted"));
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(source).toHaveValue(STORIES[storyId]);
+  await expect(first.getByRole("button", { name: "Accept" })).toBeEnabled();
+  await first.getByRole("button", { name: "Accept" }).click();
+  await click(page, "[data-edit-save]");
+  await expect(reader(page)).toContainText("Saved to");
+  await expect(first.getByText("Accepted", { exact: true })).toBeVisible();
+  await page.reload(); await reopen(page); await discuss(page);
+  await expect(first.getByText("Accepted", { exact: true })).toBeVisible();
+  await expect(second.getByText("Declined", { exact: true })).toBeVisible();
+});
+
+test("reload_checks_a_pending_send_until_the_server_records_its_id", async ({ page }) => {
+  const fake = await fixture(page);
+  let release!: () => void;
+  fake.state.sendGate = new Promise<void>(resolve => { release = resolve; });
+  await openReader(page); await discuss(page); await send(page, "Still in flight");
+  await expect.poll(() => fake.sent.length).toBe(1);
+  const id = fake.sent[0].body.messageId;
+  await page.reload(); await reopen(page); await discuss(page);
+  await expect(discussion(page)).toContainText("Checking whether the message arrived…");
+  await expect(field(page)).toHaveValue("");
+  // Exhaust the checks while the original request is still in flight.
+  await expect(field(page)).toHaveValue("Still in flight", { timeout: 15000 });
+  // The server may record the request even though its original connection closed.
+  fake.state.messages.push(message(id, "Still in flight"));
+  release();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(discussion(page).locator(".storychatplain")).toHaveText("Still in flight");
+  await expect(field(page)).toHaveValue("");
+  await expect(discussion(page).getByRole("button", { name: "Stop" })).toBeEnabled();
+  expect(fake.sent.map(row => row.action)).toEqual(["send"]);
+});
+
+test("a_lost_send_response_is_reconciled_and_an_unconfirmed_repeat_reuses_its_id", async ({ page }) => {
+  const fake = await fixture(page);
+  await openReader(page); await discuss(page);
+  fake.state.loseSendResponse = true; fake.state.failGets = true;
+  await send(page, "Arrived despite the lost response");
+  await expect(discussion(page)).toContainText("Checking whether the message arrived…");
+  await expect(field(page)).toHaveValue("");
+  // A later check finds the original ID and exposes the running answer.
+  fake.state.failGets = false;
+  await expect(discussion(page).getByRole("button", { name: "Stop" })).toBeEnabled();
+  await expect(discussion(page)).not.toContainText("Checking whether");
+  await expect(field(page)).toHaveValue("");
+  await discussion(page).getByRole("button", { name: "Stop" }).click();
+  await expect(discussion(page)).toContainText("The answer was stopped by you.");
+  fake.state.failGets = true;
+  await send(page, "Keep this until confirmed");
+  await expect(discussion(page)).toContainText("Checking whether the message arrived…");
+  await expect(field(page)).toHaveValue("Keep this until confirmed", { timeout: 15000 });
+  const first = fake.sent.at(-1)!.body.messageId;
+  fake.state.loseSendResponse = false; fake.state.failGets = false;
+  await discussion(page).getByRole("button", { name: "Send", exact: true }).click();
+  await expect.poll(() => fake.sent.filter(row => row.action === "send" && row.body.messageId === first).length).toBe(2);
+  await expect(discussion(page).getByRole("button", { name: "Stop" })).toBeEnabled();
+  expect(fake.sent.filter(row => row.action === "send" && row.body.messageId === first)).toHaveLength(2);
+  expect(fake.state.messages.filter(row => row.id === first)).toHaveLength(1);
+  await expect(field(page)).toHaveValue("");
+});
+
+test("stop_reaches_the_server_before_a_delayed_send_and_stops_it_again_if_needed", async ({ page }) => {
+  const fake = await fixture(page);
+  let release!: () => void;
+  fake.state.sendGate = new Promise<void>(resolve => { release = resolve; });
+  await openReader(page); await discuss(page); await send(page);
+  await expect.poll(() => fake.sent.length).toBe(1);
+  await discussion(page).getByRole("button", { name: "Stop" }).click();
+  await expect.poll(() => fake.sent.map(row => row.action)).toEqual(["send", "stop"]);
+  await expect(discussion(page)).toContainText("Checking whether the message arrived…");
+  release();
+  await expect(discussion(page)).toContainText("The answer was stopped by you.");
+  expect(fake.sent.map(row => row.action)).toEqual(["send", "stop", "stop"]);
+});
+
+test("discussion_keeps_the_answer_scroll_place_when_moved_or_hidden", async ({ page }) => {
+  const { finish, sent } = await fixture(page);
+  await openReader(page); await discuss(page); await send(page);
+  await expect.poll(() => sent.length).toBe(1);
+  finish([], Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1}. More words here.`).join("\n\n"));
+  const answer = discussion(page).locator(".storychatmessage").last();
+  const list = discussion(page).locator(".storychatmessages");
+  await expect(answer).toContainText("Paragraph 60.");
+  const offset = () => answer.evaluate(node => node.getBoundingClientRect().top - node.closest(".storychatmessages")!.getBoundingClientRect().top);
+  await expect.poll(async () => Math.abs(await offset())).toBeLessThan(4);
+  await wide(page);
+  await expect.poll(async () => Math.abs(await offset())).toBeLessThan(4);
+  await reader(page).getByRole("button", { name: "Narrow", exact: true }).click();
+  await expect.poll(async () => Math.abs(await offset())).toBeLessThan(4);
+  await wide(page);
+  await list.evaluate(node => { node.scrollTop += 180; node.dispatchEvent(new Event("scroll")); });
+  const before = await offset();
+  expect(before).toBeLessThan(-100);
+  await reader(page).getByRole("button", { name: "Comments", exact: true }).click();
+  await discuss(page);
+  await expect.poll(async () => Math.abs(await offset() - before)).toBeLessThan(4);
 });

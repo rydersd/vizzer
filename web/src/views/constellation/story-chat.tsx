@@ -24,12 +24,48 @@ async function request(url: string, init?: RequestInit) {
   return data;
 }
 
-export function useStoryChat(storyId: string, enabled: boolean) {
+interface ChatDraft { text: string; quote: string | null }
+interface PendingDraft { id: string; draft: ChatDraft; project: boolean; restored?: ChatDraft; remaining?: ChatDraft }
+type Attempt = { record: PendingDraft; phase: "sending" | "checking" | "retryable"; checks: number };
+export const chatDraftKey = (key: string) => `${key}:discussion`;
+const emptyDraft: ChatDraft = { text: "", quote: null };
+const sameDraft = (a: ChatDraft, b: ChatDraft) => a.text === b.text && a.quote === b.quote;
+const mergeDraft = (sent: ChatDraft, unsent: ChatDraft) => ({
+  text: unsent.text ? `${sent.text}\n\n${unsent.text}` : sent.text, quote: unsent.quote || sent.quote,
+});
+const validState = (next: ChatState, storyId: string) => next.storyId === storyId && Array.isArray(next.messages) && Array.isArray(next.agents);
+
+export function useStoryChat(storyId: string, storageKey: string, enabled: boolean) {
+  const key = chatDraftKey(storageKey), pendingKey = `${key}:sending`;
+  const [draft, setDraft] = useState(() => read(key, emptyDraft));
+  const draftRef = useRef(draft);
+  const updateDraft = (next: ChatDraft) => {
+    draftRef.current = next; write(key, next); setDraft(next);
+  };
+  const [attempt, setAttempt] = useState<Attempt | null>(() => {
+    const record = read<PendingDraft | null>(pendingKey, null);
+    return record ? { record: { ...record, project: record.project ?? false }, phase: "checking", checks: 0 } : null;
+  });
+  const flight = useRef(attempt), sendSerial = useRef(0), mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const transition = (next: Attempt | null) => {
+    flight.current = next; setAttempt(next); write(pendingKey, next?.record ?? null);
+  };
+  const restore = (record: PendingDraft) => {
+    if (record.restored) return record;
+    const remaining = read(key, draftRef.current);
+    const restored = mergeDraft(record.draft, remaining);
+    updateDraft(restored);
+    return { ...record, restored, remaining };
+  };
   const [state, setState] = useState<ChatState | null>(null);
-  const [pending, setPending] = useState("");
+  const [operation, setOperation] = useState("");
+  const [stopping, setStopping] = useState(false);
   const [error, setError] = useState("");
-  const current = useRef<ChatState | null>(null), active = useRef(false), version = useRef(0);
-  const operation = useRef<Promise<boolean> | null>(null), getting = useRef<AbortController | null>(null);
+  const current = useRef<ChatState | null>(null), confirmed = useRef<ChatState | null>(null);
+  const active = useRef(false), version = useRef(0), posting = useRef("");
+  const stopIntent = useRef<string | null>(null), stopInFlight = useRef(false);
+  const getting = useRef<AbortController | null>(null);
   const [visible, setVisible] = useState(!document.hidden);
   const refreshRef = useRef<() => void>(() => {});
   const publish = (next: ChatState | null) => {
@@ -40,26 +76,96 @@ export function useStoryChat(storyId: string, enabled: boolean) {
       && next.csrfToken === previous.csrfToken && JSON.stringify(next.agents) === JSON.stringify(previous.agents)) return;
     setState(next);
   };
+  const command = (action: string, body: object, token: string) => request(prefix + action, {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Vizzer-CSRF": token }, body: JSON.stringify(body),
+  });
+  const reconcile = (next: ChatState): void => {
+    confirmed.current = next;
+    const pending = flight.current;
+    if (pending && next.messages.some(message => message.id === pending.record.id)) {
+      if (pending.record.restored && sameDraft(read(key, draftRef.current), pending.record.restored)) updateDraft(pending.record.remaining || emptyDraft);
+      transition(null);
+    }
+    publish(next);
+    const target = next.messages.find(message => message.id === stopIntent.current);
+    if (target && target.state !== "running") stopIntent.current = null;
+    else if (target && next.running && !stopInFlight.current) void issueStop(next);
+  };
+  const checkAgain = () => {
+    const pending = flight.current;
+    if (pending?.phase !== "checking") return;
+    const checks = pending.checks + 1;
+    if (checks < 5) transition({ ...pending, checks });
+    else {
+      transition({ record: restore(pending.record), phase: "retryable", checks });
+      publish(confirmed.current);
+      setError("The message arrival could not be confirmed. You can send it again.");
+    }
+  };
+  const beginChecking = () => {
+    const pending = flight.current;
+    if (pending?.phase === "sending") {
+      version.current++;
+      getting.current?.abort(); getting.current = null;
+      transition({ ...pending, phase: "checking", checks: 0 });
+    }
+  };
+  const issueStop = async (before: ChatState): Promise<void> => {
+    if (stopInFlight.current) return;
+    stopInFlight.current = true; setStopping(true); setError(""); version.current++;
+    getting.current?.abort(); getting.current = null;
+    let repeat = false;
+    try {
+      const next = await command("stop", { storyId }, before.csrfToken);
+      if (!mounted.current) return;
+      if (!validState(next, storyId)) throw new Error("The stop could not be confirmed.");
+      // Stop can reach the server before Send. If Send has already returned
+      // in the meantime, its running message needs another Stop.
+      if (stopIntent.current && !next.messages.some((message: Message) => message.id === stopIntent.current)) {
+        const observed = current.current;
+        repeat = Boolean(observed?.messages.some(message => message.id === stopIntent.current && message.state === "running") && !flight.current);
+        if (!repeat) { reconcile(next); beginChecking(); }
+      } else reconcile(next);
+    } catch (failure) {
+      if (!mounted.current) return;
+      setError(errorText(failure));
+      if (!flight.current) stopIntent.current = null;
+      beginChecking();
+    }
+    finally {
+      stopInFlight.current = false; setStopping(false);
+      if (mounted.current) {
+        if (repeat && current.current) void issueStop(current.current);
+        else if (flight.current || current.current?.running) refreshRef.current();
+      }
+    }
+  };
   useEffect(() => {
     if (!enabled) return;
     active.current = true;
     const refresh = async () => {
-      if (!active.current || document.hidden || operation.current || getting.current) return;
+      if (!active.current || document.hidden || posting.current || stopInFlight.current || getting.current) return;
       const load = version.current;
       const controller = new AbortController();
       getting.current = controller;
+      const timeout = flight.current?.phase === "checking" ? window.setTimeout(() => controller.abort(), 2000) : undefined;
       try {
         const next = await request(prefix + encodeURIComponent(storyId), { signal: controller.signal });
         if (active.current && load === version.current) {
-          publish(next.storyId === storyId && Array.isArray(next.messages) && Array.isArray(next.agents) ? next : null);
-          setError("");
+          if (!validState(next, storyId)) throw new Error("The conversation could not be loaded.");
+          // While the send request is open, an idle GET may simply have
+          // reached the server first. Only an observed ID settles the send.
+          const pending = flight.current;
+          if (pending?.phase === "sending" && !next.messages.some((message: Message) => message.id === pending.record.id)) return;
+          setError(""); reconcile(next); checkAgain();
         }
       } catch (failure) {
         if (active.current && load === version.current) {
-          if ((failure as { status?: number }).status === 404) publish(null);
-          else if (current.current) setError(errorText(failure));
+          if ((failure as { status?: number }).status === 404) { confirmed.current = null; publish(null); }
+          else if (current.current && flight.current?.phase !== "checking") setError(errorText(failure));
+          checkAgain();
         }
-      } finally { if (getting.current === controller) getting.current = null; }
+      } finally { window.clearTimeout(timeout); if (getting.current === controller) getting.current = null; }
     };
     refreshRef.current = refresh;
     const focus = () => void refresh();
@@ -74,50 +180,93 @@ export function useStoryChat(storyId: string, enabled: boolean) {
     };
   }, [enabled, storyId]);
   useEffect(() => {
-    if (!enabled || !visible || !state?.running) return;
+    if (!enabled || !visible) return;
+    if (attempt?.phase === "checking") {
+      const timer = window.setInterval(() => refreshRef.current(), 2000);
+      return () => window.clearInterval(timer);
+    }
+    if (!state?.running) return;
     const timer = window.setInterval(() => refreshRef.current(), 1000);
     return () => window.clearInterval(timer);
-  }, [enabled, visible, state?.running]);
-  const post = (action: string, body: object, optimistic?: ChatState): Promise<boolean> => {
+  }, [enabled, visible, attempt?.phase, state?.running]);
+  const post = async (action: string, body: object, optimistic?: ChatState): Promise<boolean> => {
     const before = current.current;
-    if (!before || operation.current) return Promise.resolve(false);
-    version.current++;
-    setPending(action); setError("");
+    if (!before || posting.current || flight.current?.phase === "sending" || flight.current?.phase === "checking") return false;
+    const load = ++version.current;
+    getting.current?.abort(); getting.current = null;
+    posting.current = action; setOperation(action); setError("");
     if (optimistic) publish(optimistic);
-    const result = request(prefix + action, { method: "POST", headers: { "Content-Type": "application/json", "X-Vizzer-CSRF": before.csrfToken }, body: JSON.stringify(body) })
-      .then(data => {
-        publish(action === "agent" ? { ...before, ...data } : data);
-        return true;
-      }).catch(failure => {
-        publish(before); setError(errorText(failure));
-        return false;
-      }).finally(() => { operation.current = null; setPending(""); });
-    operation.current = result;
-    return result;
+    try {
+      const data = await command(action, body, before.csrfToken);
+      if (!mounted.current) return true;
+      if (load === version.current) reconcile(action === "agent" ? { ...before, ...data } : data);
+      else if (action === "retry" && stopIntent.current && data.running && !stopInFlight.current) void issueStop(data);
+      return true;
+    } catch (failure) {
+      if (mounted.current && load === version.current) { publish(before); setError(errorText(failure)); }
+      return false;
+    } finally { posting.current = ""; setOperation(""); }
   };
-  const stop = async () => {
-    if (operation.current) { setPending("stop"); await operation.current; }
-    if (current.current?.running) await post("stop", { storyId });
+  const send = async (project: boolean, storyText: string) => {
+    const before = current.current, previous = flight.current;
+    if (!before || before.running || posting.current || stopInFlight.current || (previous && previous.phase !== "retryable")) return;
+    const sent = draftRef.current;
+    if (!sent.text.trim()) return;
+    const record: PendingDraft = previous && sameDraft(previous.record.draft, sent)
+      ? { id: previous.record.id, draft: sent, project: previous.record.project }
+      : { id: crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`, draft: sent, project };
+    const serial = ++sendSerial.current;
+    stopIntent.current = null;
+    version.current++; getting.current?.abort(); getting.current = null; setError("");
+    transition({ record, phase: "sending", checks: 0 });
+    updateDraft(emptyDraft);
+    const message: Message = { id: record.id, author: "owner", text: sent.text, quote: sent.quote, project: record.project, state: "running", error: null, elapsed: 0, replyTo: null, changes: [] };
+    publish({ ...before, running: true, messages: [...before.messages, message] });
+    try {
+      const next = await command("send", { storyId, messageId: record.id, text: sent.text, quote: sent.quote, storyText, agent: record.project ? "claude" : before.agent, project: record.project }, before.csrfToken);
+      if (!validState(next, storyId)) throw new Error("The message arrival could not be confirmed.");
+      if (mounted.current && serial === sendSerial.current && flight.current?.record.id === record.id) {
+        reconcile(next);
+        beginChecking();
+      }
+    } catch (failure) {
+      if (!mounted.current || serial !== sendSerial.current || flight.current?.record.id !== record.id) return;
+      if ((failure as { status?: number }).status) {
+        restore(flight.current.record); transition(null);
+        if (stopIntent.current === record.id) stopIntent.current = null;
+        publish(confirmed.current || before); setError(errorText(failure));
+      } else {
+        beginChecking();
+        refreshRef.current();
+      }
+    }
   };
+  const stop = () => {
+    const before = current.current;
+    if (!before?.running || stopInFlight.current) return;
+    stopIntent.current = before.messages.find(message => message.state === "running")?.id ?? null;
+    void issueStop(before);
+  };
+  const pending = stopping ? "stop" : operation || (attempt?.phase === "sending" ? "send" : attempt?.phase === "checking" ? "checking" : "");
   const elapsed = () => current.current?.messages.find(message => message.state === "running")?.elapsed || 0;
-  return { state, pending, error, post, stop, elapsed };
+  return { state, pending, error, post, stop, elapsed, draft, updateDraft, send, hasPending: Boolean(attempt) };
 }
 export type StoryChat = ReturnType<typeof useStoryChat>;
 
-interface ChatDraft { text: string; quote: string | null }
-interface PendingDraft { id: string; draft: ChatDraft }
-export const chatDraftKey = (key: string) => `${key}:discussion`;
-const emptyDraft: ChatDraft = { text: "", quote: null };
-const mergeDraft = (sent: ChatDraft, unsent: ChatDraft) => ({
-  text: unsent.text ? `${sent.text}\n\n${unsent.text}` : sent.text, quote: unsent.quote || sent.quote,
-});
-export function useChangeDecisions(key: string) {
+export function useChangeDecisions(key: string, acceptedKeys: string[]) {
   const storage = `${key}:changes`;
-  const [decisions, setDecisions] = useState<Record<string, "accepted" | "declined">>(() => read(storage, {}));
-  const decide = (changes: OpenStoryChange[], decision: "accepted" | "declined") => {
-    const next = { ...decisions };
+  const [, redraw] = useState(0);
+  const raw = read<Record<string, string>>(storage, {}), accepted = JSON.stringify(acceptedKeys);
+  const stored = JSON.stringify(raw);
+  const decisions = useMemo(() => {
+    const saved = { ...raw };
+    for (const key of acceptedKeys) saved[key] = "accepted";
+    return saved;
+  }, [storage, stored, accepted]);
+  const decide = (changes: OpenStoryChange[], decision: "declined") => {
+    const next = read<Record<string, string>>(storage, {});
     for (const change of changes) next[changeKey(change)] = decision;
-    write(storage, next); setDecisions(next);
+    write(storage, next); redraw(value => value + 1);
   };
   return { decisions, decide };
 }
@@ -156,36 +305,23 @@ function ChangeCard({ change, fit, decision, disabled, accept, decline, reveal }
 }
 
 interface Props {
-  chat: StoryChat; storyId: string; storageKey: string; quote: { text: string; revision: number } | null;
+  chat: StoryChat; storyId: string; quote: { text: string; revision: number } | null;
   storyText: string; getStoryText: () => string; renderMarkdown: (text: string) => string;
-  canAccept: boolean; decisions: Record<string, string>; decide: (changes: OpenStoryChange[], decision: "accepted" | "declined") => void;
+  canAccept: boolean; decisions: Record<string, string>; decide: (changes: OpenStoryChange[], decision: "declined") => void;
   acceptChanges: (changes: OpenStoryChange[]) => OpenStoryChange[]; reveal: (key: string) => void;
-  focusToken: number;
+  focusToken: number; visible: boolean; layoutKey: string;
 }
 
-export function StoryChatPanel({ chat, storyId, storageKey, quote, storyText, getStoryText, renderMarkdown, canAccept, decisions, decide, acceptChanges, reveal, focusToken }: Props) {
-  const { state, pending, error, post, stop } = chat;
-  const key = chatDraftKey(storageKey);
-  const pendingKey = `${key}:sending`;
-  const [draft, setDraft] = useState(() => {
-    const saved = read<ChatDraft>(key, emptyDraft);
-    const unconfirmed = read<PendingDraft | null>(pendingKey, null);
-    return unconfirmed && !state?.messages.some(message => message.id === unconfirmed.id) ? mergeDraft(unconfirmed.draft, saved) : saved;
-  });
+export function StoryChatPanel({ chat, storyId, quote, storyText, getStoryText, renderMarkdown, canAccept, decisions, decide, acceptChanges, reveal, focusToken, visible, layoutKey }: Props) {
+  const { state, pending, error, post, stop, draft, updateDraft: update } = chat;
   const [project, setProject] = useState(false), [menu, setMenu] = useState(false), [confirm, setConfirm] = useState(false);
   const [notice, setNotice] = useState("");
   const area = useRef<HTMLTextAreaElement>(null), messages = useRef<HTMLDivElement>(null);
-  const draftRef = useRef(draft), seenQuote = useRef(0), sending = useRef(false), mounted = useRef(true);
-  const update = (next: ChatDraft) => { draftRef.current = next; write(key, next); setDraft(next); };
-  useEffect(() => {
-    mounted.current = true;
-    write(key, draftRef.current); write(pendingKey, null);
-    return () => { mounted.current = false; };
-  }, [key]);
-  useEffect(() => { if (quote && quote.revision !== seenQuote.current) { seenQuote.current = quote.revision; update({ ...draftRef.current, quote: quote.text }); } }, [quote]);
+  const seenQuote = useRef(0);
+  useEffect(() => { if (quote && quote.revision !== seenQuote.current) { seenQuote.current = quote.revision; update({ ...draft, quote: quote.text }); } }, [quote]);
   useEffect(() => { if (focusToken) area.current?.focus({ preventScroll: true }); }, [focusToken]);
   useEffect(() => setProject(false), [state?.agent]);
-  useLayoutEffect(() => { if (area.current) { area.current.style.height = "auto"; area.current.style.height = `${area.current.scrollHeight}px`; } }, [draft.text]);
+  useLayoutEffect(() => { if (area.current) { area.current.style.height = "auto"; area.current.style.height = `${area.current.scrollHeight}px`; } }, [draft.text, visible, layoutKey]);
   const last = state?.messages.at(-1);
   const wasRunning = useRef(false);
   const [announcement, setAnnouncement] = useState("");
@@ -194,32 +330,39 @@ export function StoryChatPanel({ chat, storyId, storageKey, quote, storyText, ge
     else if (!state?.running && wasRunning.current) setAnnouncement(last?.error || "The answer is ready.");
     wasRunning.current = Boolean(state?.running);
   }, [state?.running, last?.error, state?.agent]);
+  const scrollPlace = useRef<{ id: string; offset: number; top: number } | null>(null);
+  const shownLast = useRef("");
+  const rememberScroll = () => {
+    const box = messages.current;
+    if (!box?.getClientRects().length) return;
+    const bounds = box.getBoundingClientRect();
+    const children = Array.from(box.querySelectorAll<HTMLElement>("[data-chat-message]"));
+    const first = children.find(child => child.getBoundingClientRect().bottom > bounds.top);
+    scrollPlace.current = { id: first?.dataset.chatMessage || "", offset: first ? first.getBoundingClientRect().top - bounds.top : 0, top: box.scrollTop };
+  };
   useLayoutEffect(() => {
     const box = messages.current, newest = box?.lastElementChild;
-    if (!box) return;
-    box.scrollTop = box.scrollHeight;
-    // A long answer is read from its first line.
-    if (newest) box.scrollTop = Math.min(box.scrollTop, box.scrollTop + newest.getBoundingClientRect().top - box.getBoundingClientRect().top);
-  }, [last?.id, last?.state]);
+    if (!box?.getClientRects().length || !visible) return;
+    const signature = last ? `${last.id}:${last.state}` : "";
+    const saved = scrollPlace.current;
+    if (shownLast.current === signature && saved) {
+      const anchor = Array.from(box.querySelectorAll<HTMLElement>("[data-chat-message]")).find(child => child.dataset.chatMessage === saved.id);
+      box.scrollTop = anchor ? box.scrollTop + anchor.getBoundingClientRect().top - box.getBoundingClientRect().top - saved.offset : saved.top;
+    } else {
+      box.scrollTop = box.scrollHeight;
+      // A long answer is read from its first line.
+      if (newest) box.scrollTop = Math.min(box.scrollTop, box.scrollTop + newest.getBoundingClientRect().top - box.getBoundingClientRect().top);
+    }
+    shownLast.current = signature;
+    rememberScroll();
+  }, [last?.id, last?.state, Boolean(state), visible, layoutKey]);
   const agent = state?.agents.find(option => option.id === state.agent);
   const canSend = Boolean(state && agent?.available && !state.running && !pending && draft.text.trim());
-  const send = async (event?: FormEvent) => {
+  const send = (event?: FormEvent) => {
     event?.preventDefault();
-    if (!state || !canSend || sending.current) return;
-    const sent = draftRef.current, messageId = crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const story = getStoryText();
-    const message: Message = { id: messageId, author: "owner", text: sent.text, quote: sent.quote, project: project && state.agent === "claude", state: "running", error: null, elapsed: 0, replyTo: null, changes: [] };
-    sending.current = true;
-    write(pendingKey, { id: messageId, draft: sent });
-    update(emptyDraft); setProject(false); setNotice("");
-    const ok = await post("send", { storyId, messageId, text: sent.text, quote: sent.quote, storyText: story, agent: state.agent, project: message.project }, { ...state, running: true, messages: [...state.messages, message] });
-    const unconfirmed = read<PendingDraft | null>(pendingKey, null);
-    if (!ok && (mounted.current || unconfirmed?.id === messageId)) {
-      const saved = mounted.current ? draftRef.current : read<ChatDraft>(key, emptyDraft);
-      update(mergeDraft(sent, saved));
-    }
-    if (unconfirmed?.id === messageId) write(pendingKey, null);
-    sending.current = false;
+    if (!state || !canSend) return;
+    void chat.send(project && state.agent === "claude", getStoryText());
+    setProject(false); setNotice("");
   };
   const retry = (message: Message) => {
     if (!state || state.running || pending) return;
@@ -230,7 +373,6 @@ export function StoryChatPanel({ chat, storyId, storageKey, quote, storyText, ge
   const accept = (changes: OpenStoryChange[]) => {
     try {
       const accepted = acceptChanges(changes);
-      decide(accepted, "accepted");
       setNotice(`${accepted.length} ${accepted.length === 1 ? "change" : "changes"} accepted${accepted.length < changes.length ? `, ${changes.length - accepted.length} skipped` : ""}.`);
     } catch (failure) { setNotice(errorText(failure)); }
   };
@@ -238,9 +380,9 @@ export function StoryChatPanel({ chat, storyId, storageKey, quote, storyText, ge
     message, html: message.author === "owner" ? "" : renderMarkdown(message.text),
     changes: message.changes.map(change => ({ change: { ...change, messageId: message.id }, fit: changeFit(storyText, change) })),
   })) || [], [state?.messages, storyText, renderMarkdown]);
-  if (!state) return <aside className="storychat" aria-label="Discussion"><p>Loading conversation…</p></aside>;
+
   return <aside className="storychat" aria-label="Discussion">
-    <div className="storychatheader"><label>Who answers <select aria-label="Who answers" value={state.agent} disabled={Boolean(pending) || state.running} onChange={event => {
+    {state ? <><div className="storychatheader"><label>Who answers <select aria-label="Who answers" value={state.agent} disabled={Boolean(pending) || state.running} onChange={event => {
       const agent = event.target.value as Agent; setProject(false); void post("agent", { agent }, { ...state, agent });
     }}>{state.agents.map(option => <option key={option.id} value={option.id} disabled={!option.available}>{option.label} — {option.model}{option.available ? "" : " (not installed)"}</option>)}</select></label>
       <button type="button" aria-label="Conversation menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>⋯</button></div>
@@ -248,11 +390,11 @@ export function StoryChatPanel({ chat, storyId, storageKey, quote, storyText, ge
     {confirm && <div className="storychatconfirm">Delete this conversation? <button type="button" disabled={Boolean(pending)} onClick={() => {
       setConfirm(false); void post("delete", { storyId }, { ...state, messages: [], running: false });
     }}>Delete</button><button type="button" onClick={() => setConfirm(false)}>Keep</button></div>}
-    <div ref={messages} className="storychatmessages">
+    <div ref={messages} className="storychatmessages" onScroll={rememberScroll}>
       {!rows.length && <p className="storysectionmissing">No messages yet.</p>}
       {rows.map(({ message, html, changes }) => {
         const open = changes.filter(({ change }) => !decisions[changeKey(change)]);
-        return <article className={`storychatmessage ${message.author === "owner" ? "storychatowner" : ""}`} key={message.id}>
+        return <article className={`storychatmessage ${message.author === "owner" ? "storychatowner" : ""}`} key={message.id} data-chat-message={message.id}>
           <b>{label(message.author)}</b>{message.quote && <blockquote>{message.quote}</blockquote>}
           {message.author === "owner" ? <p className="storychatplain">{message.text}</p> : <Markdown className="storymd" html={html} />}
           {message.error && <p className="storyreadererror">{message.error}</p>}
@@ -266,16 +408,17 @@ export function StoryChatPanel({ chat, storyId, storageKey, quote, storyText, ge
     </div>
     {state.running && <div className="storychatrow storychatrunning"><Elapsed agent={state.agent} elapsed={chat.elapsed()} stopping={pending === "stop"} />
       <button type="button" disabled={pending === "stop"} onClick={() => void stop()}>Stop</button></div>}
+    </> : <p>Loading conversation…</p>}
     <span className="storychatsr" role="status" aria-live="polite">{announcement}</span>
     <form className="storychatcompose" onSubmit={send}>
       {draft.quote && <div className="storychatrow"><blockquote>{draft.quote}</blockquote><button type="button" aria-label="Remove quote" onClick={() => update({ ...draft, quote: null })}>Remove</button></div>}
       <textarea ref={area} aria-label="Your message" placeholder="Ask, or say what should change" rows={2} maxLength={8000} value={draft.text} onChange={event => update({ ...draft, text: event.target.value })}
         onKeyDown={event => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void send(); } }} />
-      <div className="storychatrow"><label className="storychatproject"><input type="checkbox" role="switch" checked={project && state.agent === "claude"} disabled={!agent?.project || Boolean(pending)} onChange={event => setProject(event.target.checked)} /> Look into the project</label>
+      <div className="storychatrow"><label className="storychatproject"><input type="checkbox" role="switch" checked={project && state?.agent === "claude"} disabled={!agent?.project || Boolean(pending)} onChange={event => setProject(event.target.checked)} /> Look into the project</label>
         <button type="submit" className="storychatprimary" disabled={!canSend}>Send</button></div>
-      {state.agent === "codex" && <small>Only Claude can look into the project.</small>}
-      <small>{state.today} {state.today === 1 ? "message" : "messages"} sent today on this computer.</small>
-      {error && <p role="alert" className="storyreadererror">{error}</p>}{notice && <p role="status">{notice}</p>}
+      {state?.agent === "codex" && <small>Only Claude can look into the project.</small>}
+      {state && <small>{state.today} {state.today === 1 ? "message" : "messages"} sent today on this computer.</small>}
+      {pending === "checking" && <p role="status">Checking whether the message arrived…</p>}{error && <p role="alert" className="storyreadererror">{error}</p>}{notice && <p role="status">{notice}</p>}
     </form>
   </aside>;
 }

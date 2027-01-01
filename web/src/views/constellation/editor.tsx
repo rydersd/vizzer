@@ -89,7 +89,7 @@ function restoreCursor(root: HTMLElement, selection: readonly [number, number]) 
 
 const metadata = (value: string) => (value.match(/^> (?:Status|Release|Deps|Tags):.*$/gm) || []).join("\n");
 
-export function Editor({ model, actions }: { model: EditorModel; actions: EditorActions }) {
+export function Editor({ model, actions, saveBlocked = false }: { model: EditorModel; actions: EditorActions; saveBlocked?: boolean }) {
   const text = useRef<HTMLTextAreaElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<MarkdownEditorHandle | null>(null);
@@ -265,7 +265,7 @@ export function Editor({ model, actions }: { model: EditorModel; actions: Editor
     requestAnimationFrame(() => { if (text.current) actions.resize(text.current); text.current?.focus(); });
   };
   const submit = () => {
-    if (!text.current || model.busy) return;
+    if (!text.current || model.busy || saveBlocked) return;
     settle();
     if (!text.current.value.trim()) return;
     void actions.submit(text.current.value);
@@ -286,6 +286,6 @@ export function Editor({ model, actions }: { model: EditorModel; actions: Editor
     <footer><p className="editorhint" role={model.alert ? "alert" : model.kind === "story" ? "status" : undefined} data-editor-status={model.kind === "question" ? "" : undefined} data-edit-status={model.kind === "story" ? "" : undefined}>{model.status}</p>
       {model.kind === "question" ? <span data-editor-count="">{count}/2000</span> : null}
       {model.hasDraft ? <button type="button" className="quiet" data-edit-discard="" disabled={model.busy} onClick={actions.discard}>Discard draft</button> : null}
-      <button type="button" {...saveAttribute} disabled={!model.ready || model.busy || saved || !hasText} onClick={submit}>{model.kind === "question" ? "Submit answer" : "Save"}</button></footer>
+      <button type="button" {...saveAttribute} disabled={!model.ready || model.busy || saveBlocked || saved || !hasText} onClick={submit}>{model.kind === "question" ? "Submit answer" : "Save"}</button></footer>
   </section>;
 }

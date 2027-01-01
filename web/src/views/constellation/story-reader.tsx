@@ -10,6 +10,7 @@ import type { OpenStoryChange } from "./story-changes";
 import chatStyles from "./story-chat.css?inline";
 
 const StoryMarkdown = memo(Markdown);
+const noChanges: OpenStoryChange[] = [];
 
 export interface StoryReaderModel {
   session: number;
@@ -38,6 +39,8 @@ export interface StoryReaderModel {
   chatKey: string;
   chatReady: boolean;
   accepted: number;
+  acceptedKeys: string[];
+  draftConflict: boolean;
   draftBusy: boolean;
 }
 
@@ -58,6 +61,7 @@ export interface StoryReaderActions {
   currentStoryText(): string;
   acceptStoryChanges(changes: OpenStoryChange[]): OpenStoryChange[];
   discardChatDraft(): void;
+  chooseStoryDraft(useMine: boolean): void;
   saveChatDraft(): void;
   renderMarkdown(text: string): string;
   keptWords(a: string[], b: string[]): number[];
@@ -195,8 +199,8 @@ function Reader({ model, actions }: { model: StoryReaderModel; actions: StoryRea
   const [chatError, setChatError] = useState("");
   const discussButton = useRef<HTMLButtonElement>(null);
   const restoredFocus = useRef(false);
-  const chat = useStoryChat(model.storyId, model.canEdit && model.status === "ready");
-  const { decisions, decide } = useChangeDecisions(model.chatKey);
+  const chat = useStoryChat(model.storyId, model.chatKey, model.canEdit && model.status === "ready");
+  const { decisions, decide } = useChangeDecisions(model.chatKey, model.acceptedKeys);
   const content = (model.editor || discuss || model.accepted) && model.preview ? model.preview : model;
   const pane = model.place === "pane" && !model.editor;
   // Without room for columns the index is a menu and the comments follow the story.
@@ -207,7 +211,10 @@ function Reader({ model, actions }: { model: StoryReaderModel; actions: StoryRea
   const storyVisible = !replacesStory;
   const changeSignature = JSON.stringify(chat.state?.messages.filter(message => message.author !== "owner").at(-1)?.changes || []);
   const answerId = chat.state?.messages.filter(message => message.author !== "owner").at(-1)?.id;
-  const openChanges = useMemo(() => discuss && storyVisible ? latestOpenChanges(chat.state, decisions, model.storyText) : [],
+  const openChanges = useMemo(() => {
+    const changes = discuss && storyVisible ? latestOpenChanges(chat.state, decisions, model.storyText) : noChanges;
+    return changes.length ? changes : noChanges;
+  },
     [discuss, storyVisible, changeSignature, answerId, decisions, model.storyText]);
   const remember = (target = readingPlace) => {
     const scroller = body.current;
@@ -390,12 +397,13 @@ function Reader({ model, actions }: { model: StoryReaderModel; actions: StoryRea
     </li>)}</ol>}
   </nav>;
   const comments = <CommentList model={model} anchored={anchored} actions={actions} />;
-  const sharedColumn = Boolean(chat.state) && !singleChat && (!editing || visited);
+  const chatAvailable = Boolean(chat.state || chat.hasPending);
+  const sharedColumn = chatAvailable && !singleChat && (!editing || visited);
   const revealChange = (key: string) => {
     const mark = Array.from(text.current?.querySelectorAll<HTMLElement>("[data-story-change]") || []).find(node => node.dataset.storyChange === key);
     mark?.scrollIntoView({ block: "center" });
   };
-  const discussControl = chat.state && <button ref={discussButton} type="button" data-story-discuss="" onMouseDown={event => event.preventDefault()} onClick={() => openDiscussion(offer?.quote)}>Discuss</button>;
+  const discussControl = chatAvailable && <button ref={discussButton} type="button" data-story-discuss="" onMouseDown={event => event.preventDefault()} onClick={() => openDiscussion(offer?.quote)}>Discuss</button>;
   // Where the column has its own switch, a second button would say the same.
   const barDiscuss = sharedColumn || replacesStory ? null : discussControl;
   return <div className={`storyreader${replacesStory ? " storychatreplaces" : ""} ${pane ? "storyreaderpane" : "storyreaderpage"}${compact ? " storyreadercompact" : ""}${editing ? " storyreaderwriting" : ""}${mobileRead ? " storyreaderread" : ""}`}
@@ -406,10 +414,14 @@ function Reader({ model, actions }: { model: StoryReaderModel; actions: StoryRea
       {model.hasPane && <button ref={placeButton} type="button" onClick={() => { remember(discuss ? conversationPlace : readingPlace); actions.togglePlace(); placeButton.current?.focus({ preventScroll: true }); }}>{pane ? "Widen" : "Narrow"}</button>}
       <code className="storyreaderpath">{model.path}</code>
       {model.canEdit ? <button type="button" className="storyreaderedit" data-story-reader-edit="" disabled={model.draftBusy} onClick={() => { remember(); actions.edit(); }}>Edit</button> : null}{barDiscuss}</header>}
-    {editing && chat.state && !sharedColumn && <header className="storyreaderbar storychat-editbar">{replacesStory ? <button type="button" onClick={closeDiscussion}>Back to story</button> : barDiscuss}</header>}
+    {editing && chatAvailable && !sharedColumn && <header className="storyreaderbar storychat-editbar">{replacesStory ? <button type="button" onClick={closeDiscussion}>Back to story</button> : barDiscuss}</header>}
+    {model.draftConflict && <div className="storyreadernotice storychatrow" role="alert">Another tab has changed this draft too.
+      <button type="button" onClick={() => actions.chooseStoryDraft(false)}>Use the other tab's draft</button>
+      <button type="button" onClick={() => actions.chooseStoryDraft(true)}>Keep mine</button>
+    </div>}
     {model.notice ? <p className="storyreadernotice" role="status">{model.notice}</p> : null}
     {!editing && model.accepted > 0 && <div className="storyreadernotice storychatrow" role="status">{model.accepted} {model.accepted === 1 ? "change accepted" : "changes accepted"}, not saved yet
-      <button type="button" disabled={model.draftBusy || !model.chatReady} onClick={actions.saveChatDraft}>Save</button><button type="button" disabled={model.draftBusy} onClick={actions.edit}>Edit</button><button type="button" disabled={model.draftBusy} onClick={actions.discardChatDraft}>Discard</button></div>}
+      <button type="button" disabled={model.draftBusy || model.draftConflict || !model.chatReady} onClick={actions.saveChatDraft}>Save</button><button type="button" disabled={model.draftBusy} onClick={actions.edit}>Edit</button><button type="button" disabled={model.draftBusy} onClick={actions.discardChatDraft}>Discard</button></div>}
     {chatError && <p className="storyreadernotice storyreadererror" role="alert">{chatError}</p>}
     {model.editor && <div className="storyreaderswitch" role="group" aria-label="Story columns">
       <button type="button" aria-pressed={!mobileRead} onClick={() => setMobileRead(false)}>Write</button>
@@ -417,7 +429,7 @@ function Reader({ model, actions }: { model: StoryReaderModel; actions: StoryRea
     </div>}
     {content === model.preview && !readTexts.current && <div hidden ref={savedContent}><h2>{model.title}</h2>{model.fields.length > 0 && <dl>{model.fields.map((field, i) => <Fragment key={i}><dt>{field.key}</dt><StoryMarkdown as="dd" html={field.valueHtml} /></Fragment>)}</dl>}<StoryMarkdown html={model.bodyHtml} /></div>}
     <div className="storyreaderlayout">
-      {model.editor && <Editor key={model.editor.key} model={model.editor} actions={actions.editor} />}
+      {model.editor && <Editor key={model.editor.key} model={model.editor} actions={actions.editor} saveBlocked={model.draftConflict} />}
       <div className="storyreaderreading">
         {index}
         <div ref={body} tabIndex={-1} className="storyreaderbody" onClick={linked} onMouseUp={selected} onKeyUp={event => { if (event.shiftKey) selected(); }} onMouseDown={() => { if (!compose) setOffer(null); }}>
@@ -433,12 +445,12 @@ function Reader({ model, actions }: { model: StoryReaderModel; actions: StoryRea
       {(sharedColumn || visited) && <div className="storychatcolumn" hidden={!sharedColumn && !discuss}>
         {sharedColumn && <div className="storychatrow storychatswitch" role="group" aria-label="Story discussion"><button type="button" aria-pressed={!discuss} onClick={closeDiscussion}>Comments</button><button ref={discussButton} type="button" data-story-discuss="" aria-pressed={discuss} onMouseDown={event => event.preventDefault()} onClick={() => openDiscussion(offer?.quote)}>Discuss</button></div>}
         {sharedColumn && !discuss && comments}
-        {visited && <div className="storychathost" hidden={!discuss}><StoryChatPanel chat={chat} storyId={model.storyId} storageKey={model.chatKey} quote={quote}
+        {visited && <div className="storychathost" hidden={!discuss}><StoryChatPanel chat={chat} storyId={model.storyId} quote={quote}
           storyText={model.storyText} getStoryText={actions.currentStoryText} renderMarkdown={actions.renderMarkdown}
-          canAccept={model.chatReady && !model.draftBusy && (!model.editor || model.editor.ready && !model.editor.busy)} decisions={decisions} decide={decide} acceptChanges={actions.acceptStoryChanges} reveal={revealChange} focusToken={focusChat} /></div>}
+          canAccept={model.chatReady && !model.draftBusy && (!model.editor || model.editor.ready && !model.editor.busy)} decisions={decisions} decide={decide} acceptChanges={actions.acceptStoryChanges} reveal={revealChange} focusToken={focusChat} visible={discuss} layoutKey={model.place + ':' + singleChat + ':' + editing} /></div>}
       </div>}
     </div>
-    {offer && !compose && !replacesStory && (chat.state ? <div className="storycommentadd storyselectionactions">{offer.rewritten && model.canComment ? <span role="status">Save first to comment on words you just wrote.</span> : model.canComment ? <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => { setCompose(offer); setOffer(null); }}>Comment</button> : null}
+    {offer && !compose && !replacesStory && (chatAvailable ? <div className="storycommentadd storyselectionactions">{offer.rewritten && model.canComment ? <span role="status">Save first to comment on words you just wrote.</span> : model.canComment ? <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => { setCompose(offer); setOffer(null); }}>Comment</button> : null}
       <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => openDiscussion(offer.quote)}>Discuss</button></div>
       : offer.rewritten ? <p className="storycommentadd" role="status">Save first to comment on words you just wrote.</p>
       : <button type="button" className="storycommentadd" onMouseDown={(event) => event.preventDefault()} onClick={() => { setCompose(offer); setOffer(null); }}>Comment</button>)}
