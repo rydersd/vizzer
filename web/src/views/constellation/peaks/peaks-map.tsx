@@ -85,6 +85,8 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, contr
     isNew.current = false;
     look?.();
   };
+  /** The owner moves the land by hand. On land that is about to be replaced, that only takes the place of a waiting button. */
+  const takeOver = () => { if (ready.current) settle(); else nextLook.current = null; };
   const draw = () => {
     nextFrame.current = 0;
     const context = canvas.current?.getContext("2d");
@@ -115,7 +117,7 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, contr
 
   const turn = (by: number, tilt: number) => {
     if (!raised.current) return;
-    settle();
+    takeOver();
     view.current!.turn(held(), by, tilt);
     drawSoon();
   };
@@ -123,7 +125,7 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, contr
   const zoom = ({ x, y }: Point, factor: number, to: Point = { x, y }) => {
     const frame = room();
     if (!raised.current || !view.current!.at(frame, performance.now())) return;
-    settle();
+    takeOver();
     view.current!.zoom(x - frame.left, y - frame.top, factor);
     view.current!.slide(to.x - x, to.y - y);
     drawSoon();

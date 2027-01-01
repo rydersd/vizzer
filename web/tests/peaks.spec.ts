@@ -606,7 +606,29 @@ test("a_button_pressed_while_new_land_is_made_stays_in_the_peak", async ({ page 
   const now = await view(page);
   expect(now.tilt).toBe(Math.PI / 2);
   expect(await inside(page)).toEqual(["Archive"]);
+  await page.locator("#close").click();
+  const { held: [x, y] } = await view(page), box = (await canvas(page).boundingBox())!;
+  expect(x > box.x && x < box.x + box.width && y > box.y && y < box.y + box.height, "the middle of the peak is on the map").toBe(true);
   await button(page, "Whole range").click();
   await button(page, "From above").click();
   expect(now.scale).toBeGreaterThan((await view(page)).scale * 1.5);
+});
+
+test("moving_the_land_while_new_land_is_made_wins_over_the_button_before_it", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await drawn(page);
+  await row(page, "Archive").click();
+  const before = await view(page);
+  await page.evaluate(async () => {
+    const press = (name: string) => [...document.querySelectorAll("button")].find((one) => one.textContent === name)!.click(), sheet = document.querySelector<HTMLCanvasElement>(".peaks-map canvas")!;
+    press("New land");
+    while (sheet.dataset.ready) await new Promise((done) => setTimeout(done));
+    press("From above");
+    sheet.dispatchEvent(new WheelEvent("wheel", { deltaY: -40, clientX: 800, clientY: 400, bubbles: true, cancelable: true }));
+  });
+  await drawn(page);
+  const after = await view(page);
+  expect([after.turn, after.tilt]).toEqual([before.turn, before.tilt]);
+  expect(await inside(page)).toEqual(["Archive"]);
 });
