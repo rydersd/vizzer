@@ -38,12 +38,38 @@ function nodePaintColor(rgb,focusAlpha,tier){
   if(tier<FOCUS_BACKGROUND_TIER)return mixA(desaturate(rgb,FOCUS_DESATURATE),RGB.bg,1-focusAlpha);
   return contrastNodeColor(mixA(rgb,RGB.fade,1-focusAlpha),focusAlpha<.5?3.2:4.5);
 }
-const nodeRadius = i => Math.max(3,P[i].s*(sizeMode==='time' ? DATA.nodes[i].tw : (DATA.nodes[i].w||1)))
-  *(focusBackground(i)&&!inDependencyFocus(i)?FOCUS_BACKGROUND_SCALE:1);
+const nodeRadius = i => Math.max(DATA.hasSizes&&sizeMode==='delivery'?0:3,P[i].s*(sizeMode==='time' ? DATA.nodes[i].tw : (DATA.nodes[i].w||1)))
+  *(focusBackground(i)&&!inDependencyFocus(i)&&!selectedDirect(i)?FOCUS_BACKGROUND_SCALE:1);
+// The selected story and every story it links to directly. Asked for each story in
+// each frame, so the set is built once per selection and renewed by draw().
+let directLinks=null,directLinksOf=-1;
+function selectedLinks(renew=false){
+  if(sel<0)return null;
+  if(renew||directLinksOf!==sel){
+    directLinksOf=sel;
+    directLinks=new Set([sel,...nbr[sel].up,...nbr[sel].dn,...relNbr[sel].out.map(([i])=>i),...relNbr[sel].inc.map(([i])=>i)]);
+  }
+  return directLinks;
+}
+const selectedDirect=i=>sel>=0&&selectedLinks().has(i);
 // Canvas nodes are intentionally tiny, but their pointer target must not be.
 // Fourteen screen pixels keeps adjacent nodes distinguishable while making a
 // normal mouse click survive sub-pixel projection and hand jitter.
 const nodeHitRadius = i => Math.max(14,nodeRadius(i)+4);
+const missingSizeDash=[2,2], noDash=[];
+// Finished stories are never estimated, so nothing is missing there.
+const missingSize=n=>Boolean(DATA.hasSizes&&!n.foundation&&n.g!=='shipped'&&(n.role||'delivery')==='delivery'&&(!n.size||n.size.state==='cannot-tell'));
+function strokeStoryLink(start,end,a,b,direct){
+  let x0=start.x,y0=start.y,x1=end.x,y1=end.y;
+  if(DATA.hasSizes&&!direct){
+    const dx=x1-x0,dy=y1-y0,d=Math.hypot(dx,dy);
+    if(d>0){
+      const from=Math.min(nodeRadius(a)+2,d/2),to=Math.min(nodeRadius(b)+2,d/2);
+      x0+=dx*from/d;y0+=dy*from/d;x1-=dx*to/d;y1-=dy*to/d;
+    }
+  }
+  ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.stroke();
+}
 // Distinguish pixels occupied by a Story glyph from its generous pointer halo.
 // Visible paint wins dense overlaps; an invisible halo must not steal a nearby
 // Story or its centered question X.
@@ -183,6 +209,7 @@ function positionDependencyPeripheryButton(button,point,bounds){
   const {width,height}=button.size;
   const x=Math.max(bounds.left+inset,Math.min(bounds.right-inset-width,point.x));
   const y=Math.max(bounds.top+inset,Math.min(bounds.bottom-inset-height,point.y));
+  button.box={left:x,top:y,right:x+width,bottom:y+height};
   const position=`translate(${Math.round(x)}px,${Math.round(y)}px)`;
   if(button.position!==position){button.position=position;button.style.transform=position;}
 }
@@ -211,6 +238,106 @@ function syncDependencyPeriphery(){
     positionDependencyPeripheryButton(button,P[index],bounds);
   }
 }
+
+// Only direct selected links get boundary controls. Their data never enters filters.
+const selectedLinksLayer=document.getElementById('selectedlinks'),selectedLinkButtons=new Map();
+const LINK_MARK={width:40,height:24,gap:4},LINK_STUB=72,LINK_NAMES=8;
+const clampTo=(value,low,high)=>Math.max(low,Math.min(high,value));
+// Where the selected story's lines begin. Behind a panel, that is the nearest point of the open map.
+const selectedLinkOrigin=(bounds,inset=0)=>({x:clampTo(P[sel].x,bounds.left+inset,bounds.right-inset),y:clampTo(P[sel].y,bounds.top+inset,bounds.bottom-inset)});
+function selectedLinkBoundary(from,to,bounds){
+  let dx=to.x-from.x,dy=to.y-from.y;
+  if(dx===0&&dy===0)dx=1;
+  const tx=dx>0?(bounds.right-from.x)/dx:dx<0?(bounds.left-from.x)/dx:Infinity;
+  const ty=dy>0?(bounds.bottom-from.y)/dy:dy<0?(bounds.top-from.y)/dy:Infinity;
+  const t=Math.max(0,Math.min(tx,ty));
+  return {x:from.x+dx*t,y:from.y+dy*t};
+}
+// Ends whose marks would touch share one mark, so none covers another.
+function selectedLinkEndpoint(other,origin,bounds,marks){
+  if(P[other].on)return {start:origin,end:P[other]};
+  // With both ends out of sight a short line still leads to the mark.
+  const start=P[sel].on?origin:selectedLinkOrigin(bounds,LINK_STUB),point=selectedLinkBoundary(start,P[other],bounds);
+  const x=clampTo(point.x,bounds.left+LINK_MARK.width/2,bounds.right-LINK_MARK.width/2);
+  const y=clampTo(point.y,bounds.top+LINK_MARK.height/2,bounds.bottom-LINK_MARK.height/2);
+  let group=marks.find(mark=>Math.abs(mark.x-x)<LINK_MARK.width+LINK_MARK.gap&&Math.abs(mark.y-y)<LINK_MARK.height+LINK_MARK.gap);
+  if(!group)marks.push(group={x,y,indexes:new Set()});
+  group.indexes.add(other);return {start,end:point};
+}
+// The list a mark for several stories opened. It belongs to one story and ends with it.
+let linkList=null;
+const selectedLinkItems=index=>linkList?.of===index
+  ?linkList.indexes.map(i=>({index:i,text:DATA.nodes[i].t,group:DATA.nodes[i].g})):[];
+function openSelectedLinkList(indexes){
+  linkList={of:sel,indexes};
+  // On a phone the map is only visible with the panel put away: bring it back first.
+  openNode(sel,{inPlace:dossier.classList.contains('open')});
+  const list=document.querySelector('[data-selected-link-list]');
+  list?.scrollIntoView?.({block:'nearest'});list?.querySelector('button')?.focus();
+}
+let linkTipButton=null,linkTipPointer='';
+function hideLinkTip(){
+  if(!linkTipButton)return;
+  linkTipButton=null;const tip=document.getElementById('tip');if(tip)tip.style.display='none';
+}
+function showLinkTip(button){
+  const tip=document.getElementById('tip');if(!tip)return;
+  linkTipButton=button;linkTipPointer=pointerX+','+pointerY;tip.textContent=button.names;tip.style.display='block';
+  const width=tip.offsetWidth,height=tip.offsetHeight,{x,y}=button.at;
+  tip.style.left=clampTo(x-width/2,8,Math.max(8,W-width-8))+'px';
+  tip.style.top=(y-LINK_MARK.height/2-height-6>8?y-LINK_MARK.height/2-height-6:y+LINK_MARK.height/2+6)+'px';
+}
+function selectedLinkButton(key,indexes){
+  const button=document.createElement('button');button.type='button';button.className='selected-link-mark';
+  button.dataset.selectedLink=key;
+  const names=indexes.slice(0,LINK_NAMES).map(i=>DATA.nodes[i].t).join(', ')+(indexes.length>LINK_NAMES?` and ${indexes.length-LINK_NAMES} more`:'');
+  button.names=names;button.textContent=indexes.length===1?'•':String(indexes.length);
+  button.setAttribute('aria-label',indexes.length===1?`Open related story: ${names}`:`${indexes.length} related stories: ${names}`);
+  button.onpointerenter=button.onfocus=()=>showLinkTip(button);
+  button.onpointerleave=button.onblur=hideLinkTip;
+  // The mark leaves with its story. The map keeps the keyboard, where arrows step on and Escape closes.
+  button.onclick=()=>{hideLinkTip();if(indexes.length===1){openNode(indexes[0]);cv.focus({preventScroll:true});}else openSelectedLinkList(indexes);};
+  return button;
+}
+// Keep a mark off the labels of pulled prerequisites and off the marks already placed.
+function clearLinkMark(group,taken,bounds){
+  const w=LINK_MARK.width/2,h=LINK_MARK.height/2,gap=LINK_MARK.gap;
+  const hit=y=>taken.find(box=>group.x+w>box.left&&group.x-w<box.right&&y+h>box.top&&y-h<box.bottom);
+  for(const step of [1,-1]){
+    let y=group.y,box;
+    for(let tries=0;(box=hit(y))&&tries<=taken.length;tries++)y=step>0?box.bottom+gap+h:box.top-gap-h;
+    if(!box&&y-h>=bounds.top&&y+h<=bounds.bottom){group.y=y;break;}
+  }
+  taken.push({left:group.x-w,right:group.x+w,top:group.y-h,bottom:group.y+h});
+}
+function syncSelectedLinks(groups,bounds){
+  if(linkList&&linkList.of!==sel)linkList=null;
+  if(!selectedLinksLayer)return;
+  selectedLinksLayer.hidden=!groups.length;
+  const wanted=new Set(),taken=[...peripheryButtons.values()].map(button=>button.box).filter(Boolean);
+  for(const group of groups){
+    clearLinkMark(group,taken,bounds);
+    const indexes=[...group.indexes].sort((a,b)=>a-b),key=indexes.join(',');wanted.add(key);
+    let button=selectedLinkButtons.get(key);
+    if(!button){
+      button=selectedLinkButton(key,indexes);button.indexes=indexes;
+      selectedLinksLayer.appendChild(button);selectedLinkButtons.set(key,button);
+    }
+    button.at=group;
+    // The style sheet fixes the size, so placing a mark never measures the page.
+    const position=`translate(${Math.round(group.x-LINK_MARK.width/2)}px,${Math.round(group.y-LINK_MARK.height/2)}px)`;
+    if(button.position!==position){button.position=position;button.style.transform=position;}
+  }
+  for(const [key,button] of selectedLinkButtons)if(!wanted.has(key)){
+    // Turning the map regroups the marks: the keyboard follows the story it was on.
+    const focused=document.activeElement===button;
+    if(linkTipButton===button)hideLinkTip();
+    selectedLinkButtons.delete(key);button.remove();
+    if(focused)([...selectedLinkButtons.values()].find(other=>wanted.has(other.dataset.selectedLink)&&
+      other.indexes.some(i=>button.indexes.includes(i)))||cv).focus({preventScroll:true});
+  }
+}
+
 // Derived, cached, concave capability regions. This is the generic extraction
 // of the downstream constellation algorithm: only projected nodes, the
 // canvas bounds, and optional hierarchy titles are inputs.
@@ -642,7 +769,7 @@ function depthOfField(){
   for(let i=0;i<P.length;i++){
     const p=P[i];
     const outside=neighbors?!neighbors.has(i):focus?.group?DATA.nodes[i].group!==focus.group:DATA.nodes[i].c!==depthCluster;
-    p.distant=p.on&&outside&&i!==anchor&&i!==hover&&!preview?.includes(i);
+    p.distant=p.on&&outside&&i!==anchor&&i!==hover&&!preview?.includes(i)&&!selectedDirect(i);
     if(p.distant)localLight(p,true);
     distant||=p.distant;
   }
@@ -753,6 +880,7 @@ function draw(){
     context.save();context.beginPath();context.rect(paint.left,bounds.top,
       Math.max(0,paint.right-paint.left),Math.max(0,bounds.bottom-bounds.top));context.clip();
   }
+  const directSet=selectedLinks(true);
   depthOfField();
   drawCapabilityRegions(bounds);
   const activeWave=reducedMotion?.5:.5+.5*Math.sin(performance.now()/300);
@@ -764,8 +892,9 @@ function draw(){
   const chain=dependencyFocus?.root===sel?dependencyFocus.indices:
     (dependencyPeriphery?.indices||null);
   const selSet = new Set(chain||[]);
-  if (sel>=0&&!chain){ selSet.add(sel); nbr[sel].up.forEach(j=>selSet.add(j)); nbr[sel].dn.forEach(j=>selSet.add(j)); }
-  if (sel>=0&&!chain){ relNbr[sel].out.forEach(([j])=>selSet.add(j)); relNbr[sel].inc.forEach(([j])=>selSet.add(j)); }
+  const chainSet=new Set(selSet);
+  if(directSet)for(const i of directSet)selSet.add(i);
+  const marks=[],directLines=[],origin=sel>=0?selectedLinkOrigin(bounds):null;
   // Hard dependencies are solid. Active endpoints add steady context only;
   // an explicit relatedStoryIds overlay below is what actually pulses.
   const questionMode=questionFocusActive();
@@ -779,19 +908,23 @@ function draw(){
   // Faded stories keep their trails; outside question focus a filter still hides them.
   const trailShown=questionMode?canvasVisible:visible;
   for (const [a,b] of DATA.edges){
-    if (!P[a].on || !P[b].on) continue;
+    const direct=sel>=0&&(a===sel||b===sel);
+    const endpoint=direct?selectedLinkEndpoint(a===sel?b:a,origin,bounds,marks):null;
+    if ((!P[a].on || !P[b].on)&&!direct) continue;
     const asked=questionMode&&(asksForward(a)||asksForward(b));
-    const lit = selSet.has(a) && selSet.has(b) && (Boolean(chain)||a===sel||b===sel);
+    const lit = direct || chainSet.has(a) && chainSet.has(b);
     const activeCount=Number(activeNode(a))+Number(activeNode(b));
-    if (!((lens.structure||chain)&&lit) && !activeCount && !asked) continue;
+    if (!direct&&!((lens.structure||chain)&&lit) && !activeCount && !asked) continue;
     ctx.setLineDash([]); ctx.lineWidth=lit?1.5:(activeCount===2?2:1);
     ctx.strokeStyle = lit ? C.shipped : C.active;
     const searchEdgeDim=searchTerms.length>0&&!searchMatches[a]&&!searchMatches[b]&&!(chain&&lit);
-    const edgeTier=inDependencyFocus(a)||inDependencyFocus(b)?1:
+    const edgeTier=direct||inDependencyFocus(a)||inDependencyFocus(b)?1:
       Math.min(clusterTier(DATA.nodes[a].c),clusterTier(DATA.nodes[b].c));
-    ctx.globalAlpha = (lit ? .9 : (asked||activeCount===2?.62:.27))*(searchEdgeDim?.16:1)*edgeTier;
-    if(P[a].distant||P[b].distant)ctx.globalAlpha*=.22;
-    ctx.beginPath(); ctx.moveTo(P[a].x,P[a].y); ctx.lineTo(P[b].x,P[b].y); ctx.stroke();
+    ctx.globalAlpha = (lit ? .9 : (asked||activeCount===2?.62:.27))*(searchEdgeDim&&!direct?.16:1)*edgeTier;
+    if(!direct&&(P[a].distant||P[b].distant))ctx.globalAlpha*=.22;
+    const start=direct?endpoint.start:P[a],end=direct?endpoint.end:P[b];
+    if(direct&&questionMode)directLines.push([start,end,[],ctx.strokeStyle,ctx.globalAlpha]);
+    strokeStoryLink(start,end,a,b,direct);
     if(lit&&dependencyPeriphery&&(dependencyPeriphery.pulled.has(a)||dependencyPeriphery.pulled.has(b))){
       ctx.save();ctx.globalAlpha=.92;ctx.fillStyle=C.active;ctx.font=mapFont('10px system-ui');
       ctx.textAlign='center';ctx.textBaseline='bottom';
@@ -801,16 +934,20 @@ function draw(){
   // Nonblocking relations remain dashed, including their active endpoint context.
   ctx.setLineDash([4,4]);
   for (const [a,b] of (DATA.relations||[])){
-    if (!P[a].on || !P[b].on) continue;
-    const lit=lens.structure&&sel>=0&&(a===sel||b===sel);
+    const direct=sel>=0&&(a===sel||b===sel);
+    const endpoint=direct?selectedLinkEndpoint(a===sel?b:a,origin,bounds,marks):null;
+    if ((!P[a].on || !P[b].on)&&!direct) continue;
+    const lit=direct;
     const activeCount=Number(activeNode(a))+Number(activeNode(b));
     const asked=questionMode&&(asksForward(a)||asksForward(b));
     if (!lit&&!activeCount&&!asked) continue;
     ctx.lineWidth=lit?1.5:(activeCount===2?2:1);
     const searchEdgeDim=searchTerms.length>0&&!searchMatches[a]&&!searchMatches[b];
-    ctx.strokeStyle = C.active; ctx.globalAlpha = (lit?.75:(asked||activeCount===2?.55:.22))*(searchEdgeDim?.16:1)*Math.min(clusterTier(DATA.nodes[a].c),clusterTier(DATA.nodes[b].c));
-    if(P[a].distant||P[b].distant)ctx.globalAlpha*=.22;
-    ctx.beginPath(); ctx.moveTo(P[a].x,P[a].y); ctx.lineTo(P[b].x,P[b].y); ctx.stroke();
+    ctx.strokeStyle = C.active; ctx.globalAlpha = (lit?.75:(asked||activeCount===2?.55:.22))*(searchEdgeDim&&!direct?.16:1)*(direct?1:Math.min(clusterTier(DATA.nodes[a].c),clusterTier(DATA.nodes[b].c)));
+    if(!direct&&(P[a].distant||P[b].distant))ctx.globalAlpha*=.22;
+    const start=direct?endpoint.start:P[a],end=direct?endpoint.end:P[b];
+    if(direct&&questionMode)directLines.push([start,end,[4,4],ctx.strokeStyle,ctx.globalAlpha]);
+    strokeStoryLink(start,end,a,b,direct);
   }
   // Straight agent trails connect only explicit chronological checkpoints.
   // They are not dependency edges and never bridge across a filtered point.
@@ -869,8 +1006,10 @@ function draw(){
   ctx.setLineDash([]);
   ctx.globalAlpha = 1;
   // nodes, painter-sorted
+  const foreground=i=>forward(i)||Boolean(directSet?.has(i));
   const order = DATA.nodes.map((_,i)=>i).filter(i=>P[i].on).sort((a,b)=>
-    (questionMode?Number(forward(a))-Number(forward(b)):0)||P[b].d-P[a].d);
+    (questionMode?(2*Number(forward(a))+Number(Boolean(directSet?.has(a))))-
+      (2*Number(forward(b))+Number(Boolean(directSet?.has(b)))):0)||P[b].d-P[a].d);
   // Find the transition while painting, without an additional story scan.
   let knockAt=questionMode?order.length:-1;
   const frictionMarked=frictionMarkedIds();
@@ -879,12 +1018,12 @@ function draw(){
   // instead of relying on every future hit-test author to remember it.
   for(let position=0;position<order.length;position++){
     const i=order[position];
-    if(questionMode&&knockAt===order.length&&forward(i))knockAt=position;
+    if(questionMode&&knockAt===order.length&&foreground(i))knockAt=position;
     if(position===knockAt)knockBack(ctx);
     if(P[i].distant){paintDefocused(i);continue;}
     const p=P[i],n=DATA.nodes[i],rr=nodeRadius(i);
-    const searchDim=searchFaded(i);
-    const dim=(!questionMode&&sel>=0&&!selSet.has(i))||searchDim||outsideCluster(DATA.nodes[i])||(focusBackground(i)&&!inDependencyFocus(i));
+    const searchDim=searchFaded(i)&&!directSet?.has(i);
+    const dim=(!questionMode&&sel>=0&&!selSet.has(i))||searchDim||(!directSet?.has(i)&&(outsideCluster(DATA.nodes[i])||(focusBackground(i)&&!inDependencyFocus(i))));
     const rgb=nodeColor(n),rec=lens.delivery&&n.rec&&!dim;
     if(rec){
       ctx.globalAlpha=.16;ctx.fillStyle=rgbCss(mixA(rgb,[255,255,255],.5));
@@ -914,22 +1053,30 @@ function draw(){
   }
   // No question story on screen (or none left): the loop never got there.
   if(knockAt===order.length)knockBack(ctx);
+  // Question focus fades the backdrop in one operation; restore the selected
+  // links afterwards so its knockback cannot erase their emphasis.
+  for(const [start,end,dash,color,alpha] of directLines){
+    ctx.setLineDash(dash);ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.globalAlpha=alpha;
+    ctx.beginPath();ctx.moveTo(start.x,start.y);ctx.lineTo(end.x,end.y);ctx.stroke();
+  }
+  ctx.setLineDash([]);
   ctx=nodeCtx;
   for (let position=0;position<order.length;position++){
     const i=order[position],p=P[i];
     if(position===knockAt)knockBack(ctx);
     if(p.distant)continue;
     const n = DATA.nodes[i];
-    const searchDim = searchFaded(i);
-    const dim = (!questionMode && sel>=0 && !selSet.has(i)) || searchDim || outsideCluster(n) || (focusBackground(i)&&!inDependencyFocus(i));
+    const direct=directSet?.has(i);
+    const searchDim = searchFaded(i)&&!direct;
+    const dim = (!questionMode && sel>=0 && !selSet.has(i)) || searchDim || (!direct&&(outsideCluster(n) || (focusBackground(i)&&!inDependencyFocus(i))));
     let rgb = nodeColor(n);
     const rec = lens.delivery && n.rec && !dim;
     if (rec) rgb = mixA(rgb, [255,255,255], .55); // ★ next: brighter lightness
     const clusterActive=Boolean(capFocus||groupFocus)&&!outsideCluster(n);
     rgb=contrastNodeColor(dim?RGB.fade:rgb,dim?3.1:(clusterActive?7:4.5));
-    if(focusBackground(i)&&!inDependencyFocus(i))rgb=nodePaintColor(rgb,clusterTier(n.c),clusterTier(n.c));
+    if(!direct&&focusBackground(i)&&!inDependencyFocus(i))rgb=nodePaintColor(rgb,clusterTier(n.c),clusterTier(n.c));
     const col = rgbCss(rgb);
-    const focusAlpha=(dim?.18:1)*(inDependencyFocus(i)?1:clusterTier(n.c));
+    const focusAlpha=(dim?.18:1)*(direct||inDependencyFocus(i)?1:clusterTier(n.c));
     ctx.globalAlpha = progressOpacity(n)*focusAlpha;
     const rr = nodeRadius(i);
     if(frictionMarked.has(n.id)){
@@ -973,9 +1120,13 @@ function draw(){
     }
     // Unknown assessed size gets a neutral dashed ring. It must not look like
     // XS merely because both are visually compact.
-    if(sizeMode==='delivery'&&n.assess&&n.assess.band==null&&!dim){
+    if(!DATA.hasSizes&&sizeMode==='delivery'&&n.assess&&n.assess.band==null&&!dim){
       ctx.globalAlpha=.72;ctx.strokeStyle=C.faint;ctx.lineWidth=1;ctx.setLineDash([2,2]);
       ctx.beginPath();ctx.arc(p.x,p.y,rr*1.42,0,7);ctx.stroke();ctx.setLineDash([]);
+    }
+    if(sizeMode==='delivery'&&missingSize(n)&&!dim){
+      ctx.globalAlpha=.8*focusAlpha;ctx.strokeStyle=col;ctx.lineWidth=1.5;ctx.setLineDash(missingSizeDash);
+      ctx.beginPath();ctx.arc(p.x,p.y,rr+4,Math.PI*.15,Math.PI*.85);ctx.stroke();ctx.setLineDash(noDash);
     }
     // Accepted owner override: solid halo = promoted, dashed halo + slash =
     // punted. Downstream-affected nodes get a quieter dotted halo.
@@ -1058,8 +1209,8 @@ function draw(){
   if(knockAt===order.length)knockBack(ctx);
   // Under the owner marks, so a glare never hides a decision. Quiet nodes
   // (dimmed, filtered or out of focus) do not flare.
-  const dimmed=i=>(!questionMode&&sel>=0&&!selSet.has(i))||outsideCluster(DATA.nodes[i])||
-    searchFaded(i)||(focusBackground(i)&&!inDependencyFocus(i));
+  const dimmed=i=>(!questionMode&&sel>=0&&!selSet.has(i))||(!directSet?.has(i)&&(outsideCluster(DATA.nodes[i])||
+    searchFaded(i)||(focusBackground(i)&&!inDependencyFocus(i))));
   // Glare and names paint after the knock-back, so only question stories get them.
   const lit=order.filter(i=>!P[i].distant&&!dimmed(i)&&(!questionMode||forward(i)));
   drawOverlapGlare(lit);
@@ -1103,6 +1254,8 @@ function draw(){
   for(const button of captionButtons)if(!button.placed&&!button.hidden)button.hidden=true;
   for(const context of [bgctx,nodeCtx])context.restore();
   syncDependencyPeriphery();
+  // An open panel covers the whole map on a phone: no edge is left to mark.
+  if(sel>=0||selectedLinkButtons.size||linkList)syncSelectedLinks(bounds.right-bounds.left>LINK_MARK.width?marks:[],bounds);
 }
 // Name stories where they are, for themes that ask for it. Nearest first, only
 // where a name fits, and at most NODE_NAME_LIMIT so a large map stays quick.
@@ -1240,23 +1393,24 @@ function updatePointerState(x,y){
     questionGlyphDepth=Infinity;
   let questionCenterBest=-1,questionCenterDistanceBest=Infinity,
     questionCenterPaintDistanceBest=Infinity,questionCenterDepth=Infinity;
-  let paintBest=-1,paintDepth=Infinity,paintAsks=false;
-  // Question stories paint over the faded map, so they take the pointer there too.
+  let paintBest=-1,paintDepth=Infinity,paintRank=0;
+  // Question stories, then the selected story's links, paint over the faded map: they take the pointer there too.
   const questionMode=questionFocusActive(), answering=questionPanelActive();
   for(let i=0;i<P.length;i++){
     const p=P[i];
     // In capability focus the rest of the constellation is scenery. It stays
     // visibly contextual but cannot steal a hover or a click through the
     // selected capability.
-    if(!p.on||(focusBackground(i)&&!inDependencyFocus(i))){p.near=0;continue;}
+    if(!p.on||(focusBackground(i)&&!inDependencyFocus(i)&&!selectedDirect(i))){p.near=0;continue;}
     const distance=Math.hypot(p.x-x,p.y-y), hitRadius=nodeHitRadius(i);
     p.near=Math.max(0,1-Math.max(0,distance-hitRadius)/32);
     if(distance<=hitRadius&&(distance<bestDistance-.25||(Math.abs(distance-bestDistance)<=.25&&p.d<bestDepth))){best=i;bestDistance=distance;bestDepth=p.d;}
-    const asks=questionMode&&focusStory(DATA.nodes[i],answering);
-    if(distance<=nodePaintRadius(i)&&(asks===paintAsks?p.d<paintDepth:asks)){
-      paintBest=i;paintDepth=p.d;paintAsks=asks;
+    const rank=questionMode?2*Number(focusStory(DATA.nodes[i],answering))+Number(selectedDirect(i)):0;
+    if(distance<=nodePaintRadius(i)&&(rank===paintRank?p.d<paintDepth:rank>paintRank)){
+      paintBest=i;paintDepth=p.d;paintRank=rank;
     }
     if(ownerQuestions(i).length){
+      const front=p.d-rank*1e6; // painted later, whatever its depth
       const glyphPaintDistance=questionGlyphPaintDistance(i,x,y);
       if(glyphPaintDistance<=2.5){
         // A deliberate center click owns its X even when another glyph crosses
@@ -1269,20 +1423,20 @@ function updatePointerState(x,y){
         if(distance<=centerCore){
           const sameCenter=Math.abs(distance-questionCenterDistanceBest)<=.05;
           const samePaint=Math.abs(glyphPaintDistance-questionCenterPaintDistanceBest)<=.05;
-          const sameDepth=Math.abs(p.d-questionCenterDepth)<=.05;
+          const sameDepth=Math.abs(front-questionCenterDepth)<=.05;
           if(distance<questionCenterDistanceBest-.05||(sameCenter&&
               (glyphPaintDistance<questionCenterPaintDistanceBest-.05||(samePaint&&
-                (p.d<questionCenterDepth-.05||(sameDepth&&i>questionCenterBest)))))){
+                (front<questionCenterDepth-.05||(sameDepth&&i>questionCenterBest)))))){
             questionCenterBest=i;questionCenterDistanceBest=distance;
-            questionCenterPaintDistanceBest=glyphPaintDistance;questionCenterDepth=p.d;
+            questionCenterPaintDistanceBest=glyphPaintDistance;questionCenterDepth=front;
           }
         }else{
           const sameStroke=Math.abs(glyphPaintDistance-questionGlyphPaintDistanceBest)<=.05;
-          const sameDepth=Math.abs(p.d-questionGlyphDepth)<=.05;
+          const sameDepth=Math.abs(front-questionGlyphDepth)<=.05;
           if(glyphPaintDistance<questionGlyphPaintDistanceBest-.05||(sameStroke&&
-              (p.d<questionGlyphDepth-.05||(sameDepth&&i>questionGlyphBest)))){
+              (front<questionGlyphDepth-.05||(sameDepth&&i>questionGlyphBest)))){
             questionGlyphBest=i;questionGlyphPaintDistanceBest=glyphPaintDistance;
-            questionGlyphDepth=p.d;
+            questionGlyphDepth=front;
           }
         }
       }
@@ -1296,6 +1450,8 @@ function updatePointerState(x,y){
 }
 let downHistoryTarget=null,presentedHover=-1;
 function presentPointerState(x,y){
+  // The frame asks again without a move: a mark reached by keyboard keeps its name until the pointer moves.
+  if(linkTipButton){if(linkTipPointer===x+','+y)return;linkTipButton=null;}
   const best=hover,tip=document.getElementById('tip');
   const workTrail=typeof historyTrailAtPointer==='function'
     ?historyTrailAtPointer(x,y,best):null;
@@ -1314,7 +1470,8 @@ function presentPointerState(x,y){
       const trailText=lens.progress&&progressText(n)?` · ${progressText(n)}`:'';
       const opacityText=` · ${Math.round(progressOpacity(n)*100)}% progress fill · ${Math.round(versionOpacity(n)*100)}% version ${versionChannelName(n)}`;
       const courseText=ownerCourseText(best)?` · owner ${ownerCourseText(best)}`:(puntedBy[best].length?` · affected by ${puntedBy[best].length} punt${puntedBy[best].length===1?'':'s'}`:'');
-      tip.innerHTML=`${lens.delivery&&n.rec?icon('star-fill',true)+' ':''}${esc(n.t)}<small>${esc(n.st)} · ${esc(n.c.replace(/-/g,' '))}${esc(opacityText)}${esc(courseText)}${esc(liveText)}${esc(trailText)}</small>${nodeFlowMarkup(best)}`;
+      const sizeText=missingSize(n)?' · size not recorded':'';
+      tip.innerHTML=`${lens.delivery&&n.rec?icon('star-fill',true)+' ':''}${esc(n.t)}${sizeText}<small>${esc(n.st)} · ${esc(n.c.replace(/-/g,' '))}${esc(opacityText)}${esc(courseText)}${esc(liveText)}${esc(trailText)}</small>${nodeFlowMarkup(best)}`;
     }
     tip.style.display='block';positionNodeTip(tip,x,y,presentedHover!==best);
     cv.classList.add('hover-target');
@@ -1519,6 +1676,6 @@ function setPanY(value){return panY=value;}
 export {
   H, P, W, advertisedNodeAt, applyCyberDepth, cancelCanvasPress, canvasInteractionBounds, capabilityTitle,
   clearPointerState, ctx, cv, draw, frame, hullLabelFont, leaveNodeZoom, markInteraction, nodeRadius, panX,
-  panY, questionGlyphRadius, restZoom, rx, ry, setPanX, setPanY, setZoom, syncDependencyPeriphery,
+  panY, questionGlyphRadius, restZoom, rx, ry, selectedLinkItems, setPanX, setPanY, setZoom, syncDependencyPeriphery,
   updatePointerState, zoom, zoomPickedNode, zoomReturn,
 };

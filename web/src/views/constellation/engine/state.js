@@ -6,6 +6,7 @@ import {
   syncDependencyPeriphery, zoom,
 } from "./canvas.js";
 import { dependencyExit, syncDependencyExit } from "./node_menu.js";
+import { firstView, storedView } from "./last_view.js";
 
 // DATA, SERVED and HISTORY_WINDOW_HOURS come from the script the page writes just before this bundle.
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -83,10 +84,10 @@ DATA.nodes.forEach(n=>{
   n.ox = gauss(); n.oy = gauss(); n.oz = gauss();
   n.g = n.g || 'specced';
 });
-// node size modes — 'time': where the activity accumulated; 'delivery': the
-// assessed delivery band when enabled, otherwise the retained authored appetite.
-// Unknown assessed size remains visibly compact instead of impersonating medium.
-let sizeMode = 'time';
+// Keep the original starting view until the project has a recorded size.
+const initialSizeMode = DATA.hasSizes ? 'delivery' : 'time';
+let sizeMode = initialSizeMode;
+let splitOnly = false;
 // Lifecycle is the base; progress has its own durable-evidence lens.
 const lens = {delivery:true, activity:true, structure:true, progress:true};
 const reducedMotion = mediaQuery('(prefers-reduced-motion: reduce)').matches;
@@ -368,7 +369,9 @@ let capFocus = null, groupFocus = null, sel = -1, hover = -1, questionOnly = fal
 // in a later fragment is in its dead zone until that fragment runs.
 let questionNavFocusId = '';
 let clusterFocus = null, clusterFocusReturnZoom = null;
-const ROUTE_VIEWS=new Set(['constellation','dashboard','velocity','journeys','roadmap','structure','features','completion','workstreams','reviews','ledgers']);
+// Names this project at this address, for what the browser remembers.
+const storageScope=`${String(DATA.projectId||DATA.title||'project')}|${String(location.pathname||'')}`;
+const ROUTE_VIEWS=new Set(['constellation','forest','dashboard','velocity','journeys','roadmap','structure','features','completion','workstreams','reviews','ledgers']);
 const requestedView=()=>{
   const candidate=location.hash.replace(/^#/,'').split('?')[0];
   return ROUTE_VIEWS.has(candidate)?candidate:'constellation';
@@ -385,7 +388,10 @@ const requestedViewParams=()=>{
   }
   return {get:key=>values[key]||null};
 };
-let currentView=requestedView();
+const opening=firstView(location.hash||'',storedView(storageScope),ROUTE_VIEWS);
+// In place of the empty address, so that the back button leaves the page and does not ask again.
+if(opening.address){try{history.replaceState(history.state,'',opening.address);}catch(_){}}
+let currentView=opening.view;
 // codex-sequence-2026-08-08: every whitespace-delimited query token must occur
 // in the same renderer-built item index. Search dims; it never changes layout.
 let searchTerms = [];
@@ -479,6 +485,7 @@ const passesAreaFilters=n=>{
   return values.some(value=>area.values.includes(value));
 };
 const passesMapFilters = n => filt[n.g] && rfilt[relKey(n)]
+  && (!splitOnly || n.size?.state==='known' && n.size.size===5)
   && (roleFocus==='all'||(n.role||'delivery')===roleFocus)
   && passesAreaFilters(n);
 const passesSharedFilters = n => passesMapFilters(n)
@@ -488,7 +495,7 @@ function visible(n){ return passesSharedFilters(n) && passesHierarchyFocus(n); }
 function retarget(){
   let sx=0, sy=0, sz=0, k=0;
   for (const n of DATA.nodes) if (visible(n)){ sx+=n.x; sy+=n.y; sz+=n.z; k++; }
-  const all = k===0 || (!countersActive() && !capFocus && !hasAreaFacets && roleFocus==='all' && Object.values(filt).every(v=>v) && Object.values(rfilt).every(v=>v));
+  const all = k===0 || (!countersActive() && !capFocus && !splitOnly && !hasAreaFacets && roleFocus==='all' && Object.values(filt).every(v=>v) && Object.values(rfilt).every(v=>v));
   ct = all ? {x:0,y:0,z:0} : {x:sx/k, y:sy/k, z:sz/k};
   // A focused cluster owns the camera until exit (exitClusterFocus clears it first).
   if(clusterFocus!==null){ const c=clusterCentroid(clusterFocus); if(c) ct=c; }
@@ -732,6 +739,7 @@ const outsideCluster=n=>Boolean(capFocus||groupFocus)&&!passesHierarchyFocus(n)&
 function setCurrentView(value){return currentView=value;}
 function setRoleFocus(value){return roleFocus=value;}
 function setSizeMode(value){return sizeMode=value;}
+function setSplitOnly(value){return splitOnly=value;}
 function setQuestionOnly(value){questionOnly=value;if(value)chosenCounters.add('questions');else chosenCounters.delete('questions');return questionOnly;}
 function setSearchTerms(value){return searchTerms=value;}
 function setSearchMatches(value){return searchMatches=value;}
@@ -747,7 +755,7 @@ function setHover(value){return hover=value;}
 function setDependencyFocus(value){return dependencyFocus=value;}
 
 export {
-  ACCEPTED_PLAN, C, GLAB, R, RELS, releaseLabel, RENDER_ID, REPO, RGB, ROLE_LABELS, ROUTE_VIEWS, actionableQuestion,
+  ACCEPTED_PLAN, C, GLAB, R, RELS, releaseLabel, RENDER_ID, REPO, RGB, ROLE_LABELS, ROUTE_VIEWS, actionableQuestion, storageScope,
   broughtForward, chosenCounters, countersActive, focusStory, setWaitingStories, toggleCounter, activeNode, ageDays, areaDefinitions, areaFocus, areaMode, availableRoles, canvasVisible, capFocus,
   capReach, caps, cc, clearDependencyFocus, clearDependencyPeriphery, clusterFocus, clusterSpread,
   clusterSpreadTarget, clusterTier, contrastNodeColor, ct, currentArea, currentView, dependencyClosure,
@@ -762,6 +770,6 @@ export {
   relKey, relNbr, requestedView, requestedViewParams, retarget, rfilt, rgbCss, rgbOf, roleFocus,
   searchMatches, searchTerms, sel, setAreaFocus, setAreaMode, setCapFocus, setCc, setCt, setCurrentView,
   setDependencyFocus, setGroupFocus, setHover, setQuestionNavFocusId, setQuestionOnly, setRoleFocus,
-  setSearchMatches, setSearchTerms, setSel, setSizeMode, sizeMode, spreadPos, stall, stepClusterSpread,
+  setSearchMatches, setSearchTerms, setSel, setSizeMode, setSplitOnly, sizeMode, initialSizeMode, splitOnly, spreadPos, stall, stepClusterSpread,
   versionChannelName, versionOpacity, visible,
 };

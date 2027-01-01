@@ -20,6 +20,7 @@ const modules = resolve(__dirname, "../web/src/views/constellation");
 const PARTS = {
   "boot.js": ["boot.ts"],
   "preferences.js": ["engine/appearance.js", "engine/preferences.js"],
+  "views.js": ["drawings.ts", "engine/views.js"],
 };
 const IMPORT = /^import\s[^;]*;[^\n]*$/gm;
 

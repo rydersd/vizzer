@@ -35,7 +35,8 @@ def running(made, monkeypatch, url="http://127.0.0.1:1/constellation.html"):
 
 def test_projects_come_before_the_question_list():
     page = render_page("token")
-    assert page.index('id="projects"') < page.index('id="questions"')
+    # The list opens from a count in the header; closed, the projects are the first thing in the page.
+    assert page.index('id="questions"') < page.index("</header>") < page.index('id="projects"')
     fold = page[:page.index('id="question-groups"')].rsplit("<details", 1)[1]
     assert "</details>" not in fold and " open" not in fold.split(">", 1)[0]
 
@@ -130,6 +131,12 @@ def test_the_view_names_this_engine_writes_are_the_ones_its_page_opens(tmp_path)
     # The older way of finding them reads the page's own script, so the two must agree.
     without = page.replace(b'name="vizzer-views"', b'name="other"')
     assert without != page and hub_facts.page_views(without) == named
+
+
+def test_a_project_with_a_forest_keeps_one_map_link(tmp_path, served):
+    made, _ = served
+    page_with(figures_project(tmp_path, "Wooded", work("building")), "constellation", "forest", "dashboard")
+    assert [view["label"] for view in rows_of(made)[0]["Wooded"]["views"]] == ["Map", "Dashboard"]
 
 
 @pytest.mark.parametrize("families, expected", [

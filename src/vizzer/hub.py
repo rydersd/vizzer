@@ -17,7 +17,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from . import __version__, hub_address, hub_facts, hub_questions, hub_registry, local_themes
+from . import __version__, hub_address, hub_facts, hub_questions, hub_registry, local_themes, planning
+from .config import Config
 from .hub_page import _nonce, render_page
 
 
@@ -121,6 +122,7 @@ class Hub:
         self._reading = set()  # ids whose facts are being read now
         self._themes = (None, {})  # (signature, served name -> content)
         self._question_reader = hub_questions.QuestionReader()
+        self._fact_versions = {}
 
     def _cached(self, key, identity, read):
         cached = self._files.get(key)
@@ -130,7 +132,9 @@ class Hub:
 
     def _figures(self, root: Path) -> dict:
         config_path = root / "vizzer" / "vizzer.toml"
-        config = self._cached((root, "config"), _identity(config_path),
+        # Taken once, before reading: a save later checks that these are still the files.
+        config_identity = _identity(config_path)
+        config = self._cached((root, "config"), config_identity,
                               lambda: _parsed(config_path, 1 << 20, hub_facts.settings))
         graph_path = root / "vizzer" / "vizzer-graph.json"
         identity = _identity(graph_path)
@@ -141,8 +145,21 @@ class Hub:
                 return None
             return hub_facts.graph_figures(graph, config)
 
-        figures = self._cached((root, "graph"), (identity, _identity(config_path)), read_graph)
+        figures = self._cached((root, "graph"), (identity, config_identity), read_graph)
 
+        cfg = Config(config or {})
+        try:
+            overlay_path = planning._overlay_path(cfg, root)
+            overlay_identity = (str(overlay_path), _identity(overlay_path))
+        except planning.PlanningError as exc:
+            overlay_identity = ("invalid", str(exc))
+        overlay, warnings = self._cached(
+            (root, "overlay"), (overlay_identity, config_identity),
+            lambda: planning.read_overlay(cfg, root, strict=False))
+        steps = self._cached(
+            (root, "steps"), (identity, config_identity, overlay_identity),
+            lambda: hub_facts.step_lists((figures or {}).get("_suggested", []), overlay,
+                                         " ".join(warnings)))
         history = _inside(root, hub_facts.section(config, "progress").get("history_path"))
         ledger = self._cached((root, "ledger"), _identity(history), lambda: history and _parsed(
             history, 1 << 25, lambda data: hub_facts.shipped_dates(json.loads(data))))
@@ -156,7 +173,11 @@ class Hub:
         return {**dict.fromkeys(hub_facts.FIGURES), **(figures or {}),
                 "hasGraph": identity is not None, "readable": figures is not None,
                 "lastRefreshed": _timestamp(graph_path) if identity else None,
-                "ledger": ledger, "route": route, "views": views}
+                "ledger": ledger, "route": route, "views": views,
+                # Settings that cannot be read say nothing about where the order is kept.
+                "_config": None if config is None and config_identity else cfg,
+                "_configIdentity": config_identity,
+                "_graphIdentity": identity, "nextSteps": steps}
 
     def scan_themes(self) -> None:
         """Keep private themes and the fonts they name in memory, current with disk."""
@@ -207,6 +228,8 @@ class Hub:
 
     def _read_facts(self, project) -> None:
         fact = {"engineVersion": None}
+        with self._lock:
+            version = self._fact_versions.get(project.id, 0)
         try:
             fact["missing"] = not project.root.is_dir()
             if not fact["missing"]:
@@ -223,7 +246,7 @@ class Hub:
         finally:
             with self._lock:
                 self._reading.discard(project.id)
-                if project.id in self._known:
+                if project.id in self._known and self._fact_versions.get(project.id, 0) == version:
                     self._facts[project.id] = fact
 
     def project(self, project_id: str):
@@ -235,6 +258,61 @@ class Hub:
         with self._lock:
             self._changes += 1
         self._read_projects()
+
+    def move_project(self, project_id, after) -> list[str]:
+        shown = [row["id"] for row in self.payload()["projects"]]
+        try:
+            order = hub_registry.move_project(project_id, after, shown)
+        except hub_registry.HubError as exc:
+            raise OSError(str(exc)) from exc
+        with self._lock:
+            self._changes += 1
+        self._read_projects()
+        return order
+
+    def set_next_steps(self, project, revision, order):
+        from .cli import _mutation_guard
+        with _mutation_guard(project.root):
+            with self._lock:
+                fact = self._facts.get(project.id, {})
+                cfg = fact.get("_config")
+                known = fact.get("_storyIds", set())
+                suggested = fact.get("_suggested", [])
+            if cfg is None or "_storyIds" not in fact:
+                raise OSError("the project's settings or graph could not be read")
+            if (fact.get("_configIdentity") != _identity(project.root / "vizzer" / "vizzer.toml")
+                    or fact.get("_graphIdentity") != _identity(project.root / "vizzer" / "vizzer-graph.json")):
+                raise OSError("Project data changed; wait for the next refresh")
+            if (not isinstance(order, list) or len(order) > planning.MAX_ITEMS
+                    or not all(isinstance(item, str) and item in known for item in order)
+                    or len(set(order)) != len(order)):
+                raise ValueError("unknown or repeated story id")
+            try:
+                overlay = planning.place_order(cfg, project.root, order, fact["_itemIds"],
+                                               expected_revision=revision)
+            except planning.StaleRevisionError:
+                overlay, warnings = planning.read_overlay(cfg, project.root, strict=False)
+                steps = hub_facts.step_lists(suggested, overlay, " ".join(warnings))
+                self._publish_steps(project.id, steps)
+                raise
+            except planning.PlanningError as exc:
+                raise OSError(str(exc)) from exc
+            steps = hub_facts.step_lists(suggested, overlay)
+            self._publish_steps(project.id, steps)
+            return self._steps_with_urls(project, steps, fact.get("route"))
+
+    def _publish_steps(self, project_id, steps):
+        with self._lock:
+            self._fact_versions[project_id] = self._fact_versions.get(project_id, 0) + 1
+            if project_id in self._facts:
+                self._facts[project_id] = {**self._facts[project_id], "nextSteps": steps}
+
+    def _steps_with_urls(self, project, steps, route):
+        server = self.supervisor.status(project)
+        url = server.url if server.state == "running" else None
+        return {**steps, "lists": {name: [
+            {**row, "url": hub_facts.question_url(url, route, row["id"])} for row in rows]
+            for name, rows in steps["lists"].items()}}
 
     def payload(self) -> dict:
         with self._lock:
@@ -282,6 +360,7 @@ class Hub:
                 # Old data must never read as this week's.
                 "shippedRecently": (hub_facts.shipped_recently(fact.get("ledger"), now)
                                     if data == "fresh" else None),
+                "nextSteps": self._steps_with_urls(project, fact.get("nextSteps", hub_facts.step_lists([], None)), fact.get("route")),
                 "questions": questions,
                 "todos": todos,
                 "moreQuestions": (max(0, len(questions) - 3)
@@ -303,11 +382,14 @@ class Hub:
         for row in rows:
             if not row["hidden"]:
                 families[row["family"]] = min(families.get(row["family"], 2), rank(row))
-        rows.sort(key=lambda row: (families.get(row["family"], 2), not row["family"],
+        rows.sort(key=lambda row: (known[row["id"]].place is None,
+                                   known[row["id"]].place if known[row["id"]].place is not None else 0,
+                                   families.get(row["family"], 2), not row["family"],
                                    row["family"].lower(), row["family"], rank(row),
                                    row["name"].lower(), row["id"]))
         shown = [row for row in rows if not row["hidden"]]
-        return {"schema": 1, "projects": rows, "summary": hub_facts.summary(shown),
+        return {"schema": 1, "ordered": any(p.place is not None for p in known.values()),
+                "projects": rows, "summary": hub_facts.summary(shown),
                 "addCommand": command("hub", "add") + " <folder>",
                 # Quoted, so a name with spaces works once it replaces the placeholder.
                 "watchCommand": (None if all(row["watch"] for row in shown)
@@ -391,6 +473,43 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
             if self._refuse_host():
                 return
             parsed = urlsplit(self.path)
+            if not parsed.query and (parsed.path == "/api/order" or
+                    re.fullmatch(r"/api/projects/[^/]+/next-steps", parsed.path)):
+                if not self._same_origin():
+                    self._send_json(403, {"error": "same-origin CSRF check failed"})
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length", ""))
+                    if length < 0 or length > 65536:
+                        raise ValueError("invalid body size")
+                    body = json.loads(self.rfile.read(length))
+                    if not isinstance(body, dict):
+                        raise ValueError("body must be an object")
+                    if parsed.path == "/api/order":
+                        if set(body) != {"project", "after"}:
+                            raise ValueError("project and after required")
+                        self._send_json(200, {"projects": hub.move_project(body["project"], body["after"])})
+                        return
+                    project_id = unquote(parsed.path.split("/")[3])
+                    project = hub.project(project_id)
+                    if project is None:
+                        self._send_json(404, {"error": "not found"})
+                        return
+                    if (set(body) != {"revision", "order"} or type(body["revision"]) is not int
+                            or body["revision"] < 0):
+                        raise ValueError("revision and order required")
+                    try:
+                        steps = hub.set_next_steps(project, body["revision"], body["order"])
+                    except planning.StaleRevisionError as exc:
+                        row = next(row for row in hub.payload()["projects"] if row["id"] == project.id)
+                        self._send_json(409, {"error": str(exc), "nextSteps": row["nextSteps"]})
+                        return
+                    self._send_json(200, {"nextSteps": steps})
+                except (ValueError, UnicodeError, TypeError) as exc:
+                    self._send_json(400, {"error": str(exc)})
+                except OSError as exc:
+                    self._send_json(500, {"error": f"The change could not be saved: {exc}"})
+                return
             prefix = "/api/projects/"
             path, _, action = parsed.path.rpartition("/")
             if (parsed.query or not path.startswith(prefix)
@@ -439,6 +558,7 @@ def _serve_alone(port: int, open_browser: bool) -> int:
     from .hub_refresh import Refresher
     from .hub_servers import Supervisor
     from .hub_watch import Watcher
+    from . import hub_sizes
 
     shared = SharedEngine()
     refresher = Refresher(shared.for_root(hub_registry.load))
@@ -451,14 +571,23 @@ def _serve_alone(port: int, open_browser: bool) -> int:
         print("hub serve: could not bind port {}: {}".format(port, exc))
         return 2
     stop = threading.Event()
+    sizes_ready = threading.Event()
+
+    def size_projects():
+        projects = {project.id: project for project in hub_registry.load()}
+        return [projects[row["id"]] for row in made.payload()["projects"] if row["id"] in projects]
+
     threads = [
         threading.Thread(target=supervisor.run, args=(stop,), daemon=True),
         threading.Thread(target=watcher.run, args=(stop,), daemon=True),
+        threading.Thread(target=hub_sizes.run, args=(stop, size_projects, sizes_ready, shared.for_root(hub_registry.load)),
+                         daemon=True),
     ]
 
     def facts() -> None:
         while not stop.is_set():
             made.scan_facts()
+            sizes_ready.set()
             stop.wait(3.0)
 
     def themes() -> None:  # its own thread: a slow theme never delays the figures
@@ -477,6 +606,7 @@ def _serve_alone(port: int, open_browser: bool) -> int:
 
     def halt(signum, frame):
         stop.set()
+        sizes_ready.set()
         # shutdown() waits for serve_forever(), which this handler interrupted.
         threading.Thread(target=server.shutdown, daemon=True).start()
 
@@ -487,6 +617,7 @@ def _serve_alone(port: int, open_browser: bool) -> int:
             server.serve_forever()
     finally:
         stop.set()
+        sizes_ready.set()
         server.server_close()
         supervisor.close()  # closes the shared refresher too, so the threads can end
         deadline = time.monotonic() + 15

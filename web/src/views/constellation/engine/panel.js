@@ -36,7 +36,7 @@ import { workNavigationIndexes } from "./work_navigation.js";
 import {
   announceOwnerQuestion, focusOwnerQuestionCard, navigateOwnerQuestion, questionNavigatorState,
 } from "./question_navigation.js";
-import { capabilityTitle } from "./canvas.js";
+import { capabilityTitle, cv, selectedLinkItems } from "./canvas.js";
 
 // ---- plain panel models and the React action bridge ----
 // Rules and durable state stay in the page scripts. This file only presents
@@ -249,25 +249,37 @@ function createTestModel(i){
 }
 function storyFactModels(i,n){
   const touched=n.ts?new Date(n.ts*1000).toISOString().slice(0,10):'—';
-  const trail=lens.progress?progressText(n):'',assessment=n.assess||null;
-  const assessedRange=assessment&&assessment.range?assessment.range.filter(Boolean).join('–'):'?';
-  const dimensionText=assessment?Object.entries(assessment.dimensions||{}).map(([name,value])=>`${name} ${value.band||'?'} (${value.provenance||'unknown'})`).join(' · '):'';
-  const burdenEstablished=assessment?assessment.burdenEstablished===true:false;
-  const deliverySizeText=!assessment?'':burdenEstablished
-    ?`${assessment.band||'unassessed'} · ${assessment.uncertainty||'U3'} · plausible ${assessedRange} · ${assessment.provenance||'unknown'}`
-    :`unassessed · authored-appetite proxy ${assessment.appetiteBand||'?'} · ${assessment.uncertainty||'U3'} · plausible ${assessedRange}`;
-  const evidence=assessment?(assessment.evidence||[]).slice(0,4).join(' · '):'';
-  const unknowns=assessment?(assessment.unknowns||[]).slice(0,4).join(' · '):'';
+  const trail=lens.progress?progressText(n):'',size=n.size;
   const facets=Object.entries(n.facets||{}).map(([name,values])=>`${name}: ${(values||[]).join(', ')}`).join(' · ');
   const facts=[['role',ROLE_LABELS[n.role||'delivery']||n.role||'delivery'],['area',(n.c||'uncategorized').replace(/-/g,' ')]];
   if(facets)facts.push(['facets',facets]);if((n.tags||[]).length)facts.push(['tags',n.tags.join(', ')]);
   facts.push(['epic',n.e],['release',n.r||'—'],['activity',`${n.ac} spec commit${n.ac===1?'':'s'} · ${n.am} doc mention${n.am===1?'':'s'}`],
     ['visual',`${Math.round(progressOpacity(n)*100)}% fill progress · ${relKey(n)} ${Math.round(versionOpacity(n)*100)}% version ${versionChannelName(n)}`],['touched',touched]);
   if(trail)facts.push(['progress',trail]);
+  if(size?.state==='known'&&size.size>=1&&size.size<=5){
+    facts.push(['size',`${size.size} ${['','tiny','small','medium','large','very large'][size.size]}`]);
+    if(size.size===5)facts.push(['', 'May need splitting']);
+    for(const key of ['effort','complexity','risk'])if(size[key]!=null)facts.push([key,String(size[key])]);
+    if(size.reason)facts.push(['why this size',size.reason]);
+    facts.push(['size from',size.source==='written'?'written in the story':'estimated by a model']);
+    if(size.stale)facts.push(['', 'out of date: the story changed since']);
+  }else if(size?.state==='cannot-tell'&&n.g!=='shipped'){
+    facts.push(['size',"Size can't be estimated yet. Still open: "+(size.open||[]).join(' · ')]);
+    if(size.reason)facts.push(['why this size',size.reason]);
+    facts.push(['size from','estimated by a model']);
+    if(size.stale)facts.push(['', 'out of date: the story changed since']);
+  }else if(DATA.hasSizes&&n.g!=='shipped'&&(n.role||'delivery')==='delivery')facts.push(['size','Size not estimated yet']);
+  const assessment=n.assess;
   if(assessment){
-    facts.push(['delivery size',deliverySizeText],['authored appetite',assessment.rawAuthoredAppetite||'—'],['burden',dimensionText||'dimensions not established'],
+    const range=assessment.range?assessment.range.filter(Boolean).join('–'):'?';
+    const burden=Object.entries(assessment.dimensions||{}).map(([name,value])=>`${name} ${value.band||'?'} (${value.provenance||'unknown'})`).join(' · ');
+    const measured=assessment.burdenEstablished===true?`${assessment.band||'unassessed'} · `
+      :`unassessed · authored-appetite proxy ${assessment.appetiteBand||'?'} · `;
+    facts.push(['delivery size',`${measured}${assessment.uncertainty||'U3'} · plausible ${range}${assessment.burdenEstablished===true?` · ${assessment.provenance||'unknown'}`:''}`],
+      ['authored appetite',assessment.rawAuthoredAppetite||'—'],['burden',burden||'dimensions not established'],
       ['structural impact',`${assessment.targetReach||0} target(s) · ${assessment.immediateUnlock||0} immediate unlock(s) · ${assessment.frontierReach||0} frontier · ${assessment.impactProvenance||'unknown'}`],
       ['parallel safety',`${assessment.parallel||'unknown'}${assessment.lane?' · '+assessment.lane+' lane':''}`]);
+    const evidence=(assessment.evidence||[]).slice(0,4).join(' · '), unknowns=(assessment.unknowns||[]).slice(0,4).join(' · ');
     if(evidence)facts.push(['assessment evidence',evidence]);if(unknowns)facts.push(['assessment unknowns',unknowns]);
   }
   if(lens.delivery&&n.ps!=null)facts.push(['priority',`#${n.pr} · ${n.ps} · ${n.pu||0} target dependents`],['why',n.pw||'']);
@@ -339,7 +351,7 @@ function panelStoryModel(i,insight=nodeInsightModel(i)){
     facts:reference?[]:facts,blocker:unresolved.length?{text:`${unresolved.length} owner decision${unresolved.length===1?'':'s'} must be resolved before this story is dispatchable. Select an option below or suggest something else.`}:null,
     work:reference?[]:work,questions:reference?[]:questions,decisions:reference?[]:decisions,historicalQuestions:reference?[]:historical,
     planning:reference?null:planningPanelModel(n),deepLink:n.id?storyDeepLink(n.id):'',sections,links:storyLinkModels(n,{reference}),
-    dependencies:reference?[]:dependencyModels(i),reference,fullStory:Boolean(SERVED&&n.id),footer:storyFooterModel(n,questions)};
+    dependencies:reference?[]:dependencyModels(i),linkList:selectedLinkItems(i),reference,fullStory:Boolean(SERVED&&n.id),footer:storyFooterModel(n,questions)};
 }
 
 function panelGroupModel(groupId){
@@ -436,7 +448,8 @@ function scheduleAreaPoll(id,ticket){
 }
 
 const panelActions={
-  openNode:index=>openNode(index),
+  // The pressed button goes with the old story: the map takes the keyboard rather than the page's start.
+  openNode:index=>{openNode(index);if(document.activeElement===document.body)cv.focus({preventScroll:true});},
   openGroup:(id,capability)=>{
     if(typeof questionEditor!=='undefined'&&questionEditor)return;
     if(typeof clearRailContext==='function')clearRailContext();

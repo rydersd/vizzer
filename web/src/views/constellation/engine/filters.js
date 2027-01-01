@@ -11,7 +11,7 @@ import {
   nodeHasOwnerQuestions, openCapabilityDependencyPeriphery, passesAreaFilters, passesHierarchyFocus,
   questionOnly, reducedMotion, relKey, retarget, rfilt, roleFocus, searchMatches, searchTerms, setAreaFocus,
   setAreaMode, setCapFocus, setGroupFocus, setQuestionOnly, setRoleFocus, setSearchMatches, setSearchTerms,
-  setSizeMode, sizeMode, visible, syncQuestionFocus,
+  setSizeMode, setSplitOnly, sizeMode, initialSizeMode, splitOnly, storageScope, visible, syncQuestionFocus,
 } from "./state.js";
 import { syncChromeMetrics } from "./chrome_layout.js";
 import { syncQuestionCountAttention } from "./attention.js";
@@ -26,6 +26,7 @@ import { capabilityTitle, clearPointerState } from "./canvas.js";
 // ---- top bar ----
 const itemNodes = DATA.nodes.filter(n=>!n.foundation);
 const deliveryNodes = itemNodes.filter(n=>(n.role||'delivery')==='delivery');
+const splitCount = deliveryNodes.filter(n=>n.size?.state==='known'&&n.size.size===5).length;
 const initialRole=roleFocus;
 let reviewStoryIds=new Set();
 const searchForm=document.getElementById('search');
@@ -41,7 +42,8 @@ function filterChipsModel(){
     lifecycle:Object.keys(GLAB).map(key=>({key,label:GLAB[key],on:Boolean(filt[key]),dot:key!=='shipped'&&key!=='buggap',title:`Click to toggle ${GLAB[key]}; hold to show only ${GLAB[key]}`})),
     releases:RELS.map(key=>({key,label:releaseLabel(key),on:Boolean(rfilt[key]),title:`Click to toggle ${releaseLabel(key)}; hold to show only ${releaseLabel(key)}`})),
     roles:['all',...orderedRoles].map(key=>({key,label:ROLE_LABELS[key]||key,on:roleFocus===key})),
-    sizes:['time','delivery'].map(key=>({key,label:'size: '+key,on:sizeMode===key})),
+    sizes:[['time',DATA.hasSizes?'size: recent activity':'size: time'],['delivery',DATA.hasSizes?'size: story size':'size: delivery']].map(([key,label])=>({key,label,on:sizeMode===key})),
+    splitCount, splitOnly, hasSizes:Boolean(DATA.hasSizes),
     lenses:[['delivery','Delivery'],['activity','Activity'],['structure','Structure'],['progress','Progress']].map(([key,label])=>({key,label,on:Boolean(lens[key])}))
   };
 }
@@ -72,11 +74,12 @@ const filterActions={
     for(const key of Object.keys(filt))filt[key]=true;
     for(const key of RELS)rfilt[key]=true;
     for(const key of Object.keys(lens))lens[key]=true;
-    setRoleFocus(initialRole);if(sizeMode!=='time'){setSizeMode('time');layout();}renderFilterChips();applyViewState();keepHeaderFocus(pressed);
+    setRoleFocus(initialRole);setSplitOnly(false);if(sizeMode!==initialSizeMode){setSizeMode(initialSizeMode);layout();}renderFilterChips();applyViewState();keepHeaderFocus(pressed);
   },
   resetRelease(){for(const key of RELS)rfilt[key]=true;renderFilterChips();applyViewState(document.querySelector('#chips .clearx'));},
   role(key,target){setRoleFocus(key);renderFilterChips();applyViewState(target);},
   size(key){if(sizeMode===key)return;setSizeMode(key);renderFilterChips();layout();retarget();},
+  split(){setSplitOnly(!splitOnly);renderFilterChips();applyViewState();},
   lens(key){lens[key]=!lens[key];renderFilterChips();refreshDossier();}
 };
 // A button that goes quiet drops the focus; the menu that can bring it back takes it.
@@ -85,7 +88,7 @@ function keepHeaderFocus(pressed){
 }
 function changedFilters(){
   return [...Object.values(filt),...Object.values(rfilt),...Object.values(lens)].filter(value=>!value).length
-    +Number(roleFocus!==initialRole)+Number(sizeMode!=='time');
+    +Number(roleFocus!==initialRole)+Number(sizeMode!==initialSizeMode)+Number(splitOnly);
 }
 function renderFilterChips(){
   const changed=changedFilters(),count=document.getElementById('filterchanges');
@@ -186,8 +189,7 @@ updateSearch();
 const rail = document.getElementById('rail');
 const structuralKindLabel=kind=>({capability:'capability',subcapability:'sub-capability',tool:'tool',utility:'utility',assistance:'assistance'}[kind]||kind||'');
 const structuralTitle=group=>group.title.replace(/^(?:Subcapability|Tool|Utility|Assistance)\s*·\s*/i,'');
-const railStorageScope=`${String(DATA.projectId||DATA.title||'project')}|${String(location.pathname||'')}`;
-const railDisclosureKey=`vizzer.rail.expanded.${encodeURIComponent(railStorageScope)}`;
+const railDisclosureKey=`vizzer.rail.expanded.${encodeURIComponent(storageScope)}`;
 let savedRailDisclosure={};
 if(DATA.projectIdConfigured){try{savedRailDisclosure=JSON.parse(sessionStorage.getItem(railDisclosureKey)||'{}');if(!savedRailDisclosure||typeof savedRailDisclosure!=='object'||Array.isArray(savedRailDisclosure))savedRailDisclosure={};}catch(_){savedRailDisclosure={};}}
 function railDisclosureOpen(id,fallback=false){if(countersActive())return !foldedInCounter.has(id);return Object.prototype.hasOwnProperty.call(savedRailDisclosure,id)?Boolean(savedRailDisclosure[id]):fallback;}
@@ -207,12 +209,11 @@ function foundationalGroup(group,nodes=[]){
   }
   return nodes.some(node=>nodeFoundationTier(node)!==null);
 }
-const groupsById=new Map((DATA.groups||[]).map(group=>[group.id,group]));
 function nodeFoundationTier(node){
   if(node.foundational===true||(node.tags||[]).some(tag=>/^(foundation|foundational)$/i.test(tag)))return 'tagged';
   let groupId=node.group||'',seen=new Set();
   while(groupId&&!seen.has(groupId)){
-    seen.add(groupId);const group=groupsById.get(groupId);if(!group)break;
+    seen.add(groupId);const group=hierarchyGroups.get(groupId);if(!group)break;
     if(group.foundationTier!=null)return group.foundationTier;
     if(group.kind==='foundation'||group.foundational===true)return 'foundation';
     groupId=group.parent||'';

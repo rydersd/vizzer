@@ -56,6 +56,8 @@ DEFAULT_STATUSES = [
 ]
 
 DEFAULTS = {
+    "sizes": {"enabled": True, "path": "vizzer/story-sizes.json",
+              "model": "claude-sonnet-5-5", "per_request": 15, "daily_limit": 200},
     "radar": {"enabled": False},
     "project": {"name": "project", "id": ""},
     "vision": {"path": ""},
@@ -687,6 +689,18 @@ class Config:
                 isinstance(value, str) and value for value in values
             ):
                 raise ConfigError(f"area {area_id!r} values must be non-empty strings")
+        if not isinstance(self.get("sizes.enabled"), bool):
+            raise ConfigError("sizes.enabled must be true or false")
+        size_path = self.get("sizes.path")
+        if (not isinstance(size_path, str) or not size_path or Path(size_path).is_absolute()
+                or ".." in Path(size_path).parts or "\\" in size_path):
+            raise ConfigError("sizes.path must stay inside the project")
+        if not isinstance(self.get("sizes.model"), str) or not self.get("sizes.model").strip():
+            raise ConfigError("sizes.model must be a non-empty string")
+        for key in ("per_request", "daily_limit"):
+            value = self.get("sizes." + key)
+            if type(value) is not int or value < (1 if key == "per_request" else 0):
+                raise ConfigError("sizes." + key + " must be a valid number")
         if not isinstance(self.get("assessment.enabled"), bool):
             raise ConfigError("assessment.enabled must be true or false")
         if not isinstance(self.get("developer_flow.enabled"), bool):

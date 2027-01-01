@@ -95,13 +95,22 @@ def validate_state(value, graph: Graph | None = None) -> dict:
     return state
 
 
+def _saved_state(value, graph: Graph | None) -> dict:
+    """A saved course for today's graph: a story that is gone leaves the order by itself."""
+    if graph is not None and isinstance(value, dict) and isinstance(value.get("order"), list):
+        known = graph.item_map()
+        value = {**value, "order": [item for item in value["order"]
+                                    if not isinstance(item, str) or item in known]}
+    return validate_state(value, graph)
+
+
 def _validate_overlay(data, graph: Graph | None = None) -> dict:
     if not isinstance(data, dict) or data.get("schema") != SCHEMA:
         raise PlanningError("planning overlay must be a schema-1 JSON object")
     revision = data.get("revision")
     if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
         raise PlanningError("planning overlay revision must be a non-negative integer")
-    state = validate_state(data.get("state", {}), graph)
+    state = _saved_state(data.get("state", {}), graph)
     history = data.get("history", [])
     if not isinstance(history, list) or len(history) > MAX_HISTORY:
         raise PlanningError(f"planning overlay history must have at most {MAX_HISTORY} entries")
@@ -114,7 +123,7 @@ def _validate_overlay(data, graph: Graph | None = None) -> dict:
                 or entry_revision <= previous or entry_revision > revision):
             raise PlanningError("planning history revisions must increase through current revision")
         previous = entry_revision
-        validate_state(entry.get("state", {}), graph)
+        _saved_state(entry.get("state", {}), graph)
     if history and history[-1].get("revision") != revision:
         raise PlanningError("planning history must end at the current revision")
     if revision > 0 and not history:
@@ -455,6 +464,13 @@ def apply_change(graph: Graph, cfg, root: Path, state: dict, *, expected_revisio
         analysis = analyze_change(graph, cfg, root, normalized)
     if analysis.get("baseRevision") != expected_revision:
         raise StaleRevisionError("analysis was produced from a stale planning revision")
+    overlay = _build_overlay(current, normalized, rationale, analysis, event)
+    _write_overlay(_overlay_path(cfg, root), overlay)
+    return overlay
+
+
+def _build_overlay(current: dict, normalized: dict, rationale: str,
+                   analysis: dict | None = None, event: dict | None = None) -> dict:
     revision = current["revision"] + 1
     timestamp = _now()
     entry = {
@@ -463,8 +479,9 @@ def apply_change(graph: Graph, cfg, root: Path, state: dict, *, expected_revisio
         "author": "owner",
         "rationale": rationale.strip(),
         "state": normalized,
-        "analysis": analysis,
     }
+    if analysis is not None:
+        entry["analysis"] = analysis
     if event is not None:
         entry["event"] = dict(event)
     history = list(current.get("history", []))
@@ -488,6 +505,29 @@ def apply_change(graph: Graph, cfg, root: Path, state: dict, *, expected_revisio
         "state": normalized,
         "history": history,
     }
+    return overlay
+
+
+def place_order(cfg, root: Path, order: list[str], known: set[str], *,
+                expected_revision: int) -> dict:
+    """Save a prefix without analyzing or changing promote/defer.
+
+    ``known`` holds every item of the graph. A list that is full gives up the ones that are
+    gone; if it is still full, the move is refused and nothing the owner placed is lost.
+    """
+    current, _ = read_overlay(cfg, root)
+    if expected_revision != current["revision"]:
+        raise StaleRevisionError(
+            f"stale planning revision {expected_revision}; current is {current['revision']}")
+    prefix = _validate_ids(order, "order", known)
+    selected = set(prefix)
+    state = dict(current["state"])
+    rest = [item for item in state["order"] if item not in selected]
+    if len(prefix) + len(rest) > MAX_ITEMS:
+        rest = [item for item in rest if item in known]
+    state["order"] = prefix + rest
+    state = validate_state(state)
+    overlay = _build_overlay(current, state, "Order next steps")
     _write_overlay(_overlay_path(cfg, root), overlay)
     return overlay
 
@@ -503,6 +543,6 @@ def undo_change(graph: Graph, cfg, root: Path, *, expected_revision: int,
     if len(history) < 2:
         raise PlanningError("planning overlay has no earlier revision to restore")
     return apply_change(
-        graph, cfg, root, history[-2]["state"], expected_revision=expected_revision,
+        graph, cfg, root, _saved_state(history[-2]["state"], graph), expected_revision=expected_revision,
         rationale=rationale,
     )

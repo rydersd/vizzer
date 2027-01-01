@@ -12,6 +12,7 @@ import {
   announceOwnerQuestion, leaveOwnerQuestions, navigateOwnerQuestion, questionNavigatorState,
 } from "./question_navigation.js";
 import { cv, leaveNodeZoom, zoomPickedNode, zoomReturn } from "./canvas.js";
+import { renderCurrentView } from "./views.js";
 import { applyAreaData, areaViews, drawPanel, scheduleAreaPoll } from "./panel.js";
 
 // ---- dossier ----
@@ -117,6 +118,8 @@ addEventListener('resize',()=>{
   if(innerWidth<=DOSSIER_COMPACT)return;
   applyDossierWidth(dossierUserSized?(preferredDossierWidth||dossierWidth):defaultDossierWidth(),{remember:false});
 });
+// A drawing says when it does not hold the selected story.
+function showSelection(){if(currentView==='forest')renderCurrentView();}
 function dismissDossier({focusCanvas=true}={}){
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
   leaveNodeZoom();setSel(-1);clearDependencyFocus({restoreCamera:true});clearDependencyPeriphery({restoreCamera:true});
@@ -129,6 +132,7 @@ function dismissDossier({focusCanvas=true}={}){
   document.documentElement.classList.remove('dossier-open');
   syncQuestionFocus();
   window.VizzerReact?.clearPanel?.();
+  showSelection();
   if(focusCanvas)cv.focus();
 }
 document.getElementById('close').onclick = ()=>dismissDossier();
@@ -197,6 +201,7 @@ function openNode(i,{inPlace=false}={}){
   }
   syncQuestionFocus();
   drawPanel('story',i);
+  if(changingStory)showSelection();
   // Reconciliation can replace long question forms with compact answer cards.
   // Preserve the old scrollable extent until an explicit close/reopen, or the
   // browser clamps the requested scrollTop to zero and makes the drawer jump.
@@ -236,7 +241,7 @@ function renderPlanningAreaLinks(){
 async function openPlanningArea(id){
   const ticket=++areaRequest;activePlanningArea=id;setSel(-1);clearDependencyFocus({restoreCamera:true});clearDependencyPeriphery({restoreCamera:true});
   if(typeof leaveOwnerQuestions==='function')leaveOwnerQuestions();
-  areaViews.delete(id);drawPanel('area',id);
+  areaViews.delete(id);drawPanel('area',id);showSelection();
   dossier.classList.add('open');dossier.setAttribute('aria-hidden','false');document.documentElement.classList.add('dossier-open');
   try{
     const response=await fetch('/api/area-chat/'+encodeURIComponent(id));
@@ -255,7 +260,7 @@ function openHierarchyDetails(groupId){
   const group=(DATA.groups||[]).find(candidate=>candidate.id===groupId);if(!group)return;
   activePlanningArea=null;areaRequest++;setSel(-1);clearDependencyFocus();clearDependencyPeriphery();
   if(typeof leaveOwnerQuestions==='function')leaveOwnerQuestions();
-  openGroupDependencyPeriphery(groupId);drawPanel('group',groupId);
+  openGroupDependencyPeriphery(groupId);drawPanel('group',groupId);showSelection();
   dossier.classList.add('open');dossier.setAttribute('aria-hidden','false');document.documentElement.classList.add('dossier-open');
 }
 

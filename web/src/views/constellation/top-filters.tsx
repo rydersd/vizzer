@@ -60,7 +60,9 @@ export function FilterChips({ model, actions }: { model: any; actions: Actions }
       {model.roles.map((item: any) => <button key={item.key} className={item.on ? "on" : ""} aria-pressed={item.on} onClick={event => actions.role(item.key, event.currentTarget)}>{item.label}</button>)}
     </div>
     <Separator />
-    {model.sizes.map((item: any) => <button key={item.key} className={`chip${item.on ? " on" : ""}`} onClick={() => actions.size(item.key)}>{item.label}</button>)}
+    {model.sizes.map((item: any) => <button key={item.key} className={`chip${item.on ? " on" : ""}`} aria-pressed={item.on} onClick={() => actions.size(item.key)}>{item.label}</button>)}
+    {model.splitCount > 0 ? <button className={`chip${model.splitOnly ? " on" : ""}`} aria-pressed={model.splitOnly} onClick={actions.split}>may need splitting ({model.splitCount})</button> : null}
+    <small className="size-key">{model.hasSizes ? "Short dashed arc: size not recorded" : "sizes not recorded"}</small>
     <Separator />
     <div className="seg" role="group" aria-label="Graph lenses">
       {model.lenses.map((item: any) => <button key={item.key} className={item.on ? "on" : ""} aria-pressed={item.on} aria-label={`${item.label} lens`} onClick={() => actions.lens(item.key)}>{item.label}</button>)}
