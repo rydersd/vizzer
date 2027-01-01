@@ -347,6 +347,25 @@ test("escape_in_the_story_beside_keeps_the_last_words", async ({ page }) => {
   expect(await page.evaluate(() => Object.values(localStorage).join())).toContain("Lastwords");
 });
 
+for (const [way, leave] of [
+  ["choosing_another_story", () => openNode(DATA.nodes.findIndex(node => node.id === "story:full-04"))],
+  ["leaving_the_page", () => void window.dispatchEvent(new PageTransitionEvent("pagehide"))],
+] as const) {
+  test(`${way}_keeps_the_last_words`, async ({ page }) => {
+    await openStory(page, path);
+    await openReader(page);
+    await click(page, "[data-story-reader-edit]");
+    await expect(page.locator(".markdownmode button")).toBeEnabled();
+    const words = page.locator(".questioneditor .ProseMirror p").filter({ hasText: "is kept" });
+    await words.click();
+    await page.keyboard.type("Lastwords");
+    await expect(words).toContainText("Lastwords");
+    expect(await page.evaluate(() => DATA.nodes.some(node => node.id === "story:full-04"))).toBe(true);
+    await page.evaluate(leave);
+    expect(await page.evaluate(() => Object.values(localStorage).join())).toContain("Lastwords");
+  });
+}
+
 test("the_pane_follows_a_choice_and_fresh_data_while_a_story_is_read", async ({ page }) => {
   await openStory(page, path);
   await openReader(page);

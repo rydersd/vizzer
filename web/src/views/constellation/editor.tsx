@@ -23,6 +23,8 @@ export interface EditorModel {
 export interface EditorActions {
   input(value: string, section?: number): void;
   resize(textarea: HTMLTextAreaElement): void;
+  /** Hands over the call that collects the words typed last, for whoever closes the editor from outside. */
+  settles?(settle: () => void): void;
   back(value: string): void;
   submit(value: string): Promise<void>;
   discard?(): void;
@@ -145,6 +147,9 @@ export function Editor({ model, actions }: { model: EditorModel; actions: Editor
     const value = toText.current(editor.current.getMarkdown());
     if (value !== text.current.value) changed(value);
   };
+  const latestSettle = useRef(settle);
+  latestSettle.current = settle;
+  useEffect(() => { actions.settles?.(() => latestSettle.current()); }, [actions]);
   const back = () => {
     if (!text.current || model.busy) return;
     settle(); actions.back(text.current.value);

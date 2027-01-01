@@ -140,19 +140,65 @@ function findQuoteSegments(texts,quote,occurrence=0){
   }
   return null;
 }
+// Pure. The words of one version that are still there in another: for each word its place there, or -1.
+// The shortest edit between both (Myers), so changes before and after a stretch leave it in place.
+// Past STORY_EDITS_MAX changed words only the common start and end count.
+const STORY_EDITS_MAX=1500;
+const storyWords=text=>text.match(/\p{Lu}+\p{Ll}*|\p{Ll}+|\p{N}+|\s+|./gsu)||[];
+const sameWord=(a,b)=>a===b||(b!==undefined&&/^\s/.test(a)&&/^\s/.test(b));
+function keptWords(from,to){
+  const same=(i,j)=>sameWord(from[i],to[j]);
+  const kept=new Array(from.length).fill(-1);
+  let head=0,a=from.length,b=to.length;
+  while(head<a&&head<b&&same(head,head)){kept[head]=head;head++;}
+  while(a>head&&b>head&&same(a-1,b-1))kept[--a]=--b;
+  const n=a-head,m=b-head;if(!n||!m)return kept;
+  const limit=Math.min(n+m,STORY_EDITS_MAX),far=new Int32Array(2*limit+3),trace=[];
+  const mid=limit+1,down=(v,o,k,d)=>k===-d||(k!==d&&v[o+k-1]<v[o+k+1]);
+  for(let d=0;d<=limit;d++){
+    trace.push(far.slice(mid-d-1,mid+d+2)); // what the steps of d start from
+    for(let k=-d;k<=d;k+=2){
+      let x=down(far,mid,k,d)?far[mid+k+1]:far[mid+k-1]+1;
+      while(x<n&&x-k<m&&same(head+x,head+x-k))x++;
+      far[mid+k]=x;
+      if(x<n||x-k<m)continue;
+      let px=n,py=m;
+      for(let step=d;step>=0;step--){
+        const v=trace[step],o=step+1,line=px-py,goesDown=down(v,o,line,step);
+        const before=step?goesDown?line+1:line-1:0,sx=step?v[o+before]:0,sy=step?sx-before:0;
+        const from0=step?goesDown?sx:sx+1:0;
+        while(px>from0){px--;py--;kept[head+px]=head+py;}
+        px=sx;py=sy;
+      }
+      return kept;
+    }
+  }
+  return kept;
+}
+let keptBetween={from:null,to:null};
 // Pure. The copy number a stretch has in another version of the text, or null where that stretch was rewritten.
-// Everything before the first difference and after the last one is the same text in both.
 function carryOccurrence(from,to,quote,occurrence){
   const segments=findQuoteSegments(from,quote,occurrence);if(!segments)return null;
-  const a=from.join(''),b=to.join('');if(a===b)return occurrence;
-  const least=Math.min(a.length,b.length);
-  let head=0;while(head<least&&a[head]===b[head])head++;
-  let tail=0;while(tail<least-head&&a[a.length-1-tail]===b[b.length-1-tail])tail++;
-  const before=node=>from.slice(0,node).reduce((sum,text)=>sum+text.length,0),last=segments[segments.length-1];
-  const start=before(segments[0].node)+segments[0].start,end=before(last.node)+last.end;
-  let at=end<=head?start:start>=a.length-tail?start+b.length-a.length:-1;if(at<0)return null;
-  let node=0;while(at>=to[node].length)at-=to[node++].length;
-  return quoteOccurrenceAt(to,quote,node,at);
+  const a=from.join(''),b=to.join('');
+  if(keptBetween.from!==a||keptBetween.to!==b){
+    const old=storyWords(a),now=storyWords(b);
+    keptBetween={from:a,to:b,old,now,kept:keptWords(old,now)};
+  }
+  const{old,now,kept}=keptBetween,last=segments[segments.length-1];
+  const before=(texts,count)=>{let sum=0;for(let i=0;i<count;i++)sum+=texts[i].length;return sum;};
+  const start=before(from,segments[0].node)+segments[0].start,end=before(from,last.node)+last.end;
+  let word=0,at=0;while(at+old[word].length<=start)at+=old[word++].length;
+  let until=word;for(let pos=at;pos<end;)pos+=old[until++].length;
+  // A new sentence that starts like this one can take its first words; most words decide where it went.
+  const votes=new Map();
+  for(let i=word;i<until;i++)if(kept[i]>=0)votes.set(kept[i]-i,(votes.get(kept[i]-i)||0)+1);
+  const whole=by=>{for(let i=word;i<until;i++)if(!sameWord(old[i],now[i+by]))return false;return true;};
+  const shift=[...votes.keys()].filter(whole).sort((x,y)=>votes.get(y)-votes.get(x))[0];
+  if(shift===undefined)return null;
+  let offset=before(now,word+shift)+start-at;
+  let node=0;while(node<to.length&&offset>=to[node].length)offset-=to[node++].length;
+  const copy=quoteOccurrenceAt(to,quote,node,offset),found=findQuoteSegments(to,quote,copy)?.[0];
+  return found&&found.node===node&&found.start===offset?copy:null; // blocks divided differently can hide it
 }
 // The quote exactly as it is saved (trimmed, capped), so its copy is counted on that text.
 function selectionQuote(text){return String(text).trim().slice(0,STORY_QUOTE_MAX);}
@@ -208,6 +254,7 @@ function scrollSnapshot(from){
 }
 function closeStoryReader({restoreFocus=true}={}){
   const state=storyReaderState;if(!state||state.editor?.busy)return;
+  state.editor?.settle?.();
   clearTimeout(state.editor?.previewTimer);
   storyReaderState=null;
   window.VizzerReact?.clearStoryReader();
@@ -345,6 +392,7 @@ async function saveStoryInReader(value){
 const storyReaderActions={
   edit:()=>{if(storyReaderState)editStoryInReader(storyReaderState);},
   editor:{
+    settles:settle=>{if(storyReaderState?.editor)storyReaderState.editor.settle=settle;},
     input:(value,section)=>{if(storyReaderState)keepStoryDraft(storyReaderState,value,section);},
     resize:()=>{},
     back:()=>leaveStoryEditor(),
@@ -390,6 +438,10 @@ function openStoryReader(storyId,opener,{edit=false}={}){
   storyReaderState=state;
   showStoryInReader(storyId).then(()=>{if(edit&&state.status==='ready')editStoryInReader(state);});
 }
+// Closing or reloading the page right after the last key keeps that key too.
+if(typeof window.addEventListener==='function')window.addEventListener('pagehide',()=>{
+  const editor=storyReaderState?.editor;if(editor&&!editor.busy)editor.settle?.();
+});
 // Delegated: question cards re-render freely without rebinding.
 if(typeof document?.addEventListener==='function'){
   document.addEventListener('click',event=>{

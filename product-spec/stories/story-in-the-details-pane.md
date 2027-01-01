@@ -77,6 +77,9 @@ A conversation with an agent that changes the story. It waits for Ryder's answer
 - `web/tests/story-pane.spec.ts::escape_in_the_story_beside_keeps_the_last_words`
 - `web/tests/story-pane.spec.ts::the_pane_follows_a_choice_and_fresh_data_while_a_story_is_read`
 - `web/tests/story-pane.spec.ts::two_headings_need_no_index_and_escape_returns_to_the_text`
+- `web/tests/story-pane.spec.ts::choosing_another_story_keeps_the_last_words`
+- `web/tests/story-pane.spec.ts::leaving_the_page_keeps_the_last_words`
+- `tests/test_story_comments.py::Reader::test_node_reader_comment_logic`
 
 ## Test plan (RC)
 
