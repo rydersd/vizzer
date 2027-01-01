@@ -1,6 +1,7 @@
 """Runtime check reports, shared by every worktree of a Git repository."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import datetime
 import json
 import math
@@ -27,6 +28,7 @@ STOPPED = 30 * 60
 STALE = 10 * 60
 REFRESH = 60
 GH_TIMEOUT = 8
+LOCK_WAIT = 5
 MAX_RUN_BYTES = 256 * 1024
 MAX_GH_BYTES = 8 * 1024 * 1024
 MAX_CHECKS = 200
@@ -139,6 +141,25 @@ def _local(raw, run_id):
         'checks': checks, 'commitAt': raw['commitAt'] if _number(raw.get('commitAt')) else raw['startedAt']}
 
 
+@contextmanager
+def _runs_lock(folder):
+    """A report is never worth waiting for without end."""
+    deadline = time.monotonic() + LOCK_WAIT
+    while True:
+        lock = exclusive_file_lock(folder / 'runs.lock', wait=False)
+        try:
+            lock.__enter__()
+            break
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(.02)
+    try:
+        yield
+    finally:
+        lock.__exit__(None, None, None)
+
+
 def _run_files(folder):
     if folder is not None and folder.is_dir():
         for path in sorted(folder.glob('*.json')):
@@ -160,7 +181,7 @@ def start(root: Path, commit: str, names: list[str], where: str | None = None) -
     now = time.time()
     commit_at = _git(root, 'show', '-s', '--format=%ct', commit)
     run_id = uuid4().hex
-    with exclusive_file_lock(folder / 'runs.lock'):
+    with _runs_lock(folder):
         for path in _run_files(folder):
             old = _local(_read(path), path.stem)
             if old and now - old['updatedAt'] > WEEK:
@@ -183,7 +204,7 @@ def _change(root, run_id, name=None, state=None, seconds=None):
         raise ValueError('invalid check name, state or seconds')
     folder = _folder(root)
     path = folder / (run_id + '.json')
-    with exclusive_file_lock(folder / 'runs.lock'):
+    with _runs_lock(folder):
         run = _local(_read(path), run_id)
         if run is None:
             raise ValueError('unknown or unreadable run')
@@ -340,6 +361,25 @@ def _github_check(raw, now):
                    'where': 'GitHub', 'url': raw.get('detailsUrl', raw.get('targetUrl'))}, now)
 
 
+def _told_apart(checks, entries):
+    """Two workflows may have a check of one name. Of two reports of one check a failure
+    stays, then one that runs, then the newest: nothing here hides a failure."""
+    names = [check['name'] for check in checks]
+    for check, entry in zip(checks, entries):
+        flow = entry.get('workflowName')
+        try:
+            flow = flow or entry['checkSuite']['workflowRun']['workflow']['name']
+        except (KeyError, TypeError):
+            pass  # not from a workflow
+        if names.count(check['name']) > 1 and _text(flow, 120):
+            check['name'] = f"{flow} / {check['name']}"[:256]
+    kept = {}
+    for check in sorted(checks, key=lambda check: (check['state'] == 'failed', check['state'] == 'running',
+                                                   check['updatedAt'])):
+        kept[check['name']] = check
+    return list(kept.values())
+
+
 def _spec_paths(body):
     # Match literal paths from Spec lines; never resolve a path supplied by GitHub.
     if not isinstance(body, str) or len(body) > 65536:
@@ -369,6 +409,7 @@ def _github_run(raw, now, *, main=False):
     checks = [_github_check(entry, now) for entry in entries]
     if any(check is None for check in checks):
         raise GithubProblem('GitHub answer unreadable')
+    checks = _told_apart(checks, entries)
     pr = None
     if not main:
         if (type(raw.get('number')) is not int or not 0 < raw['number'] < 10**9
@@ -390,7 +431,8 @@ def _github_run(raw, now, *, main=False):
 
 _MAIN_QUERY = '''query($owner:String!,$name:String!){repository(owner:$owner,name:$name){
  defaultBranchRef{name target{... on Commit{oid committedDate statusCheckRollup{contexts(first:100){
- pageInfo{hasNextPage} nodes{... on CheckRun{name status conclusion startedAt completedAt detailsUrl}
+ pageInfo{hasNextPage} nodes{... on CheckRun{name status conclusion startedAt completedAt detailsUrl
+ checkSuite{workflowRun{workflow{name}}}}
  ... on StatusContext{context state createdAt targetUrl}}}}}}}}}'''
 
 
@@ -405,6 +447,13 @@ def read_github(root, repo):
     if not isinstance(prs, list) or len(prs) > MAX_PRS:
         raise GithubProblem('GitHub answer unreadable')
     runs = [_github_run(pr, now) for pr in prs]
+    # GitHub's answer has no commit dates for pull requests; this copy usually knows them.
+    dates = dict(line.split() for line in _git(
+        root, 'log', '--no-walk', '--ignore-missing', '--format=%H %ct',
+        *[run['commit'] for run in runs]).splitlines()) if runs else {}
+    for run in runs:
+        if run['commit'] in dates:
+            run['commitAt'] = int(dates[run['commit']])
     owner, name = repo.split('/')
     data = _gh(root, ['api', 'graphql', '--hostname', 'github.com', '-f', 'query=' + _MAIN_QUERY, '-f', 'owner=' + owner,
                       '-f', 'name=' + name], deadline)
@@ -465,7 +514,7 @@ def _snapshot(folder, repo):
     runs = [_cached_run(run) for run in data['runs']]
     if any(run is None for run in runs):
         return None
-    return {'at': data['at'], 'runs': runs, 'message': data['message']}
+    return {'at': data['at'], 'runs': runs, 'message': data['message'], 'more': data.get('more') is not False}
 
 
 def _refresh(root, folder, repo):
@@ -480,7 +529,8 @@ def _refresh(root, folder, repo):
                 runs, message = read_github(root, repo), ''
             except GithubProblem as exc:
                 runs, message = last['runs'] if last else [], str(exc)
-            snapshot = {'repo': repo, 'at': time.time(), 'runs': runs, 'message': message}
+            snapshot = {'repo': repo, 'at': time.time(), 'runs': runs, 'message': message,
+                        'more': sum(run['pr'] is not None for run in runs) >= MAX_PRS}
             if len(json.dumps(snapshot).encode()) > MAX_GH_BYTES:
                 snapshot.update(runs=[], message='GitHub answer unreadable (too large)')
             _write(folder / 'github.json', snapshot)
@@ -541,16 +591,22 @@ def _wording(checks):
     return state, ', '.join(parts) if parts else 'Unknown — no checks reported', counts
 
 
-def merge(local, github, stories, now):
+def _main_commit(root, github):
+    """The newest commit of the main branch: GitHub's, or this copy's when it continues from that."""
+    there = next((run for run in github if run['main']), None)
+    branches = [there['branch']] if there else ['main', 'master']
+    here = next(filter(None, (_git(root, 'rev-parse', '--verify', '--quiet', 'refs/heads/' + name)
+                              for name in branches)), None)
+    if there is None or here == there['commit']:
+        return here
+    ahead = here and _git(root, 'merge-base', there['commit'], here) == there['commit']
+    return here if ahead else there['commit']
+
+
+def merge(local, github, stories, now, main_commit=None):
     """A commit owns one row. Latest observation of each named check wins."""
     by_commit = {}
     by_branch = {}
-    local_heads = {}
-    for run in local:
-        rank = (run['commitAt'], run['updatedAt'], run['commit'])
-        local_heads[run['branch']] = max(rank, local_heads.get(run['branch'], rank))
-    main_at = max((run['commitAt'] for run in github if run['main']), default=-math.inf)
-    main_branches = {run['branch'] for run in github if run['main']} or {'main'}
     for run in github:
         if run['pr'] is not None:
             by_branch.setdefault(run['branch'], set()).update(run['paths'])
@@ -560,12 +616,10 @@ def merge(local, github, stories, now):
             'main': False, 'places': set()})
         row['updatedAt'] = max(row['updatedAt'], run['updatedAt'])
         row['commitAt'] = max(row['commitAt'], run['commitAt'])
+        row['main'] = run['commit'] == main_commit
         if run.get('pr') or run.get('main') or not row['prs'] and not row['main']:
             row['branch'] = run['branch']
         row['places'].add(run['where'])
-        row['main'] |= (run.get('main', False) or
-                        run['branch'] in main_branches and run['commitAt'] > main_at and
-                        local_heads.get(run['branch'], (None, None, None))[2] == run['commit'])
         row['paths'].update(run.get('paths', []))
         row['paths'].update(by_branch.get(run['branch'], ()))
         if run.get('pr'):
@@ -593,7 +647,7 @@ def merge(local, github, stories, now):
                      'commitAt': row['commitAt'],
                      'state': state, 'summary': words + ', on ' + where,
                      'message': '; '.join(sorted(row['messages'])), 'attention': attention, 'failing': counts['failed'] if attention else 0,
-                     'running': counts['running'] + counts['waiting'],
+                     'running': counts['running'] + counts['waiting'] if recent else 0,
                      'done': counts['passed'] + counts['failed'] + counts['skipped'], 'total': len(checks),
                      'checks': [{**check, 'time': '' if check['state'] == 'waiting' else _duration(check['seconds'])} for check in checks]})
     rows.sort(key=lambda row: (STATES.index(row['state']), -row['updatedAt'], row['commit']))
@@ -624,7 +678,9 @@ def payload(root, github_enabled=True, *, stories=None, refresh=False, now=None)
                     run['message'] = message
                     for check in run['checks']:
                         check['state'] = 'unknown'
-    rows = merge(local, github, stories or {}, now)
+    if answer and answer['more']:
+        message += f' · only the newest {MAX_PRS} pull requests were read'
+    rows = merge(local, github, stories or {}, now, _main_commit(root, github) if local or github else None)
     silent = sum(len(row['prs']) for row in rows if not row['total'])
     rows = [row for row in rows if row['total']]
     if silent:
@@ -647,7 +703,7 @@ def payload(root, github_enabled=True, *, stories=None, refresh=False, now=None)
         for story in row['stories']:
             newest.setdefault(story['id'], {'commit': row['commit'], 'summary': row['summary']})
     relevant = [row for row in rows if row.pop('attention')]
-    github_known = not repo or (answer is not None and not answer['message'] and now - answer['at'] <= STALE)
+    github_known = not repo or (answer is not None and not answer['message'] and not answer['more'] and now - answer['at'] <= STALE)
     known = github_known and bool(relevant) and all(check['state'] != 'unknown' for row in relevant for check in row['checks'])
     return {'chip': ' · '.join(words), 'failing': failing if failing or known else None, 'message': message,
             'runs': rows, 'stories': newest}

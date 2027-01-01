@@ -301,12 +301,87 @@ def test_an_older_commit_of_the_main_branch_needs_no_attention(repo, fake_gh):
 def test_a_pull_request_left_alone_for_a_week_is_listed_and_not_counted(repo, fake_gh):
     root, _ = repo
     _, reply = fake_gh
-    for days, chip in ((1, '1 failing'), (8, '')):
+    for days, state, chip in ((1, 'FAILURE', '1 failing'), (8, 'FAILURE', ''), (1, 'PENDING', '0 of 1 done'), (8, 'PENDING', '')):
         at = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - days * 86400))
-        reply([pr('f' * 40, entries=[gh_check(state='FAILURE', startedAt=at)])])
+        reply([pr('f' * 40, entries=[gh_check(state=state, startedAt=at)])])
         (checks.directory(root) / 'github.json').unlink(missing_ok=True)
         result = refresh(root)
-        assert result['chip'] == chip and result['runs'][0]['state'] == 'failed'
+        assert result['chip'] == chip and len(result['runs']) == 1
+
+
+def commit(root, text, when):
+    subprocess.run(['git', '-C', str(root), '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com',
+                    'commit', '--allow-empty', '-m', text], check=True, capture_output=True,
+                   env={**os.environ, 'GIT_COMMITTER_DATE': when, 'GIT_AUTHOR_DATE': when})
+    return git(root, 'rev-parse', 'HEAD')
+
+
+def test_only_the_newest_commit_of_the_main_branch_counts(repo, fake_gh):
+    root, sha = repo
+    _, reply = fake_gh
+    reply(main_checks=[gh_check(state='FAILURE')])
+    assert refresh(root)['failing'] == 1
+    # The repair is committed here and passes; its clock is behind, which decides nothing.
+    fixed = commit(root, 'Repair', '2020-01-01T00:00:00Z')
+    run = checks.start(root, fixed, ['lint'])
+    checks.set_check(root, run, 'lint', 'passed')
+    checks.finish(root, run)
+    assert checks.payload(root)['failing'] == 0
+    broken = commit(root, 'Broken again', '2019-01-01T00:00:00Z')
+    run = checks.start(root, broken, ['lint'])
+    checks.set_check(root, run, 'lint', 'failed')
+    checks.finish(root, run)
+    assert checks.payload(root)['failing'] == 1
+
+
+def test_two_checks_of_one_name_never_hide_a_failure(repo, fake_gh):
+    root, _ = repo
+    _, reply = fake_gh
+    def named(workflow, conclusion, at):
+        return {'name': 'build', 'workflowName': workflow, 'status': 'COMPLETED', 'conclusion': conclusion,
+                'startedAt': at, 'completedAt': at}
+    now = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+    old = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 60))
+    reply([pr('f' * 40, entries=[named('Mac', 'FAILURE', old), named('Linux', 'SUCCESS', now),
+                                 named('Linux', 'FAILURE', old)])])
+    row = refresh(root)['runs'][0]
+    assert {check['name']: check['state'] for check in row['checks']} == {
+        'Mac / build': 'failed', 'Linux / build': 'failed'}
+
+
+def test_more_pull_requests_than_were_read_is_not_nothing_failing(repo, fake_gh, monkeypatch):
+    root, _ = repo
+    _, reply = fake_gh
+    monkeypatch.setattr(checks, 'MAX_PRS', 1)
+    reply([pr('f' * 40, entries=[gh_check()])])
+    result = refresh(root)
+    assert result['failing'] is None and 'only the newest 1' in result['message']
+
+
+def test_a_story_names_the_newest_commit_not_the_newest_check(repo, fake_gh):
+    root, sha = repo
+    _, reply = fake_gh
+    git(root, 'checkout', '-b', 'feature')
+    older = commit(root, 'First', '2026-01-01T00:00:00Z')
+    head = commit(root, 'Second', '2026-01-02T00:00:00Z')
+    at = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+    reply([pr(older, entries=[gh_check(startedAt=at)])])  # the pushed commit, checked just now
+    run = checks.start(root, head, ['lint'])
+    checks.set_check(root, run, 'lint', 'failed')
+    refresh(root)
+    items = [Item(id='story:one', title='One', source={'path': 'docs/one.md'})]
+    assert checks.payload(root, stories=checks.story_paths(items))['stories']['story:one']['commit'] == head
+
+
+def test_a_report_gives_up_when_another_process_keeps_the_file(repo, monkeypatch):
+    root, sha = repo
+    run = checks.start(root, sha, ['lint'])
+    monkeypatch.setattr(checks, 'LOCK_WAIT', .2)
+    with checks.exclusive_file_lock(checks.directory(root) / 'runs.lock'):
+        started = time.monotonic()
+        with pytest.raises(OSError):
+            checks.set_check(root, run, 'lint', 'passed')
+        assert time.monotonic() - started < 2
 
 
 def test_pull_requests_without_checks_are_counted_not_listed(repo, fake_gh):

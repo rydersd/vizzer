@@ -106,6 +106,11 @@ open contract questions above; where it says more than the acceptance above, it 
 - `tests/test_checks.py::test_an_older_commit_of_the_main_branch_needs_no_attention`
 - `tests/test_checks.py::test_pull_requests_without_checks_are_counted_not_listed`
 - `tests/test_checks.py::test_a_pull_request_left_alone_for_a_week_is_listed_and_not_counted`
+- `tests/test_checks.py::test_only_the_newest_commit_of_the_main_branch_counts`
+- `tests/test_checks.py::test_two_checks_of_one_name_never_hide_a_failure`
+- `tests/test_checks.py::test_more_pull_requests_than_were_read_is_not_nothing_failing`
+- `tests/test_checks.py::test_a_story_names_the_newest_commit_not_the_newest_check`
+- `tests/test_checks.py::test_a_report_gives_up_when_another_process_keeps_the_file`
 - `tests/test_ci_local_parallel.py::test_jobs_report_while_they_run`
 - `tests/test_hub_dashboard.py::test_failing_checks_count_only_when_known`
 - `web/tests/checks.spec.ts::the_chip_shows_only_what_needs_attention`

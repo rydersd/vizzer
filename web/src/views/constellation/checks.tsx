@@ -89,15 +89,17 @@ export function ChecksBody({ commit }: { commit?: string }) {
   const model = useSyncExternalStore(subscribe, read);
   const rows = model?.runs || [];
   const selected = rows.findIndex(run => run.commit === commit);
-  const [page, setPage] = useState(Math.max(0, Math.floor(selected / PAGE_SIZE)));
+  // Until another page is chosen, the asked run's page is shown, wherever fresh results move it.
+  const [chosen, setPage] = useState<number | null>(null);
+  const page = chosen ?? Math.max(0, Math.floor(selected / PAGE_SIZE));
   const end = Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1);
   const current = Math.min(page, end);
   useEffect(() => {
-    if (!commit) return;
+    if (!commit || chosen !== null) return;
     const row = document.querySelector<HTMLElement>(`[data-check-commit="${CSS.escape(commit)}"]`);
     row?.focus({ preventScroll: true });
     row?.scrollIntoView({ block: "nearest" });
-  }, [commit]);
+  }, [commit, current]);
   return <section aria-label="Check runs" className="check-runs">
     {model?.message ? <p role="status">{model.message}</p> : null}
     {!rows.length ? <p>No check runs reported.</p> : null}

@@ -30,7 +30,7 @@ async function refreshChecks() {
   lastAsked = performance.now();
   pending = true;
   try {
-    const response = await fetch('/api/checks', {cache:'no-store', headers:{accept:'application/json'}});
+    const response = await fetch('/api/checks', {cache:'no-store', signal:AbortSignal.timeout(10000), headers:{accept:'application/json'}});
     publish(response.ok ? await response.json() : null);
   } catch (_) {
     publish(null);
