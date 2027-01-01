@@ -53,18 +53,21 @@ def _tool_output(argv: List[str]) -> Optional[str]:
     """Return a bounded system-tool result, or no proof when it cannot run."""
     try:
         result = subprocess.run(
-            argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+            argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             timeout=_TOOL_TIMEOUT, check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return None
-    return result.stdout if result.returncode == 0 else None
+    # lsof exits 1 without a word when nothing matches: that is an answer, "none".
+    found_none = (argv[0] == "lsof" and result.returncode == 1
+                  and not result.stdout and not result.stderr)
+    return result.stdout if result.returncode == 0 or found_none else None
 
 
 def _listening_ports(pid: Optional[int] = None) -> Optional[Dict[int, set]]:
     """Map process ids to proved loopback TCP listeners from lsof."""
     one = [] if pid is None else ["-a", "-p", str(pid)]
-    output = _tool_output(["lsof", "-nP", *one, "-iTCP", "-sTCP:LISTEN"])
+    output = _tool_output(["lsof", "-nPw", *one, "-iTCP", "-sTCP:LISTEN"])
     if output is None:
         return None
     ports: Dict[int, set] = {}

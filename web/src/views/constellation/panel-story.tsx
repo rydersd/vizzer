@@ -7,6 +7,7 @@ import type { PlainRecord, StoryPanelModel } from "./panel-model";
 import { usePanelActions } from "./panel";
 import { Planning } from "./panel-planning";
 import { QuestionCard } from "./panel-questions";
+import { StoryChecks } from "./checks";
 
 function SymbolIcon({ name, fill = false }: { name: string; fill?: boolean }) {
   return <svg className={`symbol${fill ? " fill" : ""}`} aria-hidden="true"><use href={`#sym-${name}`} /></svg>;
@@ -175,6 +176,7 @@ function NormalStory({ model }: { model: StoryPanelModel }) {
       <CreateTest action={model.createTest} />
       {model.testReviews.length ? <section className="testreviews"><h3>Test reviews</h3>{model.testReviews.map((packet) => <TestReview packet={packet} key={packet.key} />)}</section> : null}
       <Facts facts={model.facts} />
+      <StoryChecks id={model.node.id} />
       {model.work.map((work, index) => <WorkCard work={work} key={`${work.agent}-${index}`} />)}
       {model.decisions.map((decision) => <DecisionCard decision={decision} key={`${decision.question.id}-${decision.revision}`} />)}
       <Historical questions={model.historicalQuestions} />

@@ -23,6 +23,8 @@ def _run_local_ci(monkeypatch, tmp_path, *, failure: Optional[str] = None,
     maximum_active = 0
     lock = threading.Lock()
     posted: list[list[str]] = []
+    reported: dict[str, str] = {}
+    finished: list[str] = []
 
     class FakeRunner:
         def __init__(self, src, logs):
@@ -30,6 +32,7 @@ def _run_local_ci(monkeypatch, tmp_path, *, failure: Optional[str] = None,
 
         def steps(self, name, commands_arg):
             nonlocal active, maximum_active
+            assert reported[name] == "running"
             calls.append(name)
             commands[name] = [list(c) for c in commands_arg]
             if not name.startswith("test ("):
@@ -63,6 +66,18 @@ def _run_local_ci(monkeypatch, tmp_path, *, failure: Optional[str] = None,
             return "origin/main"
         return ""
 
+    def report_start(root, sha, names):
+        assert sha == "a" * 40
+        reported.update(dict.fromkeys(names, "unknown"))
+        return "run"
+
+    def report_set(root, run, name, state, seconds=None):
+        assert run == "run" and name in reported
+        reported[name] = state
+
+    monkeypatch.setattr(ci_local.checks, "start", report_start)
+    monkeypatch.setattr(ci_local.checks, "set_check", report_set)
+    monkeypatch.setattr(ci_local.checks, "finish", lambda root, run: finished.append(run))
     monkeypatch.setattr(ci_local, "Runner", FakeRunner)
     monkeypatch.setattr(ci_local.tempfile, "mkdtemp", fake_mkdtemp)
     monkeypatch.setattr(ci_local, "_git", fake_git)
@@ -76,7 +91,7 @@ def _run_local_ci(monkeypatch, tmp_path, *, failure: Optional[str] = None,
     code = ci_local.main(argv)
     return SimpleNamespace(code=code, started=started, completed=completed,
                            environments=environments, calls=calls, commands=commands,
-                           maximum_active=maximum_active, posted=posted)
+                           maximum_active=maximum_active, posted=posted, reported=reported, finished=finished)
 
 
 def test_default_parallel_jobs_start_together_with_distinct_environments(monkeypatch, tmp_path):
@@ -118,3 +133,13 @@ def test_python_jobs_leave_the_vite_bundle_build_to_the_web_job(monkeypatch, tmp
     for version in ci_local.PYTHONS:
         (pytest_command,) = result.commands[f"test ({version})"]
         assert f"--ignore={bundle_test}" in pytest_command
+
+
+def test_jobs_report_while_they_run(monkeypatch, tmp_path):
+    result = _run_local_ci(monkeypatch, tmp_path, failure="3.11", barrier=threading.Barrier(5))
+    assert result.reported == {
+        "react-views": "passed", "test setup": "passed", "test (3.9)": "passed",
+        "test (3.10)": "passed", "test (3.11)": "failed", "test (3.12)": "passed",
+        "test (3.13)": "passed", "pyz": "skipped",
+    }
+    assert result.finished == ["run"]
