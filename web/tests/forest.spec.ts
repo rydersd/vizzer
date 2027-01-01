@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
-// Stories: product-spec/stories/forest-map.md, forest-themes.md, forest-turn.md, forest-zoom.md, forest-enter-a-grove.md, forest-point-at-a-leaf.md, forest-select-a-story.md, forest-what-a-grove-needs.md
+// Stories: product-spec/stories/forest-map.md, forest-themes.md, forest-turn.md, forest-zoom.md, forest-enter-a-grove.md, forest-point-at-a-leaf.md, forest-select-a-story.md, forest-what-a-grove-needs.md, forest-filters.md
 test.use({ viewport: { width: 1440, height: 900 }, actionTimeout: 4_000 });
 
 const canvas = (page: Page) => page.locator(".forest-map canvas[role]");
@@ -979,7 +979,7 @@ test("moving_away_restores_the_forest", async ({ page }) => {
     await expect(card(page), how).toHaveCount(0);
     expect(await differing(page, await look(), before), how).toBe(0);
   }
-  // So do pressing the button, another story, and filters that leave nothing.
+  // So do pressing the button, another story, and a search that leaves the leaf out.
   await page.mouse.move(...leaf);
   await page.mouse.down();
   await expect(card(page), "a press").toHaveCount(0);
@@ -994,10 +994,8 @@ test("moving_away_restores_the_forest", async ({ page }) => {
   await page.mouse.move(...leaf);
   await expect(card(page)).toBeVisible();
   await page.locator("#searchinput").fill("no such story");
-  await expect(page.locator(".forest-map")).toHaveAttribute("data-hidden");
-  await expect(card(page), "filters").toHaveCount(0);
+  await expect(card(page), "a search").toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(page.locator(".forest-map")).not.toHaveAttribute("data-hidden");
   // What changes the view ends the pointing as well.
   for (const [how, go] of [["zooming", () => page.mouse.wheel(0, -200)], ["a key", async () => { await canvas(page).focus(); await page.keyboard.press("ArrowLeft"); }], ["a button", () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".forest-buttons button")].find((button) => button.textContent === "Whole forest")!.click())]] as const) {
     await page.getByRole("button", { name: "Whole forest" }).click();
@@ -1396,10 +1394,10 @@ test("pointing_at_a_grove_marks_it_in_the_list_and_on_the_land", async ({ page }
   await page.mouse.up();
   await row(page, names[1]!).hover();
   await expect(page.locator(".forest-join")).toHaveCount(1);
-  await page.locator("#searchinput").fill("no such story");
+  await setStatuses(page, false);
   await expect(page.locator(".forest-map")).toHaveAttribute("data-hidden");
   await expect(page.locator(".forest-join"), "over a hidden land").toHaveCount(0);
-  await page.locator("#searchinput").fill("");
+  await setStatuses(page, true);
   // In a grove the land has no number for a grove it does not need. Pointing shows it.
   await row(page, "Lending").click();
   await page.waitForTimeout(800);
@@ -1454,6 +1452,97 @@ test("a_need_without_a_grove_is_named_below_the_map", async ({ page }) => {
   await row(page, "Lending").click();
   await expect(page.locator(".forest-text")).toContainText("It also needs work that has no grove here: “cap:ground”.");
   await expect(page.locator(".forest-bracket")).toHaveCount(0);
+});
+
+/* ---- filters and search ---- */
+
+/** Turns all statuses in the Filters menu on or off, and leaves the pointer where it is. */
+const setStatuses = (page: Page, on: boolean) => page.evaluate((wanted) => {
+  for (const key of [...document.querySelectorAll<HTMLElement>("#chips .chip[data-group]")].map((chip) => chip.dataset.group)) {
+    const chip = document.querySelector<HTMLElement>(`#chips .chip[data-group="${key}"]`)!;
+    if (chip.classList.contains("on") !== wanted) chip.click();
+  }
+}, on);
+/** How many leaves are painted in full and how many faintly. */
+const leavesShown = async (page: Page) => {
+  const all = await marksCount(page), { full } = await grovesShown(page);
+  return { full, faint: all - full };
+};
+
+test("filters_and_counters_fade_leaves", async ({ page }) => {
+  await watchGroves(page);
+  await withData(page, (data, at) => { for (const id of ["story:archive-09", "story:events-12"]) Object.assign(data.nodes[at(id)]!, { oq: [{ id: `q-${id}`, text: "Which one?" }] }); });
+  await open(page);
+  await drawn(page);
+  const all = await marksCount(page), shipped = await page.evaluate(() => VizzerTestDriver.data().nodes.filter((node) => node.g === "shipped" && node.id.startsWith("story:")).length);
+  expect(await leavesShown(page)).toEqual({ full: all, faint: 0 });
+  const painted = await page.evaluate(() => (window as unknown as { strengths: number[] }).strengths.length);
+  await page.evaluate(() => document.querySelector<HTMLElement>('#chips .chip[data-group="shipped"]')!.click());
+  expect(await leavesShown(page)).toEqual({ full: all - shipped, faint: shipped });
+  expect(await page.evaluate(() => (window as unknown as { strengths: number[] }).strengths.length), "none is gone").toBe(painted);
+  expect(await page.locator("#searchcount").innerText()).toBe(`${all - shipped} items`);
+  await page.evaluate(() => document.querySelector<HTMLElement>('#chips .chip[data-group="shipped"]')!.click());
+  expect(await leavesShown(page)).toEqual({ full: all, faint: 0 });
+  await page.locator("#counters").getByRole("button", { name: /Questions/ }).click();
+  expect(await leavesShown(page), "the two with an open question").toEqual({ full: 2, faint: all - 2 });
+});
+
+test("search_fades_leaves_and_keeps_the_counts", async ({ page }) => {
+  await watchGroves(page);
+  await open(page);
+  await drawn(page);
+  const all = await marksCount(page), list = await page.locator(".forest-list").innerText();
+  await page.locator("#searchinput").fill("lending");
+  await expect.poll(() => leavesShown(page)).toEqual({ full: 7, faint: all - 7 });
+  expect(await page.locator(".forest-list").innerText()).toBe(list);
+  // Without a match every leaf is faint, and the land stays.
+  await page.locator("#searchinput").fill("no such story");
+  await expect.poll(() => leavesShown(page)).toEqual({ full: 0, faint: all });
+  await expect(canvas(page)).toBeVisible();
+  await page.locator("#searchinput").fill("");
+  await expect.poll(() => leavesShown(page)).toEqual({ full: all, faint: 0 });
+});
+
+test("an_excluded_leaf_cannot_be_pointed_at", async ({ page }) => {
+  await open(page);
+  await drawn(page);
+  const out = await leafOf(page, "story:lending-04"), kept = await leafOf(page, "story:archive-09");
+  await page.mouse.move(...out);
+  await expect(card(page).locator("strong")).toHaveText("Lending story 04");
+  await page.locator("#searchinput").fill("archive");
+  await expect(card(page), "the one pointed at").toHaveCount(0);
+  await page.mouse.move(out[0] + 1, out[1]);
+  await page.mouse.move(...out);
+  await held(page);
+  await expect(card(page)).toHaveCount(0);
+  await page.mouse.click(...out);
+  await held(page);
+  expect(await selectedId(page), "nor opened").toBe("none");
+  await page.mouse.move(...kept);
+  await expect(card(page).locator("strong")).toHaveText("Archive story 09");
+});
+
+test("a_filter_keeps_the_selected_story_and_its_links", async ({ page }) => {
+  await watchLines(page);
+  await linked(page);
+  await open(page);
+  await drawn(page);
+  await select(page, SELECTED);
+  const before = await linesOver(page);
+  expect(before).toHaveLength(3);
+  const stays = async () => {
+    await held(page);
+    expect(await selectedId(page)).toBe(SELECTED);
+    await expect(page.locator("#dossier")).toHaveClass(/open/);
+    expect(await linesOver(page)).toEqual(before);
+  };
+  await page.locator("#searchinput").fill("archive");
+  await stays();
+  await page.locator("#searchinput").fill("");
+  const status = await page.evaluate((id) => VizzerTestDriver.data().nodes.find((node) => node.id === id)!.g, SELECTED);
+  await page.evaluate((key) => document.querySelector<HTMLElement>(`#chips .chip[data-group="${key}"]`)!.click(), status);
+  await expect(page.locator(`#chips .chip[data-group="${status}"]`)).not.toHaveClass(/\bon\b/);
+  await stays();
 });
 
 test("new_land_is_kept_for_the_project", async ({ page }) => {

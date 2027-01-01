@@ -1,6 +1,6 @@
 # See which groves a grove needs
 
-> Status: building
+> Status: shipped
 > Deps: [forest-enter-a-grove](forest-enter-a-grove.md)
 > Release: R2
 > Tags: constellation, forest

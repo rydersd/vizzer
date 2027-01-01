@@ -16,6 +16,8 @@ export interface Paint {
   inside?: number | null;
   /** The groves it needs, by their place in the list. Their numbers are hollow. */
   needed?: readonly number[];
+  /** Stories the filters exclude. Their leaves stay, faintly: a missing one would look like a story that does not exist. */
+  excluded?: ReadonlySet<number>;
 }
 /** Where the number of a grove is. While one grove is looked at, only its own and those it needs are drawn. */
 export interface Disc { grove: number; x: number; y: number; radius: number; drawn: boolean }
@@ -23,7 +25,7 @@ export interface Disc { grove: number; x: number; y: number; radius: number; dra
 /** How strongly the blade of a finished leaf is filled: in its colour, or in ink where the theme has no colour for it. */
 export const TINT = { color: 0.5, ink: 0.14 };
 /** What is left of the others while one grove is looked at. What stands before it is weaker still. */
-const FAINT = { behind: 0.14, before: 0.09, lines: 0.6 };
+const FAINT = { behind: 0.14, before: 0.09, lines: 0.6, excluded: 0.16 };
 
 /** Lines on the ground, in the order they are drawn, with weight and strength. */
 const GROUND_LINES: readonly { style: number; weight: number; strength: number }[] = [
@@ -371,15 +373,15 @@ function drawBlade({ context, view, camera, ratio, paint: { theme } }: Scene, tr
     context.fillStyle = css(color);
     context.globalAlpha = (color === theme.ink ? TINT.ink : strength) * presence;
     context.fill(paths.fill);
-    context.globalAlpha = presence;
   }
+  context.globalAlpha = presence;
   context.fillStyle = ink;
   context.fill(paths.line);
 }
 
 function drawTree(scene: Scene, tree: PlantedTree): void {
   const { grown, grove, x: treeX, y: treeY, z: treeZ } = tree;
-  const { context, view, camera, size, ratio, paint: { theme }, paper, pen, planted, inside } = scene, { scale } = camera;
+  const { context, view, camera, size, ratio, paint: { theme, excluded }, paper, pen, planted, inside } = scene, { scale } = camera;
   const X = ([px, py]: Point3 | Point) => view.x(treeX + px, treeY + py), Y = ([px, py, pz]: Point3) => view.y(treeX + px, treeY + py, treeZ + pz);
   const footX = view.x(treeX, treeY), footY = view.y(treeX, treeY, treeZ), tall = grown.height * scale;
   if (footX < -tall || footX > size.width + tall || footY < -60 * scale || footY - tall * 1.2 > size.height) return;
@@ -391,9 +393,12 @@ function drawTree(scene: Scene, tree: PlantedTree): void {
   const leaves = [...grown.leaves].sort((a, b) => depth(b) - depth(a));
   const middle = -(grown.top * 0.8) * view.tilt.sin, behind = leaves.filter((leaf) => depth(leaf) >= middle), before = leaves.slice(behind.length);
 
-  const twigs = (list: DrawnLeaf[], waiting: boolean) => {
-    const lot = list.filter(({ leaf }) => (leaf.state === "waiting") === waiting);
+  const presenceOf = ({ leaf }: DrawnLeaf) => (excluded?.has(leaf.index) ? presence * FAINT.excluded : presence);
+  const twigs = (list: DrawnLeaf[], waiting: boolean, strength = presence) => {
+    const lot = list.filter((drawn) => (drawn.leaf.state === "waiting") === waiting && presenceOf(drawn) === strength);
+    if (excluded?.size && strength === presence) twigs(list, waiting, presence * FAINT.excluded);
     if (!lot.length) return;
+    context.globalAlpha = strength;
     context.beginPath();
     for (const { from, bend, base } of lot) {
       context.moveTo(X(from), Y(from));
@@ -404,11 +409,13 @@ function drawTree(scene: Scene, tree: PlantedTree): void {
     if (waiting) context.setLineDash([0.1, 2.7 * pen]);
     context.stroke();
     if (waiting) context.setLineDash([]);
+    context.globalAlpha = presence;
   };
   const colors = theme.leaves[grown.kind], strength = TINT.color * lerp(1, 0.7, clamp(away, 0, 1));
   const blades = (list: DrawnLeaf[]) => {
-    for (const drawn of list) drawBlade(scene, tree, drawn, dark, colors[drawn.shade], strength, presence);
+    for (const drawn of list) drawBlade(scene, tree, drawn, dark, colors[drawn.shade], strength, presenceOf(drawn));
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    context.globalAlpha = presence;
   };
 
   const trunkAt = (z: number) => {
