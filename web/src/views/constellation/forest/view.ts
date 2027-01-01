@@ -20,6 +20,8 @@ export interface View {
   turn(place: Place, turn: number, tilt: number): void;
   /** Zooms at a point of the map, from the whole land to a single tree. */
   zoom(x: number, y: number, factor: number): void;
+  /** Moves the land over the map, in pixels. */
+  slide(across: number, down: number): void;
   /** Goes to an angle: about a place that stays where it is, or to the whole land. */
   look(angle: Angle, about: Place | null, centre: Place, now: number, still: boolean): void;
   /** Ends a flight where it is. */
@@ -87,6 +89,10 @@ export function createView(): View {
       if (!camera || !planted || !home || !room) return;
       const least = fitCamera(planted, room, camera).scale;
       camera = zoomAt(camera, home, x + room.left - home.left, y + room.top - home.top, factor, { least, most: Math.max(least, CLOSEST) });
+    },
+    slide(across, down) {
+      flight = null;
+      if (camera?.scale) camera = { ...camera, shiftX: camera.shiftX + across / camera.scale, shiftY: camera.shiftY + down / camera.scale };
     },
     look(angle, about, centre, now, still) {
       if (!camera || !planted || !home || !room) return;

@@ -540,6 +540,16 @@ test("pinching_on_a_trackpad_zooms_at_the_pointer", async ({ page }) => {
     expect(zoomed, how).toBeGreaterThan(1.3);
     expect(apart(await held(page), leaf), how).toBeLessThan(roundedBy(zoomed * 2));
   }
+  // Should a browser send both for one pinch, only one of them counts.
+  const size = await leafSize(page);
+  await canvas(page).evaluate((sheet, [clientX, clientY]) => {
+    const say = (type: string, scale: number) => sheet.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { scale, clientX, clientY }));
+    say("gesturestart", 1);
+    say("gesturechange", 1.2);
+    sheet.dispatchEvent(new WheelEvent("wheel", { deltaY: -18, ctrlKey: true, clientX, clientY, bubbles: true, cancelable: true }));
+    say("gestureend", 1.2);
+  }, leaf);
+  expect((await leafSize(page)) / size, "both at once").toBeCloseTo(1.2, 2);
 });
 
 /** A page with a touch screen, and a way to put fingers on its map. */
@@ -551,7 +561,7 @@ const touchPage = async (browser: Browser) => {
   const box = (await canvas(page).boundingBox())!, touch = await context.newCDPSession(page), middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   const say = (type: "touchStart" | "touchMove" | "touchEnd", fingers: readonly (readonly [number, number])[]) =>
     touch.send("Input.dispatchTouchEvent", { type, touchPoints: fingers.map(([x, y], id) => ({ x: middle.x + x, y: middle.y + y, id })) });
-  return { context, page, say };
+  return { context, page, say, middle };
 };
 
 test("pinching_zooms_between_the_fingers", async ({ browser }) => {
@@ -563,6 +573,23 @@ test("pinching_zooms_between_the_fingers", async ({ browser }) => {
   for (const reach of [65, 50, 40]) await say("touchMove", [[-reach, 0], [reach, 0]]);
   await say("touchEnd", []);
   expect((await leafSize(page)) / size).toBeCloseTo(1, 1);
+  await context.close();
+});
+
+test("the_land_between_two_fingers_follows_them", async ({ browser }) => {
+  const { context, page, say, middle } = await touchPage(browser), size = await leafSize(page), start = await held(page);
+  const [x, y] = [start[0] - middle.x, start[1] - middle.y];
+  await say("touchStart", [[x - 60, y]]);
+  await say("touchStart", [[x - 60, y], [x + 60, y]]);
+  // One finger stays and the other goes outwards.
+  for (const reach of [90, 130, 180]) await say("touchMove", [[x - 60, y], [x + reach, y]]);
+  expect((await leafSize(page)) / size).toBeCloseTo(2, 1);
+  expect(apart(await held(page), [start[0] + 60, start[1]])).toBeLessThan(1);
+  // Both go the same way.
+  for (const step of [20, 40]) await say("touchMove", [[x - 60, y + step], [x + 180, y + step]]);
+  expect((await leafSize(page)) / size).toBeCloseTo(2, 1);
+  expect(apart(await held(page), [start[0] + 60, start[1] + 40])).toBeLessThan(1);
+  await say("touchEnd", []);
   await context.close();
 });
 
@@ -600,8 +627,9 @@ test("keyboard_zooms", async ({ page }) => {
   await openLeaf(page, 5);
   await page.waitForTimeout(400);
   await canvas(page).focus();
-  const leaf = await held(page);
+  const leaf = await held(page), far = await leafSize(page);
   for (const key of ["+", "+", "+"]) await page.keyboard.press(key);
+  expect((await leafSize(page)) / far).toBeCloseTo(1.2 ** 3, 1);
   expect(apart(await held(page), leaf)).toBeLessThan(0.01);
 });
 

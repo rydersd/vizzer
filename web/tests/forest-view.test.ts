@@ -189,6 +189,17 @@ test("zooming_ends_at_the_whole_land_and_at_a_single_tree", () => {
   expect(view.at(WIDE, 0)!.scale).toBeCloseTo(whole, 9);
 });
 
+test("turning_when_zoomed_in_keeps_the_leaf_its_place_and_its_size", () => {
+  const view = opened();
+  view.zoom(300, 200, 4);
+  const before = view.at(WIDE, 0)!;
+  view.turn(LEAF, 1.3, 0.3);
+  view.look({ turn: 0, tilt: 0.16 }, LEAF, CENTRE, 0, true);
+  const now = view.at(WIDE, 0)!;
+  expect(now.scale).toBeCloseTo(before.scale, 9);
+  expect(gap(onPage(now, WIDE, LEAF), onPage(before, WIDE, LEAF))).toBeLessThan(0.01);
+});
+
 test("the_whole_land_comes_back_from_any_view", () => {
   const view = opened(), start = view.at(WIDE, 0)!;
   view.zoom(100, 50, 4);
