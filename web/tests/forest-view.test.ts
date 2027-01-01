@@ -243,3 +243,15 @@ test("another_window_size_during_the_flight_into_a_grove_ends_at_the_whole_grove
   const there = view.at(small, 2000)!, wanted = fit(small, START);
   for (const part of ["scale", "turn", "tilt", "shiftX", "shiftY"] as const) expect(there[part], part).toBeCloseTo(wanted[part], 6);
 });
+
+test("a_grove_still_fits_when_the_screen_is_turned_sideways", () => {
+  const upright: Frame = { left: 0, top: 170, width: 390, height: 330, window: { width: 390, height: 844 } };
+  const sideways: Frame = { left: 0, top: 130, width: 844, height: 171, window: { width: 844, height: 390 } };
+  const view = opened(upright), grove = planted.groves[2]!;
+  view.look(START, null, [grove.x, grove.y, grove.z], 0, true, (size, angle) => fitGrove(planted, 2, size, angle));
+  const there = view.at(sideways, 0)!, wanted = fitGrove(planted, 2, sideways, START);
+  for (const part of ["scale", "shiftX", "shiftY"] as const) expect(there[part], part).toBeCloseTo(wanted[part], 6);
+  // Out again, the land is what has to fit.
+  view.look(START, null, CENTRE, 0, true);
+  expect(view.at(upright, 0)!.scale).toBeCloseTo(fitCamera(planted, upright).scale, 9);
+});

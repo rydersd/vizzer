@@ -36,6 +36,9 @@ export interface View {
 export function createView(): View {
   // The camera belongs to `home`, the room it was fitted to. Only what is drawn is moved to the room there is now.
   let planted: Planted | null = null, camera: Camera | null = null, home: Frame | null = null, room: Frame | null = null;
+  const whole: Fit = (size, angle) => fitCamera(planted!, size, angle);
+  /** What was last shown whole. Another window size keeps the view in proportion to it. */
+  let shown = whole;
   let flight: { from: Camera; to: Camera; place: Place; fit: Fit | null; started: number } | null = null;
 
   /** The same view from another room on the page: every place stays where it is on the page. */
@@ -56,7 +59,7 @@ export function createView(): View {
     if (!wider && !higher) return;
     // A story may cover a part of the room now, so the home grows with the window and not with what is left of it.
     const last = home, now: Frame = { ...next, width: Math.max(next.width, last.width + wider), height: Math.max(next.height, last.height + higher) };
-    const fitted = (seen: Camera) => carry(seen, fitCamera(planted!, last, seen), fitCamera(planted!, now, seen));
+    const fitted = (seen: Camera) => carry(seen, shown(last, seen), shown(now, seen));
     home = now;
     camera = fitted(camera);
     if (!flight) return;
@@ -70,8 +73,9 @@ export function createView(): View {
       planted = next;
       if (same || !camera || !room) return;
       flight = null;
+      shown = whole;
       home = room;
-      camera = fitCamera(next, room, camera);
+      camera = whole(room, camera);
     },
     at(next, now) {
       if (!planted || !fitCamera(planted, next).scale) return null;
@@ -97,9 +101,9 @@ export function createView(): View {
       flight = null;
       if (camera?.scale) camera = { ...camera, shiftX: camera.shiftX + across / camera.scale, shiftY: camera.shiftY + down / camera.scale };
     },
-    look(angle, about, centre, now, still, fit = (size, from) => fitCamera(planted!, size, from)) {
+    look(angle, about, centre, now, still, fit = whole) {
       if (!camera || !planted || !home || !room) return;
-      if (!about) { camera = moved(camera, home, room); home = room; }
+      if (!about) { camera = moved(camera, home, room); home = room; shown = fit; }
       const to = about ? turnTo(camera, about, angle.turn, angle.tilt) : fit(room, angle);
       flight = still ? null : { from: camera, to, place: about ?? centre, fit: about ? null : fit, started: now };
       if (still) camera = to;
