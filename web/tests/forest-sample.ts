@@ -22,5 +22,5 @@ export function sampleForest(sizes: number[]): Forest {
     const count = (state: LeafState) => trees.flatMap((tree) => tree.leaves).filter((leaf) => leaf.state === state).length;
     return { no: i + 1, id: `grove-${i}`, title: `Grove ${i + 1}`, trees, total, done: count("done"), waiting: count("waiting") };
   });
-  return { groves, barest: groves[0] ?? null };
+  return { groves, barest: groves[0] ?? null, needs: new Map() };
 }

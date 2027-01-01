@@ -15,6 +15,25 @@ function barestText({ barest, groves }: ForestModel): string {
 
 const groveText = ({ title, done, total }: Grove) => `“${title}”: ${done} of ${total} ${total === 1 ? "story is" : "stories are"} finished.`;
 
+const STATE = { done: "Finished", open: "Unfinished, with nothing in its way", waiting: "Waiting" };
+
+/** What a story is and what it waits for, beside its leaf. */
+function LeafCard({ story, low, forest, data }: { story: number; low: boolean; forest: ForestModel; data: Snapshot["data"] }) {
+  const groveOf = (index: number) => forest.groves.find((grove) => grove.trees.some((tree) => tree.leaves.some((leaf) => leaf.index === index)));
+  const grove = groveOf(story), tree = grove?.trees.find(({ leaves }) => leaves.some(({ index }) => index === story)), leaf = tree?.leaves.find(({ index }) => index === story);
+  const node = data.nodes[story];
+  if (!grove || !leaf || !node) return null;
+  const first = (forest.needs.get(story) ?? []).flatMap((index) => {
+    const needed = data.nodes[index]!, other = groveOf(index);
+    return needed.g === "shipped" ? [] : [other && other !== grove ? `${needed.t} (${other.title})` : needed.t];
+  });
+  return <div className="forest-card" data-top={low || undefined}>
+    <strong>{node.t}</strong>
+    <p>{STATE[leaf.state]}. {[grove.title, ...(node.e ? [node.e] : [])].join(", ")}.{node.st && ` Status: ${node.st}.`}</p>
+    {first.length > 0 && <p className="forest-needs">Needs first: {first.join("; ")}</p>}
+  </div>;
+}
+
 /** A project as a forest: groves are capabilities, trees are epics, leaves are stories. */
 export function Forest({ snapshot }: { snapshot: Snapshot }) {
   const { data, selected } = snapshot;
@@ -26,6 +45,7 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
   const [chosen, choose] = useState<string | null>(null), inside = forest.groves.findIndex(({ id }) => id === chosen), grove = forest.groves[inside];
   const enter = (index: number) => { choose(forest.groves[index]!.id); map.current?.enter(index); };
   const leave = () => { choose(null); map.current?.look("whole"); };
+  const [pointed, point] = useState({ story: -1, low: false });
   const isInside = grove !== undefined;
   useEffect(() => {
     if (!isInside) return;
@@ -52,7 +72,9 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
         </button>
       </li>)}
     </ol>
-    <ForestMap forest={forest} seeds={seeds} hidden={!snapshot.entries.length} selected={selected} inside={inside} onGrove={enter} controls={map} />
+    <ForestMap forest={forest} seeds={seeds} hidden={!snapshot.entries.length} selected={selected} inside={inside} onGrove={enter} onLeaf={(story, low) => point({ story, low })} controls={map}>
+      {pointed.story >= 0 && <LeafCard {...pointed} forest={forest} data={data} />}
+    </ForestMap>
     <div className="forest-foot">
       <p className="forest-text" role="status">
         {grove ? groveText(grove) : barestText(forest)}
