@@ -1110,9 +1110,9 @@ test("links_to_what_has_no_leaf_are_named_below_the_map", async ({ page }) => {
   await open(page);
   await drawn(page);
   await select(page, SELECTED);
-  await expect(page.locator(".forest-text")).toContainText("Also linked, without a leaf: “Events story 12”, “Archive story 16”.");
+  await expect(page.locator(".forest-text")).toContainText("Linked to it without a leaf: it needs “Events story 12”; it is needed by “Archive story 16”.");
   await page.locator("#close").click();
-  await expect(page.locator(".forest-text")).not.toContainText("Also linked");
+  await expect(page.locator(".forest-text")).not.toContainText("Linked to it");
 });
 
 test("a_tap_on_a_leaf_opens_its_story", async ({ browser }) => {

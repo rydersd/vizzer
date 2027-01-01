@@ -18,7 +18,7 @@ const groveText = ({ title, done, total }: Grove) => `“${title}”: ${done} of
 
 const STATE = { done: "Finished", open: "Unfinished, with nothing in its way", waiting: "Waiting" };
 
-/** So many linked stories without a leaf are named below the map. */
+/** So many linked stories without a leaf are named below the map. The story panel lists them all. */
 const NAMED = 3;
 
 /** What a story is and what it waits for, beside its leaf. */
@@ -74,7 +74,10 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
   if (!forest.groves.length) return <section className="forest"><p className="forest-none">No delivery stories in this project.</p></section>;
 
   const story = data.nodes[selected], names = (indexes: number[]) => indexes.slice(0, NAMED).map((index) => `“${data.nodes[index]!.t}”`).join(", ") + (indexes.length > NAMED ? ` and ${indexes.length - NAMED} more` : "");
-  const leafless = leaves.has(selected) ? [...new Set([...(forest.needs.get(selected) ?? []), ...(forest.neededBy.get(selected) ?? [])])].filter((index) => !leaves.has(index)) : [];
+  const leafless = leaves.has(selected) ? ([["it needs", forest.needs], ["it is needed by", forest.neededBy]] as const).flatMap(([how, links]) => {
+    const others = (links.get(selected) ?? []).filter((index) => !leaves.has(index));
+    return others.length ? [`${how} ${names(others)}`] : [];
+  }) : [];
   return <section className="forest" aria-label="Forest">
     <ol className="forest-list" aria-label="Groves, with finished stories">
       {forest.groves.map(({ id, no, title, done, total }, index) => <li key={id}>
@@ -92,7 +95,7 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
       <p className="forest-text" role="status">
         {grove ? groveText(grove) : barestText(forest)}
         {story && !leaves.has(selected) && <> “{story.t}” is not in the forest, because it is not a delivery story.</>}
-        {leafless.length > 0 && ` Also linked, without a leaf: ${names(leafless)}.`}
+        {leafless.length > 0 && ` Linked to it without a leaf: ${leafless.join("; ")}.`}
       </p>
       <div className="forest-buttons">
         <button type="button" onClick={() => map.current?.look("above")}>From above</button>

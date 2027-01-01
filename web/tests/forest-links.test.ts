@@ -61,6 +61,11 @@ test("ends_of_one_grove_on_two_sides_get_a_mark_each", () => {
   expect(marks.map(({ text, toward: [u] }) => [text, Math.sign(u)])).toEqual([["2 in Grove 0", 1], ["Story at -900", -1]]);
 });
 
+test("ends_of_one_grove_far_apart_get_a_mark_each_from_a_leaf_at_the_edge", () => {
+  const { marks } = lay([13, 300], [end(-1, 500), end(900, 500)]);
+  expect(marks.map(({ text }) => text)).toEqual(["Story at -1", "Story at 900"]);
+});
+
 test("a_map_without_room_keeps_its_arrowheads_and_leaves_out_names", () => {
   const size = { width: 130, height: 90 };
   const { marks } = lay([65, 45], Array.from({ length: 14 }, (_, grove) => end(65 + 900 * Math.cos(grove), 45 + 900 * Math.sin(grove), { grove })), size);

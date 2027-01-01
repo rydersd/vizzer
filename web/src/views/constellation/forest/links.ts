@@ -24,6 +24,8 @@ const ARROW = 7, NAME = { height: 20, most: 220, gap: 4 };
 export const NAME_PADDING = 6;
 /** What is left of a line when both of its ends are out of sight. */
 const STUB = 30;
+/** Ends in one grove share a name while they lie within 60 degrees of each other: the cosine of that. */
+const SAME_WAY = 0.5;
 /** How far lines to one place bend, as a share of their length, so that they can be told apart. */
 const BENDS = [0.14, -0.14, 0.26, -0.26];
 
@@ -75,13 +77,13 @@ export function layLinks(own: { at: Point; title: string }, ends: End[], { width
   };
 
   const ownSeen = inSight(own.at), from = ownSeen ? own.at : mark(middle, own.at, own.title, true).at;
-  /** Ends out of sight in one grove, and on the same side of the map. */
+  /** Ends out of sight in one grove, and in about the same direction. */
   const away: { grove: number; way: Point; group: End[] }[] = [], origin = ownSeen ? from : middle;
   for (const end of ends) {
     const { at, needed, broken, grove } = end;
     if (!inSight(at)) {
-      const way: Point = [at[0] - origin[0], at[1] - origin[1]];
-      const same = away.find((other) => other.grove === grove && other.way[0] * way[0] + other.way[1] * way[1] > 0);
+      const length = Math.hypot(at[0] - origin[0], at[1] - origin[1]), way: Point = [(at[0] - origin[0]) / length, (at[1] - origin[1]) / length];
+      const same = away.find((other) => other.grove === grove && other.way[0] * way[0] + other.way[1] * way[1] > SAME_WAY);
       if (same) same.group.push(end);
       else away.push({ grove, way, group: [end] });
     } else lines.push({ from, bend: ownSeen ? end.bend : [(from[0] + at[0]) / 2, (from[1] + at[1]) / 2], to: at, needed, broken, dot: needed });
