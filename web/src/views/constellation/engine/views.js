@@ -30,7 +30,7 @@ function reactSnapshot(){
     isFoundational:(group,nodes)=>foundationalGroup(group,nodes)};
 }
 function reactActions(){
-  return {openNode:index=>openNode(index),closeNode:()=>dismissDossier({focusCanvas:false}),filterLifecycle:(selected,pressed)=>{
+  return {openNode:(index,opener=null)=>openNode(index,{opener}),closeNode:()=>dismissDossier({focusCanvas:false}),filterLifecycle:(selected,pressed)=>{
     for(const group of Object.keys(filt))filt[group]=group===selected;
     renderFilterChips();
     applyViewState(pressed);

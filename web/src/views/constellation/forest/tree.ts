@@ -12,6 +12,8 @@ export interface Limb {
   parentWidth: number;
   /** A branch that grows from a limb, not from the trunk. */
   side: boolean;
+  /** Only on a willow's strands: the stories that hang on it, and on each other below it, by their place in the page's node list. */
+  carries?: number[];
 }
 
 export interface DrawnLeaf {
@@ -67,6 +69,8 @@ interface Spot {
 const STEPS = 10;
 const heightFor = (count: number) => 52 + 37 * Math.sqrt(count);
 const load = (twigs: Twig[]): number => twigs.reduce((sum, twig) => sum + 1 + load(twig.children), 0);
+
+const storiesOf = (twigs: Twig[]): number[] => twigs.flatMap(({ leaf, children }) => [leaf.index, ...storiesOf(children)]);
 
 function twigsOf(tree: Tree, salt: string): Twig[] {
   const twigs = new Map(tree.leaves.map((leaf) => [leaf.id, { leaf, children: [], random: random(hash(leaf.id + salt)) } as Twig]));
@@ -211,6 +215,7 @@ export function* growInPieces(tree: Tree, kind: Kind, salt: string, rough = ROUG
       const end: Point3 = [start[0] + Math.cos(way) * out * 1.25, start[1] + Math.sin(way) * out * 1.25, low + (start[2] - low) * fall];
       const withy = branch(start, [lerp(start[0], end[0], 0.95), lerp(start[1], end[1], 0.95), start[2] + room * 0.2], end, 0.16);
       withy.side = true;
+      withy.carries = storiesOf(items);
       items.forEach((twig, j) => {
         const down = lerp(0.3, 0.95, (j + 0.35 + next() * 0.5) / items.length), c = withy.path[Math.round(down * STEPS)]!, side = j % 2 ? 1 : -1;
         put(twig, [c[0] - Math.sin(way) * side * room * 0.3, c[1] + Math.cos(way) * side * room * 0.3, c[2] - room * 0.3], [0, 0, -1], null, withy, down);

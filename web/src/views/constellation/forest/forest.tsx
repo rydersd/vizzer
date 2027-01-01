@@ -8,6 +8,7 @@ import { ForestMap, type MapControls } from "./forest-map";
 import { buildForest, type Forest as ForestModel, type Grove } from "./model";
 import { clamp } from "./numbers";
 import { useSeeds } from "./seeds";
+import { Stories } from "./stories";
 
 function barestText({ barest, groves }: ForestModel): string {
   if (!barest) return "Nothing waits.";
@@ -63,6 +64,8 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
   const map = useRef<MapControls>(null);
   const [seeds, renew] = useSeeds(snapshot.storageScope, data.projectId ?? "");
   const [chosen, choose] = useState<string | null>(null), inside = forest.groves.findIndex(({ id }) => id === chosen), grove = forest.groves[inside];
+  /** Whether the chosen grove shows its stories in the list. It stays so from grove to grove. */
+  const [isListed, setListed] = useState(false);
   const list = useRef<HTMLOListElement>(null), [rows, setRows] = useState<Rows | null>(null);
   const [marked, mark] = useState(-1), join = useRef<SVGSVGElement>(null), discs = useRef<readonly Disc[]>([]);
   useEffect(() => {
@@ -104,6 +107,9 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
       const typed = event.target instanceof HTMLInputElement && event.target.value;
       if (event.key !== "Escape" || event.defaultPrevented || typed || document.getElementById("dossier")?.classList.contains("open")) return;
       event.preventDefault();
+      // The stories go with the grove. Their place in the list takes the keyboard.
+      const stories = document.activeElement?.closest(".forest-stories");
+      stories?.parentElement?.querySelector("button")?.focus();
       leave();
     };
     document.addEventListener("keydown", escape);
@@ -125,9 +131,10 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
           <span className="forest-name">{title}</span>
           <span className="forest-done">{done} of {total}</span>
         </button>
+        {grove && index === inside && <Stories grove={grove} isOpen={isListed} onToggle={() => setListed(!isListed)} selected={selected} excluded={excluded} onStory={openNode} />}
       </li>)}
     </ol>
-    <ForestMap forest={forest} seeds={seeds} hidden={snapshot.allFiltered} selected={selected} excluded={excluded} inside={inside} onGrove={enter} onNumber={mark} onDrawn={(drawn) => { discs.current = drawn; drawJoin(); }} onLeaf={(story, low) => point({ story, low })} onStory={openNode} controls={map}>
+    <ForestMap forest={forest} seeds={seeds} hidden={snapshot.allFiltered} selected={selected} excluded={excluded} inside={inside} onGrove={enter} onNumber={mark} onDrawn={(drawn) => { discs.current = drawn; drawJoin(); }} onLeaf={(story, low) => point({ story, low })} onStory={(story) => openNode(story)} controls={map}>
       {pointed.story >= 0 && <LeafCard key={pointed.story} {...pointed} forest={forest} snapshot={snapshot} />}
     </ForestMap>
     {grove && rows && grove.needs.length > 0 && <Bracket forest={forest} inside={inside} rows={rows} />}

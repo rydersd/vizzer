@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
-// Stories: product-spec/stories/forest-map.md, forest-themes.md, forest-turn.md, forest-zoom.md, forest-enter-a-grove.md, forest-point-at-a-leaf.md, forest-select-a-story.md, forest-what-a-grove-needs.md, forest-filters.md
+// Stories: product-spec/stories/forest-map.md, forest-themes.md, forest-turn.md, forest-zoom.md, forest-enter-a-grove.md, forest-point-at-a-leaf.md, forest-select-a-story.md, forest-what-a-grove-needs.md, forest-filters.md, forest-list-of-stories.md
 test.use({ viewport: { width: 1440, height: 900 }, actionTimeout: 4_000 });
 
 const canvas = (page: Page) => page.locator(".forest-map canvas[role]");
@@ -718,7 +718,7 @@ const grovesShown = async (page: Page) => {
     return { numbers, full: strengths.filter((one) => one === 1).length, faint: strengths.filter((one) => one < 0.2).length };
   });
 };
-const row = (page: Page, name: string) => page.locator(".forest-list").getByRole("button", { name });
+const row = (page: Page, name: string) => page.locator(".forest-list > li > button").filter({ hasText: name });
 const inside = (page: Page) => page.locator('.forest-list [aria-current="true"] .forest-name').allInnerTexts();
 /** Presses a grove's number on the land. */
 const pressNumber = async (page: Page, no: number) => {
@@ -732,11 +732,11 @@ test("choosing_a_grove_goes_in_and_escape_comes_out", async ({ page }) => {
   await drawn(page);
   const start = await pixels(page), all = await grovesShown(page);
   expect(Object.keys(all.numbers)).toHaveLength(7);
-  const rows = () => page.locator(".forest-list li").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().top)), before = await rows();
+  const rows = () => page.locator(".forest-list > li").evaluateAll((all) => all.slice(0, 5).map((one) => one.getBoundingClientRect().top)), before = await rows();
   // By keyboard alone.
   await row(page, "Lending").focus();
   await page.keyboard.press("Enter");
-  expect(await rows(), "the list stays as it is").toEqual(before);
+  expect(await rows(), "the rows down to the chosen one stay where they are").toEqual(before);
   await page.waitForTimeout(800);
   const near = await grovesShown(page);
   expect(await inside(page)).toEqual(["Lending"]);
@@ -1503,6 +1503,15 @@ test("search_fades_leaves_and_keeps_the_counts", async ({ page }) => {
   await expect.poll(() => leavesShown(page)).toEqual({ full: all, faint: 0 });
 });
 
+test("the_search_count_stays_clear_of_the_field", async ({ page }) => {
+  await open(page);
+  await page.locator("#searchinput").fill("lending");
+  const count = page.locator("#searchcount");
+  await expect(count).toHaveText("7 of 77 match");
+  const field = (await page.locator("#searchinput").boundingBox())!, text = (await count.boundingBox())!;
+  expect(text.y).toBeGreaterThanOrEqual(field.y + field.height);
+});
+
 test("an_excluded_leaf_cannot_be_pointed_at", async ({ page }) => {
   await open(page);
   await drawn(page);
@@ -1543,6 +1552,137 @@ test("a_filter_keeps_the_selected_story_and_its_links", async ({ page }) => {
   await page.evaluate((key) => document.querySelector<HTMLElement>(`#chips .chip[data-group="${key}"]`)!.click(), status);
   await expect(page.locator(`#chips .chip[data-group="${status}"]`)).not.toHaveClass(/\bon\b/);
   await stays();
+});
+
+/* ---- the stories of a grove, in the list ---- */
+
+const storiesButton = (page: Page) => page.locator(".forest-stories > button");
+const entry = (page: Page, title: string) => page.locator(".forest-stories li button").filter({ hasText: title });
+/** Opens the stories of a grove by keyboard. */
+const list = async (page: Page, name: string) => {
+  await row(page, name).focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(storiesButton(page)).toBeFocused();
+  if (await storiesButton(page).getAttribute("aria-expanded") === "false") await page.keyboard.press("Enter");
+};
+
+test("every_story_opens_from_the_keyboard", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await drawn(page);
+  await expect(storiesButton(page), "none before a grove is chosen").toHaveCount(0);
+  const all = await page.evaluate(() => VizzerTestDriver.data().nodes.filter((node) => !node.foundation && (node.role || "delivery") === "delivery").map(({ id }) => id).sort());
+  const opened: string[] = [];
+  for (const name of await groveNames(page)) {
+    await list(page, name);
+    const count = await page.locator(".forest-stories li").count();
+    for (let place = 0; place < count; place += 1) {
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Enter");
+      await expect(page.locator("#dossier")).toHaveClass(/open/);
+      opened.push(await selectedId(page));
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#dossier")).not.toHaveClass(/open/);
+    }
+  }
+  expect(opened.sort()).toEqual(all);
+  // Escape leaves the grove. Its stories go, and the focus stays in the list.
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".forest-stories")).toHaveCount(0);
+  await expect(row(page, (await groveNames(page)).at(-1)!)).toBeFocused();
+});
+
+test("spoken_names_say_finished_open_or_waiting", async ({ page }) => {
+  await linked(page);
+  await open(page);
+  await drawn(page);
+  await list(page, "Lending");
+  await expect(storiesButton(page)).toHaveAttribute("aria-expanded", "true");
+  const wanted = await page.evaluate(() => {
+    const { nodes, edges } = VizzerTestDriver.data() as unknown as { nodes: { t: string; g: string; id: string }[]; edges: [number, number][] };
+    return nodes.flatMap((node, index) => !node.id.startsWith("story:lending-") ? [] : [`${node.t}, ${node.g === "shipped" ? "finished"
+      : edges.some(([needed, by]) => by === index && needed !== index && nodes[needed]!.g !== "shipped") ? "waiting" : "open"}`]).sort();
+  });
+  expect(new Set(wanted.map((name) => name.split(", ").at(-1))), "all three are in this grove").toEqual(new Set(["finished", "open", "waiting"]));
+  const stories = page.getByRole("list", { name: "Stories of “Lending”" });
+  for (const name of wanted) await expect(stories.getByRole("button", { name, exact: true })).toHaveCount(1);
+  await expect(stories.getByRole("button")).toHaveCount(wanted.length);
+});
+
+test("excluded_stories_stay_in_the_list_and_say_so", async ({ page }) => {
+  await open(page);
+  await drawn(page);
+  await list(page, "Lending");
+  const count = await page.locator(".forest-stories li").count();
+  await page.locator("#searchinput").fill("lending story 04");
+  await expect(page.locator(".forest-stories li")).toHaveCount(count);
+  const out = page.locator(".forest-stories").getByRole("button", { name: /, filtered out$/ });
+  await expect(out).toHaveCount(count - 1);
+  await expect(out.first()).toContainText("filtered out");
+  await expect(entry(page, "Lending story 04")).not.toContainText("filtered out");
+  // It still opens, and the filter stays.
+  await entry(page, "Lending story 03").click();
+  expect(await selectedId(page)).toBe("story:lending-03");
+  await expect(entry(page, "Lending story 03")).toHaveAttribute("aria-current", "true");
+  await expect(out).toHaveCount(count - 1);
+});
+
+test("closing_returns_the_focus_to_the_list_entry", async ({ page }) => {
+  await linked(page);
+  await open(page);
+  await drawn(page);
+  await list(page, "Lending");
+  for (const close of [() => page.locator("#close").click(), () => page.keyboard.press("Escape")]) {
+    await entry(page, "Lending story 04").click();
+    await page.locator("#close").focus();
+    await close();
+    await expect(page.locator("#dossier")).not.toHaveClass(/open/);
+    await expect(entry(page, "Lending story 04")).toBeFocused();
+  }
+  // Another story on the way changes nothing. A story opened on the land returns to the land.
+  await entry(page, "Lending story 04").click();
+  await page.locator("#dossier [data-j]").first().click();
+  await expect.poll(() => selectedId(page)).not.toBe("story:lending-04");
+  await page.locator("#close").click();
+  await expect(entry(page, "Lending story 04")).toBeFocused();
+  await held(page);
+  await page.mouse.click(...await leafOf(page, "story:lending-04"));
+  await expect(page.locator("#dossier")).toHaveClass(/open/);
+  await page.locator("#close").click();
+  await expect(canvas(page)).toBeFocused();
+  // An entry scrolled out of sight comes back into it.
+  await row(page, "Archive").click();
+  const box = page.locator(".forest-stories ul"), first = page.locator(".forest-stories li button").first();
+  await first.click();
+  await box.evaluate((list) => { list.scrollTop = list.scrollHeight; });
+  await expect(first).not.toBeInViewport();
+  await page.locator("#close").click();
+  await expect(first).toBeFocused();
+  await expect(first).toBeInViewport();
+  await row(page, "Lending").click();
+  // Without its entry, the grove you are in takes the focus.
+  await entry(page, "Lending story 04").click();
+  await storiesButton(page).click();
+  await page.locator("#close").click();
+  await expect(row(page, "Lending")).toBeFocused();
+});
+
+test("an_open_list_keeps_the_other_groves_and_their_brackets_near", async ({ page }) => {
+  await withData(page, (data, at) => { data.edges = [["lending-00", "archive-09"]].map(([needs, by]) => [at(`story:${needs}`), at(`story:${by}`)]); });
+  await open(page);
+  await drawn(page);
+  await list(page, "Archive");
+  const stories = page.locator(".forest-stories ul");
+  expect(await stories.evaluate((box) => box.scrollHeight - box.clientHeight), "its stories scroll by themselves").toBeGreaterThan(0);
+  const target = (await row(page, "Lending").boundingBox())!;
+  await expect.poll(async () => { const [arm] = await arms(page); return arm?.edge === "" && Math.abs(target.y + target.height / 2 - arm.y) < 2; }).toBe(true);
+  // The stories stay open in the next grove, and can be closed.
+  await row(page, "Lending").click();
+  await expect(page.locator(".forest-stories li")).toHaveCount(7);
+  await storiesButton(page).click();
+  await expect(page.locator(".forest-stories li")).toHaveCount(0);
 });
 
 test("new_land_is_kept_for_the_project", async ({ page }) => {

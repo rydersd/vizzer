@@ -237,7 +237,8 @@ export interface Snapshot {
 }
 
 export interface ViewActions {
-  openNode(index: number): void;
+  /** Closing the story returns the keyboard to the opener, or else to the map. */
+  openNode(index: number, opener?: HTMLElement): void;
   /** Closes the story panel. */
   closeNode(): void;
   filterLifecycle(group: string, pressed: HTMLButtonElement): void;
