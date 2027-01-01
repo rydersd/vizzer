@@ -2,13 +2,15 @@ import { project, SLAB, type Camera, type Projection, type Size } from "../fores
 import { cellX, cellY, heightAt, STYLE, type Contour } from "../forest/land";
 import { clamp, lerp, TAU, type Point, type Point3 } from "../forest/numbers";
 import type { CutStone, LaidStone } from "./cairn";
-import type { Raised, StandingCairn } from "./raise";
+import { stoneMiddle, type Raised, type StandingCairn } from "./raise";
 
 /** Paints the peaks as line art, from far to near. Paper hides what stands behind a hill; stones only quiet it. */
 
-export interface Paint { paper: string; ink: string; labelFont: string }
+export interface Paint { paper: string; ink: string; labelFont: string; inside?: number }
 export interface Disc { peak: number; x: number; y: number; radius: number }
 
+/** The same quieting of the other peaks and ground as the forest. */
+const FAINT = { behind: 0.14, before: 0.09, lines: 0.6 };
 /** How much a stone hides of what is behind it. */
 export const VEIL = { done: 0.62, open: 0.4 } as const;
 
@@ -87,23 +89,28 @@ function drawGround(scene: Scene): void {
   const standing = Array.from({ length: strips }, (): StandingCairn[] => []);
   for (const cairn of cairns) {
     const { x, y, top } = peaks[cairn.peak]!, near = (byRow ? y : x) + (down ? -top : top);
-    standing[clamp(Math.round((near + (byRow ? land.depth : land.width) / 2) / (byRow ? sy : sx)), 0, strips - 1)]!.push(cairn);
+    const edge = (near + (byRow ? land.depth : land.width) / 2) / (byRow ? sy : sx);
+    // The strip that meets the edge of the top must be painted too, in either direction.
+    standing[clamp(down ? Math.ceil(edge) - 1 : Math.floor(edge), 0, strips - 1)]!.push(cairn);
   }
   for (let v = 0; v < strips; v += 1) {
     const strip = down ? strips - 1 - v : v;
     context.beginPath();
-    let last: [Point, Point] | null = null;
-    for (let u = 0; u <= across; u += 1) {
-      const now: [Point, Point] = byRow ? [place(u, strip), place(u, strip + 1)] : [place(strip, u), place(strip + 1, u)];
-      if (last) {
-        const [[ax, ay], [bx, by]] = last, [[cx, cy], [dx, dy]] = now;
-        const area = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax) + (dx - ax) * (cy - ay) - (dy - ay) * (cx - ax);
-        // One direction for all cells, so none cuts a hole in its neighbour.
-        trace(context, area > 0 ? [last[0], last[1], now[1], now[0]] : [last[0], now[0], now[1], last[1]]);
-        context.closePath();
+    let last = byRow ? [place(0, strip), place(0, strip + 1)] : [place(strip, 0), place(strip + 1, 0)], back = [last[0]!], front = [last[1]!], isForward = true;
+    // Cells that face the same way are one outline. One direction for all outlines, so none cuts a hole in its neighbour.
+    const close = () => { trace(context, isForward ? [...front, ...back.reverse()] : [...back, ...front.reverse()]); context.closePath(); };
+    for (let u = 1; u <= across; u += 1) {
+      const now = byRow ? [place(u, strip), place(u, strip + 1)] : [place(strip, u), place(strip + 1, u)];
+      const [ax, ay] = last[0]!, [bx, by] = last[1]!, [cx, cy] = now[0]!, [dx, dy] = now[1]!;
+      const faces = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax) + (dx - ax) * (cy - ay) - (dy - ay) * (cx - ax) > 0;
+      if (faces !== isForward) {
+        if (back.length > 1) close();
+        back = [last[0]!]; front = [last[1]!]; isForward = faces;
       }
+      back.push(now[0]!); front.push(now[1]!);
       last = now;
     }
+    close();
     context.fillStyle = context.strokeStyle = paint.paper;
     context.fill();
     context.lineWidth = 0.8;
@@ -115,7 +122,7 @@ function drawGround(scene: Scene): void {
   }
 }
 
-function drawLines({ context, view, pen, tone }: Scene, lines: Contour[], away: number): void {
+function drawLines({ context, view, pen, tone, paint }: Scene, lines: Contour[], away: number): void {
   const lots = new Map<number, Contour[]>();
   for (const one of lines) {
     const lot = lots.get(one[6]);
@@ -126,12 +133,15 @@ function drawLines({ context, view, pen, tone }: Scene, lines: Contour[], away: 
     const lot = lots.get(style);
     if (!lot) continue;
     context.beginPath();
+    let endX = NaN, endY = NaN, endZ = NaN;
     for (const [x1, y1, z1, x2, y2, z2] of lot) {
-      context.moveTo(view.x(x1, y1), view.y(x1, y1, z1));
+      // Most pieces go on where the last one ended. A large land has tens of thousands.
+      if (x1 !== endX || y1 !== endY || z1 !== endZ) context.moveTo(view.x(x1, y1), view.y(x1, y1, z1));
+      [endX, endY, endZ] = [x2, y2, z2];
       context.lineTo(view.x(x2, y2), view.y(x2, y2, z2));
     }
     context.lineWidth = weight * pen;
-    context.strokeStyle = tone(away, strength);
+    context.strokeStyle = tone(away, strength * ((paint.inside ?? -1) >= 0 ? FAINT.lines : 1));
     context.stroke();
   }
 }
@@ -145,10 +155,13 @@ function drawSlab(scene: Scene): void {
     [land.rows, (j) => at(0, j), -1, 0], [land.rows, (j) => at(land.columns, j), 1, 0],
   ];
   for (const [count, point, nx, ny] of sides) {
-    if (-(nx * view.turn.sin + ny * view.turn.cos) <= 0.02) continue;
+    const above = view.tilt.cos < 1e-10;
+    if (!above && -(nx * view.turn.sin + ny * view.turn.cos) <= 0.02) continue;
     const points = Array.from({ length: count + 1 }, (_, i) => point(i));
     const ground = points.map(([px, py, pz]): Point => [view.x(px, py), view.y(px, py, pz)]);
     const foot = points.map(([px, py]): Point => [view.x(px, py), view.y(px, py, SLAB)]), middle = points[count >> 1]!, away = scene.away(middle[0], middle[1]);
+    // From straight above the cut sides have no surface, only the land's edges.
+    if (above) { worn(scene, ground, 1.1, tone(away, 0.9)); continue; }
     context.beginPath();
     trace(context, [...ground, foot[count]!, foot[0]!]);
     context.closePath();
@@ -218,21 +231,24 @@ function drawCairn(scene: Scene, cairn: StandingCairn): void {
   if (x < -room || x > size.width + room || y < -room || y - room > size.height) return;
   const away = scene.away(cairn.x, cairn.y) * 0.6;
   const depth = ({ at }: LaidStone) => view.far(at[0], at[1]) * view.tilt.cos - at[2] * view.tilt.sin;
-  for (const laid of [...cairn.stones].sort((a, b) => depth(b) - depth(a))) drawStone(scene, cairn, laid, away);
+  const inside = scene.raised.peaks[scene.paint.inside ?? -1];
+  const presence = !inside || scene.raised.peaks[cairn.peak] === inside ? 1 : view.far(cairn.x, cairn.y) < view.far(inside.x, inside.y) ? FAINT.before : FAINT.behind;
+  for (const laid of [...cairn.stones].sort((a, b) => depth(b) - depth(a))) drawStone(scene, cairn, laid, away, presence);
+  scene.context.globalAlpha = 1;
 }
 
-function drawStone({ context, view, camera: { scale }, paint, tone }: Scene, cairn: StandingCairn, { stone, cut, at }: LaidStone, away: number): void {
-  const X = cairn.x + at[0], Y = cairn.y + at[1], Z = cairn.z + at[2];
+function drawStone({ context, view, camera: { scale }, paint, tone }: Scene, cairn: StandingCairn, laid: LaidStone, away: number, presence: number): void {
+  const { stone, cut } = laid, [X, Y, Z] = stoneMiddle(cairn, laid);
   const seen = cut.corners.map(([x, y, z], i): Corner => [view.x(X + x, Y + y), view.y(X + x, Y + y, Z + z), i]), outline = around(seen);
   const weight = clamp(Math.min(cut.wide * 0.135, cut.tall * 0.42) * scale, 1.35, 5), dark = tone(away, 0.97), plain = outline.map(([x, y]): Point => [x, y]);
   // A few pixels wide, chipped corners and a heavy underside would not show.
   const small = cut.wide * scale <= 6;
   context.beginPath();
   if (small) { trace(context, plain); context.closePath(); } else chipped(context, plain);
-  context.globalAlpha = stone.done ? VEIL.done : VEIL.open;
+  context.globalAlpha = presence * (stone.done ? VEIL.done : VEIL.open);
   context.fillStyle = paint.paper;
   context.fill();
-  context.globalAlpha = 1;
+  context.globalAlpha = presence;
   if (!stone.done) {
     context.lineWidth = Math.max(1.15, weight * 0.52);
     context.setLineDash([0.1, Math.max(2.7, weight * 1.45)]);
@@ -273,12 +289,13 @@ function drawStone({ context, view, camera: { scale }, paint, tone }: Scene, cai
 
 /** A numbered disc on each peak's near shoulder, moved along it when a cairn or another disc is there. */
 function drawDiscs({ context, raised: { peaks, cairns, land }, view, camera, paint }: Scene): Disc[] {
-  const radius = peaks.length > 12 ? 8.5 : 10.5, discs: Disc[] = [], { scale } = camera;
+  const inside = paint.inside ?? -1, radius = peaks.length > 12 && inside < 0 ? 8.5 : 10.5, discs: Disc[] = [], { scale } = camera;
   const taken = cairns.map((cairn) => {
     const x = view.x(cairn.x, cairn.y), y = view.y(cairn.x, cairn.y, cairn.z), half = cairn.foot * scale * 0.8;
     return [x - half, x + half, y - cairn.height * view.tilt.cos * scale, y + cairn.foot * view.tilt.sin * scale] as const;
   });
   peaks.forEach((peak, index) => {
+    if (inside >= 0 && index !== inside) return;
     const at = (slide: number): Point => {
       const angle = -Math.PI / 2 - camera.turn + slide;
       const px = clamp(peak.x + Math.cos(angle) * peak.top * 1.12, -land.width / 2, land.width / 2), py = clamp(peak.y + Math.sin(angle) * peak.top * 1.12, -land.depth / 2, land.depth / 2);

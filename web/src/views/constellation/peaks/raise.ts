@@ -1,6 +1,6 @@
 import { heightAt } from "../forest/land";
-import { clamp, hash, random, TAU, type Random } from "../forest/numbers";
-import { stack, type StackedCairn } from "./cairn";
+import { add, clamp, hash, random, TAU, type Point3, type Random } from "../forest/numbers";
+import { stack, type LaidStone, type StackedCairn } from "./cairn";
 import { makeRange, type Range } from "./land";
 import type { Peak, Peaks } from "./model";
 
@@ -95,4 +95,17 @@ export function* raise({ peaks }: Peaks, seeds: Seeds): Generator<void, Raised> 
       return { ...stacked, peak, x, y, z: middle * 0.65 + lowest * 0.35 };
     })),
   };
+}
+
+/** The middle of a laid stone, in the same coordinates as its drawn corners. */
+export const stoneMiddle = (cairn: StandingCairn, laid: LaidStone): Point3 => add([cairn.x, cairn.y, cairn.z], laid.at);
+
+/** Where a story lies on the land, if it has a stone. */
+export function stonePlace({ cairns }: Raised, story: number): Point3 | null {
+  if (story < 0) return null;
+  for (const cairn of cairns) {
+    const laid = cairn.stones.find(({ stone }) => stone.index === story);
+    if (laid) return stoneMiddle(cairn, laid);
+  }
+  return null;
 }

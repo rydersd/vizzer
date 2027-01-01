@@ -52,7 +52,7 @@ export function project(camera: Camera, size: Size): Projection {
 type Include = (x: number, y: number, z: number, half?: number) => void;
 
 /** The camera that shows all that is included, with room around it. */
-function fit(size: Size, { turn, tilt: lean }: Angle, [side, ends]: readonly [number, number], includeAll: (include: Include) => void): Camera {
+export function fit(size: Size, { turn, tilt: lean }: Angle, [side, ends]: readonly [number, number], includeAll: (include: Include) => void): Camera {
   const flat = { turn, tilt: lean, scale: 1, x: 0, y: 0, z: 0, shiftX: 0, shiftY: 0 };
   const { x, y, tilt } = project(flat, { width: 0, height: 0 });
   let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
