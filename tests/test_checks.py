@@ -277,9 +277,10 @@ def test_gh_is_found_by_a_service_with_a_short_path(repo, fake_gh, monkeypatch):
     root, _ = repo
     bin_dir, reply = fake_gh
     reply(main_checks=[gh_check()])
-    monkeypatch.setenv('PATH', os.pathsep.join(p for p in os.environ['PATH'].split(os.pathsep)
-                                               if not os.path.exists(os.path.join(p, 'gh'))))
-    monkeypatch.setattr(checks, 'GH_PLACES', (str(bin_dir),), raising=False)
+    which = checks.shutil.which  # git may share a folder with gh, so the PATH itself stays
+    monkeypatch.setattr(checks.shutil, 'which', lambda name, mode=os.F_OK | os.X_OK, path=None:
+                        None if name == 'gh' and path is None else which(name, mode, path))
+    monkeypatch.setattr(checks, 'GH_PLACES', (str(bin_dir),))
     assert refresh(root)['runs'][0]['state'] == 'passed'
 
 
