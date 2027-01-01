@@ -1,6 +1,6 @@
 # Zoom the forest at the pointer
 
-> Status: backlog
+> Status: building
 > Deps: [forest-turn](forest-turn.md)
 > Release: R2
 > Tags: constellation, forest
@@ -22,15 +22,23 @@ The owner can go close to a tree and back out without losing the place.
 - **Whole forest** returns to the start: angle, zoom and place. With reduced motion it does so at once.
 - Opening a story, changing a theme or changing the window size keeps the zoom.
 
-## Named tests (planned)
+## Named tests
 
 - `web/tests/forest.spec.ts::the_wheel_zooms_at_the_pointer`
+- `web/tests/forest.spec.ts::pinching_on_a_trackpad_zooms_at_the_pointer`
 - `web/tests/forest.spec.ts::pinching_zooms_between_the_fingers`
 - `web/tests/forest.spec.ts::two_fingers_zoom_and_the_page_does_not_scroll`
 - `web/tests/forest.spec.ts::keyboard_zooms`
 - `web/tests/forest.spec.ts::a_turn_when_zoomed_in_keeps_the_selected_leaf_in_place`
 - `web/tests/forest.spec.ts::whole_forest_returns_to_the_start`
 - `web/tests/forest.spec.ts::zoom_survives_theme_and_window_size`
+- `web/tests/forest-view.test.ts` (the point under the pointer stays, and how near and far the view goes)
+
+## State
+
+2027-01-01: built. Decided while building, not by Ryder: the furthest view is the whole land, and the nearest shows a few
+leaves. Plus and minus zoom at the selected leaf when it can be seen, otherwise at the middle of the map. Two fingers only
+zoom; they do not turn the land. Whole forest sits beside From above and From the side.
 
 ## Test plan (RC, not automated)
 

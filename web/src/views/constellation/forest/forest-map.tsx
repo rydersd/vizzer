@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent, type PointerEvent, type Ref } from "react";
 
 import { ABOVE } from "../land-movement";
-import { project } from "./camera";
+import { project, START, type Camera, type Size } from "./camera";
 import { drawForest } from "./draw";
 import { heightAt } from "./land";
 import type { Forest } from "./model";
@@ -59,8 +59,21 @@ const ARROWS: Record<string, readonly [turn: number, tilt: number]> = {
   ArrowLeft: [-KEY.turn, 0], ArrowRight: [KEY.turn, 0], ArrowUp: [0, KEY.tilt], ArrowDown: [0, -KEY.tilt],
 };
 
-export type Side = "above" | "side";
-export interface MapControls { look(from: Side): void }
+/** How much one press of plus or minus zooms, and one pixel of scrolling or of pinching on a trackpad. */
+const KEY_ZOOM = 1.2, SCROLL_ZOOM = 0.0016, PINCH_ZOOM = 0.01;
+const ZOOMS: Record<string, number> = { "+": KEY_ZOOM, "=": KEY_ZOOM, "-": 1 / KEY_ZOOM, _: 1 / KEY_ZOOM };
+
+interface Point { x: number; y: number }
+/** Where a place of the land is on the map. */
+function seen(camera: Camera, [x, y, z]: Point3, size: Size): Point {
+  const at = project(camera, size);
+  return { x: at.x(x, y), y: at.y(x, y, z) };
+}
+/** What Safari says while two fingers pinch on a trackpad. Other browsers send a wheel event with the control key. */
+interface GestureEvent extends UIEvent { scale: number; clientX: number; clientY: number }
+
+export type Goal = "above" | "side" | "whole";
+export interface MapControls { look(from: Goal): void }
 
 /** The land with its trees. The canvas is painted here and never by React. */
 export function ForestMap({ forest, seeds, hidden, selected, controls }: { forest: Forest; seeds: Seeds; hidden: boolean; selected: number; controls: Ref<MapControls> }) {
@@ -69,17 +82,23 @@ export function ForestMap({ forest, seeds, hidden, selected, controls }: { fores
   theme.current ??= readTheme();
   const [roughness, setRoughness] = useState(theme.current.roughness);
   const [state, setState] = useState<"drawing" | "drawn" | "failed">("drawing");
-  const view = useRef<View>(null), story = useRef(selected), nextFrame = useRef(0), drag = useRef<{ pointer: number; x: number; y: number; moving: boolean } | null>(null);
+  const view = useRef<View>(null), story = useRef(selected), nextFrame = useRef(0);
+  /** The fingers or the mouse on the map, each where it was last, and whether they have begun to move it. */
+  const pressed = useRef(new Map<number, Point>()), moving = useRef(false);
   view.current ??= createView();
   story.current = selected;
 
+  /** Where the map is on the page now. */
+  const room = (): Frame => {
+    const { left, top } = box.current!.getBoundingClientRect();
+    return { left, top, width: box.current!.clientWidth, height: box.current!.clientHeight, window: { width: window.innerWidth, height: window.innerHeight } };
+  };
   const draw = () => {
     cancelAnimationFrame(nextFrame.current);
     nextFrame.current = 0;
     const context = canvas.current?.getContext("2d");
     if (!context || !box.current || !planted.current) return;
-    const { left, top } = box.current.getBoundingClientRect(), ratio = window.devicePixelRatio || 1;
-    const frame: Frame = { left, top, width: box.current.clientWidth, height: box.current.clientHeight, window: { width: window.innerWidth, height: window.innerHeight } };
+    const frame = room(), ratio = window.devicePixelRatio || 1;
     const { canvas: sheet } = context, width = Math.round(frame.width * ratio), height = Math.round(frame.height * ratio);
     const camera = view.current!.at(frame, performance.now());
     if (!camera) return;
@@ -89,8 +108,8 @@ export function ForestMap({ forest, seeds, hidden, selected, controls }: { fores
     sheet.style.width = `${frame.width}px`;
     sheet.style.height = `${frame.height}px`;
     drawForest(context, planted.current, camera, frame, ratio, { theme: theme.current!, labelFont: getComputedStyle(box.current).fontFamily });
-    const [x, y, z] = held(), seen = project(camera, frame);
-    sheet.dataset.held = `${seen.x(x, y)} ${seen.y(x, y, z)}`;
+    const { x, y } = seen(camera, held(), frame);
+    sheet.dataset.held = `${x} ${y}`;
     if (view.current!.flying()) drawSoon();
   };
   /** However many events come in, the land is drawn once for each frame of the screen. */
@@ -104,10 +123,22 @@ export function ForestMap({ forest, seeds, hidden, selected, controls }: { fores
     view.current!.turn(held(), by, tilt);
     drawSoon();
   };
+  /** Zooms at a point of the window. */
+  const zoom = ({ x, y }: Point, factor: number) => {
+    if (!planted.current) return;
+    const { left, top } = box.current!.getBoundingClientRect();
+    view.current!.zoom(x - left, y - top, factor);
+    drawSoon();
+  };
   useImperativeHandle(controls, () => ({
     look(from) {
       if (!planted.current) return;
       const now = view.current!.angle(), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (from === "whole") {
+        view.current!.look(START, null, centre(), performance.now(), still);
+        drawSoon();
+        return;
+      }
       // From above, the land lies along the page, whichever way round is nearer.
       const angle = from === "above" ? { turn: Math.round(now.turn / Math.PI) * Math.PI, tilt: ABOVE } : { turn: now.turn, tilt: FROM_THE_SIDE };
       view.current!.look(angle, leafPlace(planted.current, story.current), centre(), performance.now(), still);
@@ -116,31 +147,39 @@ export function ForestMap({ forest, seeds, hidden, selected, controls }: { fores
   }), []);
 
   const press = (event: PointerEvent) => {
-    if (!event.isPrimary || event.button > 0 || drag.current) return;
-    drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, moving: false };
+    // A second finger zooms. A third one, or another mouse button, does nothing.
+    if (event.button > 0 || pressed.current.size > (event.pointerType === "touch" ? 1 : 0)) return;
+    pressed.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     event.currentTarget.setPointerCapture(event.pointerId);
   };
   const move = (event: PointerEvent) => {
-    const from = drag.current;
-    if (from?.pointer !== event.pointerId) return;
+    const from = pressed.current.get(event.pointerId), to = { x: event.clientX, y: event.clientY };
+    if (!from) return;
     // While another button is held, the browser does not say that the first one was released.
     if (!(event.buttons & 1)) { release(event); return; }
-    const across = event.clientX - from.x, down = event.clientY - from.y;
-    if (!from.moving && Math.hypot(across, down) < DRAG_FROM) return;
-    drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, moving: true };
+    const other = [...pressed.current].find(([pointer]) => pointer !== event.pointerId)?.[1];
+    if (!other && !moving.current && Math.hypot(to.x - from.x, to.y - from.y) < DRAG_FROM) return;
+    moving.current = true;
+    pressed.current.set(event.pointerId, to);
     canvas.current!.dataset.dragging = "true";
-    turn(across * DRAG.turn, down * DRAG.tilt);
+    if (!other) { turn((to.x - from.x) * DRAG.turn, (to.y - from.y) * DRAG.tilt); return; }
+    const before = Math.hypot(from.x - other.x, from.y - other.y), after = Math.hypot(to.x - other.x, to.y - other.y);
+    if (before && after) zoom({ x: (to.x + other.x) / 2, y: (to.y + other.y) / 2 }, after / before);
   };
   const release = (event: PointerEvent) => {
-    if (drag.current?.pointer !== event.pointerId) return;
-    drag.current = null;
+    if (!pressed.current.delete(event.pointerId) || pressed.current.size) return;
+    moving.current = false;
     delete canvas.current!.dataset.dragging;
   };
   const pressKey = (event: KeyboardEvent) => {
-    const arrow = ARROWS[event.key];
-    if (!arrow || event.metaKey || event.ctrlKey || event.altKey) return;
+    const arrow = ARROWS[event.key], factor = ZOOMS[event.key];
+    if (!(arrow || factor) || !planted.current || event.metaKey || event.ctrlKey || event.altKey) return;
     event.preventDefault();
-    turn(...arrow);
+    if (arrow) { turn(...arrow); return; }
+    // Keys have no pointer: they zoom at the selected leaf if it can be seen, or else at the middle of the map.
+    const { left, top, width, height } = room(), camera = view.current!.at(room(), performance.now()), leaf = leafPlace(planted.current, story.current);
+    const at = camera && leaf ? seen(camera, leaf, { width, height }) : null, inside = at && at.x >= 0 && at.x <= width && at.y >= 0 && at.y <= height;
+    zoom(inside ? { x: left + at.x, y: top + at.y } : { x: left + width / 2, y: top + height / 2 }, factor!);
   };
 
   // A flight goes about one place. With another story there is another place, so it ends where it is.
@@ -197,9 +236,30 @@ export function ForestMap({ forest, seeds, hidden, selected, controls }: { fores
     return () => { sizes.disconnect(); stopColors(); document.fonts.removeEventListener("loadingdone", fontsCame); cancelAnimationFrame(nextFrame.current); };
   }, []);
 
+  // Not through React, which may not keep the page from scrolling or zooming itself.
+  useEffect(() => {
+    const sheet = canvas.current!, listening = new AbortController(), options = { passive: false, signal: listening.signal };
+    sheet.addEventListener("wheel", (event) => {
+      event.preventDefault();
+      // Some mice report lines or pages and not pixels.
+      const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1);
+      zoom({ x: event.clientX, y: event.clientY }, Math.exp(-pixels * (event.ctrlKey ? PINCH_ZOOM : SCROLL_ZOOM)));
+    }, options);
+    let reached = 1;
+    const gesture = (event: Event) => {
+      event.preventDefault();
+      const { scale, clientX, clientY } = event as GestureEvent;
+      // On a touch screen the fingers themselves are followed.
+      if (event.type === "gesturechange" && !pressed.current.size && scale > 0) zoom({ x: clientX, y: clientY }, scale / reached);
+      reached = event.type === "gesturechange" ? scale : 1;
+    };
+    for (const type of ["gesturestart", "gesturechange", "gestureend"]) sheet.addEventListener(type, gesture, options);
+    return () => listening.abort();
+  }, []);
+
   return <div className="forest-map" ref={box} data-hidden={hidden || undefined}>
     <canvas ref={canvas} role="application" tabIndex={0}
-      aria-label={`Forest map of ${forest.groves.length} ${forest.groves.length === 1 ? "grove" : "groves"}. Left and right arrows turn it, up and down arrows tilt it.`}
+      aria-label={`Forest map of ${forest.groves.length} ${forest.groves.length === 1 ? "grove" : "groves"}. Left and right arrows turn it, up and down arrows tilt it, plus and minus zoom.`}
       onPointerDown={press} onPointerMove={move} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} onKeyDown={pressKey} />
     {state === "drawing" && <p className="forest-wait">Drawing the forest…</p>}
     {state === "failed" && <p className="forest-wait">The forest could not be drawn. The list still holds every grove.</p>}

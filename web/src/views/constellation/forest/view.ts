@@ -1,4 +1,4 @@
-import { between, carry, turnBy, turnTo, type Place } from "../land-movement";
+import { between, carry, turnBy, turnTo, zoomAt, type Place } from "../land-movement";
 import { fitCamera, START, type Angle, type Camera, type Size } from "./camera";
 import type { Planted } from "./plant";
 
@@ -8,6 +8,8 @@ import type { Planted } from "./plant";
 export interface Frame extends Size { left: number; top: number; window: Size }
 
 const FLIGHT_MS = 520;
+/** The closest view: here a tree of middle size fills the map. */
+const CLOSEST = 9;
 
 export interface View {
   /** Shows another land whole, from the angle the last one was seen from. The same land with other lines keeps its view. */
@@ -16,6 +18,8 @@ export interface View {
   at(frame: Frame, now: number): Camera | null;
   /** Turns and tilts at once. */
   turn(place: Place, turn: number, tilt: number): void;
+  /** Zooms at a point of the map, from the whole land to a single tree. */
+  zoom(x: number, y: number, factor: number): void;
   /** Goes to an angle: about a place that stays where it is, or to the whole land. */
   look(angle: Angle, about: Place | null, centre: Place, now: number, still: boolean): void;
   /** Ends a flight where it is. */
@@ -77,6 +81,12 @@ export function createView(): View {
     turn(place, turn, tilt) {
       flight = null;
       if (camera) camera = turnBy(camera, place, turn, tilt);
+    },
+    zoom(x, y, factor) {
+      flight = null;
+      if (!camera || !planted || !home || !room) return;
+      const least = fitCamera(planted, room, camera).scale;
+      camera = zoomAt(camera, home, x + room.left - home.left, y + room.top - home.top, factor, { least, most: Math.max(least, CLOSEST) });
     },
     look(angle, about, centre, now, still) {
       if (!camera || !planted || !home || !room) return;
