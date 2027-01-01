@@ -36,6 +36,8 @@ export interface Forest {
   barest: Grove | null;
   /** What each story needs directly, also where that has no leaf. By place in the page's node list. */
   needs: ReadonlyMap<number, readonly number[]>;
+  /** The same the other way round: the stories that need it. */
+  neededBy: ReadonlyMap<number, readonly number[]>;
 }
 
 const byText = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
@@ -155,5 +157,5 @@ export function buildForest(data: ConstellationData, groveName: (cluster: string
   for (const grove of groves) {
     if (grove.waiting && (!barest || grove.waiting * barest.total > barest.waiting * grove.total)) barest = grove;
   }
-  return { groves, barest, needs };
+  return { groves, barest, needs, neededBy };
 }

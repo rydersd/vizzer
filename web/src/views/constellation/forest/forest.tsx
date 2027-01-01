@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { Snapshot } from "../model";
+import { useViewActions } from "../parts";
 import { ForestMap, type MapControls } from "./forest-map";
 import { buildForest, type Forest as ForestModel, type Grove } from "./model";
 import { useSeeds } from "./seeds";
@@ -44,7 +45,7 @@ function LeafCard({ story, low, forest, snapshot: { data, groveName } }: { story
 
 /** A project as a forest: groves are capabilities, trees are epics, leaves are stories. */
 export function Forest({ snapshot }: { snapshot: Snapshot }) {
-  const { data, selected } = snapshot;
+  const { data, selected } = snapshot, { openNode } = useViewActions();
   // Built from every story, whatever the filters show. A status only changes with a new page.
   const forest = useMemo(() => buildForest(data, snapshot.groveName), [data]);
   const leaves = useMemo(() => new Set(forest.groves.flatMap((grove) => grove.trees.flatMap((tree) => tree.leaves.map((leaf) => leaf.index)))), [forest]);
@@ -80,7 +81,7 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
         </button>
       </li>)}
     </ol>
-    <ForestMap forest={forest} seeds={seeds} hidden={!snapshot.entries.length} selected={selected} inside={inside} onGrove={enter} onLeaf={(story, low) => point({ story, low })} controls={map}>
+    <ForestMap forest={forest} seeds={seeds} hidden={!snapshot.entries.length} selected={selected} inside={inside} onGrove={enter} onLeaf={(story, low) => point({ story, low })} onStory={openNode} controls={map}>
       {pointed.story >= 0 && <LeafCard key={pointed.story} {...pointed} forest={forest} snapshot={snapshot} />}
     </ForestMap>
     <div className="forest-foot">
