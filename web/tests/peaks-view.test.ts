@@ -60,7 +60,7 @@ function painted(camera: Camera) {
     },
   }, { get(target, key) { return Reflect.get(target, key) ?? (() => {}); } }) as unknown as CanvasRenderingContext2D;
   drawPeaks(context, raised, camera, WIDE, 1, { paper: "#fff", ink: "#000", labelFont: "sans-serif" });
-  return bodies;
+  return { bodies, strips };
 }
 
 const matches = (path: Point[], projected: Point[]) => path.some(([x, y]) => projected.some(([a, b]) => Math.hypot(x - a, y - b) < 0.00001));
@@ -82,7 +82,7 @@ test("the_drawn_stone_of_the_story_is_the_one_that_stays", () => {
     expect(Math.hypot(x - kept[0], y - kept[1])).toBeLessThan(0.01);
     expect(camera.scale).toBeCloseTo(scale, 10);
     // Match a corner of the very stone the painter drew, independently of the anchor helper.
-    expect(painted(camera).some(({ path }) => matches(path, shape.points.map((point) => seen(camera, point))))).toBe(true);
+    expect(painted(camera).bodies.some(({ path }) => matches(path, shape.points.map((point) => seen(camera, point))))).toBe(true);
   };
   view.turn(anchor, 1.4, 0.6);
   check(first.scale);
@@ -96,10 +96,13 @@ test("the_drawn_stone_of_the_story_is_the_one_that_stays", () => {
 
 test("a_peak_never_hides_its_own_cairns_from_any_angle", () => {
   for (const angle of angles) {
-    const camera = fitPeaks(raised, WIDE, angle), bodies = painted(camera), { land } = raised;
+    const camera = fitPeaks(raised, WIDE, angle), { bodies, strips } = painted(camera), { land } = raised;
     const byRow = Math.abs(Math.cos(angle.turn)) >= Math.abs(Math.sin(angle.turn)), down = (byRow ? Math.cos(angle.turn) : Math.sin(angle.turn)) > 0;
     const count = byRow ? land.rows : land.columns, spacing = byRow ? cellY(land) : cellX(land), half = (byRow ? land.depth : land.width) / 2;
     expect(bodies).toHaveLength(corners.length);
+    // Each strip once, the ring around each number, and two cut sides at most: nothing else covers the stones.
+    expect(strips).toBeGreaterThanOrEqual(count);
+    expect(strips).toBeLessThanOrEqual(count + raised.peaks.length + 2);
     for (const stone of corners) {
       const peak = raised.peaks[stone.peak]!, centre = byRow ? peak.y : peak.x;
       // Every ground strip meeting the top must have been filled before any of its stones.

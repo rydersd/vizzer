@@ -57,6 +57,8 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, contr
   const view = useRef<View<Raised>>(null), story = useRef(selected), within = useRef(inside), discs = useRef<Disc[]>([]), nextFrame = useRef(0), ready = useRef(false);
   // Entering or leaving changes the text below the map, so fit after the new layout is on the page.
   const nextLook = useRef<(() => void) | null>(null);
+  /** Another range or other stones were made, and the chosen peak is not shown on them yet. */
+  const isNew = useRef(false);
   view.current ??= createView(fitPeaks, START);
   story.current = selected;
   within.current = inside;
@@ -73,19 +75,24 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, contr
   };
   const held = () => stonePlace(raised.current!, story.current) ?? centre();
 
+  /** Goes where the last button or number said. The land has to be there, and room to show it. */
+  const settle = () => {
+    if (!ready.current || !(isNew.current || nextLook.current) || !view.current!.at(room(), performance.now())) return;
+    const look = nextLook.current;
+    nextLook.current = null;
+    // A new range or new stones keep the chosen peak and the angle.
+    if (isNew.current && raised.current!.peaks[within.current]) goTo(within.current, view.current!.angle().tilt, view.current!.angle().turn, true);
+    isNew.current = false;
+    look?.();
+  };
   const draw = () => {
     nextFrame.current = 0;
     const context = canvas.current?.getContext("2d");
     if (!context || !box.current || !raised.current) return;
     const frame = room(), ratio = window.devicePixelRatio || 1;
-    let camera = view.current!.at(frame, performance.now());
+    settle();
+    const camera = view.current!.at(frame, performance.now());
     if (!camera) return;
-    if (ready.current && nextLook.current) {
-      const look = nextLook.current;
-      nextLook.current = null;
-      look();
-      camera = view.current!.at(frame, performance.now())!;
-    }
     const { canvas: sheet } = context, width = Math.round(frame.width * ratio), height = Math.round(frame.height * ratio);
     if (sheet.width !== width) sheet.width = width;
     if (sheet.height !== height) sheet.height = height;
@@ -108,6 +115,7 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, contr
 
   const turn = (by: number, tilt: number) => {
     if (!raised.current) return;
+    settle();
     view.current!.turn(held(), by, tilt);
     drawSoon();
   };
@@ -115,6 +123,7 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, contr
   const zoom = ({ x, y }: Point, factor: number, to: Point = { x, y }) => {
     const frame = room();
     if (!raised.current || !view.current!.at(frame, performance.now())) return;
+    settle();
     view.current!.zoom(x - frame.left, y - frame.top, factor);
     view.current!.slide(to.x - x, to.y - y);
     drawSoon();
@@ -179,7 +188,7 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, contr
   });
 
   // A flight goes about one place; another selected story takes over where it is now.
-  useEffect(() => { view.current!.stop(); drawSoon(); }, [selected]);
+  useEffect(() => { settle(); view.current!.stop(); drawSoon(); }, [selected]);
 
   useEffect(() => {
     const work = new AbortController();
@@ -193,11 +202,7 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, contr
       work.signal.throwIfAborted();
       raised.current = made;
       view.current!.show(made, false);
-      // A new range or new stones keep the chosen peak and the angle.
-      if (!nextLook.current && made.peaks[within.current]) nextLook.current = () => {
-        if (raised.current?.peaks[within.current]) goTo(within.current, view.current!.angle().tilt, view.current!.angle().turn, true);
-      };
-      ready.current = true;
+      isNew.current = ready.current = true;
       drawSoon();
     };
     make().catch((error: unknown) => {

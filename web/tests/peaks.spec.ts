@@ -558,3 +558,55 @@ test("every_button_fits_beside_or_below_the_text", async ({ page }) => {
     expect(text!.height).toBeLessThan(60);
   }
 });
+
+test("what_the_owner_does_last_wins_before_the_next_drawing", async ({ page }) => {
+  await open(page);
+  await drawn(page);
+  // All in one go, before the browser can draw: a button, then a key or a story.
+  const hurry = (then: "key" | "story") => page.evaluate(async (what) => {
+    const sheet = document.querySelector<HTMLCanvasElement>(".peaks-map canvas")!;
+    sheet.focus();
+    [...document.querySelectorAll("button")].find((one) => one.textContent === "From above")!.click();
+    if (what === "key") sheet.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    else VizzerTestDriver.open(VizzerTestDriver.data().nodes.findIndex((node) => !node.foundation && (node.role || "delivery") === "delivery"));
+    await new Promise((done) => setTimeout(done, 800));
+  }, then);
+  const start = await view(page);
+  await hurry("key");
+  const turned = await view(page);
+  expect(turned.turn).toBeCloseTo(start.turn + 0.12, 6);
+  expect(turned.tilt).toBe(start.tilt);
+  await hurry("story");
+  expect((await view(page)).tilt).toBe(start.tilt);
+  // Without a flight the button has done its work at once, and the key goes on from there.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.locator("#close").click();
+  await hurry("key");
+  const above = await view(page);
+  expect(above.tilt).toBe(Math.PI / 2);
+  expect(above.turn).toBeCloseTo(0.12, 6);
+});
+
+test("a_button_pressed_while_new_land_is_made_stays_in_the_peak", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await drawn(page);
+  await row(page, "Archive").click();
+  await openStone(page, 5);
+  await expect(page.locator("#dossier")).toHaveClass(/open/);
+  const wasReady = await page.evaluate(async () => {
+    const press = (name: string) => [...document.querySelectorAll("button")].find((one) => one.textContent === name)!.click(), sheet = document.querySelector<HTMLCanvasElement>(".peaks-map canvas")!;
+    press("New land");
+    while (sheet.dataset.ready) await new Promise((done) => setTimeout(done));
+    press("From above");
+    return sheet.dataset.ready ?? null;
+  });
+  expect(wasReady).toBeNull();
+  await drawn(page);
+  const now = await view(page);
+  expect(now.tilt).toBe(Math.PI / 2);
+  expect(await inside(page)).toEqual(["Archive"]);
+  await button(page, "Whole range").click();
+  await button(page, "From above").click();
+  expect(now.scale).toBeGreaterThan((await view(page)).scale * 1.5);
+});

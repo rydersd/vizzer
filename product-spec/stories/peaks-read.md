@@ -56,6 +56,8 @@ Turning, tilting, zooming and going into a peak:
 - `web/tests/peaks.spec.ts::reduced_motion_jumps`
 - `web/tests/peaks.spec.ts::angle_zoom_and_peak_survive_theme_window_and_new_land`
 - `web/tests/peaks.spec.ts::every_button_fits_beside_or_below_the_text`
+- `web/tests/peaks.spec.ts::what_the_owner_does_last_wins_before_the_next_drawing`
+- `web/tests/peaks.spec.ts::a_button_pressed_while_new_land_is_made_stays_in_the_peak`
 - `web/tests/peaks-view.test.ts::a_peak_fills_the_map_and_lies_wholly_in_it`
 - `web/tests/peaks-view.test.ts::the_drawn_stone_of_the_story_is_the_one_that_stays`
 - `web/tests/peaks-view.test.ts::a_peak_never_hides_its_own_cairns_from_any_angle`
