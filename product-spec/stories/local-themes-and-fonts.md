@@ -77,3 +77,7 @@ Named test: `tests/test_local_themes.py::test_theme_families_and_light_and_dark_
 The map page is moving to React. Ryder approved naming the browser tests that take over on 2026-12-24 (`question:react-map-replacement-tests`, "Approve all 11 now"). What this Story promises does not change, and the tests above keep their names. The browser tests ran on the page from before the move and on the new one:
 
 - `web/tests/map-top.spec.ts::themes_text_size_and_the_folded_list_are_remembered`
+
+## Amendment, 2027-01-01: no second menu
+
+The second menu for Auto, Light and Dark is now the header's own control for Light, Dark and System; see [named themes](constellation-named-themes.md). The hub has it too, so its themes no longer only follow the computer.

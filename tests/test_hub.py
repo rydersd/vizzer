@@ -1071,7 +1071,7 @@ def test_the_hub_offers_built_in_and_private_themes(tmp_path, served):
     response = connection.getresponse()
     page, policy = response.read().decode(), response.getheader("Content-Security-Policy")
     assert "font-src 'self'" in policy and "unsafe-inline" not in policy
-    built_in = ["system", "light", "dark", "cyber", "rez", "orange", "slate"]
+    built_in = ["system", "cyber", "rez", "orange", "slate"]
 
     script = page.rsplit("<script", 1)[1].split(">", 1)[1].split("</script>")[0]
     program = tmp_path / "themes.js"

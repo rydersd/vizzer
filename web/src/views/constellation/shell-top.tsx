@@ -2,7 +2,7 @@ import { DrawingsMenu, ViewsButton } from "./drawings-menu";
 import type { Region } from "./shell";
 import { Counters, FilterChips, Meter, Search, ViewEmpty } from "./top-filters";
 import { HistoryDock, HistoryIsolation } from "./top-history";
-import { BackgroundPanel, SidebarType, ThemeMenus } from "./top-preferences";
+import { BackgroundPanel, LookButton, SchemeChoice, SidebarType, ThemeMenus } from "./top-preferences";
 import { RunnerCard, Runners } from "./top-runners";
 import { ClusterLoad, DossierSliver, NodeMenu, QuestionAttention, TextRegion } from "./top-status";
 import { WorkQueue } from "./top-work-queue";
@@ -16,7 +16,9 @@ export const topRegions: Record<string, Region> = {
   chips: { container: "chips", Component: FilterChips },
   search: { container: "search", Component: Search },
   viewempty: { container: "viewempty", Component: ViewEmpty },
+  lookbutton: { container: "lookbutton", Component: LookButton },
   themes: { container: "themepick", Component: ThemeMenus },
+  scheme: { container: "schemechoice", Component: SchemeChoice },
   sidebartype: { container: "sidebartype", Component: SidebarType },
   background: { container: "background-panel", Component: BackgroundPanel },
   clusterload: { container: "clusterload", Component: ClusterLoad },
