@@ -371,7 +371,7 @@ let questionNavFocusId = '';
 let clusterFocus = null, clusterFocusReturnZoom = null;
 // Names this project at this address, for what the browser remembers.
 const storageScope=`${String(DATA.projectId||DATA.title||'project')}|${String(location.pathname||'')}`;
-const ROUTE_VIEWS=new Set(['constellation','forest','dashboard','velocity','journeys','roadmap','structure','features','completion','workstreams','reviews','ledgers']);
+const ROUTE_VIEWS=new Set(['constellation','forest','peaks','dashboard','velocity','journeys','roadmap','structure','features','completion','workstreams','reviews','ledgers']);
 const requestedView=()=>{
   const candidate=location.hash.replace(/^#/,'').split('?')[0];
   return ROUTE_VIEWS.has(candidate)?candidate:'constellation';

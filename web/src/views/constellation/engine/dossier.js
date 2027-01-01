@@ -119,7 +119,7 @@ addEventListener('resize',()=>{
   applyDossierWidth(dossierUserSized?(preferredDossierWidth||dossierWidth):defaultDossierWidth(),{remember:false});
 });
 // A drawing says when it does not hold the selected story.
-function showSelection(){if(currentView==='forest')renderCurrentView();}
+function showSelection(){if(currentView==='forest'||currentView==='peaks')renderCurrentView();}
 function dismissDossier({focusCanvas=true}={}){
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
   leaveNodeZoom();setSel(-1);clearDependencyFocus({restoreCamera:true});clearDependencyPeriphery({restoreCamera:true});
