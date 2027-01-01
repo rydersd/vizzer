@@ -36,7 +36,8 @@ What waits for a story that is only pointed at. Reading without a pointer: [the 
 
 2027-01-01: built. Decided while building, not by Ryder: the lines are ink and not red as in the mockup, because red is only
 for a selected story. A line to an unfinished story is broken. The story is named on a card in a corner of the map, at the
-top when its leaf is in the lower half. A leaf behind a hill cannot be pointed at. Turning, zooming, pressing the
+top when its leaf is in the lower half. When not all
+needs fit on the map, the card says how many more there are. A leaf behind a hill cannot be pointed at. Turning, zooming, pressing the
 button, opening a story and going elsewhere end the pointing. A finger cannot point; touching a leaf comes with [selecting a story](forest-select-a-story.md).
 
 ## Test plan (RC, not automated)

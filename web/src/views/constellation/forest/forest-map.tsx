@@ -280,7 +280,6 @@ export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, on
 
   // A flight goes about one place. With another story there is another place, so it ends where it is.
   useEffect(() => { view.current!.stop(); point(-1); }, [selected]);
-  useEffect(() => { if (hidden) point(-1); }, [hidden]);
 
   useEffect(() => {
     const work = new AbortController();

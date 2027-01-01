@@ -912,7 +912,9 @@ test("a_need_in_another_grove_is_named_with_its_grove", async ({ page }) => {
       const data = JSON.parse(json) as { nodes: { id: string; g: string }[]; edges: [number, number][] }, at = (id: string) => data.nodes.findIndex((node) => node.id === id);
       // Ground work has no leaf, but it has a grove.
       Object.assign(data.nodes[at("story:events-12")]!, { foundation: true });
-      data.edges = [[at("story:events-12"), at("story:reading-room-04")], [at("story:archive-15"), at("story:reading-room-04")], [at("story:lending-00"), at("story:reading-room-04")]];
+      // Without a capability a story stands in the project's own grove.
+      Object.assign(data.nodes[at("story:archive-14")]!, { c: undefined });
+      data.edges = [[at("story:archive-14"), at("story:reading-room-04")], [at("story:events-12"), at("story:reading-room-04")], [at("story:archive-15"), at("story:reading-room-04")], [at("story:lending-00"), at("story:reading-room-04")]];
       return `const DATA=${JSON.stringify(data)};`;
     }) });
   });
@@ -920,7 +922,7 @@ test("a_need_in_another_grove_is_named_with_its_grove", async ({ page }) => {
   await drawn(page);
   await page.mouse.move(...await leafOf(page, "story:reading-room-04"));
   await expect(card(page).locator("strong")).toHaveText("Reading room story 04");
-  await expect(card(page).locator(".forest-needs"), "the finished one is not named").toHaveText("Needs first: Events story 12 (Events); Archive story 15 (Archive)");
+  await expect(card(page).locator(".forest-needs"), "the finished one is not named").toHaveText(`Needs first: Archive story 14 (${await page.evaluate(() => (VizzerTestDriver.data() as unknown as { projectName: string }).projectName)}); Events story 12 (Events); Archive story 15 (Archive)`);
 });
 
 test("pointing_draws_lines_to_what_the_story_needs", async ({ page }) => {
@@ -979,7 +981,7 @@ test("moving_away_restores_the_forest", async ({ page }) => {
   await page.mouse.move(box.x + 3, box.y + 3);
   await page.mouse.move(...leaf);
   await expect(card(page)).toBeVisible();
-  await page.evaluate(() => { const field = document.querySelector<HTMLInputElement>("#searchinput")!; field.value = "no such story"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await page.locator("#searchinput").fill("no such story");
   await expect(page.locator(".forest-map")).toHaveAttribute("data-hidden");
   await expect(card(page), "filters").toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -1010,6 +1012,16 @@ test("a_long_list_of_needs_can_be_read_to_its_end", async ({ page }) => {
   const [all, map] = [(await card(page).boundingBox())!, (await canvas(page).boundingBox())!];
   expect(await card(page).evaluate((box) => box.scrollHeight - box.clientHeight)).toBeLessThanOrEqual(0);
   expect(all.y >= map.y && all.y + all.height <= map.y + map.height).toBe(true);
+  // In a low window not all of them fit. The card then says how many it leaves out.
+  const named = (text: string) => text.split(";").length, total = named(await card(page).locator(".forest-needs").innerText());
+  await page.setViewportSize({ width: 900, height: 480 });
+  await drawn(page);
+  await page.mouse.move(...await leafOf(page, "story:reading-room-04"));
+  await expect(card(page)).toBeVisible();
+  const text = await card(page).locator(".forest-needs").innerText(), more = Number(/; and (\d+) more$/.exec(text)?.[1]);
+  expect(more).toBeGreaterThan(0);
+  expect(named(text) - 1 + more).toBe(total);
+  expect(await card(page).evaluate((box) => box.scrollHeight - box.clientHeight)).toBeLessThanOrEqual(0);
 });
 
 test("new_land_is_kept_for_the_project", async ({ page }) => {
