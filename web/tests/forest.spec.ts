@@ -148,6 +148,42 @@ test("theme_change_keeps_the_land_and_the_open_story", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("a_theme_may_write_its_colors_in_any_css_way", async ({ page }) => {
+  await open(page);
+  await drawn(page);
+  const names = ["bg", "ink", "red", "ready", "shipped", "active", "parked"];
+  const theme = (id: string, values: string[]) => `:root[data-theme="${id}"]{${names.map((name, i) => `--${name}:${values[i]}`).join(";")}}`;
+  await page.addStyleTag({ content: theme("codes", ["#112233", "#f0f0f0", "#ff6347", "#336699", "#44aa66", "#ffcc00", "none"])
+    + theme("words", ["#123", "rgb(240, 240, 240)", "tomato", "hsl(210 50% 40%)", "rgb(68 170 102 / 1)", "#FC0", "transparent"]) });
+  const choose = async (name: string) => {
+    await page.evaluate((id) => { document.documentElement.dataset.theme = id; }, name);
+    await page.waitForTimeout(100);
+    await drawn(page);
+    return pixels(page);
+  };
+  const before = await pixels(page), codes = await choose("codes");
+  expect(codes).not.toBe(before);
+  expect(await choose("words")).toBe(codes);
+});
+
+test("a_font_that_arrives_does_not_hold_up_a_new_theme", async ({ page }) => {
+  await open(page, "/constellation.html");
+  await drawn(page);
+  const before = await pixels(page);
+  const drawings = await page.evaluate(async () => {
+    const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint;
+    let count = 0;
+    paint.clearRect = function (...box) { if (this.canvas.closest(".forest-map")) count += 1; clearRect.apply(this, box); };
+    const font = () => { document.fonts.dispatchEvent(new Event("loadingdone")); return count; };
+    const alone = font();
+    document.documentElement.dataset.theme = "cyber";
+    await Promise.resolve();
+    return { alone, waiting: font() };
+  });
+  expect(drawings, "a font draws by itself, but not before the page shows its new colours").toEqual({ alone: 1, waiting: 1 });
+  await expect.poll(() => pixels(page), "the land follows").not.toBe(before);
+});
+
 test("new_land_is_kept_for_the_project", async ({ page }) => {
   const errors = errorsOf(page);
   await open(page);

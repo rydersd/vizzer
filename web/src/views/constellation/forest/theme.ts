@@ -37,7 +37,8 @@ const WATER_HUE = 205;
 /** The least contrast of a mark that carries meaning. */
 const MARK = 3;
 
-function parse(value: string): Rgb | null {
+/** Reads a colour as most themes write it, as #rrggbb. */
+export function sixDigits(value: string): Rgb | null {
   const digits = /^#([0-9a-f]{6})$/i.exec(value.trim())?.[1];
   return digits ? [0, 2, 4].map((at) => parseInt(digits.slice(at, at + 2), 16)) as Rgb : null;
 }
@@ -108,16 +109,17 @@ function leavesOf(usable: Rgb[], ink: Rgb, share: number): ForestTheme["leaves"]
   })) as ForestTheme["leaves"];
 }
 
-/** Reads a theme by the names of its CSS values. */
-export function forestTheme(value: (name: string) => string): ForestTheme {
+/** Reads a theme by the names of its CSS values. `read` turns a written colour into its parts, or null if it is none. */
+export function forestTheme(value: (name: string) => string, read: (written: string) => Rgb | null = sixDigits): ForestTheme {
+  const color = (name: string) => read(value(name));
   const number = ({ name, builtIn }: typeof ROUGHNESS) => { const set = parseFloat(value(name)); return Number.isFinite(set) ? clamp(set, 0, 1) : builtIn; };
-  const paper = parse(value("--bg")) ?? [255, 255, 255], ink = parse(value("--ink")) ?? [0, 0, 0];
-  const attention = parse(value("--red")) ?? parse(value("--owner-override")) ?? parse(value("--accent")) ?? ink;
+  const paper = color("--bg") ?? [255, 255, 255], ink = color("--ink") ?? [0, 0, 0];
+  const attention = color("--red") ?? color("--owner-override") ?? color("--accent") ?? ink;
   const usable: Rgb[] = [];
   for (const name of PALETTE) {
-    const color = parse(value(name));
-    if (!color || hueAndStrength(color).strength < 0.1 || apart(color, attention) <= 70 || apart(color, paper) <= 60) continue;
-    if (!usable.some((other) => apart(other, color) === 0)) usable.push(color);
+    const found = color(name);
+    if (!found || hueAndStrength(found).strength < 0.1 || apart(found, attention) <= 70 || apart(found, paper) <= 60) continue;
+    if (!usable.some((other) => apart(other, found) === 0)) usable.push(found);
   }
   const leafShare = number(LEAF_SHARE);
   return { paper, ink, attention, water: waterOf(usable, ink, paper), leaves: leavesOf(usable, ink, leafShare), roughness: number(ROUGHNESS), leafShare };

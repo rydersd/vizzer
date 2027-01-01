@@ -42,11 +42,13 @@ Changing the private themes themselves.
 - `web/tests/forest-theme.test.ts::a_theme_without_usable_colors_falls_back_to_ink`
 - `web/tests/forest-theme.test.ts::private_values_override_and_missing_ones_use_the_built_in`
 - `web/tests/forest.spec.ts::states_can_be_told_apart_without_color`
+- `web/tests/forest.spec.ts::a_theme_may_write_its_colors_in_any_css_way`
+- `web/tests/forest.spec.ts::a_font_that_arrives_does_not_hold_up_a_new_theme`
 - `web/tests/forest-theme.test.ts::water_too_pale_for_the_paper_is_darkened`
 - `web/tests/forest-theme.test.ts::leaves_keep_their_kind_and_lean_to_the_theme`
 - `web/tests/forest-draw.test.ts::leaves_and_banks_take_their_colors_and_nothing_takes_the_attention_color`
 - `web/tests/forest-draw.test.ts::roughness_changes_the_lines_and_moves_nothing`
-- `web/tests/constellation-perf.spec.ts::the_forest_takes_another_theme_within_60ms` (run by itself, not part of local CI)
+- `web/tests/constellation-perf.spec.ts::another_theme_answers_within_60ms_and_the_forest_follows` (run by itself, not part of local CI)
 
 ## State
 

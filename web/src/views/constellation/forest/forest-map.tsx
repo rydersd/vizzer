@@ -4,12 +4,29 @@ import { fitCamera } from "./camera";
 import { drawForest } from "./draw";
 import type { Forest } from "./model";
 import { inPieces, plant, type Planted, type Seeds } from "./plant";
-import { forestTheme, type ForestTheme } from "./theme";
+import { forestTheme, sixDigits, type ForestTheme, type Rgb } from "./theme";
+
+/** Reads a colour in any way CSS can write it, by painting one pixel with it. */
+function colorReader(): (written: string) => Rgb | null {
+  let pixel: CanvasRenderingContext2D | null = null;
+  return (written) => {
+    const known = sixDigits(written);
+    if (known || !CSS.supports("color", written)) return known;
+    pixel ??= Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true })!;
+    pixel.clearRect(0, 0, 1, 1);
+    // A word that only means something on the page leaves it see-through.
+    pixel.fillStyle = "transparent";
+    pixel.fillStyle = written;
+    pixel.fillRect(0, 0, 1, 1);
+    const [red, green, blue, cover] = pixel.getImageData(0, 0, 1, 1).data;
+    return cover ? [red!, green!, blue!] : null;
+  };
+}
 
 /** The page's theme as it is now. */
 function readTheme(): ForestTheme {
   const page = getComputedStyle(document.documentElement);
-  return forestTheme((name) => page.getPropertyValue(name));
+  return forestTheme((name) => page.getPropertyValue(name), colorReader());
 }
 
 /** Calls back when the page's colours change, by its own choice or the computer's. */
@@ -89,9 +106,10 @@ export function ForestMap({ forest, seeds, hidden }: { forest: Forest; seeds: Se
       drawnChanges = change;
       draw();
     });
-    // The numbers on the land take the theme's font once it is there.
-    document.fonts.addEventListener("loadingdone", draw);
-    return () => { sizes.disconnect(); stopColors(); document.fonts.removeEventListener("loadingdone", draw); };
+    // The numbers on the land take the theme's font once it is there. A drawing that is still to come will have it.
+    const fontsCame = () => { if (drawnChanges === changes) draw(); };
+    document.fonts.addEventListener("loadingdone", fontsCame);
+    return () => { sizes.disconnect(); stopColors(); document.fonts.removeEventListener("loadingdone", fontsCame); };
   }, []);
 
   return <div className="forest-map" ref={box} data-hidden={hidden || undefined}>

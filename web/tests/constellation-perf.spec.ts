@@ -362,7 +362,7 @@ async function expectQuickOpening(page: Page, drawing: "constellation" | "forest
 test("forest_opens_with_list_and_counts_within_60ms", async ({ page }) => { await expectQuickOpening(page, "forest"); });
 
 // Story: product-spec/stories/forest-themes.md
-test("the_forest_takes_another_theme_within_60ms", async ({ page }) => {
+test("another_theme_answers_within_60ms_and_the_forest_follows", async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto("/constellation.html#forest");
   const ready = () => expect(page.locator(".forest-map canvas")).toHaveAttribute("data-ready", "true", { timeout: 15_000 });
@@ -392,7 +392,8 @@ test("the_forest_takes_another_theme_within_60ms", async ({ page }) => {
   }
   const text = (values: number[]) => values.map((value) => value.toFixed(0)).join(", ");
   console.log(`forest theme change: page ${text(samples)} ms, land ${text(lands)} ms`);
-  expect(Math.max(...samples)).toBeLessThanOrEqual(60);
+  expect(Math.max(...samples), "the page").toBeLessThanOrEqual(60);
+  expect(Math.max(...lands), "the land of 1,500 stories, drawn after it").toBeLessThanOrEqual(500);
 });
 
 // Story: product-spec/stories/constellation-submenu.md
