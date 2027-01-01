@@ -202,3 +202,58 @@ def test_a_large_project_still_has_its_story_names_checked(tmp_path):
 
     assert "story not checked" not in repr(result)
     assert "story:missing" in repr(result)
+
+
+def test_unchanged_files_are_parsed_once_however_often_the_hub_reads(tmp_path, monkeypatch):
+    """The hub reads every checkout every few seconds, all day."""
+    answered = question("question:answered")
+    aliases = {"schema": 1, "aliases": {"story:old": "story:known"}}
+    projects = [make_project(tmp_path / name,
+                             [question("question:open", "story:old"), answered],
+                             [answer(answered)], aliases=aliases)
+                for name in ("main", "side")]
+    reader = hub_questions.QuestionReader(
+        worktrees=lambda _root: [project.root for project in projects])
+    first = reader.read(projects[0])
+    assert [entry["canonicalStoryId"] for entry in first.questions] == ["story:known"]
+
+    def parsed_again(*_args, **_kwargs):
+        raise AssertionError("an unchanged file was parsed again")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(json, "loads", parsed_again)
+        for name in ("parse_toml_subset", "owner_question_from_dict", "_validate_ledger",
+                     "load_story_aliases"):
+            patch.setattr(hub_questions, name, parsed_again)
+        assert reader.read(projects[0]) == first
+
+
+def test_a_change_to_any_one_file_is_seen_by_the_next_read(tmp_path):
+    project = make_project(tmp_path / "main", [question("question:open", "story:old")],
+                           aliases={"schema": 1, "aliases": {}})
+    folder = project.root / "vizzer"
+    reader = hub_questions.QuestionReader(worktrees=lambda root: [root])
+
+    def reasons():
+        return [entry.get("reason", "") for entry in reader.read(project).questions]
+
+    assert reasons() == ["unknown story: story:old"]
+    (folder / "story-aliases.json").write_text(json.dumps(
+        {"schema": 1, "aliases": {"story:old": "story:new"}}))
+    assert reasons() == ["unknown story: story:old"]  # the alias names no story yet
+    (folder / "vizzer-graph.json").write_text(json.dumps({"items": [{"id": "story:new"}]}))
+    assert reasons() == [""]  # the alias file did not change, but what it means did
+    config = (folder / "vizzer.toml").read_text()
+    (folder / "vizzer.toml").write_text(config.replace("story-aliases.json", "none.json"))
+    assert reasons() == ["unknown story: story:old"]
+    (folder / "vizzer.toml").write_text(config)
+    second = question("question:second", "story:new")
+    (folder / "active-work.json").write_text(json.dumps({"questions": [second]}))
+    assert reasons() == [""]
+    (folder / "question-answers.json").write_text(json.dumps(
+        {"schema": 1, "revision": 1, "answers": [answer(second)]}))
+    assert reasons() == []
+    (folder / "question-answers.json").write_text("{")
+    assert "could not be read" in reader.read(project).error
+    (folder / "question-answers.json").unlink()
+    assert reasons() == [""]
