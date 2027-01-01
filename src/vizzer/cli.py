@@ -3429,6 +3429,25 @@ def _parser() -> argparse.ArgumentParser:
         Path(args.root), args.port, args.open_browser
     ))
 
+    from .checks import command as checks_command
+
+    checks_parser = subparsers.add_parser("checks", help="report local check runs")
+    checks_actions = checks_parser.add_subparsers(dest="checks_action", required=True)
+    checks_start = checks_actions.add_parser("start")
+    checks_start.add_argument("--commit", required=True)
+    checks_start.add_argument("--name", action="append", required=True)
+    checks_start.add_argument("--where")
+    checks_set = checks_actions.add_parser("set")
+    checks_set.add_argument("run")
+    checks_set.add_argument("check")
+    checks_set.add_argument("state", choices=("running", "passed", "failed", "skipped"))
+    checks_set.add_argument("--seconds", type=float)
+    checks_finish = checks_actions.add_parser("finish")
+    checks_finish.add_argument("run")
+    for action in (checks_start, checks_set, checks_finish):
+        action.add_argument("--root", default=".")
+        action.set_defaults(handler=checks_command)
+
     check = subparsers.add_parser("check")
     check.add_argument("--root", default=".")
     check.add_argument("--structural", action="store_true")

@@ -11,12 +11,14 @@ import { loadReviewContext, refreshReviewContext } from "./review-store";
 import { ConstellationView } from "./views";
 import { regions } from "./shell";
 import { StoryReader, type StoryReaderActions, type StoryReaderModel } from "./story-reader";
+import { publishChecks } from "./checks";
 
 declare global {
   interface Window {
     VizzerReact?: {
       renderView(name: string, container: HTMLElement, snapshot: Snapshot, actions: ViewActions): void;
       clear(container: HTMLElement): void;
+      publishChecks: typeof publishChecks;
       renderPanel(model: PanelModel, actions: PanelActions): void;
       clearPanel(): void;
       renderStoryReader(model: StoryReaderModel, actions: StoryReaderActions): void;
@@ -80,6 +82,7 @@ function createEntry(container: HTMLElement, actions: ViewActions): RootEntry {
 }
 
 window.VizzerReact = {
+  publishChecks,
   renderView(name, container, snapshot, actions) {
     let entry = roots.get(container);
     if (entry === undefined) {

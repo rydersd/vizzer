@@ -37,8 +37,10 @@ open contract questions above; where it says more than the acceptance above, it 
 
 - The header has a "Checks" chip only while something needs attention: checks failing on
   the main branch or on a pull request that is not a draft, or checks running. It says
-  which, for example "2 failing" or "Running 4 of 7". Nothing failing and nothing running
+  which, for example "2 failing" or "4 of 7 done". Nothing failing and nothing running
   shows no chip.
+- A pull request whose checks are older than 7 days is listed, and no longer counted in
+  the chip or on the hub.
 - Pressing it lists the runs in the details pane, in this order: failing, running,
   unknown, passed. Each says the branch or pull request with its title, the story, the
   commit, where it ran (this computer's name for it, or GitHub), how long ago, and its
@@ -61,6 +63,7 @@ open contract questions above; where it says more than the acceptance above, it 
   `finishedAt` and `checks` (name, state, seconds). It is replaced in one step, so a reader
   never sees half a file. Ids and names are checked; a run id never becomes a path.
 - `scripts/ci_local.py` reports its jobs this way while they run.
+- A check that has not begun is waiting.
 - A run that has not finished and has not been updated for 30 minutes is unknown:
   "stopped reporting". Runs older than 7 days are not read, and `start` removes them.
 
@@ -75,6 +78,7 @@ open contract questions above; where it says more than the acceptance above, it 
   off. Vizzer never asks for a token and never writes to GitHub.
 - The page gets the last answer at once, with its age; one refresh runs behind it, at most
   once a minute, and gives up after 8 seconds. Rendered files never contain check results.
+- Pull requests without any check are counted in words, not listed.
 - Not installed, not signed in, no access, timed out and unreadable are told apart in words
   in the list. Each of them is "unknown" and never "passed"; an answer older than 10 minutes
   says its age and no longer counts as passed.
@@ -98,6 +102,10 @@ open contract questions above; where it says more than the acceptance above, it 
 - `tests/test_checks.py::test_a_pull_request_maps_to_stories_by_its_spec_lines_only`
 - `tests/test_checks.py::test_rendered_files_hold_no_check_results`
 - `tests/test_checks.py::test_github_is_not_asked_when_off_or_for_another_host`
+- `tests/test_checks.py::test_checks_not_begun_are_waiting_and_progress_counts_what_is_done`
+- `tests/test_checks.py::test_an_older_commit_of_the_main_branch_needs_no_attention`
+- `tests/test_checks.py::test_pull_requests_without_checks_are_counted_not_listed`
+- `tests/test_checks.py::test_a_pull_request_left_alone_for_a_week_is_listed_and_not_counted`
 - `tests/test_ci_local_parallel.py::test_jobs_report_while_they_run`
 - `tests/test_hub_dashboard.py::test_failing_checks_count_only_when_known`
 - `web/tests/checks.spec.ts::the_chip_shows_only_what_needs_attention`

@@ -18,6 +18,7 @@ import {
 } from "./cluster_load.js";
 import { P, frame, hullLabelFont, panX, panY, restZoom, rx, ry, setZoom, zoom } from "./canvas.js";
 import { startCyberGlitches } from "./fui.js";
+import { startChecks } from "./checks.js";
 
 let restartCsrfToken='';
 const restartServiceButton=document.getElementById('restart-service');
@@ -89,6 +90,7 @@ if(SERVED){
   setInterval(refreshRunnerStatus,90000);
 }
 startClusterLoad();
+startChecks();
 startHubLink();
 syncChromeMetrics();
 addEventListener('resize',syncChromeMetrics);

@@ -175,6 +175,7 @@
     }
     const figures = element("div", "", "figures");
     if (project.openQuestions) figures.append(questionFigure(project));
+    if (project.failingChecks) figures.append(figureLine(project.failingChecks, "checks failing", "bugs"));
     if (hasData(project)) {
       if (project.bugs) figures.append(figureLine(project.bugs, project.bugs === 1 ? "bug" : "bugs", "bugs"));
       if (project.inProgress) figures.append(figureLine(project.inProgress, "in progress"));
@@ -539,7 +540,8 @@
     if (problem) parts.push(element("p", problem, "error"));
     const figures = element("div", "", "figures");
     figures.append(project.openQuestions ? questionFigure(project, "side-questions") : figureLine(project.openQuestions, project.openQuestions == null ? "questions" : "need your answer", "you"));
-    // No graph means no figures at all, rather than a row of zeros.
+    if (project.failingChecks != null) figures.append(figureLine(project.failingChecks, "checks failing", project.failingChecks ? "bugs" : ""));
+    // Graph figures require a readable graph.
     if (hasData(project)) {
       figures.append(figureLine(project.inProgress, "in progress"), figureLine(project.bugs, project.bugs === 1 ? "bug" : "bugs", project.bugs ? "bugs" : ""),
         figureLine(project.blocked, "blocked"), figureLine(project.shippedRecently, "shipped in 7 days"));

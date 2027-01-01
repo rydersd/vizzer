@@ -174,6 +174,7 @@ class Hub:
                 "hasGraph": identity is not None, "readable": figures is not None,
                 "lastRefreshed": _timestamp(graph_path) if identity else None,
                 "ledger": ledger, "route": route, "views": views,
+                "failingChecks": hub_facts.failing_checks(root, config),
                 # Settings that cannot be read say nothing about where the order is kept.
                 "_config": None if config is None and config_identity else cfg,
                 "_configIdentity": config_identity,
