@@ -276,20 +276,27 @@ export interface LeafArt {
   fill?: string;
 }
 
-/** A leaf with its stalk at 0,0, pointing along x. A waiting story is a dotted bud. */
-export function leafArt(kind: Kind, size: number, state: LeafState, random: Random, rough = ROUGHNESS): LeafArt {
+/** The same line in pieces, with a gap after each. */
+function pieces(points: Point[], count: number): Point[][] {
+  const fine = resample(points, points.slice(1).reduce((sum, [x, y], i) => sum + Math.hypot(x - points[i]![0], y - points[i]![1]), 0) / (count * 8));
+  return Array.from({ length: count }, (_, i) => fine.slice(i * 8, i * 8 + 6)).filter((piece) => piece.length > 2);
+}
+
+/** A leaf with its stalk at 0,0, pointing along x. A waiting story is a dotted bud. Where the story's size is missing, the outline is broken. */
+export function leafArt(kind: Kind, size: number, state: LeafState, random: Random, rough = ROUGHNESS, broken = false): LeafArt {
   if (state === "waiting") {
     const bud = Array.from({ length: 15 }, (_, i): Point => {
       const a = (i / 14) * TAU;
       return [size * (0.42 - 0.4 * Math.cos(a)), size * 0.2 * Math.sin(a) * (1 + 0.3 * Math.cos(a))];
     });
-    return { line: dots(bud, size * 0.055, size * 0.24, random, rough) };
+    return { line: (broken ? pieces(bud, 4) : [bud]).map((part) => dots(part, size * 0.055, size * 0.24, random, rough)).join("") };
   }
   const shape = SPECIES[kind].leaf(random);
   const scaled = (points: Point[]) => points.map(([x, y]): Point => [x * size, y * size]);
   const width = size * 0.085, edge = width * (shape.outlines.length > 1 ? 0.8 : 1);
   const outlines = shape.outlines.map(scaled);
-  const line = outlines.map((points) => ink([...points, points[0]!], edge, edge, random, rough, { gap: 0.012, step: size * 0.12, wobble: size * 0.014 })).join("")
+  const drawn = outlines.map((points) => [...points, points[0]!]).flatMap((points) => (broken ? pieces(points, outlines.length > 1 ? 4 : 9) : [points]));
+  const line = drawn.map((points) => ink(points, edge, edge, random, rough, { gap: 0.012, step: size * 0.12, wobble: size * 0.014 })).join("")
     + ink(scaled(shape.stalk), width, width * 0.8, random, rough, { gap: 0, step: size * 0.2, wobble: 0.1 });
   if (state === "open") return { line };
   return {

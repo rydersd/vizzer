@@ -46,7 +46,7 @@ function LeafCard({ story, low, forest, snapshot: { data, groveName } }: { story
   });
   return <div className="forest-card" ref={card} data-top={low || undefined}>
     <strong>{node.t}</strong>
-    <p>{STATE[leaf.state]}. {[groveName(node.c ?? ""), ...(node.e ? [node.e] : [])].join(", ")}.{node.st && ` Status: ${node.st}.`}</p>
+    <p>{STATE[leaf.state]}. {[groveName(node.c ?? ""), ...(node.e ? [node.e] : [])].join(", ")}.{leaf.size !== undefined && (leaf.size ? ` Size ${leaf.size} of 5.` : " Size not recorded.")}{node.st && ` Status: ${node.st}.`}</p>
     {first.length > 0 && <p className="forest-needs">Needs first: {first.slice(0, room).map((need, place) => <span key={place}>{place > 0 && "; "}{need}</span>)}
       {first.length > room && `; and ${first.length - room} more`}</p>}
   </div>;
