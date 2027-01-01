@@ -411,7 +411,7 @@ export function addDryLine(land: Land, from: Point3, to: Point3, style: number):
   for (const [start, end] of dryParts(land, from, to)) addLine(land, [...start, ...end, style]);
 }
 
-export function* makeLand(width: number, depth: number, seed: string, sites: Site[], posts: Post[]): Generator<void, Land> {
+export function* makeLand(width: number, depth: number, seed: string, sites: Site[], posts: Post[], rough = ROUGHNESS): Generator<void, Land> {
   const next = random(hash(`land${seed}`)), noise = makeNoise(next);
   const columns = COLUMNS, rows = Math.round((columns * depth) / width), sx = width / columns, sy = depth / rows;
   const shiftX = next() * 50 + 99, shiftY = next() * 50 + 99, turn = next() * TAU, scale = 5.2 / Math.hypot(width, depth);
@@ -438,15 +438,15 @@ export function* makeLand(width: number, depth: number, seed: string, sites: Sit
   // Pressure changes slowly along a line, fray changes quickly. Both come from the place, so neighbours meet.
   const gap = rise / 27, slow = 2.2 / Math.hypot(sx, sy) / 9, fast = 0.9 / sx;
   const fray = ([x, y]: Point): Point => [
-    x + (noise(x * fast + 11, y * fast + 5) - 0.5) * sx * 0.5 * ROUGHNESS, y + (noise(x * fast + 3, y * fast + 17) - 0.5) * sy * 0.5 * ROUGHNESS];
+    x + (noise(x * fast + 11, y * fast + 5) - 0.5) * sx * 0.5 * rough, y + (noise(x * fast + 3, y * fast + 17) - 0.5) * sy * 0.5 * rough];
   const roughLine = (from: Point, to: Point, h: number, major: boolean) => {
     const points = [fray(from), fray([(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]), fray(to)];
     for (const [[x, y], end] of [...dryParts(land, points[0]!, points[1]!), ...dryParts(land, points[1]!, points[2]!)]) {
       const press = noise(x * slow + h * 0.7 + 20, y * slow + 20) * 0.78 + noise(x * fast * 1.9 + 2, y * fast * 1.9 + h) * 0.3 - 0.04;
-      if (press < (major ? 0.09 : 0.2) * ROUGHNESS || next() < (major ? 0.006 : 0.012) * ROUGHNESS) continue;
-      const heavy = clamp(Math.floor((press - (major ? 0.09 : 0.2)) * (major ? 5.6 : 6.4)), 0, 3), weight = Math.round(lerp(1, heavy, ROUGHNESS));
+      if (press < (major ? 0.09 : 0.2) * rough || next() < (major ? 0.006 : 0.012) * rough) continue;
+      const heavy = clamp(Math.floor((press - (major ? 0.09 : 0.2)) * (major ? 5.6 : 6.4)), 0, 3), weight = Math.round(lerp(1, heavy, rough));
       addLine(land, [x, y, h, end[0], end[1], h, (major ? STYLE.major : STYLE.minor) + weight]);
-      if (major && weight > 1 && next() < 0.05 * ROUGHNESS) {
+      if (major && weight > 1 && next() < 0.05 * rough) {
         const u = x + (next() - 0.5) * sx * 1.5, v = y + (next() - 0.5) * sy * 1.5;
         if (!isWet(land, u, v)) addLine(land, [u, v, h, u + sx * 0.04, v, h, STYLE.fray]);
       }

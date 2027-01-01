@@ -5,7 +5,7 @@ export type Point = [number, number];
 export type Point3 = [number, number, number];
 
 export const TAU = Math.PI * 2;
-/** How uneven drawn lines are, from 0 (clean) to 1 (rough). */
+/** How uneven drawn lines are, from 0 (clean) to 1 (rough), unless the theme says otherwise. */
 export const ROUGHNESS = 0.5;
 
 /** The same seed always gives the same numbers from 0 to 1. */
