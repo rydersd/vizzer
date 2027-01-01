@@ -30,6 +30,7 @@ BUSY = "An answer for this story is still being written."
 FULL = "Three answers are being written on this computer. Try again in a moment."
 UNUSABLE = "The answer was not usable."
 STORY_LIMIT = 120000
+OUTPUT_LIMIT = 4_000_000
 SECRET_READS = ("Read(./.env*)", "Read(./**/.env*)", "Read(./**/*.p8)",
                 "Read(./**/*.pem)", "Read(./**/*.key)")
 INSTRUCTIONS = (
@@ -97,8 +98,8 @@ def protected_ranges(text: str) -> list[tuple[int, int]]:
                 section = None
             if heading[1] == "##":
                 head = False
-                name = re.sub(r"[ \t]+#+[ \t]*$", "", heading[2]).strip().lower()
-                if name in ("origin", "approval"):
+                # "## Origin and ruling" holds the owner's words as much as "## Origin".
+                if re.match(r"(?:origin|approval)(?![a-z0-9_])", heading[2], re.I):
                     section = line.start()
             elif head:
                 head_ranges.append(line.span())
@@ -580,6 +581,8 @@ def _ask(root, cfg, agent, project, prompt, stopped, temp_base):
                 while True:
                     if stopped():
                         raise ModelStopped(STOPPED)
+                    if max(os.fstat(output.fileno()).st_size, answer.stat().st_size if answer.exists() else 0) > OUTPUT_LIMIT:
+                        raise ModelError(UNUSABLE)
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
                         raise ModelError("The answer took longer than five minutes.")
@@ -727,7 +730,7 @@ def send(root, cfg, graph, body, *, retry=False):
                     worker_leases = leases.pop_all()
                     thread = threading.Thread(target=_worker, args=(worker_leases, store, root, cfg, graph, story_id,
                                               conversation, message, agent, story, stop), daemon=True)
-                    _workers[thread] = (root, stop)
+                    _workers[thread] = (root, story_id, stop)
                     try:
                         thread.start()
                     except RuntimeError:
@@ -745,6 +748,11 @@ def _stop_or_delete(root, cfg, story_id, *, delete=False):
     digest = _hash(story_id)
     with _store(root) as store:
         while True:
+            # Our own worker is told directly, so Stop also works when no marker can be written.
+            with _lifecycle:
+                ours = [event for project, story, event in _workers.values() if (project, story) == (root.resolve(), story_id)]
+            for event in ours:
+                event.set()
             with store.lock(store.project, digest + ".json"):
                 try:
                     with store.lock(store.project, digest + ".run", wait=False):
@@ -755,7 +763,7 @@ def _stop_or_delete(root, cfg, story_id, *, delete=False):
                         store.delete(store.project, digest + ".stop")
                         return _payload(store, cfg, conversation)
                 except BlockingIOError:
-                    if not store._regular(store.project, digest + ".stop"):
+                    if not ours and not store._regular(store.project, digest + ".stop"):
                         store.write(store.project, digest + ".stop", True)
             time.sleep(0.025)
 
@@ -777,8 +785,8 @@ def stop_all(root):
     root = root.resolve()
     with _lifecycle:
         _closing.add(root)
-        threads = [thread for thread, (project, stop) in _workers.items() if project == root]
+        threads = [thread for thread, (project, _story, _stop) in _workers.items() if project == root]
         for thread in threads:
-            _workers[thread][1].set()
+            _workers[thread][2].set()
     for thread in threads:
         thread.join()

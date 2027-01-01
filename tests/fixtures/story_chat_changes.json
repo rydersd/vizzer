@@ -26,5 +26,7 @@
   {"name":"CRLF protected section","text":"# Title\r\n## Approval\r\nApproved.\r\n","old":"## Approval\nApproved.","new":"## Approval\nChanged.","expected":"refused"},
   {"name":"indented smuggled heading","text":"# Title\n## Intent\nBody.\n","old":"Body.","new":"Body.\n  ## Approval\nExtra approval.","expected":"refused"},
   {"name":"second title in the head","text":"Preamble.\n# Title\n## Intent\nBody.\n","old":"Preamble.","new":"# Title\nPreamble.","expected":"refused"},
-  {"name":"non-BMP protected offset","text":"# Title 🌍\n## Intent\n🚀 launch\n## Approval\n🧪 Approved.\n","old":"🧪 Approved.","new":"Denied.","expected":"refused"}
+  {"name":"non-BMP protected offset","text":"# Title 🌍\n## Intent\n🚀 launch\n## Approval\n🧪 Approved.\n","old":"🧪 Approved.","new":"Denied.","expected":"refused"},
+  {"name": "a longer Origin heading is protected", "text": "# T\n\n## Origin and ruling\n\nRyder said so.\n\n## Intent\n\nWords.\n", "old": "Ryder said so.", "new": "Nobody said so.", "expected": "refused"},
+  {"name": "a word that only starts like Origin is free", "text": "# T\n\n## Original plan\n\nOld words.\n", "old": "Old words.", "new": "New words.", "expected": "ok"}
 ]

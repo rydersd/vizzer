@@ -45,6 +45,10 @@ path.with_suffix(".tmp").replace(path)
 if mode in ("wait", "grandchild"):
     while True:
         time.sleep(.05)
+if mode == "endless":
+    while True:
+        print("x" * 1000, flush=True)
+        time.sleep(.01)
 if mode == "fail":
     print("secret stderr and account detail", file=sys.stderr)
     sys.exit(1)
@@ -358,6 +362,30 @@ def test_stop_kills_a_grandchild_process_as_well(project):
     finally:
         if not process_gone(call["grandchild"]):
             os.kill(call["grandchild"], signal.SIGKILL)
+
+
+def test_stop_works_when_nothing_more_can_be_written(project, monkeypatch):
+    project.monkeypatch.setenv("CHAT_MODE", "wait")
+    assert project.send()[0] == 202
+    project.call()
+    write = story_chat.Store.write
+
+    def full(self, folder, name, value):
+        if name.endswith(".stop"):
+            raise OSError(28, "No space left on device")
+        return write(self, folder, name, value)
+
+    monkeypatch.setattr(story_chat.Store, "write", full)
+    status, state = project.request("stop", {"storyId": STORY_ID})
+    assert status == 200 and state["messages"][0]["state"] == "stopped"
+
+
+def test_an_endless_answer_is_ended(project, monkeypatch):
+    monkeypatch.setattr(story_chat, "OUTPUT_LIMIT", 2000)
+    project.monkeypatch.setenv("CHAT_MODE", "endless")
+    assert project.send()[0] == 202
+    message = project.done()["messages"][0]
+    assert (message["state"], message["error"]) == ("failed", story_chat.UNUSABLE)
 
 
 def test_same_message_id_twice(project):
