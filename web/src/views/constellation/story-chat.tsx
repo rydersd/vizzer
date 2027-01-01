@@ -83,7 +83,11 @@ export function useStoryChat(storyId: string, storageKey: string, enabled: boole
     confirmed.current = next;
     const pending = flight.current;
     if (pending && next.messages.some(message => message.id === pending.record.id)) {
-      if (pending.record.restored && sameDraft(read(key, draftRef.current), pending.record.restored)) updateDraft(pending.record.remaining || emptyDraft);
+      const { restored, remaining, draft: sent } = pending.record, now = read(key, draftRef.current);
+      if (restored && sameDraft(now, restored)) updateDraft(remaining || emptyDraft);
+      // The message did arrive, so only the words added behind it are still unsent.
+      else if (restored && now.text.startsWith(sent.text) && /^(\s|$)/.test(now.text.slice(sent.text.length)))
+        updateDraft({ text: now.text.slice(sent.text.length).trimStart(), quote: now.quote === sent.quote ? null : now.quote });
       transition(null);
     }
     publish(next);
@@ -157,7 +161,9 @@ export function useStoryChat(storyId: string, storageKey: string, enabled: boole
           // reached the server first. Only an observed ID settles the send.
           const pending = flight.current;
           if (pending?.phase === "sending" && !next.messages.some((message: Message) => message.id === pending.record.id)) return;
-          setError(""); reconcile(next); checkAgain();
+          if (pending?.phase !== "retryable") setError("");
+          reconcile(next); checkAgain();
+          if (pending?.phase === "retryable" && !flight.current) setError("");
         }
       } catch (failure) {
         if (active.current && load === version.current) {
@@ -185,8 +191,9 @@ export function useStoryChat(storyId: string, storageKey: string, enabled: boole
       const timer = window.setInterval(() => refreshRef.current(), 2000);
       return () => window.clearInterval(timer);
     }
-    if (!state?.running) return;
-    const timer = window.setInterval(() => refreshRef.current(), 1000);
+    // A message may still arrive late, so its words are not offered for a second sending longer than needed.
+    if (!state?.running && attempt?.phase !== "retryable") return;
+    const timer = window.setInterval(() => refreshRef.current(), state?.running ? 1000 : 5000);
     return () => window.clearInterval(timer);
   }, [enabled, visible, attempt?.phase, state?.running]);
   const post = async (action: string, body: object, optimistic?: ChatState): Promise<boolean> => {
@@ -222,6 +229,10 @@ export function useStoryChat(storyId: string, storageKey: string, enabled: boole
     updateDraft(emptyDraft);
     const message: Message = { id: record.id, author: "owner", text: sent.text, quote: sent.quote, project: record.project, state: "running", error: null, elapsed: 0, replyTo: null, changes: [] };
     publish({ ...before, running: true, messages: [...before.messages, message] });
+    // The server answers at once; a silent request is settled by asking for the message itself.
+    const silent = window.setTimeout(() => {
+      if (mounted.current && serial === sendSerial.current && flight.current?.phase === "sending") { beginChecking(); refreshRef.current(); }
+    }, 10000);
     try {
       const next = await command("send", { storyId, messageId: record.id, text: sent.text, quote: sent.quote, storyText, agent: record.project ? "claude" : before.agent, project: record.project }, before.csrfToken);
       if (!validState(next, storyId)) throw new Error("The message arrival could not be confirmed.");
@@ -239,7 +250,7 @@ export function useStoryChat(storyId: string, storageKey: string, enabled: boole
         beginChecking();
         refreshRef.current();
       }
-    }
+    } finally { window.clearTimeout(silent); }
   };
   const stop = () => {
     const before = current.current;

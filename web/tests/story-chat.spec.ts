@@ -446,3 +446,17 @@ test("discussion_keeps_the_answer_scroll_place_when_moved_or_hidden", async ({ p
   await discuss(page);
   await expect.poll(async () => Math.abs(await offset() - before)).toBeLessThan(4);
 });
+
+test("a_message_that_arrives_late_leaves_only_the_words_added_to_it", async ({ page }) => {
+  test.setTimeout(60000);
+  const fake = await fixture(page);
+  await openReader(page); await discuss(page);
+  fake.state.loseSendResponse = true; fake.state.failGets = true;
+  await send(page, "First.");
+  await expect(field(page)).toHaveValue("First.", { timeout: 15000 });
+  await field(page).fill("First. More.");
+  fake.state.failGets = false;
+  await expect(field(page)).toHaveValue("More.", { timeout: 8000 });
+  await expect(discussion(page).getByRole("button", { name: "Stop" })).toBeEnabled();
+  expect(fake.sent.filter(row => row.action === "send")).toHaveLength(1);
+});

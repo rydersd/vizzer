@@ -87,6 +87,7 @@ Ryder, 2027-01-01 (`question:story-chat-may-read-the-project`): "The story, and 
 - `web/tests/story-chat.spec.ts::a_lost_send_response_is_reconciled_and_an_unconfirmed_repeat_reuses_its_id`
 - `web/tests/story-chat.spec.ts::stop_reaches_the_server_before_a_delayed_send_and_stops_it_again_if_needed`
 - `web/tests/story-chat.spec.ts::discussion_keeps_the_answer_scroll_place_when_moved_or_hidden`
+- `web/tests/story-chat.spec.ts::a_message_that_arrives_late_leaves_only_the_words_added_to_it`
 - `web/tests/story-pane.spec.ts::a_draft_keeps_its_revision_even_if_the_story_returns_to_its_original_text`
 - `web/tests/story-pane.spec.ts::two_tabs_keep_both_drafts_until_a_choice_and_a_save_keeps_a_newer_draft`
 - `tests/test_story_chat.py::test_stop_works_when_nothing_more_can_be_written`
