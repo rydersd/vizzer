@@ -1,5 +1,5 @@
 import "./node_menu.js"; // runs first
-import { lens, nodeById, sel } from "./state.js";
+import { lens, nodeById, questionPanelActive, sel } from "./state.js";
 import { renderStoryMarkdown } from "./markdown.js";
 import { dismissDossier, dossier } from "./dossier.js";
 import { P, ctx, nodeRadius } from "./canvas.js";
@@ -58,13 +58,13 @@ function historyPoint(p){const n=P[p.n];if(!n)return null;const angle=-1.5+p.ste
 function historyCurve(s){const a=historyPoint(s.a),b=historyPoint(s.b);if(!a||!b)return null;const dx=b.x-a.x,dy=b.y-a.y,bend=s.a.n===s.b.n?.6:.12;return{a,b,c:{x:(a.x+b.x)/2-dy*bend,y:(a.y+b.y)/2+dx*bend}};}
 function historyCurveAt(curve,t){const u=1-t;return{x:u*u*curve.a.x+2*u*t*curve.c.x+t*t*curve.b.x,y:u*u*curve.a.y+2*u*t*curve.c.y+t*t*curve.b.y};}
 function drawSessionHistory(){
- if(!lens.activity||!sessionHistory.payload)return;const now=Date.now()/1000;ctx.save();ctx.setLineDash([]);
+ if(!lens.activity||!sessionHistory.payload||questionPanelActive())return;const now=Date.now()/1000;ctx.save();ctx.setLineDash([]);
  for(const s of sessionHistory.segments){const q=historyCurve(s);if(!q||!historyOpacity(s.a.timestamp,now))continue;ctx.strokeStyle=historyColor(s.session);ctx.globalAlpha=(sessionHistory.session?.95:.65)*historyOpacity(s.timestamp,now);ctx.lineWidth=sessionHistory.session?2.5:1.5;ctx.beginPath();ctx.moveTo(q.a.x,q.a.y);ctx.quadraticCurveTo(q.c.x,q.c.y,q.b.x,q.b.y);ctx.stroke();}
  for(const p of sessionHistory.points){const q=historyPoint(p);if(!q||!historyOpacity(p.timestamp,now))continue;ctx.globalAlpha=(sessionHistory.session?1:.8)*historyOpacity(p.timestamp,now);ctx.fillStyle=historyColor(p.session);ctx.strokeStyle=ctx.fillStyle;ctx.lineWidth=p.head?2:1;ctx.beginPath();ctx.arc(q.x,q.y,p.head?5:2.6,0,Math.PI*2);p.head?ctx.stroke():ctx.fill();if(p.head&&sessionHistory.session){ctx.font='11px sans-serif';ctx.fillText(historySession(p.session)?.provider+' · latest mapped',q.x+9,q.y-7);}}
  ctx.restore();
 }
 function hitSessionHistory(x,y){
- if(!lens.activity)return null;let found=null,best=6;
+ if(!lens.activity||questionPanelActive())return null;let found=null,best=6;
  for(const s of sessionHistory.segments){const q=historyCurve(s);if(!q||!historyOpacity(s.a.timestamp))continue;for(let t=0;t<=1;t+=.05){const p=historyCurveAt(q,t),d=Math.hypot(x-p.x,y-p.y);if(d<=best){best=d;found=s;}}}
  let nearest=Infinity,point=null;for(const p of sessionHistory.points){const q=historyPoint(p);if(!q||!historyOpacity(p.timestamp))continue;const d=Math.hypot(x-q.x,y-q.y);if(d<best+2&&d<=nearest){nearest=d;point=p;}}return point||found;
 }

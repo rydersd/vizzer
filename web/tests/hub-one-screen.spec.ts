@@ -391,6 +391,29 @@ test("cards_show_less_as_they_get_smaller", async ({ page }) => {
   expect(new Set(seen)).toEqual(new Set(levels));
 });
 
+test("the_narrowest_cards_keep_a_readable_name_beside_a_large_count", async ({ page }) => {
+  const hub = await setup(page, 40);
+  for (const item of hub.projects) item.openQuestions = 128;
+  await page.reload();
+  const narrowest: number[] = [];
+  for (const [width, height] of [[1000, 420], [1280, 420], [900, 360], [720, 420]]) {
+    await page.setViewportSize({ width, height });
+    const at = `${width}x${height}`;
+    await expect(page.locator("#projects"), at).toHaveAttribute("data-detail", "least");
+    const cards = await page.locator("#projects .project").evaluateAll(nodes => nodes.map(node => {
+      const edge = node.getBoundingClientRect(), box = (part: string) => node.querySelector(part)!.getBoundingClientRect();
+      return { name: box("h2 button").width, over: Math.max(box(".you").right, box(".card-more").right) - edge.right, covers: box("h2 button").right - box(".you").left, width: edge.width };
+    }));
+    for (const { name, over, covers } of cards) {
+      expect(name, at).toBeGreaterThanOrEqual(36);
+      expect(over, at).toBeLessThanOrEqual(0);
+      expect(covers, at).toBeLessThanOrEqual(0);
+    }
+    narrowest.push(Math.min(...cards.map(item => item.width)));
+  }
+  expect(Math.min(...narrowest)).toBeLessThan(170); // it did try narrow cards
+});
+
 test("a_font_that_arrives_late_cuts_nothing", async ({ page }) => {
   await setup(page);
   await page.setViewportSize({ width: 1500, height: 900 });
@@ -427,6 +450,11 @@ test("light_dark_and_system_on_the_hub", async ({ page }) => {
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.getByLabel("Theme", { exact: true }).selectOption("rez");
   await expect(dark).toBeDisabled();
+  await dark.focus(); // in reach of the keyboard, with the reason
+  await expect(dark).toBeFocused();
+  await expect(dark).toHaveAccessibleDescription("Rez has one version only");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "rez");
   await page.setViewportSize({ width: 390, height: 844 });
   expect((await page.locator("#top").boundingBox())!.height).toBeLessThanOrEqual(92); // two rows
 });
@@ -438,6 +466,16 @@ test("the_ring_around_a_name_is_whole", async ({ page }) => {
     return [box.left - head.left, box.top - head.top, head.bottom - box.bottom].filter(room => room < 0);
   });
   expect(cut).toEqual([]);
+});
+
+test("a_menu_closes_when_its_project_is_hidden_somewhere_else", async ({ page }) => {
+  const hub = await setup(page, 5), menu = page.getByRole("menu", { name: "Actions for Project 1" });
+  await card(page, 1).getByRole("button", { name: "Actions for Project 1" }).click();
+  await expect(menu).toBeVisible();
+  hub.projects[1].hidden = true;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); // the page asks again
+  await expect(card(page, 1)).toHaveCount(0, { timeout: 15_000 });
+  await expect(menu).toBeHidden();
 });
 
 test("each_card_has_a_menu_that_hides_it", async ({ page }) => {

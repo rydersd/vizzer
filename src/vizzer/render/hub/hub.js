@@ -18,10 +18,10 @@
     }
     if (name === "scheme") {
       for (const button of byId("schemechoice").children) {
-        button.disabled = model.fixed;
+        button.setAttribute("aria-disabled", String(Boolean(model.fixed)));
         button.title = model.fixed ? model.theme + " has one version only" : button.getAttribute("aria-label");
         button.setAttribute("aria-pressed", String(!model.fixed && model.scheme === button.dataset.scheme));
-        button.onclick = () => actions.scheme(button.dataset.scheme);
+        button.onclick = () => { if (!model.fixed) actions.scheme(button.dataset.scheme); };
       }
       return;
     }
@@ -255,7 +255,7 @@
     if (now.length !== nodes.length || nodes.some((node, i) => node !== now[i])) list.replaceChildren(...nodes);
   }
   // The less room a card has, the less it says: what it shows, and from which width and height in rem.
-  const DETAIL = [["all", 17, 11.5], ["some", 13, 8], ["few", 10, 5.5], ["least", 7, 3.5]];
+  const DETAIL = [["all", 17, 11.5], ["some", 13, 8], ["few", 10, 5.5], ["least", 9, 3.5]];
   // The most detail for which every card fits the window, and the columns nearest to a card's best shape.
   function gridFor(count, width, height) {
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), gap = parseFloat(getComputedStyle(list).columnGap) || 0;
@@ -659,6 +659,7 @@
     waiting = false;
     const focused = document.activeElement?.dataset?.focus, shown = shownRows();
     byId("summary").textContent = byId("summary").title = headline(totals);
+    if (menuOf && !shown.some(project => project.id === menuOf)) closeMenu(); // hidden from somewhere else
     drawSide(shown);
     drawCards(shown);
     drawQuestions(shown);

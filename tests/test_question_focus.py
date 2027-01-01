@@ -38,6 +38,16 @@ ev(`DATA.nodes[${asks}].role='reference'`);out.reference=ev(`questionFocusActive
 ev(`globalThis.at=i=>{project();P.forEach((p,n)=>Object.assign(p,{x:200+200*n,y:300,d:0,s:8,on:true,distant:false}));updatePointerState(200+200*i,300);return hover;}`);
 out.pickHidden=ev(`at(${other})`);out.pickAsked=ev(`at(${asks})`);
 ev(`nbr[${asks}].up.push(${other});selectedLinks(true)`);out.pickLinked=ev(`at(${other})`);ev(`nbr[${asks}].up.pop();selectedLinks(true)`);
+// The question story stays when a filter leaves its kind out; the rest still goes.
+ev(`filt.ready=false`);out.askedAgainstFilter=ev(`DATA.nodes.map(canvasVisible)`);ev(`dossier.classList.remove('open')`);
+out.filterAlone=ev(`DATA.nodes.map(canvasVisible)`);ev(`dossier.classList.add('open');filt.ready=true`);
+// A route looked up in the panel is shown with its arrows.
+ev(`setNodePathPreview([${asks},${other}])`);out.pickPreviewed=ev(`at(${other})`);ev(`setNodePathPreview(null)`);
+// Recorded work is hidden with the rest, and cannot be pressed either.
+ev(`lens.activity=true;sessionHistory.payload={};const now=Date.now()/1000;sessionHistory.points=[{n:${other},step:0,timestamp:now,session:'s'}];sessionHistory.segments=[]`);
+ev(`globalThis.trail=()=>{const at=historyPoint(sessionHistory.points[0]);return Boolean(hitSessionHistory(at.x,at.y));}`);
+out.trailBeside=ev(`trail()`);ev(`dossier.classList.remove('open')`);out.trailAlone=ev(`trail()`);
+ev(`dossier.classList.add('open');sessionHistory.payload=null;sessionHistory.points=[]`);
 ev(`sel=${other}`);out.otherSelected=ev(`questionFocusActive()`);
 ev(`globalThis.pick=()=>{project();P.forEach(p=>{p.on=false;});
   for(const [i,d] of [[${asks},20],[${other},-20]])Object.assign(P[i],{x:400,y:300,d,s:8,on:true,distant:false});
@@ -99,6 +109,22 @@ def test_an_open_question_hides_the_rest_of_the_map(frames):
     assert frames['pickHidden'] == -1
     assert frames['pickAsked'] == frames['asks']
     assert frames['pickLinked'] == frames['other']
+
+
+def test_the_story_being_asked_about_shows_whatever_the_filters_leave_out(frames):
+    shown = [False, False]
+    assert frames['filterAlone'] == shown
+    shown[frames['asks']] = True
+    assert frames['askedAgainstFilter'] == shown
+
+
+def test_a_route_looked_up_beside_a_question_shows_its_stories(frames):
+    assert frames['pickPreviewed'] == frames['other']
+
+
+def test_recorded_work_cannot_be_pressed_while_a_question_hides_it(frames):
+    assert frames['trailAlone'] is True
+    assert frames['trailBeside'] is False
 
 
 def test_the_map_stays_faded_when_no_question_story_is_on_screen(frames):

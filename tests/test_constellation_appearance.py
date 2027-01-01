@@ -134,6 +134,26 @@ applyColorMode('retired-theme');assert.equal(attrs['data-theme'],undefined);asse
                    text=True, check=True, timeout=5)
 
 
+def test_a_choice_made_in_another_tab_shows_here_too():
+    source = map_script('preferences.js').split('// ---- title-bar', 1)[0]
+    script = '''
+const assert=require('assert');const attrs={},saved=[],regions={},heard=[];
+const document={documentElement:{setAttribute(k,v){attrs[k]=v},removeAttribute(k){delete attrs[k]}},querySelectorAll(){return []}};
+const localStorage={getItem:()=>null,setItem(...pair){saved.push(pair)}};let recolors=0;const recolor=()=>recolors++;
+const addEventListener=(name,listen)=>{if(name==='storage')heard.push(listen)};
+const window={VizzerReact:{renderRegion(name,model,actions){regions[name]={model,actions}}}};
+''' + source + '''
+const elsewhere=(key,newValue)=>{const before=recolors;for(const listen of heard)listen({key,newValue});return recolors-before;};
+assert.equal(elsewhere('vizzer:color-mode','rez'),1);assert.equal(attrs['data-theme'],'rez');assert.equal(regions.themes.model.theme,'rez');
+elsewhere('vizzer:color-mode','system');
+assert.equal(elsewhere('vizzer:theme-scheme','dark'),1);assert.equal(attrs['data-theme'],'dark');assert.equal(regions.scheme.model.scheme,'dark');
+elsewhere('vizzer:theme-scheme',null);assert.equal(attrs['data-theme'],undefined);
+assert.deepEqual(saved,[]); // it is saved already; saving again would echo between the tabs
+'''
+    subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
+                   text=True, check=True, timeout=5)
+
+
 def test_a_saved_light_or_dark_theme_becomes_the_light_or_dark_choice():
     source = map_script('preferences.js').split('// ---- title-bar',1)[0]
     script = '''
