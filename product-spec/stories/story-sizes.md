@@ -1,6 +1,6 @@
 # Every view knows how big a story is
 
-> Status: specced
+> Status: shipped
 > Deps: [hub-next-steps](hub-next-steps.md)
 > Release: R1
 > Tags: size, planning, constellation, forest, peaks, garden
@@ -103,3 +103,7 @@ Splitting a story, sizes for finished stories, and dates or durations.
 - `web/tests/story-sizes.spec.ts::bigger_stories_are_drawn_bigger_in_every_cluster`
 - `web/tests/story-sizes.spec.ts::a_missing_size_is_marked_only_once_a_project_has_sizes`
 - `web/tests/story-sizes.spec.ts::the_details_say_where_a_size_comes_from`
+
+## Validation
+
+- 2026-12-31: all named tests passed in the local checks of pull request 156 on commit 6f2adde.
