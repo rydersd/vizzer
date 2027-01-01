@@ -34,12 +34,14 @@ function FullGarden({ snapshot, model }: { snapshot: Snapshot; model: GardenMode
   const chosen = stories.has(selected) ? selected : null;
 
   // The address always tells which garden this is and what is selected, so that it can be passed on.
-  const addressFor = (which: Seeds) => addressOf({ seeds: which, island: focusId, story: data.nodes[selected]?.id ?? asked.current });
+  const addressFor = (which: Seeds) => addressOf({ seeds: which, island: focusId, story: asked.current ?? data.nodes[selected]?.id ?? null });
   const placeOf = (story: string | null) => (story === null ? -1 : data.nodes.findIndex(({ id }) => id === (data.storyAliases?.[story] ?? story)));
-  // The page opens the story in the address only after this view is there, so it stays in the address until then.
+  // The page opens the story in the address only after this view is there. Until then the address keeps it, also when another is still open.
   const asked = useRef(placeOf(start.story) < 0 ? null : start.story);
+  const before = useRef(selected);
   useEffect(() => {
-    if (selected >= 0) asked.current = null;
+    if (selected !== before.current) asked.current = null;
+    before.current = selected;
     if (isHere()) history.replaceState(history.state, "", addressFor(seeds));
   }, [seeds, focusId, selected]);
   useEffect(() => {
@@ -56,6 +58,8 @@ function FullGarden({ snapshot, model }: { snapshot: Snapshot; model: GardenMode
     addEventListener("popstate", back);
     return () => removeEventListener("popstate", back);
   }, [model]);
+  // An island that is gone is not chosen again when it comes back.
+  useEffect(() => { if (close !== null && focus === null) setClose(null); }, [close, focus]);
   // The story panel takes the first Escape. This one comes after it, and goes back to the whole garden.
   useEffect(() => {
     const press = (event: KeyboardEvent) => {

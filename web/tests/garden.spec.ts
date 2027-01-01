@@ -326,16 +326,15 @@ test("back_returns_to_the_last_garden", async ({ page }) => {
 test("back_returns_to_the_story_that_was_open", async ({ page }) => {
   /** Opens a story whose pebble the panel will not cover: the gardens here are left to chance. */
   const openOne = async (not = "") => {
-    for (let k = 0; k < 12; k += 1) {
-      const id = `${k % 2 ? "catalogue" : "lending"}-0${k >> 1}`;
-      if (id === not || (await placeOf(page, id)).x > 850) continue;
-      await choose(page, id);
-      await expect.poll(() => page.url()).toContain(`story=story%3A${id}`);
-      return id;
-    }
-    throw new Error("no pebble in the open");
+    const story = await page.locator(".garden-map").evaluate((box, last) => {
+      const { left } = box.getBoundingClientRect(), { vizzerGarden: stage } = box as unknown as { vizzerGarden: { placeOf(index: number): Spot | null } };
+      return VizzerTestDriver.data().nodes.map(({ id, t }, index) => ({ id, title: String(t), x: stage.placeOf(index)?.x ?? Infinity })).find(({ id, x }) => id !== last && x + left < 850)!;
+    }, not);
+    await choose(page, story.id.replace("story:", ""));
+    await expect.poll(() => page.url()).toContain(`story=${encodeURIComponent(story.id)}`);
+    await expect(page.locator("#dossier")).toContainText(story.title);
+    return story;
   };
-  const titleOf = (id: string) => `${id.startsWith("lending") ? "Lending" : "Catalogue"} story ${id.slice(-2)}`;
   await open(page);
   const plain = page.url();
   await page.getByRole("button", { name: "New garden" }).click();
@@ -343,14 +342,43 @@ test("back_returns_to_the_story_that_was_open", async ({ page }) => {
   const first = await openOne(), withStory = page.url();
   await page.getByRole("button", { name: "New formations" }).click();
   await drawn(page);
-  const second = await openOne(first);
-  await expect(page.locator("#dossier")).toContainText(titleOf(second));
+  await openOne(first.id);
   await page.goBack();
-  await expect(page.locator("#dossier")).toContainText(titleOf(first));
+  await expect(page.locator("#dossier")).toContainText(first.title);
   await expect.poll(() => page.url()).toBe(withStory);
   await page.goBack();
   await expect(page.locator("#dossier")).not.toHaveClass(/open/);
   await expect.poll(() => page.url()).toBe(plain);
+});
+
+test("a_link_to_a_story_wins_over_the_one_that_is_open", async ({ page }) => {
+  await page.goto("/map-garden.html#constellation");
+  for (const [from, to] of [["catalogue-00", "lending-00"], ["lending-00", "catalogue-00"]] as const) {
+    await page.evaluate((id) => { location.hash = `#constellation?story=story:${id}`; }, from);
+    await expect(page.locator("#dossier")).toContainText(from === "lending-00" ? "Lending story 00" : "Catalogue story 00");
+    await page.evaluate((id) => { location.hash = `#garden?garden=2&formations=1&story=story:${id}`; }, to);
+    await drawn(page);
+    await expect(page.locator("#dossier")).toContainText(to === "lending-00" ? "Lending story 00" : "Catalogue story 00");
+    await expect.poll(() => page.url()).toContain(`story=story%3A${to}`);
+  }
+});
+
+test("an_island_chosen_while_it_is_being_added_is_entered", async ({ page }) => {
+  await open(page);
+  await page.locator(".garden-map").evaluate((box) => {
+    interface Made { layout: { islands: { island: { id: string } }[] } }
+    const { vizzerGarden: stage } = box as unknown as { vizzerGarden: { show(made: Made, signal: AbortSignal): Promise<void>; enter(id: string): void } }, show = stage.show.bind(stage);
+    stage.show = (made, signal) => {
+      const islands = made.layout.islands.map((one, place) => (place ? one : { ...one, island: { ...one.island, id: "added" } }));
+      const shown = show({ ...made, layout: { ...made.layout, islands } }, signal);
+      stage.enter("added");
+      return shown;
+    };
+  });
+  const { zoom } = await seen(page);
+  await page.getByRole("button", { name: "New garden" }).click();
+  await drawn(page);
+  await expect.poll(async () => (await seen(page)).zoom).toBeGreaterThan(zoom * 1.3);
 });
 
 test("address_forgets_what_is_no_longer_there", async ({ page }) => {

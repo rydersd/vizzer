@@ -35,6 +35,8 @@ export class Stage {
   private camera: Camera = { x: 0, y: 0, zoom: 1, turn: 0 };
   private chosen: PlacedStone | null = null;
   private focus: PlacedIsland | null = null;
+  /** The id of the island asked for. It may only be in the garden that is being made. */
+  private wanted: string | null = null;
   private spot: Spot = null;
   private frame = 0;
   private flight = 0;
@@ -110,8 +112,7 @@ export class Stage {
     this.spot = null;
     if (isFirst || !this.chosen && !this.focus) this.camera = fit(garden.layout, view.size);
     this.choose(this.chosen?.story.index ?? null);
-    const place = this.focus && garden.model.islands.findIndex(({ id }) => id === this.focus!.island.id);
-    this.focus = place === null || place < 0 ? null : garden.layout.islands[place]!;
+    this.focus = this.islandOf(garden);
     if (this.focus) this.camera = this.closeTo(this.focus);
     this.rakedFrom = isStill() ? null : performance.now();
     this.draw();
@@ -176,11 +177,16 @@ export class Stage {
   /** Goes closer to an island, or back to the whole garden. */
   enter(id: string | null, flies = true): void {
     const { garden } = this;
+    this.wanted = id;
     if (!garden) return;
-    this.focus = garden.layout.islands.find(({ island }) => island.id === id) ?? null;
+    this.focus = this.islandOf(garden);
     const to = this.focus ? this.closeTo(this.focus) : fit(garden.layout, this.view.size);
     if (flies) this.fly(to);
     else { this.camera = to; this.request(); }
+  }
+
+  private islandOf({ layout }: Garden): PlacedIsland | null {
+    return layout.islands.find(({ island }) => island.id === this.wanted) ?? null;
   }
 
   private enterAt(place: number): void {
