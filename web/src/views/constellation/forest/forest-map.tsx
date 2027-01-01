@@ -4,22 +4,23 @@ import { fitCamera } from "./camera";
 import { drawForest } from "./draw";
 import type { Forest } from "./model";
 import { inPieces, plant, type Planted, type Seeds } from "./plant";
-import { forestTheme, sixDigits, type ForestTheme, type Rgb } from "./theme";
+import { blend, forestTheme, sixDigits, type ForestTheme, type ReadColor, type Rgb } from "./theme";
 
 /** Reads a colour in any way CSS can write it, by painting one pixel with it. */
-function colorReader(): (written: string) => Rgb | null {
+function colorReader(): ReadColor {
   let pixel: CanvasRenderingContext2D | null = null;
-  return (written) => {
+  return (written, behind) => {
     const known = sixDigits(written);
     if (known || !CSS.supports("color", written)) return known;
-    pixel ??= Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true })!;
+    pixel ??= Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+    if (!pixel) return null;
     pixel.clearRect(0, 0, 1, 1);
     // A word that only means something on the page leaves it see-through.
     pixel.fillStyle = "transparent";
     pixel.fillStyle = written;
     pixel.fillRect(0, 0, 1, 1);
     const [red, green, blue, cover] = pixel.getImageData(0, 0, 1, 1).data;
-    return cover ? [red!, green!, blue!] : null;
+    return cover ? blend(behind, [red!, green!, blue!], cover / 255).map(Math.round) as Rgb : null;
   };
 }
 

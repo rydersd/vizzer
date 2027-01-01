@@ -153,8 +153,8 @@ test("a_theme_may_write_its_colors_in_any_css_way", async ({ page }) => {
   await drawn(page);
   const names = ["bg", "ink", "red", "ready", "shipped", "active", "parked"];
   const theme = (id: string, values: string[]) => `:root[data-theme="${id}"]{${names.map((name, i) => `--${name}:${values[i]}`).join(";")}}`;
-  await page.addStyleTag({ content: theme("codes", ["#112233", "#f0f0f0", "#ff6347", "#336699", "#44aa66", "#ffcc00", "none"])
-    + theme("words", ["#123", "rgb(240, 240, 240)", "tomato", "hsl(210 50% 40%)", "rgb(68 170 102 / 1)", "#FC0", "transparent"]) });
+  await page.addStyleTag({ content: theme("codes", ["#112233", "#e8e9eb", "#ff6347", "#336699", "#44aa66", "#ffcc00", "none"])
+    + theme("words", ["#123", "rgb(255 255 255 / 0.9)", "tomato", "hsl(210 50% 40%)", "rgb(68 170 102 / 1)", "#FC0", "transparent"]) });
   const choose = async (name: string) => {
     await page.evaluate((id) => { document.documentElement.dataset.theme = id; }, name);
     await page.waitForTimeout(100);

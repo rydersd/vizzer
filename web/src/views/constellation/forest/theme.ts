@@ -44,7 +44,7 @@ export function sixDigits(value: string): Rgb | null {
 }
 
 export const css = (color: Rgb) => `rgb(${color.map(Math.round).join(",")})`;
-const blend = (from: Rgb, to: Rgb, share: number): Rgb => [lerp(from[0], to[0], share), lerp(from[1], to[1], share), lerp(from[2], to[2], share)];
+export const blend = (from: Rgb, to: Rgb, share: number): Rgb => [lerp(from[0], to[0], share), lerp(from[1], to[1], share), lerp(from[2], to[2], share)];
 const apart = (a: Rgb, b: Rgb) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 /** Hue in degrees, and strength from 0 (grey) to 1. HSL saturation would call a pale pink as strong as a full orange. */
@@ -109,11 +109,15 @@ function leavesOf(usable: Rgb[], ink: Rgb, share: number): ForestTheme["leaves"]
   })) as ForestTheme["leaves"];
 }
 
-/** Reads a theme by the names of its CSS values. `read` turns a written colour into its parts, or null if it is none. */
-export function forestTheme(value: (name: string) => string, read: (written: string) => Rgb | null = sixDigits): ForestTheme {
-  const color = (name: string) => read(value(name));
+/** Turns a written colour into its parts as seen on top of `behind`, or null if it is no colour. */
+export type ReadColor = (written: string, behind: Rgb) => Rgb | null;
+
+/** Reads a theme by the names of its CSS values. */
+export function forestTheme(value: (name: string) => string, read: ReadColor = sixDigits): ForestTheme {
   const number = ({ name, builtIn }: typeof ROUGHNESS) => { const set = parseFloat(value(name)); return Number.isFinite(set) ? clamp(set, 0, 1) : builtIn; };
-  const paper = color("--bg") ?? [255, 255, 255], ink = color("--ink") ?? [0, 0, 0];
+  const paper = read(value("--bg"), [255, 255, 255]) ?? [255, 255, 255];
+  const color = (name: string) => read(value(name), paper);
+  const ink = color("--ink") ?? [0, 0, 0];
   const attention = color("--red") ?? color("--owner-override") ?? color("--accent") ?? ink;
   const usable: Rgb[] = [];
   for (const name of PALETTE) {
