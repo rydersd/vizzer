@@ -1,7 +1,7 @@
 /** Keeping and changing how the forest is seen. Story: product-spec/stories/forest-turn.md */
 import { expect, test } from "vitest";
 
-import { fitCamera, project, START, type Camera } from "../src/views/constellation/forest/camera";
+import { fitCamera, fitGrove, project, START, type Camera } from "../src/views/constellation/forest/camera";
 import { drawForest } from "../src/views/constellation/forest/draw";
 import { finish, type Point3 } from "../src/views/constellation/forest/numbers";
 import { leafPlace, plant } from "../src/views/constellation/forest/plant";
@@ -219,4 +219,15 @@ test("a_story_or_another_window_size_keeps_the_zoom", () => {
   expect(view.at(BESIDE, 0)!.scale).toBeCloseTo(whole * 3, 9);
   view.at(WIDE, 0);
   expect(view.at(small, 0)!.scale).toBeCloseTo(fitCamera(planted, small).scale * 3, 9);
+});
+
+// Story: product-spec/stories/forest-enter-a-grove.md
+test("a_grove_fills_the_map_and_lies_wholly_in_it", () => {
+  for (const [index, grove] of planted.groves.entries()) for (const tilt of [0.2, 0.56, ABOVE]) for (const turn of [-0.5, 2]) {
+    const camera = fitGrove(planted, index, WIDE, { turn, tilt }), view = project(camera, WIDE);
+    const points = planted.trees.filter((tree) => tree.grove === index).map(({ x, y, z, grown }) => [view.x(x, y), view.y(x, y, z + grown.height)]);
+    points.push([view.x(grove.x, grove.y), view.y(grove.x, grove.y, grove.z)]);
+    for (const [x, y] of points) expect(x! > 0 && x! < WIDE.width && y! > 0 && y! < WIDE.height).toBe(true);
+    expect(camera.scale).toBeGreaterThan(fitCamera(planted, WIDE, { turn, tilt }).scale);
+  }
 });

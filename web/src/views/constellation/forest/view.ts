@@ -7,6 +7,9 @@ import type { Planted } from "./plant";
 /** The map's place on the page, and the size of the window around it. */
 export interface Frame extends Size { left: number; top: number; window: Size }
 
+/** The camera that shows something whole in so much room, from an angle. */
+export type Fit = (size: Size, angle: Angle) => Camera;
+
 const FLIGHT_MS = 520;
 /** The closest view: here a tree of middle size fills the map. */
 const CLOSEST = 9;
@@ -22,8 +25,8 @@ export interface View {
   zoom(x: number, y: number, factor: number): void;
   /** Moves the land over the map, in pixels. */
   slide(across: number, down: number): void;
-  /** Goes to an angle: about a place that stays where it is, or to the whole land. */
-  look(angle: Angle, about: Place | null, centre: Place, now: number, still: boolean): void;
+  /** Goes to an angle: about a place that stays where it is, or to a view that fits the whole land or a part of it. */
+  look(angle: Angle, about: Place | null, centre: Place, now: number, still: boolean, fit?: Fit): void;
   /** Ends a flight where it is. */
   stop(): void;
   angle(): Angle;
@@ -94,10 +97,10 @@ export function createView(): View {
       flight = null;
       if (camera?.scale) camera = { ...camera, shiftX: camera.shiftX + across / camera.scale, shiftY: camera.shiftY + down / camera.scale };
     },
-    look(angle, about, centre, now, still) {
+    look(angle, about, centre, now, still, fit = (size, from) => fitCamera(planted!, size, from)) {
       if (!camera || !planted || !home || !room) return;
       if (!about) { camera = moved(camera, home, room); home = room; }
-      const to = about ? turnTo(camera, about, angle.turn, angle.tilt) : fitCamera(planted, room, angle);
+      const to = about ? turnTo(camera, about, angle.turn, angle.tilt) : fit(room, angle);
       flight = still ? null : { from: camera, to, place: about ?? centre, stays: about !== null, started: now };
       if (still) camera = to;
     },

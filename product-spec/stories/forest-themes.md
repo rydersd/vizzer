@@ -55,6 +55,9 @@ Changing the private themes themselves.
 2026-12-31: colors, roughness, and the two values a theme can set are built. Left: keeping the angle and the grove, which do not
 exist yet, and the attention color on a selected story. The Stories that bring those also test them under a new theme.
 
+2027-01-01: a theme change keeps the angle, the zoom and the grove. Left: the attention color on a selected story, which comes
+with [selecting a story](forest-select-a-story.md).
+
 ## Test plan (RC, not automated)
 
 With private themes installed, go through the whole Theme menu in light and dark, on one small and one large project.

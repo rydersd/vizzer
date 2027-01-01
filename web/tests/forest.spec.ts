@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
-// Stories: product-spec/stories/forest-map.md, forest-themes.md, forest-turn.md, forest-zoom.md
+// Stories: product-spec/stories/forest-map.md, forest-themes.md, forest-turn.md, forest-zoom.md, forest-enter-a-grove.md
 test.use({ viewport: { width: 1440, height: 900 }, actionTimeout: 4_000 });
 
 const canvas = (page: Page) => page.locator(".forest-map canvas");
@@ -695,6 +695,168 @@ test("zoom_survives_theme_and_window_size", async ({ page }) => {
   expect(small).toBeGreaterThan(size * 1.3);
   await page.setViewportSize({ width: 1440, height: 900 });
   expect((await leafSize(page)) / near, "a window size and back").toBeCloseTo(1, 1);
+});
+
+/** Notes what the last drawing holds: the numbers on the land with their places, and how strongly each leaf is painted. */
+const watchGroves = (page: Page) => page.addInitScript(() => {
+  const paint = CanvasRenderingContext2D.prototype, { clearRect, fill, fillText } = paint;
+  const seen = Object.assign(window, { numbers: {} as Record<string, [number, number]>, strengths: [] as number[] });
+  paint.clearRect = function (...box) { if (this.canvas.closest(".forest-map")) { seen.numbers = {}; seen.strengths = []; } clearRect.apply(this, box); };
+  paint.fill = function (this: CanvasRenderingContext2D, ...rest: unknown[]) {
+    // The blade of a finished leaf is filled first, more weakly. Its line follows in full.
+    if (rest[0] instanceof Path2D) seen.strengths.push(this.globalAlpha);
+    return (fill as (...all: unknown[]) => void).apply(this, rest);
+  } as typeof fill;
+  paint.fillText = function (text, x, y, ...rest) { if (this.canvas.closest(".forest-map")) seen.numbers[text] = [x, y - 4]; fillText.call(this, text, x, y, ...rest); };
+});
+const grovesShown = async (page: Page) => {
+  await held(page);
+  return page.evaluate(() => {
+    const { numbers, strengths } = window as unknown as { numbers: Record<string, [number, number]>; strengths: number[] };
+    return { numbers, full: strengths.filter((one) => one === 1).length, faint: strengths.filter((one) => one < 0.2).length };
+  });
+};
+const row = (page: Page, name: string) => page.locator(".forest-list").getByRole("button", { name });
+const inside = (page: Page) => page.locator('.forest-list [aria-current="true"] .forest-name').allInnerTexts();
+/** Presses a grove's number on the land. */
+const pressNumber = async (page: Page, no: number) => {
+  const { numbers } = await grovesShown(page), box = (await canvas(page).boundingBox())!, [x, y] = numbers[no]!;
+  await page.mouse.click(box.x + x, box.y + y);
+};
+
+test("choosing_a_grove_goes_in_and_escape_comes_out", async ({ page }) => {
+  await watchGroves(page);
+  await open(page);
+  await drawn(page);
+  const start = await pixels(page), all = await grovesShown(page);
+  expect(Object.keys(all.numbers)).toHaveLength(7);
+  const rows = () => page.locator(".forest-list li").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().top)), before = await rows();
+  // By keyboard alone.
+  await row(page, "Lending").focus();
+  await page.keyboard.press("Enter");
+  expect(await rows(), "the list stays as it is").toEqual(before);
+  await page.waitForTimeout(800);
+  const near = await grovesShown(page);
+  expect(await inside(page)).toEqual(["Lending"]);
+  expect(near.full, "the seven leaves of this grove, and no others").toBe(7);
+  expect(near.faint).toBeGreaterThan(0);
+  expect(Object.keys(near.numbers), "one number is left").toEqual(["5"]);
+  await expect(page.locator(".forest-text")).toHaveText("“Lending”: 3 of 7 stories are finished.");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(800);
+  expect(await inside(page)).toEqual([]);
+  expect(await pixels(page), "the whole land again, as at the start").toBe(start);
+  await expect(page.locator(".forest-text")).toContainText("barest grove");
+  await row(page, "Archive").click();
+  await page.getByRole("button", { name: "Whole forest" }).click();
+  await page.waitForTimeout(800);
+  expect(await inside(page)).toEqual([]);
+  expect(await pixels(page), "the button does the same").toBe(start);
+});
+
+test("list_and_disc_go_to_the_same_grove", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await watchGroves(page);
+  await open(page);
+  await drawn(page);
+  const whole = page.getByRole("button", { name: "Whole forest" }), names = await page.locator(".forest-list .forest-name").allInnerTexts();
+  for (const no of [1, 4, 7]) {
+    await row(page, names[no - 1]!).click();
+    await held(page);
+    const fromList = await pixels(page);
+    await whole.click();
+    await pressNumber(page, no);
+    expect(await inside(page)).toEqual([names[no - 1]]);
+    await held(page);
+    expect(await pixels(page), names[no - 1]).toBe(fromList);
+    await whole.click();
+  }
+  // A drag that starts on a number turns the land and goes nowhere.
+  const { numbers } = await grovesShown(page), box = (await canvas(page).boundingBox())!;
+  await page.mouse.move(box.x + numbers[4]![0], box.y + numbers[4]![1]);
+  await page.mouse.down();
+  await page.mouse.move(box.x + numbers[4]![0] + 60, box.y + numbers[4]![1], { steps: 3 });
+  await page.mouse.up();
+  expect(await inside(page)).toEqual([]);
+});
+
+test("escape_closes_the_story_before_it_leaves_the_grove", async ({ page }) => {
+  await open(page);
+  await drawn(page);
+  await row(page, "Archive").click();
+  await page.waitForTimeout(800);
+  await openLeaf(page, 5);
+  await expect(page.locator("#dossier")).toHaveClass(/open/);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#dossier")).not.toHaveClass(/open/);
+  expect(await inside(page), "still in the grove").toEqual(["Archive"]);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => inside(page)).toEqual([]);
+});
+
+test("in_a_grove_the_land_turns_about_the_grove_or_the_selected_leaf", async ({ page }) => {
+  await open(page);
+  await drawn(page);
+  const land = await held(page);
+  await row(page, "Reservations").click();
+  await page.waitForTimeout(800);
+  const grove = await held(page);
+  expect(apart(grove, land), "about another place than outside").toBeGreaterThan(5);
+  await dragBy(page, 200, 60);
+  expect(apart(await held(page), grove)).toBeLessThan(0.01);
+  await openLeaf(page, 5);
+  await page.waitForTimeout(400);
+  const leaf = await held(page);
+  expect(apart(leaf, grove)).toBeGreaterThan(5);
+  await canvas(page).focus();
+  for (const key of ["ArrowLeft", "ArrowUp", "ArrowLeft"]) await page.keyboard.press(key);
+  expect(apart(await held(page), leaf)).toBeLessThan(0.01);
+});
+
+test("reduced_motion_jumps_into_a_grove", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await drawn(page);
+  const start = await pixels(page);
+  await row(page, "Events").click();
+  await held(page);
+  const there = await pixels(page);
+  expect(there).not.toBe(start);
+  await page.waitForTimeout(600);
+  expect(await pixels(page), "nothing moves afterwards").toBe(there);
+  await page.keyboard.press("Escape");
+  await held(page);
+  expect(await pixels(page)).toBe(start);
+});
+
+test("the_grove_survives_theme_and_window_size", async ({ page }) => {
+  await watchGroves(page);
+  await open(page);
+  await drawn(page);
+  await row(page, "Lending").click();
+  await page.waitForTimeout(800);
+  const there = await pixels(page), stays = async (what: string) => {
+    expect(await inside(page), what).toEqual(["Lending"]);
+    const { full, numbers } = await grovesShown(page), box = (await canvas(page).boundingBox())!, [x, y] = numbers[5]!;
+    expect(full, what).toBe(7);
+    expect(x > 0 && x < box.width && y > 0 && y < box.height, `${what}: in sight`).toBe(true);
+  };
+  await openLeaf(page, 5);
+  await page.locator("#close").click();
+  await page.waitForTimeout(400);
+  expect(await pixels(page), "a story opened and closed").toBe(there);
+  for (const theme of ["slate", "light"]) {
+    await page.evaluate((name) => { document.documentElement.dataset.theme = name; }, theme);
+    await page.waitForTimeout(100);
+    await drawn(page);
+    await stays(theme);
+  }
+  for (const size of [{ width: 1000, height: 700 }, { width: 1440, height: 900 }]) { await page.setViewportSize(size); await stays(`${size.width} px`); }
+  const before = await pixels(page);
+  await page.getByRole("button", { name: "New land" }).click();
+  await expect.poll(() => pixels(page), { timeout: 15_000 }).not.toBe(before);
+  await drawn(page);
+  await stays("new land");
 });
 
 test("new_land_is_kept_for_the_project", async ({ page }) => {
