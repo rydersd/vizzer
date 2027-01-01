@@ -41,6 +41,7 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
       <div className="forest-buttons">
         <button type="button" onClick={() => map.current?.look("above")}>From above</button>
         <button type="button" onClick={() => map.current?.look("side")}>From the side</button>
+        <button type="button" onClick={() => map.current?.look("whole")}>Whole forest</button>
         <button type="button" onClick={() => renew("land")}>New land</button>
         <button type="button" onClick={() => renew("trees")}>New trees</button>
       </div>

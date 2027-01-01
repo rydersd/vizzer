@@ -1,9 +1,9 @@
 import { writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "@playwright/test";
 
-// Stories: product-spec/stories/forest-map.md, forest-themes.md, forest-turn.md
+// Stories: product-spec/stories/forest-map.md, forest-themes.md, forest-turn.md, forest-zoom.md
 test.use({ viewport: { width: 1440, height: 900 }, actionTimeout: 4_000 });
 
 const canvas = (page: Page) => page.locator(".forest-map canvas");
@@ -301,7 +301,7 @@ test("every_button_fits_beside_or_below_the_text", async ({ page }) => {
       const { left, right, height } = part.getBoundingClientRect();
       return { left, right, height };
     }));
-    expect(buttons).toHaveLength(4);
+    expect(buttons).toHaveLength(5);
     for (const { left, right } of buttons) { expect(left).toBeGreaterThanOrEqual(0); expect(right, `in a window of ${width}`).toBeLessThanOrEqual(width); }
     expect(text!.height, `lines of text in a window of ${width}`).toBeLessThan(60);
   }
@@ -428,7 +428,7 @@ test("keyboard_turns_and_tilts", async ({ page }) => {
 test("the_map_shows_focus_and_names_its_keys", async ({ page }) => {
   await open(page);
   await drawn(page);
-  const map = page.getByRole("application", { name: "Forest map of 7 groves. Left and right arrows turn it, up and down arrows tilt it." });
+  const map = page.getByRole("application", { name: "Forest map of 7 groves. Left and right arrows turn it, up and down arrows tilt it, plus and minus zoom." });
   for (let step = 0; step < 60 && !(await map.evaluate((sheet) => sheet === document.activeElement)); step += 1) await page.keyboard.press("Tab");
   await expect(map).toBeFocused();
   expect(await map.evaluate((sheet) => [getComputedStyle(sheet).outlineStyle, getComputedStyle(sheet).outlineWidth])).toEqual(["solid", "2px"]);
@@ -479,6 +479,222 @@ test("angle_survives_theme_and_window_size", async ({ page }) => {
   await page.getByRole("button", { name: "New trees" }).click();
   await expect.poll(() => pixels(page), { timeout: 15_000 }).not.toBe(before);
   await drawn(page);
+});
+
+/** How large the leaves are painted now: the middle one of their sizes, in pixels. */
+const leafSize = async (page: Page) => {
+  await held(page);
+  return page.evaluate(() => { const sizes = (window as unknown as { sizes: number[] }).sizes.toSorted((a, b) => a - b); return sizes[sizes.length >> 1]!; });
+};
+const watchSizes = (page: Page) => page.addInitScript(() => {
+  const paint = CanvasRenderingContext2D.prototype, { clearRect, fill } = paint, seen = Object.assign(window, { sizes: [] as number[] });
+  paint.clearRect = function (...box) { if (this.canvas.closest(".forest-map")) seen.sizes = []; clearRect.apply(this, box); };
+  paint.fill = function (this: CanvasRenderingContext2D, ...rest: unknown[]) {
+    if (rest[0] instanceof Path2D && this.globalAlpha === 1) { const { a, b } = this.getTransform(); seen.sizes.push(Math.hypot(a, b) / devicePixelRatio); }
+    return (fill as (...all: unknown[]) => void).apply(this, rest);
+  } as typeof fill;
+});
+/** The browser tells where the pointer is in whole pixels, cut off and not rounded. Zooming makes that larger. */
+const roundedBy = (zoomed: number) => Math.SQRT2 * (zoomed - 1) + 0.01;
+/** Opens the leaf of a story, puts the pointer on it and leaves the map as it is. */
+const pointAtLeaf = async (page: Page, which: number) => {
+  await openLeaf(page, which);
+  await page.waitForTimeout(400);
+  const leaf = await held(page);
+  await page.mouse.move(...leaf);
+  return leaf;
+};
+
+test("the_wheel_zooms_at_the_pointer", async ({ page }) => {
+  await watchSizes(page);
+  await open(page);
+  await drawn(page);
+  const leaf = await pointAtLeaf(page, 5), size = await leafSize(page);
+  await page.mouse.wheel(0, -500);
+  const near = await leafSize(page);
+  expect(near / size).toBeGreaterThan(1.8);
+  expect(apart(await held(page), leaf), "what is under the pointer stays").toBeLessThan(roundedBy(near / size));
+  await page.mouse.wheel(0, 200);
+  expect(await leafSize(page)).toBeLessThan(near);
+  await page.mouse.wheel(0, 20_000);
+  expect((await leafSize(page)) / size, "the whole land is the furthest view").toBeLessThan(1.01);
+  await held(page);
+  expect(await page.evaluate(() => [scrollY, document.querySelector("#viewpanel")!.scrollTop])).toEqual([0, 0]);
+});
+
+test("pinching_on_a_trackpad_zooms_at_the_pointer", async ({ page }) => {
+  await watchSizes(page);
+  await open(page);
+  await drawn(page);
+  const leaf = await pointAtLeaf(page, 5);
+  // Chrome sends a wheel event with the control key, and Safari its own events.
+  for (const how of ["wheel", "gesture"]) {
+    const size = await leafSize(page);
+    const kept = await canvas(page).evaluate((sheet, [kind, clientX, clientY]) => {
+      const say = (type: string, scale: number) => !sheet.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { scale, clientX, clientY }));
+      if (kind === "wheel") return !sheet.dispatchEvent(new WheelEvent("wheel", { deltaY: -50, ctrlKey: true, clientX: clientX as number, clientY: clientY as number, bubbles: true, cancelable: true }));
+      return [say("gesturestart", 1), say("gesturechange", 1.2), say("gesturechange", 1.5), say("gestureend", 1.5)].every(Boolean);
+    }, [how, ...leaf] as const);
+    expect(kept, `${how}: the page itself does not zoom`).toBe(true);
+    const zoomed = (await leafSize(page)) / size;
+    expect(zoomed, how).toBeGreaterThan(1.3);
+    expect(apart(await held(page), leaf), how).toBeLessThan(roundedBy(zoomed * 2));
+  }
+  // Should a browser send both for one pinch, only one of them counts.
+  const size = await leafSize(page);
+  await canvas(page).evaluate((sheet, [clientX, clientY]) => {
+    const say = (type: string, scale: number) => sheet.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { scale, clientX, clientY }));
+    say("gesturestart", 1);
+    say("gesturechange", 1.2);
+    sheet.dispatchEvent(new WheelEvent("wheel", { deltaY: -18, ctrlKey: true, clientX, clientY, bubbles: true, cancelable: true }));
+    say("gestureend", 1.2);
+  }, leaf);
+  expect((await leafSize(page)) / size, "both at once").toBeCloseTo(1.2, 2);
+});
+
+/** A page with a touch screen, and a way to put fingers on its map. */
+const touchPage = async (browser: Browser) => {
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 820, height: 1100 } }), page = await context.newPage();
+  await watchSizes(page);
+  await open(page);
+  await drawn(page);
+  const box = (await canvas(page).boundingBox())!, touch = await context.newCDPSession(page), middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const say = (type: "touchStart" | "touchMove" | "touchEnd", fingers: readonly (readonly [number, number])[]) =>
+    touch.send("Input.dispatchTouchEvent", { type, touchPoints: fingers.map(([x, y], id) => ({ x: middle.x + x, y: middle.y + y, id })) });
+  return { context, page, say, middle };
+};
+
+test("pinching_zooms_between_the_fingers", async ({ browser }) => {
+  const { context, page, say } = await touchPage(browser), size = await leafSize(page);
+  await say("touchStart", [[-40, 0]]);
+  await say("touchStart", [[-40, 0], [40, 0]]);
+  for (const reach of [50, 65, 80]) await say("touchMove", [[-reach, 0], [reach, 0]]);
+  expect((await leafSize(page)) / size).toBeCloseTo(2, 1);
+  for (const reach of [65, 50, 40]) await say("touchMove", [[-reach, 0], [reach, 0]]);
+  await say("touchEnd", []);
+  expect((await leafSize(page)) / size).toBeCloseTo(1, 1);
+  await context.close();
+});
+
+test("the_land_between_two_fingers_follows_them", async ({ browser }) => {
+  const { context, page, say, middle } = await touchPage(browser), size = await leafSize(page), start = await held(page);
+  const [x, y] = [start[0] - middle.x, start[1] - middle.y];
+  await say("touchStart", [[x - 60, y]]);
+  await say("touchStart", [[x - 60, y], [x + 60, y]]);
+  // One finger stays and the other goes outwards.
+  for (const reach of [90, 130, 180]) await say("touchMove", [[x - 60, y], [x + reach, y]]);
+  expect((await leafSize(page)) / size).toBeCloseTo(2, 1);
+  expect(apart(await held(page), [start[0] + 60, start[1]])).toBeLessThan(1);
+  // Both go the same way.
+  for (const step of [20, 40]) await say("touchMove", [[x - 60, y + step], [x + 180, y + step]]);
+  expect((await leafSize(page)) / size).toBeCloseTo(2, 1);
+  expect(apart(await held(page), [start[0] + 60, start[1] + 40])).toBeLessThan(1);
+  await say("touchEnd", []);
+  await context.close();
+});
+
+test("two_fingers_zoom_and_the_page_does_not_scroll", async ({ browser }) => {
+  const { context, page, say } = await touchPage(browser), size = await leafSize(page);
+  await say("touchStart", [[0, -60]]);
+  await say("touchStart", [[0, -60], [0, 60]]);
+  for (const reach of [75, 90, 120]) await say("touchMove", [[0, -reach], [0, reach]]);
+  const zoomed = await leafSize(page);
+  expect(zoomed).toBeGreaterThan(size * 1.5);
+  // One finger leaves. The other goes on turning from where it is, and nothing jumps.
+  const before = await pixels(page);
+  await say("touchMove", [[0, -120]]);
+  await held(page);
+  expect(await pixels(page)).toBe(before);
+  await say("touchMove", [[60, -120]]);
+  expect(await leafSize(page)).toBeGreaterThan(size * 1.5);
+  expect(await pixels(page)).not.toBe(before);
+  await say("touchEnd", []);
+  expect(await page.evaluate(() => [scrollX, scrollY, visualViewport!.scale, document.querySelector("#viewpanel")!.scrollTop])).toEqual([0, 0, 1, 0]);
+  await context.close();
+});
+
+test("keyboard_zooms", async ({ page }) => {
+  await watchSizes(page);
+  await open(page);
+  await drawn(page);
+  const size = await leafSize(page);
+  await canvas(page).focus();
+  for (const key of ["+", "="]) await page.keyboard.press(key);
+  expect((await leafSize(page)) / size).toBeGreaterThan(1.3);
+  for (const key of ["-", "-", "-"]) await page.keyboard.press(key);
+  expect((await leafSize(page)) / size).toBeCloseTo(1, 1);
+  // With a story whose leaf can be seen, the keys zoom at the leaf.
+  await openLeaf(page, 5);
+  await page.waitForTimeout(400);
+  await canvas(page).focus();
+  const leaf = await held(page), far = await leafSize(page);
+  for (const key of ["+", "+", "+"]) await page.keyboard.press(key);
+  expect((await leafSize(page)) / far).toBeCloseTo(1.2 ** 3, 1);
+  expect(apart(await held(page), leaf)).toBeLessThan(0.01);
+});
+
+test("a_turn_when_zoomed_in_keeps_the_selected_leaf_in_place", async ({ page }) => {
+  await watchSizes(page);
+  await open(page);
+  await drawn(page);
+  await pointAtLeaf(page, 5);
+  const size = await leafSize(page);
+  await page.mouse.wheel(0, -700);
+  expect(await leafSize(page)).toBeGreaterThan(size * 2);
+  const leaf = await held(page);
+  await dragBy(page, 150, 50);
+  expect(apart(await held(page), leaf)).toBeLessThan(0.01);
+  for (const side of ["above", "the side"] as const) {
+    await from(page, side).click();
+    await page.waitForTimeout(800);
+    expect(apart(await held(page), leaf), side).toBeLessThan(0.01);
+  }
+});
+
+test("whole_forest_returns_to_the_start", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await drawn(page);
+  const start = await page.screenshot({ clip: (await canvas(page).boundingBox())! }), whole = page.getByRole("button", { name: "Whole forest" });
+  const box = (await canvas(page).boundingBox())!;
+  await page.mouse.move(box.x + 300, box.y + 200);
+  await page.mouse.wheel(0, -900);
+  await dragBy(page, 200, 90);
+  await held(page);
+  expect(await differing(page, await page.screenshot({ clip: box }), start)).toBeGreaterThan(5_000);
+  await whole.click();
+  await held(page);
+  await page.mouse.move(5, 5);
+  expect(await differing(page, await page.screenshot({ clip: box }), start), "angle, zoom and place, at once").toBe(0);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await dragBy(page, 200, 90);
+  await whole.click();
+  await page.waitForTimeout(900);
+  expect(await differing(page, await page.screenshot({ clip: box }), start), "after a flight").toBe(0);
+});
+
+test("zoom_survives_theme_and_window_size", async ({ page }) => {
+  await watchSizes(page);
+  await open(page);
+  await drawn(page);
+  const box = (await canvas(page).boundingBox())!, size = await leafSize(page);
+  await page.mouse.move(box.x + 500, box.y + 300);
+  await page.mouse.wheel(0, -700);
+  const near = await leafSize(page);
+  expect(near / size).toBeGreaterThan(2);
+  await openLeaf(page, 5);
+  await page.waitForTimeout(400);
+  expect((await leafSize(page)) / near, "a story").toBeCloseTo(1, 1);
+  await page.locator("#close").click();
+  await page.evaluate(() => { document.documentElement.dataset.theme = "slate"; });
+  await page.waitForTimeout(100);
+  await drawn(page);
+  expect((await leafSize(page)) / near, "a theme").toBeCloseTo(1, 1);
+  await page.setViewportSize({ width: 1100, height: 700 });
+  const small = await leafSize(page);
+  expect(small).toBeGreaterThan(size * 1.3);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  expect((await leafSize(page)) / near, "a window size and back").toBeCloseTo(1, 1);
 });
 
 test("new_land_is_kept_for_the_project", async ({ page }) => {
