@@ -1,6 +1,6 @@
 # The forest follows the theme
 
-> Status: building
+> Status: shipped
 > Deps: [forest-map](forest-map.md), [local-themes-and-fonts](local-themes-and-fonts.md)
 > Release: R2
 > Tags: constellation, forest
@@ -57,6 +57,8 @@ exist yet, and the attention color on a selected story. The Stories that bring t
 
 2027-01-01: a theme change keeps the angle, the zoom and the grove. Left: the attention color on a selected story, which comes
 with [selecting a story](forest-select-a-story.md).
+
+2027-01-01, later: the selected story's leaf and its lines use the attention color and follow a new theme. Everything is built.
 
 ## Test plan (RC, not automated)
 

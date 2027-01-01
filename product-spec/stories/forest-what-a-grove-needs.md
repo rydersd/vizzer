@@ -1,6 +1,6 @@
 # See which groves a grove needs
 
-> Status: backlog
+> Status: building
 > Deps: [forest-enter-a-grove](forest-enter-a-grove.md)
 > Release: R2
 > Tags: constellation, forest
@@ -20,12 +20,20 @@ The owner sees which other capabilities one capability depends on.
 - Pointing at a grove in the list or on the land marks it in both places and joins the two with a line.
 - When the list is longer than the window it scrolls, and an arm to a grove out of sight ends at the list's edge.
 
-## Named tests (planned)
+## Named tests
 
 - `web/tests/forest.spec.ts::brackets_match_the_dependencies_between_groves`
 - `web/tests/forest.spec.ts::an_arm_is_dashed_when_one_needed_story_is_unfinished`
 - `web/tests/forest.spec.ts::pointing_at_a_grove_marks_it_in_the_list_and_on_the_land`
 - `web/tests/forest.spec.ts::a_long_list_scrolls_and_brackets_end_at_its_edge`
+- `web/tests/forest.spec.ts::a_need_without_a_grove_is_named_below_the_map`
+
+## State
+
+2027-01-01: built. Decided while building, not by Ryder: everything is in ink, because the attention color is for a selected
+story. Needs count every story a grove needs directly, also foundation work. Groves out of sight in the list share one arm
+at its edge. A needed capability without a grove is named in the text below the map. A hollow number on the land can be
+pressed like the others. When the number of a marked grove is off the map, the line ends at the map's edge.
 
 ## Test plan (RC, not automated)
 

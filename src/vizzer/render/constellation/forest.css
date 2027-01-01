@@ -8,15 +8,16 @@
 :root[data-theme="rez"]{--map-line-roughness:0;--map-leaf-share:1}
 :root[data-theme="orange"]{--map-line-roughness:.25;--map-leaf-share:1}
 :root[data-theme="slate"]{--map-line-roughness:.15;--map-leaf-share:1}
-.forest{display:grid;grid-template-columns:max(236px,var(--rail-width)) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;height:100%;background:var(--bg);color:var(--ink)}
-.forest-list{grid-row:1/3;overflow-y:auto;margin:8px 0 0 12px;padding:0 0 20px;border-top:4px solid var(--ink);list-style:none;scrollbar-width:thin}
+.forest{--bracket:34px;position:relative;display:grid;grid-template-columns:calc(max(236px,var(--rail-width)) + var(--bracket)) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;height:100%;background:var(--bg);color:var(--ink)}
+.forest-list{grid-row:1/3;overflow-y:auto;margin:8px var(--bracket) 0 12px;padding:0 0 20px;border-top:4px solid var(--ink);list-style:none;scrollbar-width:thin}
 .forest-list li{background-image:radial-gradient(circle,var(--line) .8px,transparent 1.1px);background-position:0 100%;background-size:5px 2px;background-repeat:repeat-x}
 .forest-list button{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:baseline;width:100%;padding:7px 0 8px;border:0;background:none;color:inherit;font-family:inherit;text-align:left;cursor:pointer}
-.forest-list button:hover .forest-name{text-decoration:underline;text-underline-offset:3px}
+.forest-list button:is(:hover,[data-marked]) .forest-name{text-decoration:underline;text-underline-offset:3px}
 .forest-list button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 /* The grove you are in has the black disc it has on the land. */
 .forest-list button[aria-current] .forest-name{font-weight:700}
 .forest-list button[aria-current] .forest-no{justify-self:start;min-width:20px;margin-block:-4px;border-radius:10px;background:var(--ink);color:var(--bg);line-height:20px;text-align:center}
+.forest-list button[data-marked]:not([aria-current]) .forest-no{justify-self:start;min-width:20px;margin-block:-4px;border-radius:10px;box-shadow:inset 0 0 0 1.5px var(--ink);line-height:20px;text-align:center}
 .forest-no{font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
 .forest-name{padding-right:10px;font-size:14px;line-height:1.25;overflow-wrap:anywhere}
 .forest-done{color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -34,6 +35,11 @@
 .forest-map canvas:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .forest-map[data-hidden] *{visibility:hidden}
 .forest-wait{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 14px;background:var(--bg);color:var(--mut);font-size:14px;text-align:center}
+/* What the chosen grove needs, in the gutter beside the list, and the line from a grove in the list to its number on the land. */
+.forest-bracket,.forest-join{position:absolute;overflow:visible;pointer-events:none;fill:none;stroke:var(--ink);stroke-width:1.5}
+.forest-bracket{width:var(--bracket)}
+.forest-bracket [data-unfinished]{stroke-dasharray:4 3}
+.forest-join{inset:0;width:100%;height:100%;overflow:hidden}
 .forest-foot{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:4px 20px;padding:10px 16px 14px 28px}
 .forest-text{flex:1 1 34ch;max-width:70ch;padding-top:7px;color:var(--mut);font-size:14px;line-height:1.4;text-wrap:pretty}
 .forest-buttons{display:flex;flex-wrap:wrap;gap:8px}
@@ -46,7 +52,7 @@
   .forest-map{grid-row:1}
   .forest-foot{grid-row:2;gap:4px 12px;padding:6px 12px 10px}
   .forest-buttons button{padding:4px 8px}
-  .forest-list{grid-row:3;margin:0 12px}
+  .forest-list{grid-row:3;margin:0 var(--bracket) 0 12px}
   .forest-none{grid-column:1;padding:14px}
 }
 /* The forest has its own words for a project without stories. */

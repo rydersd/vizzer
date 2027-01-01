@@ -28,7 +28,13 @@ export interface Grove {
   total: number;
   done: number;
   waiting: number;
+  /** The other groves its stories need directly, by their place in the list. */
+  needs: GroveNeed[];
+  /** Names of clusters it needs that have no grove, because they hold no delivery story. */
+  needsElsewhere: string[];
 }
+/** `done` when every story that is needed there is finished. */
+export interface GroveNeed { grove: number; done: boolean }
 
 export interface Forest {
   groves: Grove[];
@@ -150,8 +156,18 @@ export function buildForest(data: ConstellationData, groveName: (cluster: string
     for (const tree of trees.values()) setParents(tree.leaves, neededBy);
     const all = [...trees.values()].flatMap((tree) => tree.leaves);
     const count = (wanted: LeafState) => all.filter((leaf) => leaf.state === wanted).length;
-    return { no: place + 1, id, title, trees: [...trees.values()], total: all.length, done: count("done"), waiting: count("waiting") };
+    return { no: place + 1, id, title, trees: [...trees.values()], total: all.length, done: count("done"), waiting: count("waiting"), needs: [], needsElsewhere: [] };
   });
+  const placeOf = new Map(groves.map(({ id }, place) => [id, place]));
+  for (const grove of groves) {
+    const found = new Map<string, boolean>();
+    for (const needed of clusters.get(grove.id)!.flatMap((index) => needs.get(index) ?? [])) {
+      const cluster = nodes[needed]!.c ?? "";
+      if (cluster !== grove.id) found.set(cluster, (found.get(cluster) ?? true) && finished(nodes[needed]!));
+    }
+    grove.needs = [...found].flatMap(([cluster, done]) => (placeOf.has(cluster) ? [{ grove: placeOf.get(cluster)!, done }] : [])).sort((a, b) => a.grove - b.grove);
+    grove.needsElsewhere = [...found.keys()].filter((cluster) => !placeOf.has(cluster)).map(groveName).sort(byText);
+  }
 
   let barest: Grove | null = null;
   for (const grove of groves) {
