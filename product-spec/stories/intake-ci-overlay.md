@@ -1,6 +1,6 @@
 # Provider-neutral CI overlay
 
-> Status: specced
+> Status: shipped
 > Deps: [intake-testing-hub](intake-testing-hub.md)
 > Release: R1
 > Tags: upstream, ci

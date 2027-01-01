@@ -16,12 +16,14 @@
 .forest-name{padding-right:10px;font-size:14px;line-height:1.25;overflow-wrap:anywhere}
 .forest-done{color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .forest-map{position:relative;min-width:0;min-height:0;overflow:hidden}
-.forest-map canvas{position:absolute;inset:0;width:100%;height:100%}
+.forest-map canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.forest-map canvas[data-dragging]{cursor:grabbing}
+.forest-map canvas:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .forest-map[data-hidden] *{visibility:hidden}
 .forest-wait{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 14px;background:var(--bg);color:var(--mut);font-size:14px;text-align:center}
-.forest-foot{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;padding:10px 16px 14px 28px}
-.forest-text{max-width:70ch;padding-top:7px;color:var(--mut);font-size:14px;line-height:1.4;text-wrap:pretty}
-.forest-buttons{display:flex;flex:none;gap:8px}
+.forest-foot{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:4px 20px;padding:10px 16px 14px 28px}
+.forest-text{flex:1 1 34ch;max-width:70ch;padding-top:7px;color:var(--mut);font-size:14px;line-height:1.4;text-wrap:pretty}
+.forest-buttons{display:flex;flex-wrap:wrap;gap:8px}
 .forest-buttons button{min-height:32px;padding:4px 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font-family:inherit;font-size:12px;font-weight:500;line-height:1.2;cursor:pointer}
 .forest-buttons button:hover{border-color:var(--accent)}
 .forest-buttons button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -29,7 +31,8 @@
 @media(max-width:760px){
   .forest{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto minmax(0,34%)}
   .forest-map{grid-row:1}
-  .forest-foot{grid-row:2;flex-wrap:wrap;gap:4px 12px;padding:6px 12px 10px}
+  .forest-foot{grid-row:2;gap:4px 12px;padding:6px 12px 10px}
+  .forest-buttons button{padding:4px 8px}
   .forest-list{grid-row:3;margin:0 12px}
   .forest-none{grid-column:1;padding:14px}
 }

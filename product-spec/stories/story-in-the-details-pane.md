@@ -1,6 +1,6 @@
 # Read a story in the details pane, and write beside it
 
-> Status: specced
+> Status: shipped
 > Release: R2
 > Deps: [story-read-and-edit](story-read-and-edit.md)
 > Tags: constellation, stories, editing
@@ -46,8 +46,9 @@ Sections
 Writing
 - Edit opens two columns over the page: the words being written and, beside them, the
   story as it will read.
-- The story beside follows within 250 ms after the last key, and typing itself stays
-  under 60 ms on the longest story of a project.
+- The story beside follows within 250 ms after the last key in the Markdown source, and
+  within 400 ms in the formatted editor, which waits 200 ms itself. Typing stays under
+  60 ms on the longest story of a project.
 - The section being written is in view in the story beside.
 - Below 900 px there is room for one column: "Write" and "Read" switch between them.
 - Save, drafts, a file changed meanwhile, and refused saves work as in
