@@ -26,7 +26,9 @@ function LeafCard({ story, low, forest, snapshot: { data, groveName } }: { story
     if (!box || box.scrollHeight <= box.clientHeight) return;
     const needs = [...box.querySelectorAll(".forest-needs span")], line = parseFloat(getComputedStyle(box).lineHeight);
     const end = box.getBoundingClientRect().bottom - parseFloat(getComputedStyle(box).paddingBottom) - line;
-    setRoom(needs.filter((need) => need.getBoundingClientRect().bottom <= end).length);
+    // A box of text ends with its letters. The line around it ends a little lower, or higher in a tall font.
+    const lineEnd = (need: Element) => { const { bottom, height } = [...need.getClientRects()].at(-1)!; return bottom + (line - height) / 2; };
+    setRoom(needs.filter((need) => lineEnd(need) <= end).length);
   }, []);
   const node = data.nodes[story], leaf = forest.groves.flatMap((grove) => grove.trees.flatMap((tree) => tree.leaves)).find(({ index }) => index === story);
   if (!leaf || !node) return null;

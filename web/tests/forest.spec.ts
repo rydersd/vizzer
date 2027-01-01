@@ -1024,6 +1024,36 @@ test("a_long_list_of_needs_can_be_read_to_its_end", async ({ page }) => {
   expect(await card(page).evaluate((box) => box.scrollHeight - box.clientHeight)).toBeLessThanOrEqual(0);
 });
 
+test("the_count_of_needs_that_do_not_fit_is_never_cut_off", async ({ page }) => {
+  await page.route("**/map-forest.html", async (route) => {
+    const body = await (await route.fetch()).text();
+    await route.fulfill({ contentType: "text/html", body: body.replace(/^const DATA=(\{.*\});$/m, (_all, json: string) => {
+      const data = JSON.parse(json) as { nodes: { id: string; g: string; t: string }[]; edges: [number, number][] }, story = data.nodes.findIndex((node) => node.id === "story:reading-room-04");
+      data.edges = data.nodes.flatMap((node, index): [number, number][] => (node.g !== "shipped" && index !== story && node.id.startsWith("story:") ? [[index, story]] : []));
+      // Each title nearly fills a line and cannot be broken, so the count always comes on a line of its own.
+      for (const [index] of data.edges) data.nodes[index]!.t = "m".repeat(40);
+      return `const DATA=${JSON.stringify(data)};`;
+    }) });
+  });
+  await open(page);
+  // The letters of a font may fill less or more than their line.
+  await page.addStyleTag({ content: `.forest-card{font-family:var(--card-font)!important}
+    @font-face{font-family:Flat;src:local("Arial"),local("Liberation Sans"),local("DejaVu Sans");ascent-override:60%;descent-override:10%;line-gap-override:0%}
+    @font-face{font-family:Tall;src:local("Arial"),local("Liberation Sans"),local("DejaVu Sans");ascent-override:130%;descent-override:50%;line-gap-override:0%}` });
+  for (const font of ["Flat", "Tall"]) {
+    await page.evaluate((name) => { document.documentElement.style.setProperty("--card-font", name); return document.fonts.load(`14px ${name}`); }, font);
+    // Each height leaves another part of a line over.
+    for (let height = 470; height < 490; height += 2) {
+      await page.setViewportSize({ width: 900, height });
+      await drawn(page);
+      await page.mouse.move(...await leafOf(page, "story:reading-room-04"));
+      await expect(card(page).locator(".forest-needs")).toHaveText(/; and \d+ more$/);
+      expect(await card(page).evaluate((box) => box.scrollHeight - box.clientHeight), `${font}, in a window ${height} high`).toBeLessThanOrEqual(0);
+      await page.mouse.move(1, 1);
+    }
+  }
+});
+
 test("new_land_is_kept_for_the_project", async ({ page }) => {
   const errors = errorsOf(page);
   await open(page);

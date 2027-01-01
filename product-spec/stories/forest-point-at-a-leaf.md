@@ -30,6 +30,7 @@ What waits for a story that is only pointed at. Reading without a pointer: [the 
 - `web/tests/forest.spec.ts::moving_away_restores_the_forest`
 - `web/tests/forest.spec.ts::a_need_in_another_grove_is_named_with_its_grove`
 - `web/tests/forest.spec.ts::a_long_list_of_needs_can_be_read_to_its_end`
+- `web/tests/forest.spec.ts::the_count_of_needs_that_do_not_fit_is_never_cut_off`
 - `web/tests/forest-point.test.ts` (the nearest leaf, hills that hide one, and only the leaves of the grove you are in)
 
 ## State
