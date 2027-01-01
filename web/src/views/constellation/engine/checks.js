@@ -1,9 +1,10 @@
+import "./hub_link.js"; // runs first
 import { dismissDossier, dossier, dbody } from "./dossier.js";
 import { showPanel } from "./panel.js";
 
-let lastAsked = -Infinity, pending = false;
-const host = document.getElementById('checks');
-const menu = document.getElementById('checks-menu');
+let checksAsked = -Infinity, checksPending = false;
+const checksHost = document.getElementById('checks');
+const checksMenu = document.getElementById('checks-menu');
 
 function openChecks(commit) {
   if (dismissDossier({focusCanvas:false}) === false) return;
@@ -16,33 +17,33 @@ function openChecks(commit) {
   if (!commit) document.getElementById('close').focus();
 }
 
-function publish(payload) {
-  const focused = host.contains(document.activeElement);
-  host.hidden = !payload?.chip;
-  menu.hidden = !payload;
+function showChecks(payload) {
+  const focused = checksHost.contains(document.activeElement);
+  checksHost.hidden = !payload?.chip;
+  checksMenu.hidden = !payload;
   window.VizzerReact?.publishChecks?.(payload, openChecks);
   window.VizzerReact?.renderRegion('checks', payload, {open: () => openChecks()});
-  if (focused && host.hidden) document.getElementById('viewsbutton')?.focus();
+  if (focused && checksHost.hidden) document.getElementById('viewsbutton')?.focus();
 }
 
 async function refreshChecks() {
-  if (document.hidden || pending || performance.now() - lastAsked < 14000) return;
-  lastAsked = performance.now();
-  pending = true;
+  if (document.hidden || checksPending || performance.now() - checksAsked < 14000) return;
+  checksAsked = performance.now();
+  checksPending = true;
   try {
     const response = await fetch('/api/checks', {cache:'no-store', signal:AbortSignal.timeout(10000), headers:{accept:'application/json'}});
-    publish(response.ok ? await response.json() : null);
+    showChecks(response.ok ? await response.json() : null);
   } catch (_) {
-    publish(null);
+    showChecks(null);
   } finally {
-    pending = false;
+    checksPending = false;
   }
 }
 
 function startChecks() {
-  if (!SERVED || !host || !menu) return;
-  menu.addEventListener('click', () => openChecks());
-  document.addEventListener('visibilitychange', refreshChecks);
+  if (!SERVED || !checksHost || !checksMenu) return;
+  checksMenu.addEventListener('click', () => openChecks());
+  addEventListener('visibilitychange', refreshChecks); // it bubbles to the window
   refreshChecks();
   setInterval(refreshChecks, 15000);
 }
