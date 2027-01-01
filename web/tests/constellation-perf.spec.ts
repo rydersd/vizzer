@@ -326,7 +326,7 @@ test("interactions_within_60ms", async ({ page }) => {
 async function openingSample(page: Page, drawing: "constellation" | "forest" | "peaks") {
   await page.goto("about:blank");
   await page.goto(`${MAP_PATH}#${drawing === "constellation" ? "forest" : "constellation"}`);
-  if (drawing === "constellation") await expect(page.locator(".forest-map canvas")).toHaveAttribute("data-ready", "true", { timeout: 20_000 });
+  if (drawing === "constellation") await expect(page.locator(".forest-map canvas[role]")).toHaveAttribute("data-ready", "true", { timeout: 20_000 });
   await page.waitForTimeout(500);
   return page.evaluate(async (name) => {
     const painted = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
@@ -364,7 +364,7 @@ test("forest_opens_with_list_and_counts_within_60ms", async ({ page }) => { awai
 test("another_theme_answers_within_60ms_and_the_forest_follows", async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto("/constellation.html#forest");
-  const ready = () => expect(page.locator(".forest-map canvas")).toHaveAttribute("data-ready", "true", { timeout: 15_000 });
+  const ready = () => expect(page.locator(".forest-map canvas[role]")).toHaveAttribute("data-ready", "true", { timeout: 15_000 });
   await page.evaluate(() => {
     const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint;
     paint.clearRect = function (...box) { if (this.canvas.closest(".forest-map")) this.canvas.dataset.cleared = String(performance.now()); clearRect.apply(this, box); };
@@ -377,7 +377,7 @@ test("another_theme_answers_within_60ms_and_the_forest_follows", async ({ page }
     const { page: pageMs, land, changed } = await page.evaluate(async (name) => {
       const painted = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
       const paper = () => getComputedStyle(document.querySelector(".forest")!).backgroundColor;
-      const sheet = document.querySelector<HTMLElement>(".forest-map canvas")!, before = paper(), started = performance.now();
+      const sheet = document.querySelector<HTMLElement>(".forest-map canvas[role]")!, before = paper(), started = performance.now();
       document.documentElement.dataset.theme = name;
       await painted();
       const page = performance.now() - started, changed = paper() !== before;

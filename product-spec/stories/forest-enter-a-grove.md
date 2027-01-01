@@ -1,6 +1,6 @@
 # Go into one grove
 
-> Status: building
+> Status: shipped
 > Deps: [forest-zoom](forest-zoom.md)
 > Release: R2
 > Tags: constellation, forest

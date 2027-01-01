@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { Snapshot } from "../model";
 import { ForestMap, type MapControls } from "./forest-map";
@@ -15,6 +15,35 @@ function barestText({ barest, groves }: ForestModel): string {
 
 const groveText = ({ title, done, total }: Grove) => `“${title}”: ${done} of ${total} ${total === 1 ? "story is" : "stories are"} finished.`;
 
+const STATE = { done: "Finished", open: "Unfinished, with nothing in its way", waiting: "Waiting" };
+
+/** What a story is and what it waits for, beside its leaf. */
+function LeafCard({ story, low, forest, snapshot: { data, groveName } }: { story: number; low: boolean; forest: ForestModel; snapshot: Snapshot }) {
+  const card = useRef<HTMLDivElement>(null), [room, setRoom] = useState(Infinity);
+  // The pointer cannot reach the card to scroll it. What does not fit is counted, on a last line kept free for that.
+  useLayoutEffect(() => {
+    const box = card.current;
+    if (!box || box.scrollHeight <= box.clientHeight) return;
+    const needs = [...box.querySelectorAll(".forest-needs span")], line = parseFloat(getComputedStyle(box).lineHeight);
+    const end = box.getBoundingClientRect().bottom - parseFloat(getComputedStyle(box).paddingBottom) - line;
+    // A box of text ends with its letters. The line around it ends a little lower, or higher in a tall font.
+    const lineEnd = (need: Element) => { const { bottom, height } = [...need.getClientRects()].at(-1)!; return bottom + (line - height) / 2; };
+    setRoom(needs.filter((need) => lineEnd(need) <= end).length);
+  }, []);
+  const node = data.nodes[story], leaf = forest.groves.flatMap((grove) => grove.trees.flatMap((tree) => tree.leaves)).find(({ index }) => index === story);
+  if (!leaf || !node) return null;
+  const first = (forest.needs.get(story) ?? []).flatMap((index) => {
+    const needed = data.nodes[index]!;
+    return needed.g === "shipped" ? [] : [(needed.c ?? "") === (node.c ?? "") ? needed.t : `${needed.t} (${groveName(needed.c ?? "")})`];
+  });
+  return <div className="forest-card" ref={card} data-top={low || undefined}>
+    <strong>{node.t}</strong>
+    <p>{STATE[leaf.state]}. {[groveName(node.c ?? ""), ...(node.e ? [node.e] : [])].join(", ")}.{node.st && ` Status: ${node.st}.`}</p>
+    {first.length > 0 && <p className="forest-needs">Needs first: {first.slice(0, room).map((need, place) => <span key={place}>{place > 0 && "; "}{need}</span>)}
+      {first.length > room && `; and ${first.length - room} more`}</p>}
+  </div>;
+}
+
 /** A project as a forest: groves are capabilities, trees are epics, leaves are stories. */
 export function Forest({ snapshot }: { snapshot: Snapshot }) {
   const { data, selected } = snapshot;
@@ -26,6 +55,7 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
   const [chosen, choose] = useState<string | null>(null), inside = forest.groves.findIndex(({ id }) => id === chosen), grove = forest.groves[inside];
   const enter = (index: number) => { choose(forest.groves[index]!.id); map.current?.enter(index); };
   const leave = () => { choose(null); map.current?.look("whole"); };
+  const [pointed, point] = useState({ story: -1, low: false });
   const isInside = grove !== undefined;
   useEffect(() => {
     if (!isInside) return;
@@ -52,7 +82,9 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
         </button>
       </li>)}
     </ol>
-    <ForestMap forest={forest} seeds={seeds} hidden={!snapshot.entries.length} selected={selected} inside={inside} onGrove={enter} controls={map} />
+    <ForestMap forest={forest} seeds={seeds} hidden={!snapshot.entries.length} selected={selected} inside={inside} onGrove={enter} onLeaf={(story, low) => point({ story, low })} controls={map}>
+      {pointed.story >= 0 && <LeafCard key={pointed.story} {...pointed} forest={forest} snapshot={snapshot} />}
+    </ForestMap>
     <div className="forest-foot">
       <p className="forest-text" role="status">
         {grove ? groveText(grove) : barestText(forest)}

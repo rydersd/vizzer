@@ -34,6 +34,8 @@ export interface Forest {
   groves: Grove[];
   /** The grove with the largest share of waiting stories, or null when nothing waits. */
   barest: Grove | null;
+  /** What each story needs directly, also where that has no leaf. By place in the page's node list. */
+  needs: ReadonlyMap<number, readonly number[]>;
 }
 
 const byText = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
@@ -113,6 +115,7 @@ export function buildForest(data: ConstellationData, groveName: (cluster: string
   const neededBy = new Map<number, number[]>();
   for (const [needed, dependent] of data.edges ?? []) {
     if (needed === dependent || !nodes[needed] || !nodes[dependent]) continue;
+    if (needs.get(dependent)?.includes(needed)) continue;
     pushTo(needs, dependent, needed);
     pushTo(neededBy, needed, dependent);
   }
@@ -152,5 +155,5 @@ export function buildForest(data: ConstellationData, groveName: (cluster: string
   for (const grove of groves) {
     if (grove.waiting && (!barest || grove.waiting * barest.total > barest.waiting * grove.total)) barest = grove;
   }
-  return { groves, barest };
+  return { groves, barest, needs };
 }
