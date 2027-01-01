@@ -484,6 +484,24 @@ def forest_map(root: Path) -> tuple[Graph, Config]:
     return Graph(groups=groups, items=items, vocab=cfg.vocab), cfg
 
 
+def garden_map(root: Path) -> tuple[Graph, Config]:
+    """The forest's stories with sizes from 1 to 5, some not estimated, and needs that cross capabilities."""
+    graph, cfg = forest_map(root)
+    cfg.data["project"]["name"] = "garden fixture"
+    cfg.data["project"]["id"] = "garden-fixture"
+    stories = [item for item in graph.items if item.id.startswith("story:")]
+    for item in stories:
+        if item.group.startswith("epic:events"):
+            item.status = "shipped"
+    by_id = {item.id: item for item in stories}
+    by_id["story:lending-06"].deps = ["story:catalogue-00", "story:catalogue-08", "story:archive-12"]
+    by_id["story:reading-room-04"].deps = ["story:catalogue-00"]
+    unfinished = [item.id for item in stories if item.status != "shipped"]
+    graph.sizes = {"items": {item_id: {"size": place % 5 + 1} for place, item_id in enumerate(unfinished) if place % 4}}
+    graph.sizes["items"][unfinished[0]] = {"size": None}
+    return graph, cfg
+
+
 def flat_map(root: Path) -> tuple[Graph, Config]:
     """Twelve stories and no groups."""
     cfg = _config("flat fixture")
@@ -503,6 +521,7 @@ FIXTURES = {
     "map-rail.html": rail_map,
     "map-top.html": top_map,
     "map-forest.html": forest_map,
+    "map-garden.html": garden_map,
     "map-flat.html": flat_map,
     "map-empty.html": empty_map,
     "constellation.html": large_map,

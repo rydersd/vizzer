@@ -5,7 +5,7 @@ import {
 } from "./state.js";
 import { openStoryReader } from "./story_reader.js";
 import { applyViewState, foundationalGroup, renderFilterChips, setQuestionFilter } from "./filters.js";
-import { openNode } from "./dossier.js";
+import { dismissDossier, openNode } from "./dossier.js";
 import { capabilityTitle } from "./canvas.js";
 import { rememberView } from "./last_view.js";
 import { DRAWINGS } from "../drawings.ts";
@@ -30,7 +30,7 @@ function reactSnapshot(){
     isFoundational:(group,nodes)=>foundationalGroup(group,nodes)};
 }
 function reactActions(){
-  return {openNode:(index,opener=null)=>openNode(index,{opener}),filterLifecycle:(selected,pressed)=>{
+  return {openNode:(index,opener=null)=>openNode(index,{opener}),closeNode:()=>dismissDossier({focusCanvas:false}),filterLifecycle:(selected,pressed)=>{
     for(const group of Object.keys(filt))filt[group]=group===selected;
     renderFilterChips();
     applyViewState(pressed);
