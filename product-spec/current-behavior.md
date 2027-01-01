@@ -82,8 +82,10 @@ view cannot be turned, and leaves cannot be opened, until the next Stories of
 Peaks (`#peaks`) draws each capability as a numbered mountain peak, higher the more stories it has, each epic as a cairn on
 it and each delivery story as a stone: a thick outline when finished, a dotted one when not, with unfinished stones towards
 the top and what a story needs below it. A text names the peak with the most left. **New land** and **New stones** give
-another drawing and are kept for the project in that browser. The view cannot be turned, and stones cannot be opened, until
-the next Stories of [the Peaks epic](stories/peaks-view.md). See [the Peaks Story](stories/peaks-map.md).
+another drawing and are kept for the project in that browser. The range turns, tilts and zooms with the mouse, trackpad,
+fingers and keys of the forest, about the stone of the selected story or else the middle of what is shown. A number on the
+land or a row in the list goes into that peak; **Whole range** or Escape leaves it. Stones cannot be pointed at or opened
+yet; that is the rest of [reading the peaks](stories/peaks-read.md). See [the Peaks Story](stories/peaks-map.md).
 
 ## Self-hosting acceptance contract
 

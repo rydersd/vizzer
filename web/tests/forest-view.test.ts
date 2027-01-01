@@ -6,7 +6,7 @@ import { drawForest } from "../src/views/constellation/forest/draw";
 import { finish, type Point3 } from "../src/views/constellation/forest/numbers";
 import { leafPlace, plant } from "../src/views/constellation/forest/plant";
 import { forestTheme } from "../src/views/constellation/forest/theme";
-import { createView, type Frame } from "../src/views/constellation/forest/view";
+import { createView, type Frame } from "../src/views/constellation/land-view";
 import { ABOVE } from "../src/views/constellation/land-movement";
 import { sampleForest } from "./forest-sample";
 
@@ -20,7 +20,7 @@ const story = forest.groves[1]!.trees[0]!.leaves[3]!.index, LEAF = leafPlace(pla
 /** Where a place is on the page. */
 const onPage = (camera: Camera, frame: Frame, [x, y, z]: Point3) => { const view = project(camera, frame); return [frame.left + view.x(x, y), frame.top + view.y(x, y, z)] as const; };
 const gap = (a: readonly [number, number], b: readonly [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-const opened = (frame = WIDE) => { const view = createView(); view.show(planted, false); view.at(frame, 0); return view; };
+const opened = (frame = WIDE) => { const view = createView(fitCamera, START); view.show(planted, false); view.at(frame, 0); return view; };
 
 test("the_place_of_a_story_is_its_leaf_and_not_the_foot_of_its_tree", () => {
   const tree = planted.trees.find(({ grown }) => grown.leaves.some(({ leaf }) => leaf.index === story))!;
@@ -112,7 +112,7 @@ test("a_map_too_small_to_draw_on_keeps_its_view", () => {
   const view = opened(), before = view.at(WIDE, 0);
   for (const frame of [{ ...WIDE, width: 50, height: 40 }, { ...WIDE, width: 52, height: 40 }]) expect(view.at(frame, 0)).toBeNull();
   expect(view.at(WIDE, 0)).toEqual(before);
-  const late = createView();
+  const late = createView(fitCamera, START);
   late.show(planted, false);
   expect(late.at({ ...WIDE, width: 50, height: 40 }, 0)).toBeNull();
   expect(late.at(WIDE, 0)).toEqual(before);
@@ -141,7 +141,7 @@ test("the_painted_leaf_of_the_story_is_the_one_that_stays", () => {
   const own = sampleForest([30, 12, 5]), target = own.groves[1]!.trees[0]!.leaves[3]!;
   let index = 0;
   for (const grove of own.groves) for (const tree of grove.trees) for (const leaf of tree.leaves) { leaf.index = index++; leaf.state = leaf === target ? "done" : "open"; }
-  const land = finish(plant(own, { land: "a", trees: "a" })), view = createView(), place = leafPlace(land, target.index)!;
+  const land = finish(plant(own, { land: "a", trees: "a" })), view = createView(fitCamera, START), place = leafPlace(land, target.index)!;
   Object.assign(globalThis, { Path2D: class {} });
   const middle = (camera: Camera): [number, number] => {
     const now: Record<string, unknown> = {}, tinted: [number, number][] = [];

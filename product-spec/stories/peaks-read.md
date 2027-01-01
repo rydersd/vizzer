@@ -1,6 +1,6 @@
 # Read any stone or peak
 
-> Status: backlog
+> Status: building
 > Deps: [peaks-map](peaks-map.md), [forest-turn-and-zoom](forest-turn-and-zoom.md), [forest-read-a-story](forest-read-a-story.md), [forest-key](forest-key.md)
 > Release: R3
 > Tags: constellation, peaks, navigation, accessibility
@@ -43,12 +43,33 @@ keep the relationships visible ... (also for all views)".
   once for this view, whether or not the forest's key has been seen.
 - Each entry's spoken name has the title and whether the Story is finished, open or waiting.
 
-## Named tests (planned)
+## Named tests
+
+Turning, tilting, zooming and going into a peak:
+
+- `web/tests/peaks.spec.ts::dragging_turns_and_tilts_the_range`
+- `web/tests/peaks.spec.ts::the_wheel_zooms_at_the_pointer`
+- `web/tests/peaks.spec.ts::keyboard_turns_tilts_and_zooms`
+- `web/tests/peaks.spec.ts::one_finger_turns_and_two_fingers_zoom`
+- `web/tests/peaks.spec.ts::list_and_disc_go_to_the_same_peak`
+- `web/tests/peaks.spec.ts::whole_range_returns_to_the_start`
+- `web/tests/peaks.spec.ts::reduced_motion_jumps`
+- `web/tests/peaks.spec.ts::angle_zoom_and_peak_survive_theme_window_and_new_land`
+- `web/tests/peaks.spec.ts::every_button_fits_beside_or_below_the_text`
+- `web/tests/peaks.spec.ts::what_the_owner_does_last_wins_before_the_next_drawing`
+- `web/tests/peaks.spec.ts::a_button_pressed_while_new_land_is_made_stays_in_the_peak`
+- `web/tests/peaks.spec.ts::moving_the_land_while_new_land_is_made_wins_over_the_button_before_it`
+- `web/tests/peaks-view.test.ts::a_peak_fills_the_map_and_lies_wholly_in_it`
+- `web/tests/peaks-view.test.ts::the_drawn_stone_of_the_story_is_the_one_that_stays`
+- `web/tests/peaks-view.test.ts::a_peak_never_hides_its_own_cairns_from_any_angle`
+- `web/tests/peaks.spec.ts::turning_and_tilting_keep_the_selected_stone_in_place_and_size`
+- `web/tests/peaks.spec.ts::without_a_selection_the_view_turns_about_its_own_centre`
+- `web/tests/peaks.spec.ts::escape_closes_the_story_before_it_leaves_the_peak`
+
+The rest, planned:
 
 - `web/tests/peaks.spec.ts::pointing_at_a_stone_names_what_it_needs`
 - `web/tests/peaks.spec.ts::clicking_a_stone_opens_the_story_panel_and_does_not_move_the_view`
-- `web/tests/peaks.spec.ts::turning_and_tilting_keep_the_selected_stone_in_place_and_size`
-- `web/tests/peaks.spec.ts::without_a_selection_the_view_turns_about_its_own_centre`
 - `web/tests/peaks.spec.ts::links_of_the_selected_story_stay_while_turning_and_zooming`
 - `web/tests/peaks.spec.ts::a_link_that_leaves_the_view_names_its_other_end`
 - `web/tests/peaks.spec.ts::another_peak_keeps_the_selected_story_and_its_links`
@@ -64,3 +85,11 @@ keep the relationships visible ... (also for all views)".
 
 On an iPad, go into a peak and open three small stones with a finger. The mockup's list does not open yet; the line-drawn
 garden shows how it would work.
+
+## State
+
+2027-01-01: the first part is built: turn, tilt, zoom, go into a peak, and the three buttons. It uses the forest's controls,
+which both views now share. A Story selected in another drawing is what the view turns about. Decided while building, not by
+Ryder: inside a peak the other cairns are faint and only its own number stays on the land, as in the forest; the text below
+says how much of the peak is finished; New land and New stones show the chosen peak whole again from the same angle. Not built
+yet: pointing at stones, opening them, links, the list's Stories, brackets, filters and the key.

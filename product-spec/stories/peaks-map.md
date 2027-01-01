@@ -1,6 +1,6 @@
 # See a project as peaks and cairns
 
-> Status: building
+> Status: shipped
 > Deps: [forest-map](forest-map.md), [constellation-submenu](constellation-submenu.md)
 > Release: R3
 > Tags: constellation, peaks
