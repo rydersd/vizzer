@@ -106,6 +106,17 @@ test("an_unknown_answer_is_never_shown_as_passed", async ({ page }) => {
   await expect(drawer(page)).not.toContainText("passed");
 });
 
+test("an_answer_that_fails_is_not_an_empty_list", async ({ page }) => {
+  await page.clock.install();
+  await open(page, answer("1 failing", [run(sha("a"), "failed")]));
+  await chip(page).click();
+  await page.unroute("**/api/checks");
+  await page.route("**/api/checks", route => route.abort());
+  await page.clock.runFor(31000);
+  await expect(drawer(page)).toContainText("The checks could not be read.");
+  await expect(drawer(page)).not.toContainText("No check runs reported.");
+});
+
 test("the_list_takes_the_place_of_a_story_being_read", async ({ page }) => {
   await open(page, answer("1 failing", [run(sha("a"), "failed")]));
   await page.evaluate(id => openNode(DATA.nodes.findIndex(node => node.id === id)), story);

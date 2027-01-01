@@ -362,8 +362,9 @@ def _github_check(raw, now):
 
 
 def _told_apart(checks, entries):
-    """Two workflows may have a check of one name. Of two reports of one check a failure
-    stays, then one that runs, then the newest: nothing here hides a failure."""
+    """Two workflows may have a check of one name. A workflow's newest answer counts, as on
+    GitHub. Where no workflow is named, the least good answer stays: nothing hides a failure."""
+    order = {'failed': 3, 'running': 2, 'unknown': 1}
     names = [check['name'] for check in checks]
     for check, entry in zip(checks, entries):
         flow = entry.get('workflowName')
@@ -371,11 +372,12 @@ def _told_apart(checks, entries):
             flow = flow or entry['checkSuite']['workflowRun']['workflow']['name']
         except (KeyError, TypeError):
             pass  # not from a workflow
-        if names.count(check['name']) > 1 and _text(flow, 120):
+        check['flow'] = _text(flow, 120)
+        if names.count(check['name']) > 1 and check['flow']:
             check['name'] = f"{flow} / {check['name']}"[:256]
     kept = {}
-    for check in sorted(checks, key=lambda check: (check['state'] == 'failed', check['state'] == 'running',
-                                                   check['updatedAt'])):
+    for check in sorted(checks, key=lambda check: (
+            0 if check.pop('flow') else order.get(check['state'], 0), check['updatedAt'])):
         kept[check['name']] = check
     return list(kept.values())
 
@@ -447,13 +449,6 @@ def read_github(root, repo):
     if not isinstance(prs, list) or len(prs) > MAX_PRS:
         raise GithubProblem('GitHub answer unreadable')
     runs = [_github_run(pr, now) for pr in prs]
-    # GitHub's answer has no commit dates for pull requests; this copy usually knows them.
-    dates = dict(line.split() for line in _git(
-        root, 'log', '--no-walk', '--ignore-missing', '--format=%H %ct',
-        *[run['commit'] for run in runs]).splitlines()) if runs else {}
-    for run in runs:
-        if run['commit'] in dates:
-            run['commitAt'] = int(dates[run['commit']])
     owner, name = repo.split('/')
     data = _gh(root, ['api', 'graphql', '--hostname', 'github.com', '-f', 'query=' + _MAIN_QUERY, '-f', 'owner=' + owner,
                       '-f', 'name=' + name], deadline)
@@ -470,6 +465,13 @@ def read_github(root, repo):
                                  'statusCheckRollup': entries, 'committedDate': target.get('committedDate')}, now, main=True))
     except (KeyError, TypeError, AttributeError):
         raise GithubProblem('GitHub answer unreadable') from None
+    # GitHub's answer has no commit dates for pull requests; this copy usually knows them.
+    dates = dict(line.split() for line in _git(
+        root, 'log', '--no-walk', '--ignore-missing', '--format=%H %ct',
+        *[run['commit'] for run in runs]).splitlines()) if runs else {}
+    for run in runs:
+        if run['commit'] in dates:
+            run['commitAt'] = int(dates[run['commit']])
     for run in runs:
         if run['pr'] and not run['pr']['url']:
             run['pr']['url'] = f"https://github.com/{repo}/pull/{run['pr']['number']}"
@@ -591,15 +593,15 @@ def _wording(checks):
     return state, ', '.join(parts) if parts else 'Unknown — no checks reported', counts
 
 
-def _main_commit(root, github):
-    """The newest commit of the main branch: GitHub's, or this copy's when it continues from that."""
+def _main_commit(root, github, tested):
+    """The newest commit of the main branch: GitHub's, or this copy's when it continues from that and was checked."""
     there = next((run for run in github if run['main']), None)
     branches = [there['branch']] if there else ['main', 'master']
     here = next(filter(None, (_git(root, 'rev-parse', '--verify', '--quiet', 'refs/heads/' + name)
                               for name in branches)), None)
     if there is None or here == there['commit']:
         return here
-    ahead = here and _git(root, 'merge-base', there['commit'], here) == there['commit']
+    ahead = here in tested and _git(root, 'merge-base', there['commit'], here) == there['commit']
     return here if ahead else there['commit']
 
 
@@ -680,7 +682,7 @@ def payload(root, github_enabled=True, *, stories=None, refresh=False, now=None)
                         check['state'] = 'unknown'
     if answer and answer['more']:
         message += f' · only the newest {MAX_PRS} pull requests were read'
-    rows = merge(local, github, stories or {}, now, _main_commit(root, github) if local or github else None)
+    rows = merge(local, github, stories or {}, now, _main_commit(root, github, {run['commit'] for run in local}) if local or github else None)
     silent = sum(len(row['prs']) for row in rows if not row['total'])
     rows = [row for row in rows if row['total']]
     if silent:

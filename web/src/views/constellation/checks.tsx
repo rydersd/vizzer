@@ -102,7 +102,7 @@ export function ChecksBody({ commit }: { commit?: string }) {
   }, [commit, current]);
   return <section aria-label="Check runs" className="check-runs">
     {model?.message ? <p role="status">{model.message}</p> : null}
-    {!rows.length ? <p>No check runs reported.</p> : null}
+    {!rows.length ? <p role={model ? undefined : "status"}>{model ? "No check runs reported." : "The checks could not be read."}</p> : null}
     {rows.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE).map(run => <RunRow key={run.commit} run={run} focus={run.commit === commit} />)}
     {end > 0 ? <nav aria-label="Check run pages">
       <button className="checks-control" type="button" disabled={current === 0} onClick={() => setPage(current - 1)}>Previous</button>

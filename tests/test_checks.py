@@ -323,6 +323,7 @@ def test_only_the_newest_commit_of_the_main_branch_counts(repo, fake_gh):
     assert refresh(root)['failing'] == 1
     # The repair is committed here and passes; its clock is behind, which decides nothing.
     fixed = commit(root, 'Repair', '2020-01-01T00:00:00Z')
+    assert checks.payload(root)['failing'] == 1, 'nothing is known of the repair yet'
     run = checks.start(root, fixed, ['lint'])
     checks.set_check(root, run, 'lint', 'passed')
     checks.finish(root, run)
@@ -342,11 +343,12 @@ def test_two_checks_of_one_name_never_hide_a_failure(repo, fake_gh):
                 'startedAt': at, 'completedAt': at}
     now = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
     old = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 60))
-    reply([pr('f' * 40, entries=[named('Mac', 'FAILURE', old), named('Linux', 'SUCCESS', now),
-                                 named('Linux', 'FAILURE', old)])])
+    # Run again, a workflow's newest answer counts, as on GitHub. Without a workflow nothing says it is a rerun.
+    reply([pr('f' * 40, entries=[named('Mac', 'FAILURE', old), named('Linux', 'SUCCESS', now), named('Linux', 'FAILURE', old),
+                                 gh_check('size', 'ODD', startedAt=old), gh_check('size', startedAt=now)])])
     row = refresh(root)['runs'][0]
     assert {check['name']: check['state'] for check in row['checks']} == {
-        'Mac / build': 'failed', 'Linux / build': 'failed'}
+        'Mac / build': 'failed', 'Linux / build': 'passed', 'size': 'unknown'}
 
 
 def test_more_pull_requests_than_were_read_is_not_nothing_failing(repo, fake_gh, monkeypatch):
