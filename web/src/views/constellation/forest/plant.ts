@@ -2,7 +2,7 @@ import { KIND_ORDER, type Kind } from "./kinds";
 import { addDryLine, heightAt, makeLand, STYLE, type Land } from "./land";
 import type { Forest, Grove } from "./model";
 import { clamp, hash, random, ROUGHNESS, TAU, type Point3, type Random } from "./numbers";
-import { growInPieces, type GrownTree } from "./tree";
+import { growInPieces, type DrawnLeaf, type GrownTree } from "./tree";
 
 /** Grows a forest's trees, gives each grove its place, and lays the land under them. */
 
@@ -142,13 +142,21 @@ export function* plant(forest: Forest, seeds: Seeds, roughness = ROUGHNESS): Gen
   };
 }
 
-/** Where the leaf of a story is, or null for a story without one. */
-export function leafPlace({ trees }: Planted, story: number): Point3 | null {
-  for (const { grown, x, y, z } of trees) {
-    const found = grown.leaves.find(({ leaf }) => leaf.index === story);
-    if (found) return [x + found.at[0], y + found.at[1], z + found.at[2]];
+export interface PlacedLeaf { tree: PlantedTree; drawn: DrawnLeaf }
+/** The leaf of a story and the tree it is on, or null for a story without one. */
+export function leafOf({ trees }: Planted, story: number): PlacedLeaf | null {
+  for (const tree of trees) {
+    const drawn = tree.grown.leaves.find(({ leaf }) => leaf.index === story);
+    if (drawn) return { tree, drawn };
   }
   return null;
+}
+/** Where the leaf of a story is. */
+export function leafPlace(planted: Planted, story: number): Point3 | null {
+  const found = leafOf(planted, story);
+  if (!found) return null;
+  const { tree: { x, y, z }, drawn: { at } } = found;
+  return [x + at[0], y + at[1], z + at[2]];
 }
 
 /** Runs work in short pieces, so that the page keeps answering in between. */

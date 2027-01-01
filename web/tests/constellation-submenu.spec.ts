@@ -26,9 +26,9 @@ test("lists_only_the_drawings_that_exist", async ({ page }) => {
   await page.goto(PAGE);
   await button(page).click();
   const group = page.locator("#viewmenu").getByRole("group", { name: "Constellation" });
-  expect(await group.getByRole("link").allInnerTexts()).toEqual(["Map\nSee every link, and answer questions", "Forest\nSee which capability is held up", "Garden: sand\nSee how far each capability is, and what leans on it"]);
+  expect(await group.getByRole("link").allInnerTexts()).toEqual(["Map\nSee every link, and answer questions", "Forest\nSee which capability is held up", "Garden: sand\nSee how far each capability is, and what leans on it", "Peaks\nSee how much is built and how much is left"]);
   const all = await page.locator("#viewmenu a[data-view]").evaluateAll((links) => links.map((link) => link.getAttribute("href")));
-  expect(all.slice(0, 5)).toEqual(["#constellation", "#forest", "#garden", "#dashboard", "#velocity"]);
+  expect(all.slice(0, 6)).toEqual(["#constellation", "#forest", "#garden", "#peaks", "#dashboard", "#velocity"]);
   expect(new Set(all).size).toBe(all.length);
 });
 
@@ -48,7 +48,7 @@ test("one_drawing_leaves_a_plain_entry", async ({ page }) => {
 
 test("button_and_submenu_name_the_drawing_in_use", async ({ page }) => {
   await page.goto(PAGE);
-  for (const [name, text] of [["Map", "Views: Map"], ["Forest", "Views: Forest"], ["Dashboard", "Views"]] as const) {
+  for (const [name, text] of [["Map", "Views: Map"], ["Forest", "Views: Forest"], ["Peaks", "Views: Peaks"], ["Dashboard", "Views"]] as const) {
     if (name !== "Map") await choose(page, name);
     await expect(button(page)).toHaveText(text);
     const marked = page.locator('#viewmenu a[aria-current="page"]');
@@ -139,8 +139,8 @@ test("last_view_is_remembered_for_the_project", async ({ page }) => {
 
 test("a_view_that_is_gone_falls_back_to_the_map", async ({ page }) => {
   await page.goto(PAGE);
-  await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith("vizzer:last-view:")) localStorage.setItem(key, "peaks"); });
-  expect(await remembered(page)).toEqual(["peaks"]);
+  await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith("vizzer:last-view:")) localStorage.setItem(key, "canyons"); });
+  expect(await remembered(page)).toEqual(["canyons"]);
   await reopen(page);
   await shows(page, "constellation");
   await expect(button(page)).toHaveText("Views: Map");
@@ -227,7 +227,7 @@ test("the_page_opens_on_the_map_without_browser_storage", async ({ page }) => {
 });
 
 test("every_view_opens_at_start_up", async ({ browser }) => {
-  for (const view of ["constellation", "forest", "garden", "dashboard", "velocity", "journeys", "roadmap", "structure", "features", "completion", "workstreams", "reviews", "ledgers"]) {
+  for (const view of ["constellation", "forest", "garden", "peaks", "dashboard", "velocity", "journeys", "roadmap", "structure", "features", "completion", "workstreams", "reviews", "ledgers"]) {
     const page = await browser.newPage(), errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     // First by its address, then as the view last used.

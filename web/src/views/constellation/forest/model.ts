@@ -28,12 +28,22 @@ export interface Grove {
   total: number;
   done: number;
   waiting: number;
+  /** The other groves its stories need directly, by their place in the list. */
+  needs: GroveNeed[];
+  /** Names of clusters it needs that have no grove, because they hold no delivery story. */
+  needsElsewhere: string[];
 }
+/** `done` when every story that is needed there is finished. */
+export interface GroveNeed { grove: number; done: boolean }
 
 export interface Forest {
   groves: Grove[];
   /** The grove with the largest share of waiting stories, or null when nothing waits. */
   barest: Grove | null;
+  /** What each story needs directly, also where that has no leaf. By place in the page's node list. */
+  needs: ReadonlyMap<number, readonly number[]>;
+  /** The same the other way round: the stories that need it. */
+  neededBy: ReadonlyMap<number, readonly number[]>;
 }
 
 const byText = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
@@ -113,6 +123,7 @@ export function buildForest(data: ConstellationData, groveName: (cluster: string
   const neededBy = new Map<number, number[]>();
   for (const [needed, dependent] of data.edges ?? []) {
     if (needed === dependent || !nodes[needed] || !nodes[dependent]) continue;
+    if (needs.get(dependent)?.includes(needed)) continue;
     pushTo(needs, dependent, needed);
     pushTo(neededBy, needed, dependent);
   }
@@ -145,12 +156,25 @@ export function buildForest(data: ConstellationData, groveName: (cluster: string
     for (const tree of trees.values()) setParents(tree.leaves, neededBy);
     const all = [...trees.values()].flatMap((tree) => tree.leaves);
     const count = (wanted: LeafState) => all.filter((leaf) => leaf.state === wanted).length;
-    return { no: place + 1, id, title, trees: [...trees.values()], total: all.length, done: count("done"), waiting: count("waiting") };
+    return { no: place + 1, id, title, trees: [...trees.values()], total: all.length, done: count("done"), waiting: count("waiting"), needs: [], needsElsewhere: [] };
   });
+  // Work without a leaf, such as foundation work, needs things as well.
+  const members = new Map<string, number[]>();
+  nodes.forEach((node, index) => pushTo(members, node.c ?? "", index));
+  const placeOf = new Map(groves.map(({ id }, place) => [id, place]));
+  for (const grove of groves) {
+    const found = new Map<string, boolean>();
+    for (const needed of members.get(grove.id)!.flatMap((index) => needs.get(index) ?? [])) {
+      const cluster = nodes[needed]!.c ?? "";
+      if (cluster !== grove.id) found.set(cluster, (found.get(cluster) ?? true) && finished(nodes[needed]!));
+    }
+    grove.needs = [...found].flatMap(([cluster, done]) => (placeOf.has(cluster) ? [{ grove: placeOf.get(cluster)!, done }] : [])).sort((a, b) => a.grove - b.grove);
+    grove.needsElsewhere = [...found.keys()].filter((cluster) => !placeOf.has(cluster)).map(groveName).sort(byText);
+  }
 
   let barest: Grove | null = null;
   for (const grove of groves) {
     if (grove.waiting && (!barest || grove.waiting * barest.total > barest.waiting * grove.total)) barest = grove;
   }
-  return { groves, barest };
+  return { groves, barest, needs, neededBy };
 }

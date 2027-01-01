@@ -323,10 +323,10 @@ test("interactions_within_60ms", async ({ page }) => {
 });
 
 /** Clicks one drawing in the menu of a newly opened page: time to the painted view, to the finished drawing, and the longest pause. */
-async function openingSample(page: Page, drawing: "constellation" | "forest") {
+async function openingSample(page: Page, drawing: "constellation" | "forest" | "peaks") {
   await page.goto("about:blank");
-  await page.goto(`${MAP_PATH}#${drawing === "forest" ? "constellation" : "forest"}`);
-  if (drawing === "constellation") await expect(page.locator(".forest-map canvas")).toHaveAttribute("data-ready", "true", { timeout: 20_000 });
+  await page.goto(`${MAP_PATH}#${drawing === "constellation" ? "forest" : "constellation"}`);
+  if (drawing === "constellation") await expect(page.locator(".forest-map canvas[role]")).toHaveAttribute("data-ready", "true", { timeout: 20_000 });
   await page.waitForTimeout(500);
   return page.evaluate(async (name) => {
     const painted = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
@@ -338,18 +338,18 @@ async function openingSample(page: Page, drawing: "constellation" | "forest") {
     const started = performance.now();
     document.querySelector<HTMLElement>(`#drawings [data-view="${name}"]`)!.click();
     await painted();
-    const forest = () => document.querySelectorAll(".forest-list li").length === 25 && /barest grove/.test(document.querySelector(".forest-text")?.textContent ?? "");
-    const shown = () => document.documentElement.dataset.view === name && (name === "forest" ? forest() : document.querySelector<HTMLElement>("#viewpanel")!.hidden);
+    const listed = () => document.querySelectorAll(`.${name}-list li`).length === 25 && /barest grove|the most left/.test(document.querySelector(`.${name}-text`)?.textContent ?? "");
+    const shown = () => document.documentElement.dataset.view === name && (name !== "constellation" ? listed() : document.querySelector<HTMLElement>("#viewpanel")!.hidden);
     while (!shown()) await painted();
     const shownMs = performance.now() - started;
-    while (name === "forest" && !document.querySelector(".forest-map canvas[data-ready]")) await painted();
+    while (name !== "constellation" && !document.querySelector(`.${name}-map canvas[data-ready]`)) await painted();
     const drawnMs = performance.now() - started;
     await painted();
     return { shownMs, drawnMs, longestTaskMs: Math.max(0, ...tasks) };
   }, drawing);
 }
 
-async function expectQuickOpening(page: Page, drawing: "constellation" | "forest") {
+async function expectQuickOpening(page: Page, drawing: "constellation" | "forest" | "peaks") {
   for (let sample = 1; sample <= 5; sample += 1) {
     const { shownMs, drawnMs, longestTaskMs } = await openingSample(page, drawing);
     console.log(`${drawing} ${sample}: shown ${shownMs.toFixed(1)} ms, drawn ${drawnMs.toFixed(0)} ms, longest task ${longestTaskMs.toFixed(0)} ms`);
@@ -364,10 +364,10 @@ test("forest_opens_with_list_and_counts_within_60ms", async ({ page }) => { awai
 test("another_theme_answers_within_60ms_and_the_forest_follows", async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto("/constellation.html#forest");
-  const ready = () => expect(page.locator(".forest-map canvas")).toHaveAttribute("data-ready", "true", { timeout: 15_000 });
+  const ready = () => expect(page.locator(".forest-map canvas[role]")).toHaveAttribute("data-ready", "true", { timeout: 15_000 });
   await page.evaluate(() => {
     const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint;
-    paint.clearRect = function (...box) { if (this.canvas.closest(".forest-map")) this.canvas.dataset.cleared = String(performance.now()); clearRect.apply(this, box); };
+    paint.clearRect = function (...box) { if (this.canvas.matches(".forest-map canvas[role]")) this.canvas.dataset.cleared = String(performance.now()); clearRect.apply(this, box); };
   });
   const samples: number[] = [], lands: number[] = [];
   // Each has another roughness than the one before, so its lines are made again after the colours have changed.
@@ -377,7 +377,7 @@ test("another_theme_answers_within_60ms_and_the_forest_follows", async ({ page }
     const { page: pageMs, land, changed } = await page.evaluate(async (name) => {
       const painted = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
       const paper = () => getComputedStyle(document.querySelector(".forest")!).backgroundColor;
-      const sheet = document.querySelector<HTMLElement>(".forest-map canvas")!, before = paper(), started = performance.now();
+      const sheet = document.querySelector<HTMLElement>(".forest-map canvas[role]")!, before = paper(), started = performance.now();
       document.documentElement.dataset.theme = name;
       await painted();
       const page = performance.now() - started, changed = paper() !== before;
@@ -394,6 +394,9 @@ test("another_theme_answers_within_60ms_and_the_forest_follows", async ({ page }
   expect(Math.max(...samples), "the page").toBeLessThanOrEqual(60);
   expect(Math.max(...lands), "the land of 1,500 stories, drawn after it").toBeLessThanOrEqual(500);
 });
+
+// Story: product-spec/stories/peaks-map.md
+test("peaks_opens_with_list_and_counts_within_60ms", async ({ page }) => { await expectQuickOpening(page, "peaks"); });
 
 // Story: product-spec/stories/constellation-submenu.md
 test("changing_the_drawing_answers_within_60ms", async ({ page }) => { await expectQuickOpening(page, "constellation"); });

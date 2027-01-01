@@ -1,12 +1,13 @@
-import { useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent, type PointerEvent, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from "react";
 
 import { ABOVE } from "../land-movement";
 import { fitGrove, project, START, type Camera, type Size } from "./camera";
-import { drawForest, type Disc } from "./draw";
+import { drawForest, drawLinks, type Disc, type Paint } from "./draw";
 import { heightAt } from "./land";
 import type { Forest } from "./model";
 import { clamp, type Point3 } from "./numbers";
 import { inPieces, leafPlace, plant, type Planted, type Seeds } from "./plant";
+import { leafAt } from "./point";
 import { blend, forestTheme, sixDigits, type ForestTheme, type ReadColor, type Rgb } from "./theme";
 import { createView, type Frame, type View } from "./view";
 
@@ -57,6 +58,8 @@ const DRAG = { turn: 0.0065, tilt: 0.005 }, KEY = { turn: 0.12, tilt: 0.08 };
 const DRAG_FROM = 4;
 /** How far beside a grove's number a mouse and a finger may press, in pixels from its middle. */
 const PRESS = { mouse: 14, touch: 24 };
+/** How far beside a leaf a finger may press. */
+const TAP = 20;
 /** A grove is entered from a height that shows its trees and its ground. */
 const ENTER = { least: 0.2, most: 0.75 };
 const ARROWS: Record<string, readonly [turn: number, tilt: number]> = {
@@ -87,31 +90,70 @@ interface Props {
   seeds: Seeds;
   hidden: boolean;
   selected: number;
+  /** The stories the filters exclude. The same set as long as its stories are the same. */
+  excluded: ReadonlySet<number>;
   /** The grove the owner is in, by its place in the list, or -1. */
   inside: number;
   /** The owner pressed the number of a grove. */
   onGrove(grove: number): void;
+  /** The pointer came to the number of a grove, or to none (-1). */
+  onNumber(grove: number): void;
+  /** The land was drawn, with its numbers at these places. Called for every frame, so it may not change with the rendering. */
+  onDrawn(discs: readonly Disc[]): void;
+  /** The pointer came to the leaf of a story, or to none (-1). Says whether the leaf is in the lower half of the map. */
+  onLeaf(story: number, low: boolean): void;
+  /** The owner pressed the leaf of a story. */
+  onStory(story: number): void;
+  /** What is shown over the land. */
+  children?: ReactNode;
   controls: Ref<MapControls>;
 }
 
 /** The land with its trees. The canvas is painted here and never by React. */
-export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, controls }: Props) {
+export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, onGrove, onNumber, onDrawn, onLeaf, onStory, children, controls }: Props) {
   const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), planted = useRef<Planted | null>(null);
+  /** A sheet over the land, for the links of the selected story and of what is pointed at: the land itself is not drawn again. */
+  const over = useRef<HTMLCanvasElement>(null), pointed = useRef(-1), isBlank = useRef(true);
   const theme = useRef<ForestTheme>(null), plantedFrom = useRef<Forest>(null), plantedSeeds = useRef<Seeds>(null);
   theme.current ??= readTheme();
   const [roughness, setRoughness] = useState(theme.current.roughness);
   const [state, setState] = useState<"drawing" | "drawn" | "failed">("drawing");
-  const view = useRef<View>(null), story = useRef(selected), within = useRef(inside), discs = useRef<Disc[]>([]), nextFrame = useRef(0);
+  const view = useRef<View>(null), story = useRef(selected), within = useRef(inside), without = useRef(excluded), discs = useRef<Disc[]>([]), nextFrame = useRef(0);
   /** The fingers or the mouse on the map, each where it came down and where it was last, and whether they have begun to move it. */
   const pressed = useRef(new Map<number, { down: Point; last: Point }>()), moving = useRef(false);
   view.current ??= createView();
   story.current = selected;
   within.current = inside;
+  without.current = excluded;
 
   /** Where the map is on the page now. */
   const room = (): Frame => {
     const { left, top } = box.current!.getBoundingClientRect();
     return { left, top, width: box.current!.clientWidth, height: box.current!.clientHeight, window: { width: window.innerWidth, height: window.innerHeight } };
+  };
+  const paint = (): Paint => ({ theme: theme.current!, labelFont: getComputedStyle(box.current!).fontFamily, inside: within.current, needed: plantedFrom.current?.groves[within.current]?.needs.map(({ grove }) => grove), excluded: without.current });
+  /** Draws what lies over the land, on a sheet of the land's size. */
+  const drawOver = () => {
+    const sheet = over.current, land = canvas.current, context = sheet?.getContext("2d");
+    const empty = pointed.current < 0 && story.current < 0;
+    if (!sheet || !land || !context || !planted.current || (empty && isBlank.current)) return;
+    isBlank.current = empty;
+    const frame = room(), camera = view.current!.at(frame, performance.now());
+    if (!camera) return;
+    if (sheet.width !== land.width) sheet.width = land.width;
+    if (sheet.height !== land.height) sheet.height = land.height;
+    sheet.style.width = land.style.width;
+    sheet.style.height = land.style.height;
+    drawLinks(context, planted.current, camera, frame, window.devicePixelRatio || 1, paint(), plantedFrom.current!, pointed.current, story.current);
+  };
+  /** Points at the leaf of a story, or at none. */
+  const point = (to: number, y = 0) => {
+    if (to === pointed.current) return;
+    pointed.current = to;
+    if (to < 0) delete canvas.current!.dataset.faded;
+    else canvas.current!.dataset.faded = "true";
+    onLeaf(to, y > room().height / 2);
+    drawOver();
   };
   const draw = () => {
     cancelAnimationFrame(nextFrame.current);
@@ -127,9 +169,11 @@ export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, co
     // In whole pixels like the drawing, or the browser would stretch it a little and blur its lines.
     sheet.style.width = `${frame.width}px`;
     sheet.style.height = `${frame.height}px`;
-    discs.current = drawForest(context, planted.current, camera, frame, ratio, { theme: theme.current!, labelFont: getComputedStyle(box.current).fontFamily, inside: within.current });
+    discs.current = drawForest(context, planted.current, camera, frame, ratio, paint());
     const { x, y } = seen(camera, held(), frame);
     sheet.dataset.held = `${x} ${y}`;
+    drawOver();
+    onDrawn(discs.current);
     if (view.current!.flying()) drawSoon();
   };
   /** However many events come in, the land is drawn once for each frame of the screen. */
@@ -143,6 +187,7 @@ export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, co
   const held = () => leafPlace(planted.current!, story.current) ?? centre();
   const turn = (by: number, tilt: number) => {
     if (!planted.current) return;
+    point(-1);
     view.current!.turn(held(), by, tilt);
     drawSoon();
   };
@@ -151,6 +196,7 @@ export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, co
     const frame = room();
     // The map may have another place on the page than in the last drawing.
     if (!planted.current || !view.current!.at(frame, performance.now())) return;
+    point(-1);
     view.current!.zoom(x - frame.left, y - frame.top, factor);
     view.current!.slide(to.x - x, to.y - y);
     drawSoon();
@@ -159,6 +205,7 @@ export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, co
   /** Shows a grove whole. */
   const goTo = (grove: number, tilt: number, turned = view.current!.angle().turn, still = isStill()) => {
     const land = planted.current!, { x, y, z } = land.groves[grove]!;
+    point(-1);
     view.current!.look({ turn: turned, tilt }, null, [x, y, z], performance.now(), still, (size, angle) => fitGrove(land, grove, size, angle));
     drawSoon();
   };
@@ -167,6 +214,7 @@ export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, co
     enter,
     look(from) {
       if (!planted.current) return;
+      point(-1);
       const now = view.current!.angle(), still = isStill();
       if (from === "whole") {
         view.current!.look(START, null, centre(), performance.now(), still);
@@ -187,6 +235,8 @@ export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, co
     if (event.button > 0 || pressed.current.size > (event.pointerType === "touch" ? 1 : 0)) return;
     const at = { x: event.clientX, y: event.clientY };
     if (pressed.current.size) moving.current = true;
+    point(-1);
+    onNumber(-1);
     pressed.current.set(event.pointerId, { down: at, last: at });
     event.currentTarget.setPointerCapture(event.pointerId);
   };
@@ -194,15 +244,23 @@ export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, co
   const discAt = ({ clientX, clientY, pointerType }: PointerEvent): Disc | undefined => {
     const { left, top } = box.current!.getBoundingClientRect(), reach = pointerType === "touch" ? PRESS.touch : PRESS.mouse;
     const away = ({ x, y }: Disc) => Math.hypot(x + left - clientX, y + top - clientY);
-    return discs.current.filter((disc) => away(disc) <= reach).sort((a, b) => away(a) - away(b))[0];
+    return discs.current.filter((disc) => disc.drawn && away(disc) <= reach).sort((a, b) => away(a) - away(b))[0];
   };
+  /** The pointer goes over the land without a button pressed. */
+  const hover = (event: PointerEvent) => {
+    const disc = discAt(event);
+    if (disc) canvas.current!.dataset.number = "true";
+    else delete canvas.current!.dataset.number;
+    onNumber(disc?.grove ?? -1);
+    const frame = room(), x = event.clientX - frame.left, y = event.clientY - frame.top, camera = view.current!.at(frame, performance.now());
+    if (!planted.current || !camera || view.current!.flying()) return;
+    const leaf = disc ? -1 : leafAt(planted.current, camera, frame, x, y, { inside: within.current, excluded: without.current });
+    if (leaf !== pointed.current) point(leaf, y);
+  };
+  const leave = () => { delete canvas.current!.dataset.number; onNumber(-1); point(-1); };
   const move = (event: PointerEvent) => {
     const finger = pressed.current.get(event.pointerId), to = { x: event.clientX, y: event.clientY };
-    if (!finger) {
-      if (discAt(event)) canvas.current!.dataset.number = "true";
-      else delete canvas.current!.dataset.number;
-      return;
-    }
+    if (!finger) { if (event.pointerType !== "touch") hover(event); return; }
     // While another button is held, the browser does not say that the first one was released.
     if (!(event.buttons & 1)) { release(event); return; }
     const other = [...pressed.current].find(([pointer]) => pointer !== event.pointerId)?.[1].last;
@@ -216,11 +274,18 @@ export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, co
     zoom({ x: (from.x + other.x) / 2, y: (from.y + other.y) / 2 }, before && after ? after / before : 1, { x: (to.x + other.x) / 2, y: (to.y + other.y) / 2 });
   };
   const release = (event: PointerEvent) => {
-    if (!pressed.current.delete(event.pointerId) || pressed.current.size) return;
-    const disc = event.type === "pointerup" && !moving.current ? discAt(event) : undefined;
+    const finger = pressed.current.get(event.pointerId);
+    if (!finger || !pressed.current.delete(event.pointerId) || pressed.current.size) return;
+    // The last way the pointer went may come with its release only.
+    const isPress = event.type === "pointerup" && !moving.current && Math.hypot(event.clientX - finger.down.x, event.clientY - finger.down.y) < DRAG_FROM, disc = isPress ? discAt(event) : undefined;
     moving.current = false;
     delete canvas.current!.dataset.dragging;
-    if (disc) onGrove(disc.grove);
+    if (disc) { onGrove(disc.grove); return; }
+    const frame = room(), camera = view.current!.at(frame, performance.now());
+    if (!isPress || !planted.current || !camera) return;
+    const leaf = leafAt(planted.current, camera, frame, event.clientX - frame.left, event.clientY - frame.top,
+      { inside: within.current, excluded: without.current, ...(event.pointerType === "touch" ? { reach: TAP } : {}) });
+    if (leaf >= 0) onStory(leaf);
   };
   const pressKey = (event: KeyboardEvent) => {
     const arrow = ARROWS[event.key], factor = ZOOMS[event.key];
@@ -234,7 +299,8 @@ export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, co
   };
 
   // A flight goes about one place. With another story there is another place, so it ends where it is.
-  useEffect(() => view.current!.stop(), [selected]);
+  useEffect(() => { view.current!.stop(); point(-1); drawOver(); }, [selected]);
+  useEffect(() => { if (excluded.has(pointed.current)) point(-1); drawSoon(); }, [excluded]);
 
   useEffect(() => {
     const work = new AbortController();
@@ -250,6 +316,7 @@ export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, co
       plantedFrom.current = forest;
       plantedSeeds.current = seeds;
       view.current!.show(planted.current, same);
+      if (!same) point(-1);
       // Other land or trees: the owner stays in the grove, wherever it stands now.
       if (!same && planted.current.groves[within.current]) {
         view.current!.at(room(), performance.now());
@@ -319,7 +386,9 @@ export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, co
   return <div className="forest-map" ref={box} data-hidden={hidden || undefined}>
     <canvas ref={canvas} role="application" tabIndex={0}
       aria-label={`Forest map of ${forest.groves.length} ${forest.groves.length === 1 ? "grove" : "groves"}. Left and right arrows turn it, up and down arrows tilt it, plus and minus zoom.`}
-      onPointerDown={press} onPointerMove={move} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} onKeyDown={pressKey} />
+      onPointerDown={press} onPointerMove={move} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} onPointerLeave={leave} onKeyDown={pressKey} />
+    <canvas ref={over} className="forest-over" aria-hidden="true" />
+    {children}
     {state === "drawing" && <p className="forest-wait">Drawing the forest…</p>}
     {state === "failed" && <p className="forest-wait">The forest could not be drawn. The list still holds every grove.</p>}
   </div>;

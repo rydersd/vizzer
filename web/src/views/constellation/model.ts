@@ -224,6 +224,8 @@ export interface Snapshot {
   glab: Record<string, string>;
   roleLabels: Record<string, string>;
   searchActive: boolean;
+  /** The filters leave no work item, whatever is searched for. The page says so in the middle of the view. */
+  allFiltered: boolean;
   served: boolean;
   /** The selected story's place in the node list, or -1. */
   selected: number;

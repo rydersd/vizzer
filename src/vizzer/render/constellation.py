@@ -37,6 +37,7 @@ FRONTEND_RESOURCES = (
     ("__VIZZER_JOURNEYS_CSS__", "journeys.css"),
     ("__VIZZER_FOREST_CSS__", "forest.css"),
     ("__VIZZER_GARDEN_CSS__", "garden.css"),
+    ("__VIZZER_PEAKS_CSS__", "peaks.css"),
     ("__VIZZER_RAIL_PRIORITY_CSS__", "rail_priority.css"),
     ("__VIZZER_NODE_MENU_CSS__", "node_menu.css"),
 )

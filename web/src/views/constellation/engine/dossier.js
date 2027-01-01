@@ -120,7 +120,7 @@ addEventListener('resize',()=>{
   applyDossierWidth(dossierUserSized?(preferredDossierWidth||dossierWidth):defaultDossierWidth(),{remember:false});
 });
 // The other drawings show the selected story, or say that they do not hold it.
-function showSelection(){if(['forest','garden'].includes(currentView))renderCurrentView();}
+function showSelection(){if(['forest','garden','peaks'].includes(currentView))renderCurrentView();}
 function dismissDossier({focusCanvas=true}={}){
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
   if(!closeReaderForSelection())return false;
@@ -135,7 +135,7 @@ function dismissDossier({focusCanvas=true}={}){
   syncQuestionFocus();
   window.VizzerReact?.clearPanel?.();
   showSelection();
-  if(focusCanvas)cv.focus();
+  if(focusCanvas)(currentView==='forest'&&document.querySelector('.forest-map canvas')||cv).focus({preventScroll:true});
 }
 document.getElementById('close').onclick = ()=>dismissDossier();
 addEventListener('keydown',event=>{
