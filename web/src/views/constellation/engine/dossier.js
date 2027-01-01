@@ -118,8 +118,8 @@ addEventListener('resize',()=>{
   if(innerWidth<=DOSSIER_COMPACT)return;
   applyDossierWidth(dossierUserSized?(preferredDossierWidth||dossierWidth):defaultDossierWidth(),{remember:false});
 });
-// A drawing says when it does not hold the selected story.
-function showSelection(){if(currentView==='forest')renderCurrentView();}
+// The other drawings show the selected story, or say that they do not hold it.
+function showSelection(){if(['forest','garden'].includes(currentView))renderCurrentView();}
 function dismissDossier({focusCanvas=true}={}){
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
   leaveNodeZoom();setSel(-1);clearDependencyFocus({restoreCamera:true});clearDependencyPeriphery({restoreCamera:true});

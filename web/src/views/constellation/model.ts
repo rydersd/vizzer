@@ -196,6 +196,8 @@ export interface ConstellationData {
   nodes: Node[];
   groups?: Group[];
   edges?: [number, number][];
+  /** Set once one story has a size: from then on a missing size is shown. */
+  hasSizes?: boolean;
   velocity?: Velocity;
   radar?: Radar;
   projectDocuments?: string[];
@@ -232,6 +234,8 @@ export interface Snapshot {
 
 export interface ViewActions {
   openNode(index: number): void;
+  /** Closes the story panel. */
+  closeNode(): void;
   filterLifecycle(group: string, pressed: HTMLButtonElement): void;
   filterQuestions(): void;
   openGroup(id: string, opener: HTMLElement): void;
