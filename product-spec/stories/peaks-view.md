@@ -34,7 +34,7 @@ which holds the meaning of every mark and the measurements. The mockup is not pr
 - **It shares the forest's groundwork:** contour land, turning and zooming, the list beside the map, brackets, the folding
   key and the way large drawings are made. Those are built once, in the forest's Stories. A Story here holds only what differs.
 - Thick outline means finished, dotted outline means not finished. No other mark on the land is dotted.
-- The size of a stone shows how big its Story is. Once a project has its first size, a stone without one is marked.
+- The size of a stone shows how big its Story is. Once a project has its first size, an unfinished one without is marked.
 - Ridges, the sort of a stone, the place of a peak, and the mist mean nothing, and the key says so.
 - While a Story is selected, the view turns about it and its links stay drawn.
 - Red, or the theme's attention color, is only for what is selected or pointed at.
