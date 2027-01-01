@@ -1,7 +1,7 @@
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 
 import type { Snapshot } from "../model";
-import { ForestMap } from "./forest-map";
+import { ForestMap, type MapControls } from "./forest-map";
 import { buildForest, type Forest as ForestModel } from "./model";
 import { useSeeds } from "./seeds";
 
@@ -19,6 +19,7 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
   // Built from every story, whatever the filters show. A status only changes with a new page.
   const forest = useMemo(() => buildForest(data, snapshot.groveName), [data]);
   const leaves = useMemo(() => new Set(forest.groves.flatMap((grove) => grove.trees.flatMap((tree) => tree.leaves.map((leaf) => leaf.index)))), [forest]);
+  const map = useRef<MapControls>(null);
   const [seeds, renew] = useSeeds(snapshot.storageScope, data.projectId ?? "");
   if (!forest.groves.length) return <section className="forest"><p className="forest-none">No delivery stories in this project.</p></section>;
 
@@ -31,13 +32,15 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
         <span className="forest-done">{grove.done} of {grove.total}</span>
       </li>)}
     </ol>
-    <ForestMap forest={forest} seeds={seeds} hidden={!snapshot.entries.length} />
+    <ForestMap forest={forest} seeds={seeds} hidden={!snapshot.entries.length} selected={selected} controls={map} />
     <div className="forest-foot">
       <p className="forest-text" role="status">
         {barestText(forest)}
         {story && !leaves.has(selected) && <> “{story.t}” is not in the forest, because it is not a delivery story.</>}
       </p>
       <div className="forest-buttons">
+        <button type="button" onClick={() => map.current?.look("above")}>From above</button>
+        <button type="button" onClick={() => map.current?.look("side")}>From the side</button>
         <button type="button" onClick={() => renew("land")}>New land</button>
         <button type="button" onClick={() => renew("trees")}>New trees</button>
       </div>
