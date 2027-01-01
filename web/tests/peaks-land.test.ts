@@ -4,7 +4,8 @@ import { expect, test } from "vitest";
 import { heightAt } from "../src/views/constellation/forest/land";
 import { finish } from "../src/views/constellation/forest/numbers";
 import type { ConstellationData } from "../src/views/constellation/model";
-import { roomFor, stack } from "../src/views/constellation/peaks/cairn";
+import { fitPeaks } from "../src/views/constellation/peaks/camera";
+import { roomFor, stack, type LaidStone } from "../src/views/constellation/peaks/cairn";
 import { buildPeaks, type Cairn } from "../src/views/constellation/peaks/model";
 import { raise, type Raised, type Seeds } from "../src/views/constellation/peaks/raise";
 
@@ -34,29 +35,51 @@ test("more_stories_make_a_higher_peak", () => {
   }
 });
 
+const world = ({ at, cut }: LaidStone) => cut.corners.map(([x, y, z]) => [at[0] + x, at[1] + y, at[2] + z] as const);
+
 test("every_stone_rests_and_cairns_stand_clear", () => {
   for (let count = 1; count <= 220; count += count < 30 ? 1 : 19) {
     for (const salt of ["a", "b", "c"]) {
       const cairn: Cairn = { id: `cairn ${count}`, title: "", stones: Array.from({ length: count }, (_, index) => ({ index, id: `${index}`, title: "", done: false })) };
-      const made = stack(cairn, salt), levels = [...new Set(made.stones.map(({ cut, at }) => at[2] - cut.tall))];
+      const made = stack(cairn, salt), room = roomFor(count);
       expect(made.stones).toHaveLength(count);
-      expect(levels[0], "the lowest course lies on the ground").toBe(0);
-      for (const [row, level] of levels.entries()) {
-        if (!row) continue;
-        // A course starts where the one below ends, or sinks a little into it, and it is no wider.
-        const below = made.stones.filter(({ cut, at }) => at[2] - cut.tall === levels[row - 1]), here = made.stones.filter(({ cut, at }) => at[2] - cut.tall === level);
-        for (const { cut, at } of below) {
-          expect(at[2] + cut.tall - level).toBeGreaterThanOrEqual(0);
-          expect(at[2] + cut.tall - level).toBeLessThan(cut.tall * 0.1);
-        }
-        const reach = (stones: typeof here) => Math.max(...stones.map(({ cut, at }) => Math.hypot(at[0], at[1]) + cut.wide));
-        for (const { at } of here) expect(Math.hypot(at[0], at[1]), `course ${row} of ${count}`).toBeLessThan(reach(below));
+      const solid = made.stones.map((laid) => {
+        const corners = world(laid), heights = corners.map(([, , z]) => z);
+        return { ...laid, low: Math.min(...heights), high: Math.max(...heights), out: Math.max(...corners.map(([x, y]) => Math.hypot(x, y))) };
+      });
+      for (const one of solid) {
+        // The corners themselves touch the ground, or reach the top of a stone that lies under them.
+        const below = solid.filter((other) => other.at[2] < one.at[2] - one.cut.tall * 0.5 && Math.hypot(other.at[0] - one.at[0], other.at[1] - one.at[1]) < one.cut.wide + other.cut.wide);
+        const gap = one.low - Math.max(0, ...below.map(({ high }) => high));
+        expect(gap, `a stone of ${count} floats`).toBeLessThan(one.cut.tall * 0.5);
+        expect(one.low, `a stone of ${count} is in the ground`).toBeGreaterThanOrEqual(0);
       }
-      expect(made.foot, `the room for ${count}`).toBeLessThanOrEqual(roomFor(count));
+      expect(Math.max(...solid.map(({ out }) => out)), `the room for ${count}`).toBeLessThanOrEqual(room.foot);
+      expect(Math.max(...solid.map(({ high }) => high)), `the height of ${count}`).toBeLessThanOrEqual(room.height);
     }
   }
   const { cairns } = make(project(COUNTS));
   cairns.forEach((one, i) => cairns.slice(i + 1).forEach((other) => expect(Math.hypot(one.x - other.x, one.y - other.y)).toBeGreaterThan(one.foot + other.foot)));
+});
+
+test("a_story_lies_higher_than_every_story_it_needs", () => {
+  const chain = (count: number): ConstellationData => ({
+    nodes: Array.from({ length: count }, (_, i) => ({ id: `n${String(i).padStart(3, "0")}`, t: "", g: i % 2 ? "shipped" : "ready", c: "a", ek: "epic:e", e: "E" })),
+    edges: Array.from({ length: count - 1 }, (_, i): [number, number] => [i, i + 1]),
+  });
+  for (const data of [chain(7), chain(40), chain(200), project(COUNTS, (id) => id.endsWith("2"))]) {
+    for (const stones of ["one", "two", "three"]) {
+      const at = new Map(make(data, { land: "one", stones }).cairns.flatMap((cairn) => cairn.stones.map((laid) => [laid.stone.index, { cairn, z: laid.at[2] }] as const)));
+      let pairs = 0;
+      for (const [needed, dependent] of data.edges!) {
+        const low = at.get(needed)!, high = at.get(dependent)!;
+        if (low.cairn !== high.cairn) continue;
+        pairs += 1;
+        expect(high.z).toBeGreaterThan(low.z);
+      }
+      expect(pairs).toBeGreaterThan(0);
+    }
+  }
 });
 
 test("a_status_change_moves_no_other_stone", () => {
@@ -75,6 +98,9 @@ test("new_land_and_new_stones_change_only_their_own", () => {
   expect(land.land.heights).not.toEqual(first.land.heights);
   expect(cuts(land)).toEqual(cuts(first));
   expect(stones.land).toEqual(first.land);
-  expect(stones.cairns.map(({ x, y }) => [x, y])).toEqual(first.cairns.map(({ x, y }) => [x, y]));
+  const standing = (made: Raised) => made.cairns.map(({ x, y, z, foot, height }) => [x, y, z, foot, height]);
+  expect(standing(stones)).toEqual(standing(first));
+  const size = { width: 1200, height: 800 };
+  expect(fitPeaks(stones, size), "the land stays where it is on the screen").toEqual(fitPeaks(first, size));
   expect(cuts(stones)).not.toEqual(cuts(first));
 });

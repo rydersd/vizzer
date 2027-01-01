@@ -18,9 +18,10 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
   const peaks = useMemo(() => buildPeaks(data, snapshot.groveName), [data]);
   const stones = useMemo(() => new Set(peaks.peaks.flatMap((peak) => peak.cairns.flatMap((cairn) => cairn.stones.map((stone) => stone.index)))), [peaks]);
   const [seeds, renew] = useSeeds(snapshot.storageScope, data.projectId ?? "");
-  if (!peaks.peaks.length) return <section className="peaks"><p className="peaks-none">No delivery stories in this project.</p></section>;
-
   const story = data.nodes[selected];
+  const elsewhere = story && !stones.has(selected) && <> “{story.t}” is not on a peak, because it is not a delivery story.</>;
+  if (!peaks.peaks.length) return <section className="peaks"><p className="peaks-none" role="status">No delivery stories in this project.{elsewhere}</p></section>;
+
   return <section className="peaks" aria-label="Peaks">
     <ol className="peaks-list" aria-label="Peaks, with finished stories">
       {peaks.peaks.map((peak) => <li key={peak.id}>
@@ -33,7 +34,7 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
     <div className="peaks-foot">
       <p className="peaks-text" role="status">
         {mostLeftText(peaks)}
-        {story && !stones.has(selected) && <> “{story.t}” is not on a peak, because it is not a delivery story.</>}
+        {elsewhere}
       </p>
       <div className="peaks-buttons">
         <button type="button" onClick={() => renew("land")}>New land</button>

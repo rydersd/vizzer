@@ -20,7 +20,8 @@ Open Views → Constellation → Peaks and see how much of each capability is bu
   a peak with more Stories is higher than one with fewer.
 - Inside a peak, a cairn is an epic, told apart by its id, because two epics can have the same title. Stories without an epic
   form a cairn when dependencies inside the peak join them. The rest lie as loose stones.
-- In a cairn, a Story lies above the ones it needs there. Among those that may come next, finished ones are laid first and
+- In a cairn, a Story's stone lies higher than those of the Stories it needs there. In a wide course that can be a small
+  step, as in the mockup. Among those that may come next, finished ones are laid first and
   then by id, so the unfinished end up on top. A finished Story that needs an unfinished one still lies above it. A missing
   dependency and one on itself do not count. In a circle, the first Story in that order is laid first, and the rest still hold.
 - A Story whose status counts as done is a see-through stone with a thick outline. Any other is a see-through stone with a
@@ -34,7 +35,7 @@ Open Views → Constellation → Peaks and see how much of each capability is bu
   equal, or says that everything is finished.
 - The same project gives the same land and cairns each time. A changed status can change the order in its own cairn and
   moves nothing else. **New land** changes only the land and where the peaks stand on it. **New stones** changes only the
-  shape of the stones. Both choices are kept for that project in that browser. Without browser storage the view still opens.
+  stones and how each cairn is stacked; every cairn stays where it is. Both choices are kept for that project in that browser. Without browser storage the view still opens.
 - A project without capabilities is one peak. A project without Stories says so, in the words the map uses. When filters leave
   nothing, the message is the map's own for that.
 - A Story that depends on itself, on a missing Story or in a circle is still drawn once, and the view opens.
@@ -58,6 +59,7 @@ are plain blocks. Lower ones are wider so that the cairn holds, which means noth
 - `web/tests/peaks-model.test.ts::the_peak_with_the_most_left_is_named`
 - `web/tests/peaks-land.test.ts::more_stories_make_a_higher_peak`
 - `web/tests/peaks-land.test.ts::every_stone_rests_and_cairns_stand_clear`
+- `web/tests/peaks-land.test.ts::a_story_lies_higher_than_every_story_it_needs`
 - `web/tests/peaks-land.test.ts::a_status_change_moves_no_other_stone`
 - `web/tests/peaks-land.test.ts::new_land_and_new_stones_change_only_their_own`
 - `web/tests/peaks.spec.ts::peaks_opens_from_the_submenu_and_from_a_file`

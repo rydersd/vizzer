@@ -1,6 +1,6 @@
 import { heightAt } from "../forest/land";
 import { clamp, hash, random, TAU, type Random } from "../forest/numbers";
-import { roomFor, stack, type StackedCairn } from "./cairn";
+import { stack, type StackedCairn } from "./cairn";
 import { makeRange, type Range } from "./land";
 import type { Peak, Peaks } from "./model";
 
@@ -22,19 +22,19 @@ interface Site { peak: Peak; cairns: { stacked: StackedCairn; x: number; y: numb
 
 /** The largest cairn on the summit, the others around it, each as near as its room allows. */
 function* settle(peak: Peak, stacked: StackedCairn[]): Generator<void, Site> {
-  const next = random(hash(`${peak.id}cairns`)), cairns: (Site["cairns"][number] & { room: number })[] = [];
+  const next = random(hash(`${peak.id}cairns`)), cairns: Site["cairns"] = [];
   const bySize = [...stacked].sort((a, b) => b.stones.length - a.stones.length || (a.cairn.id < b.cairn.id ? -1 : 1));
   for (const one of bySize) {
-    const room = roomFor(one.stones.length), start = next() * TAU;
+    const start = next() * TAU;
     let x = 0, y = 0;
-    for (let step = 0; cairns.some((other) => Math.hypot(other.x - x, other.y - y) <= (other.room + room) * 1.15 + 5); step += 1) {
+    for (let step = 0; cairns.some((other) => Math.hypot(other.x - x, other.y - y) <= (other.stacked.foot + one.foot) * 1.15 + 5); step += 1) {
       x = Math.cos(start + step * 0.55) * step * 1.5;
       y = Math.sin(start + step * 0.55) * step * 1.5;
     }
-    cairns.push({ stacked: one, x, y, room });
+    cairns.push({ stacked: one, x, y });
     yield;
   }
-  const top = Math.max(...cairns.map(({ x, y, room }) => Math.hypot(x, y) + room)) + 9;
+  const top = Math.max(...cairns.map(({ x, y, stacked: { foot } }) => Math.hypot(x, y) + foot)) + 9;
   return { peak, cairns, top, reach: top * 1.55 + 30 + heightFor(peak.total) * 0.3, x: 0, y: 0 };
 }
 

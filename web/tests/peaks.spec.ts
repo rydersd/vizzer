@@ -178,4 +178,15 @@ test("a_story_that_is_no_stone_says_so", async ({ page }) => {
   await expect(page.locator(".peaks-text")).toContainText("“House rules” is not on a peak, because it is not a delivery story.");
   await page.locator("#close").click();
   await expect(page.locator(".peaks-text")).not.toContainText("House rules");
+  // A project whose only item is a document says it too.
+  await page.route("**/only-rules.html", async (route) => {
+    const body = await (await page.request.get("/map-empty.html")).text(), nodes = '"nodes":[]';
+    const at = body.replace(/"nodes":\s*\[\]/, nodes);
+    expect(at).toContain(nodes);
+    await route.fulfill({ contentType: "text/html", body: at.replace(nodes, '"nodes":[{"id":"doc:rules","t":"House rules","g":"unknown","role":"reference"}]') });
+  });
+  await open(page, "/only-rules.html");
+  await page.evaluate(() => VizzerTestDriver.open(0));
+  await expect(page.locator(".peaks")).toContainText("No delivery stories in this project.");
+  await expect(page.locator(".peaks")).toContainText("“House rules” is not on a peak, because it is not a delivery story.");
 });
