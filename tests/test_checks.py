@@ -230,6 +230,7 @@ def test_each_github_problem_has_its_own_words_and_is_unknown(repo, fake_gh, mon
     expire()
     with monkeypatch.context() as patch:
         patch.setenv('PATH', str(bin_dir / 'missing'))
+        patch.setattr(checks, 'GH_PLACES', ())
         checks._refresh(root, path.parent, 'example/checks')
     result = checks.payload(root)
     assert 'not installed' in result['message'] and result['runs'][0]['state'] == 'unknown'
@@ -269,6 +270,18 @@ def test_the_last_answer_returns_at_once_while_one_refresh_runs(repo, fake_gh):
     wait_for(lambda: path.parent not in checks._refreshing)
     assert checks.payload(root, refresh=True)['runs'][0]['state'] == 'failed'
     assert len(calls.read_text().splitlines()) == before + 2
+
+
+def test_gh_is_found_by_a_service_with_a_short_path(repo, fake_gh, monkeypatch):
+    # A background service starts with /usr/bin and little else; gh is usually elsewhere.
+    root, _ = repo
+    bin_dir, reply = fake_gh
+    reply(main_checks=[gh_check()])
+    which = checks.shutil.which  # git may share a folder with gh, so the PATH itself stays
+    monkeypatch.setattr(checks.shutil, 'which', lambda name, mode=os.F_OK | os.X_OK, path=None:
+                        None if name == 'gh' and path is None else which(name, mode, path))
+    monkeypatch.setattr(checks, 'GH_PLACES', (str(bin_dir),))
+    assert refresh(root)['runs'][0]['state'] == 'passed'
 
 
 def test_checks_not_begun_are_waiting_and_progress_counts_what_is_done(repo):

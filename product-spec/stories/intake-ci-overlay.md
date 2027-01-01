@@ -111,6 +111,7 @@ open contract questions above; where it says more than the acceptance above, it 
 - `tests/test_checks.py::test_more_pull_requests_than_were_read_is_not_nothing_failing`
 - `tests/test_checks.py::test_a_story_names_the_newest_commit_not_the_newest_check`
 - `tests/test_checks.py::test_a_report_gives_up_when_another_process_keeps_the_file`
+- `tests/test_checks.py::test_gh_is_found_by_a_service_with_a_short_path`
 - `tests/test_ci_local_parallel.py::test_jobs_report_while_they_run`
 - `tests/test_hub_dashboard.py::test_failing_checks_count_only_when_known`
 - `web/tests/checks.spec.ts::the_chip_shows_only_what_needs_attention`

@@ -1,17 +1,24 @@
 import { project, SLAB, type Camera, type Projection, type Size } from "./camera";
 import { cellX, cellY, heightAt, STYLE, type BankPiece, type Contour } from "./land";
 import { clamp, lerp, TAU, type Point, type Point3 } from "./numbers";
-import type { Planted, PlantedTree } from "./plant";
+import type { Planted, PlantedGrove, PlantedTree } from "./plant";
 import { css, fade, type ForestTheme } from "./theme";
 import type { DrawnLeaf, Limb } from "./tree";
 
 /** Paints the forest as line art, from far to near. Paper hides what stands behind a hill, a trunk or a limb. */
 
-export interface Paint { theme: ForestTheme; labelFont: string }
+export interface Paint {
+  theme: ForestTheme;
+  labelFont: string;
+  /** The grove the owner is in, by its place in the list. The others are faint then. */
+  inside?: number | null;
+}
 export interface Disc { grove: number; x: number; y: number; radius: number }
 
 /** How strongly the blade of a finished leaf is filled: in its colour, or in ink where the theme has no colour for it. */
 export const TINT = { color: 0.5, ink: 0.14 };
+/** What is left of the others while one grove is looked at. What stands before it is weaker still. */
+const FAINT = { behind: 0.14, before: 0.09, lines: 0.6 };
 
 /** Lines on the ground, in the order they are drawn, with weight and strength. */
 const GROUND_LINES: readonly { style: number; weight: number; strength: number }[] = [
@@ -49,6 +56,8 @@ interface Scene {
   /** The same for marks that mean something: they can always be read. */
   mark(color: "ink" | "water", away: number): string;
   away(px: number, py: number): number;
+  /** The grove the owner is in. */
+  inside: PlantedGrove | null;
 }
 
 const trace = (context: CanvasRenderingContext2D, points: Point[]) => points.forEach(([x, y], i) => (i ? context.lineTo(x, y) : context.moveTo(x, y)));
@@ -88,7 +97,7 @@ export function drawForest(context: CanvasRenderingContext2D, planted: Planted, 
   const { theme } = paint, paper = css(theme.paper), ink = css(theme.ink), marks = new Map<string, string>();
   const weaker = (away: number, strength: number) => strength * lerp(1, 0.5, clamp(away, 0, 1));
   const scene: Scene = {
-    context, planted, view, camera, size, ratio, paint, paper, ink,
+    context, planted, view, camera, size, ratio, paint, paper, ink, inside: planted.groves[paint.inside ?? -1] ?? null,
     pen: clamp(Math.sqrt(camera.scale), 0.75, 2),
     away: (px, py) => (view.far(px, py) / reach + 1) / 2,
     tone: (away, strength) => `color-mix(in srgb, ${ink} ${(weaker(away, strength) * 100).toFixed(1)}%, ${paper})`,
@@ -168,7 +177,7 @@ function drawFarEdges(scene: Scene, place: (i: number, j: number, outX: number, 
   }
 }
 
-function drawLines({ context, view, pen, tone }: Scene, lines: Contour[], away: number): void {
+function drawLines({ context, view, pen, tone, inside }: Scene, lines: Contour[], away: number): void {
   const lots = new Map<number, Contour[]>();
   for (const one of lines) {
     const lot = lots.get(one[6]);
@@ -184,7 +193,7 @@ function drawLines({ context, view, pen, tone }: Scene, lines: Contour[], away: 
       context.lineTo(view.x(x2, y2), view.y(x2, y2, z2));
     }
     context.lineWidth = weight * pen;
-    context.strokeStyle = tone(away, strength);
+    context.strokeStyle = tone(away, strength * (inside ? FAINT.lines : 1));
     context.stroke();
   }
 }
@@ -250,11 +259,14 @@ function drawSlab(scene: Scene): void {
 
 /* ---- one tree ---- */
 
-function drawTree(scene: Scene, { grown, x: treeX, y: treeY, z: treeZ }: PlantedTree): void {
-  const { context, view, camera, size, ratio, paint: { theme }, paper, pen } = scene, { scale } = camera;
+function drawTree(scene: Scene, { grown, grove, x: treeX, y: treeY, z: treeZ }: PlantedTree): void {
+  const { context, view, camera, size, ratio, paint: { theme }, paper, pen, planted, inside } = scene, { scale } = camera;
   const X = ([px, py]: Point3 | Point) => view.x(treeX + px, treeY + py), Y = ([px, py, pz]: Point3) => view.y(treeX + px, treeY + py, treeZ + pz);
   const footX = view.x(treeX, treeY), footY = view.y(treeX, treeY, treeZ), tall = grown.height * scale;
   if (footX < -tall || footX > size.width + tall || footY < -60 * scale || footY - tall * 1.2 > size.height) return;
+  const other = inside && planted.groves[grove] !== inside;
+  const presence = !other ? 1 : view.far(treeX, treeY) < view.far(inside.x, inside.y) ? FAINT.before : FAINT.behind;
+  context.globalAlpha = presence;
   const away = scene.away(treeX, treeY), dark = scene.mark("ink", away), soft = scene.tone(away, 0.6);
   const depth = ({ at }: DrawnLeaf) => view.far(at[0], at[1]) * view.tilt.cos - at[2] * view.tilt.sin;
   const leaves = [...grown.leaves].sort((a, b) => depth(b) - depth(a));
@@ -286,9 +298,9 @@ function drawTree(scene: Scene, { grown, x: treeX, y: treeY, z: treeZ }: Planted
       context.setTransform(ex * long * k, ey * long * k, -ey * wide * k, ex * wide * k, X(base) * ratio, Y(base) * ratio);
       if (paths.fill) {
         context.fillStyle = tints[drawn.shade];
-        context.globalAlpha = strength;
+        context.globalAlpha = strength * presence;
         context.fill(paths.fill);
-        context.globalAlpha = 1;
+        context.globalAlpha = presence;
       }
       context.fillStyle = dark;
       context.fill(paths.line);
@@ -382,6 +394,7 @@ function drawTree(scene: Scene, { grown, x: treeX, y: treeY, z: treeZ }: Planted
   limbs(false);
   for (const waiting of [false, true]) twigs(before, waiting);
   blades(before);
+  context.globalAlpha = 1;
 
   /** The trunk: a paper body, two uneven sides, bark on the side that faces you, and its foot. */
   function drawTrunk(): void {
@@ -445,10 +458,11 @@ function drawTree(scene: Scene, { grown, x: treeX, y: treeY, z: treeZ }: Planted
   }
 }
 
-/** A numbered disc on each grove's near edge, moved along it when another disc is there. */
-function drawDiscs({ context, planted, view, camera, paint, paper, ink }: Scene): Disc[] {
-  const { groves, land } = planted, radius = groves.length > 12 ? 8.5 : 10.5, discs: Disc[] = [];
+/** A numbered disc on each grove's near edge, moved along it when another disc is there. In a grove, only its own. */
+function drawDiscs({ context, planted, view, camera, paint, paper, ink, inside }: Scene): Disc[] {
+  const { groves, land } = planted, radius = groves.length > 12 && !inside ? 8.5 : 10.5, discs: Disc[] = [];
   groves.forEach((grove, index) => {
+    if (inside && grove !== inside) return;
     let x = 0, y = 0;
     for (const slide of [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.4]) {
       const angle = -Math.PI / 2 - camera.turn + slide;

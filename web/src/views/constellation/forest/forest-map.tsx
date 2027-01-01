@@ -1,11 +1,11 @@
 import { useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent, type PointerEvent, type Ref } from "react";
 
 import { ABOVE } from "../land-movement";
-import { project, START, type Camera, type Size } from "./camera";
-import { drawForest } from "./draw";
+import { fitGrove, project, START, type Camera, type Size } from "./camera";
+import { drawForest, type Disc } from "./draw";
 import { heightAt } from "./land";
 import type { Forest } from "./model";
-import type { Point3 } from "./numbers";
+import { clamp, type Point3 } from "./numbers";
 import { inPieces, leafPlace, plant, type Planted, type Seeds } from "./plant";
 import { blend, forestTheme, sixDigits, type ForestTheme, type ReadColor, type Rgb } from "./theme";
 import { createView, type Frame, type View } from "./view";
@@ -55,6 +55,10 @@ const FROM_THE_SIDE = 0.16;
 const DRAG = { turn: 0.0065, tilt: 0.005 }, KEY = { turn: 0.12, tilt: 0.08 };
 /** A press that moves less than this, in pixels, is no drag. */
 const DRAG_FROM = 4;
+/** How far beside a grove's number a mouse and a finger may press, in pixels from its middle. */
+const PRESS = { mouse: 14, touch: 24 };
+/** A grove is entered from a height that shows its trees and its ground. */
+const ENTER = { least: 0.2, most: 0.75 };
 const ARROWS: Record<string, readonly [turn: number, tilt: number]> = {
   ArrowLeft: [-KEY.turn, 0], ArrowRight: [KEY.turn, 0], ArrowUp: [0, KEY.tilt], ArrowDown: [0, -KEY.tilt],
 };
@@ -73,20 +77,36 @@ function seen(camera: Camera, [x, y, z]: Point3, size: Size): Point {
 interface GestureEvent extends UIEvent { scale: number; clientX: number; clientY: number }
 
 export type Goal = "above" | "side" | "whole";
-export interface MapControls { look(from: Goal): void }
+export interface MapControls {
+  look(from: Goal): void;
+  /** Goes to a grove, by its place in the list. */
+  enter(grove: number): void;
+}
+interface Props {
+  forest: Forest;
+  seeds: Seeds;
+  hidden: boolean;
+  selected: number;
+  /** The grove the owner is in, by its place in the list, or -1. */
+  inside: number;
+  /** The owner pressed the number of a grove. */
+  onGrove(grove: number): void;
+  controls: Ref<MapControls>;
+}
 
 /** The land with its trees. The canvas is painted here and never by React. */
-export function ForestMap({ forest, seeds, hidden, selected, controls }: { forest: Forest; seeds: Seeds; hidden: boolean; selected: number; controls: Ref<MapControls> }) {
+export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, controls }: Props) {
   const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), planted = useRef<Planted | null>(null);
   const theme = useRef<ForestTheme>(null), plantedFrom = useRef<Forest>(null), plantedSeeds = useRef<Seeds>(null);
   theme.current ??= readTheme();
   const [roughness, setRoughness] = useState(theme.current.roughness);
   const [state, setState] = useState<"drawing" | "drawn" | "failed">("drawing");
-  const view = useRef<View>(null), story = useRef(selected), nextFrame = useRef(0);
+  const view = useRef<View>(null), story = useRef(selected), within = useRef(inside), discs = useRef<Disc[]>([]), nextFrame = useRef(0);
   /** The fingers or the mouse on the map, each where it came down and where it was last, and whether they have begun to move it. */
   const pressed = useRef(new Map<number, { down: Point; last: Point }>()), moving = useRef(false);
   view.current ??= createView();
   story.current = selected;
+  within.current = inside;
 
   /** Where the map is on the page now. */
   const room = (): Frame => {
@@ -107,7 +127,7 @@ export function ForestMap({ forest, seeds, hidden, selected, controls }: { fores
     // In whole pixels like the drawing, or the browser would stretch it a little and blur its lines.
     sheet.style.width = `${frame.width}px`;
     sheet.style.height = `${frame.height}px`;
-    drawForest(context, planted.current, camera, frame, ratio, { theme: theme.current!, labelFont: getComputedStyle(box.current).fontFamily });
+    discs.current = drawForest(context, planted.current, camera, frame, ratio, { theme: theme.current!, labelFont: getComputedStyle(box.current).fontFamily, inside: within.current });
     const { x, y } = seen(camera, held(), frame);
     sheet.dataset.held = `${x} ${y}`;
     if (view.current!.flying()) drawSoon();
@@ -115,8 +135,11 @@ export function ForestMap({ forest, seeds, hidden, selected, controls }: { fores
   /** However many events come in, the land is drawn once for each frame of the screen. */
   const drawSoon = () => { nextFrame.current ||= requestAnimationFrame(draw); };
 
-  /** What the land turns about: the leaf of the selected story, or its own centre. */
-  const centre = (): Point3 => [0, 0, heightAt(planted.current!.land, 0, 0)];
+  /** What the land turns about: the leaf of the selected story, or the middle of the grove, or its own centre. */
+  const centre = (): Point3 => {
+    const { land, groves } = planted.current!, grove = groves[within.current];
+    return grove ? [grove.x, grove.y, grove.z] : [0, 0, heightAt(land, 0, 0)];
+  };
   const held = () => leafPlace(planted.current!, story.current) ?? centre();
   const turn = (by: number, tilt: number) => {
     if (!planted.current) return;
@@ -132,10 +155,19 @@ export function ForestMap({ forest, seeds, hidden, selected, controls }: { fores
     view.current!.slide(to.x - x, to.y - y);
     drawSoon();
   };
+  const isStill = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  /** Shows a grove whole. */
+  const goTo = (grove: number, tilt: number, turned = view.current!.angle().turn, still = isStill()) => {
+    const land = planted.current!, { x, y, z } = land.groves[grove]!;
+    view.current!.look({ turn: turned, tilt }, null, [x, y, z], performance.now(), still, (size, angle) => fitGrove(land, grove, size, angle));
+    drawSoon();
+  };
+  const enter = (grove: number) => { if (planted.current?.groves[grove]) goTo(grove, clamp(view.current!.angle().tilt, ENTER.least, ENTER.most)); };
   useImperativeHandle(controls, () => ({
+    enter,
     look(from) {
       if (!planted.current) return;
-      const now = view.current!.angle(), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const now = view.current!.angle(), still = isStill();
       if (from === "whole") {
         view.current!.look(START, null, centre(), performance.now(), still);
         drawSoon();
@@ -143,7 +175,9 @@ export function ForestMap({ forest, seeds, hidden, selected, controls }: { fores
       }
       // From above, the land lies along the page, whichever way round is nearer.
       const angle = from === "above" ? { turn: Math.round(now.turn / Math.PI) * Math.PI, tilt: ABOVE } : { turn: now.turn, tilt: FROM_THE_SIDE };
-      view.current!.look(angle, leafPlace(planted.current, story.current), centre(), performance.now(), still);
+      const leaf = leafPlace(planted.current, story.current);
+      if (!leaf && planted.current.groves[within.current]) { goTo(within.current, angle.tilt, angle.turn); return; }
+      view.current!.look(angle, leaf, centre(), performance.now(), still);
       drawSoon();
     },
   }), []);
@@ -152,12 +186,23 @@ export function ForestMap({ forest, seeds, hidden, selected, controls }: { fores
     // A second finger zooms. A third one, or another mouse button, does nothing.
     if (event.button > 0 || pressed.current.size > (event.pointerType === "touch" ? 1 : 0)) return;
     const at = { x: event.clientX, y: event.clientY };
+    if (pressed.current.size) moving.current = true;
     pressed.current.set(event.pointerId, { down: at, last: at });
     event.currentTarget.setPointerCapture(event.pointerId);
   };
+  /** The number of a grove under the pointer. */
+  const discAt = ({ clientX, clientY, pointerType }: PointerEvent): Disc | undefined => {
+    const { left, top } = box.current!.getBoundingClientRect(), reach = pointerType === "touch" ? PRESS.touch : PRESS.mouse;
+    const away = ({ x, y }: Disc) => Math.hypot(x + left - clientX, y + top - clientY);
+    return discs.current.filter((disc) => away(disc) <= reach).sort((a, b) => away(a) - away(b))[0];
+  };
   const move = (event: PointerEvent) => {
     const finger = pressed.current.get(event.pointerId), to = { x: event.clientX, y: event.clientY };
-    if (!finger) return;
+    if (!finger) {
+      if (discAt(event)) canvas.current!.dataset.number = "true";
+      else delete canvas.current!.dataset.number;
+      return;
+    }
     // While another button is held, the browser does not say that the first one was released.
     if (!(event.buttons & 1)) { release(event); return; }
     const other = [...pressed.current].find(([pointer]) => pointer !== event.pointerId)?.[1].last;
@@ -172,8 +217,10 @@ export function ForestMap({ forest, seeds, hidden, selected, controls }: { fores
   };
   const release = (event: PointerEvent) => {
     if (!pressed.current.delete(event.pointerId) || pressed.current.size) return;
+    const disc = event.type === "pointerup" && !moving.current ? discAt(event) : undefined;
     moving.current = false;
     delete canvas.current!.dataset.dragging;
+    if (disc) onGrove(disc.grove);
   };
   const pressKey = (event: KeyboardEvent) => {
     const arrow = ARROWS[event.key], factor = ZOOMS[event.key];
@@ -203,6 +250,11 @@ export function ForestMap({ forest, seeds, hidden, selected, controls }: { fores
       plantedFrom.current = forest;
       plantedSeeds.current = seeds;
       view.current!.show(planted.current, same);
+      // Other land or trees: the owner stays in the grove, wherever it stands now.
+      if (!same && planted.current.groves[within.current]) {
+        view.current!.at(room(), performance.now());
+        goTo(within.current, view.current!.angle().tilt, view.current!.angle().turn, true);
+      }
       draw();
       canvas.current!.dataset.ready = "true";
       setState("drawn");

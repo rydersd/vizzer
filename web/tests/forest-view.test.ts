@@ -1,7 +1,7 @@
 /** Keeping and changing how the forest is seen. Story: product-spec/stories/forest-turn.md */
 import { expect, test } from "vitest";
 
-import { fitCamera, project, START, type Camera } from "../src/views/constellation/forest/camera";
+import { fitCamera, fitGrove, project, START, type Camera } from "../src/views/constellation/forest/camera";
 import { drawForest } from "../src/views/constellation/forest/draw";
 import { finish, type Point3 } from "../src/views/constellation/forest/numbers";
 import { leafPlace, plant } from "../src/views/constellation/forest/plant";
@@ -219,4 +219,39 @@ test("a_story_or_another_window_size_keeps_the_zoom", () => {
   expect(view.at(BESIDE, 0)!.scale).toBeCloseTo(whole * 3, 9);
   view.at(WIDE, 0);
   expect(view.at(small, 0)!.scale).toBeCloseTo(fitCamera(planted, small).scale * 3, 9);
+});
+
+// Story: product-spec/stories/forest-enter-a-grove.md
+test("a_grove_fills_the_map_and_lies_wholly_in_it", () => {
+  for (const [index, grove] of planted.groves.entries()) for (const tilt of [0.2, 0.56, ABOVE]) for (const turn of [-0.5, 2]) {
+    const camera = fitGrove(planted, index, WIDE, { turn, tilt }), view = project(camera, WIDE);
+    const points = planted.trees.filter((tree) => tree.grove === index).map(({ x, y, z, grown }) => [view.x(x, y), view.y(x, y, z + grown.height)]);
+    points.push([view.x(grove.x, grove.y), view.y(grove.x, grove.y, grove.z)]);
+    for (const [x, y] of points) expect(x! > 0 && x! < WIDE.width && y! > 0 && y! < WIDE.height).toBe(true);
+    expect(camera.scale).toBeGreaterThan(fitCamera(planted, WIDE, { turn, tilt }).scale);
+  }
+  // A phone held sideways, and next to nothing.
+  for (const size of [{ width: 844, height: 171 }, { width: 100, height: 80 }]) expect(fitGrove(planted, 2, size, START).scale).toBeGreaterThan(fitCamera(planted, size).scale);
+});
+
+test("another_window_size_during_the_flight_into_a_grove_ends_at_the_whole_grove", () => {
+  const view = opened(), grove = planted.groves[2]!, small: Frame = { ...WIDE, width: 420, height: 620, window: { width: 720, height: 820 } };
+  const fit = (size: { width: number; height: number }, angle: { turn: number; tilt: number }) => fitGrove(planted, 2, size, angle);
+  view.look(START, null, [grove.x, grove.y, grove.z], 0, false, fit);
+  view.at(WIDE, 200);
+  view.at(small, 300);
+  const there = view.at(small, 2000)!, wanted = fit(small, START);
+  for (const part of ["scale", "turn", "tilt", "shiftX", "shiftY"] as const) expect(there[part], part).toBeCloseTo(wanted[part], 6);
+});
+
+test("a_grove_still_fits_when_the_screen_is_turned_sideways", () => {
+  const upright: Frame = { left: 0, top: 170, width: 390, height: 330, window: { width: 390, height: 844 } };
+  const sideways: Frame = { left: 0, top: 130, width: 844, height: 171, window: { width: 844, height: 390 } };
+  const view = opened(upright), grove = planted.groves[2]!;
+  view.look(START, null, [grove.x, grove.y, grove.z], 0, true, (size, angle) => fitGrove(planted, 2, size, angle));
+  const there = view.at(sideways, 0)!, wanted = fitGrove(planted, 2, sideways, START);
+  for (const part of ["scale", "shiftX", "shiftY"] as const) expect(there[part], part).toBeCloseTo(wanted[part], 6);
+  // Out again, the land is what has to fit.
+  view.look(START, null, CENTRE, 0, true);
+  expect(view.at(upright, 0)!.scale).toBeCloseTo(fitCamera(planted, upright).scale, 9);
 });

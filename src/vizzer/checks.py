@@ -29,6 +29,8 @@ STALE = 10 * 60
 REFRESH = 60
 GH_TIMEOUT = 8
 LOCK_WAIT = 5
+# Where gh usually is when a background service's PATH does not name it.
+GH_PLACES = ('/opt/homebrew/bin', '/usr/local/bin', os.path.expanduser('~/.local/bin'), '/home/linuxbrew/.linuxbrew/bin')
 MAX_RUN_BYTES = 256 * 1024
 MAX_GH_BYTES = 8 * 1024 * 1024
 MAX_CHECKS = 200
@@ -268,6 +270,10 @@ class GithubProblem(Exception):
     pass
 
 
+def _gh_path():
+    return shutil.which('gh') or shutil.which('gh', path=os.pathsep.join(GH_PLACES) or os.devnull)
+
+
 def _gh(root, args, deadline):
     """Read two bounded pipes, including diagnostics, within the shared deadline."""
     remaining = deadline - time.monotonic()
@@ -275,7 +281,7 @@ def _gh(root, args, deadline):
         raise GithubProblem('GitHub timed out')
     env = dict(os.environ, GH_PROMPT_DISABLED='1', GH_NO_UPDATE_NOTIFIER='1')
     try:
-        process = subprocess.Popen(['gh', *args], cwd=root, stdin=subprocess.DEVNULL,
+        process = subprocess.Popen([_gh_path() or 'gh', *args], cwd=root, stdin=subprocess.DEVNULL,
                                    env=env,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except FileNotFoundError:
@@ -441,7 +447,7 @@ _MAIN_QUERY = '''query($owner:String!,$name:String!){repository(owner:$owner,nam
 def read_github(root, repo):
     now = time.time()
     deadline = time.monotonic() + GH_TIMEOUT
-    if not shutil.which('gh'):
+    if not _gh_path():
         raise GithubProblem('gh is not installed')
     prs = _gh(root, ['pr', 'list', '--repo', 'github.com/' + repo, '--state', 'open',
                      '--limit', str(MAX_PRS), '--json',
@@ -667,7 +673,7 @@ def payload(root, github_enabled=True, *, stories=None, refresh=False, now=None)
     message, github = '', []
     if repo:
         if answer is None:
-            message = 'GitHub answer pending (unknown)' if shutil.which('gh') else 'gh is not installed (unknown)'
+            message = 'GitHub answer pending (unknown)' if _gh_path() else 'gh is not installed (unknown)'
         else:
             message = 'GitHub answer ' + _age(now - answer['at'])
             if answer['message']:

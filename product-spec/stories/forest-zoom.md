@@ -1,6 +1,6 @@
 # Zoom the forest at the pointer
 
-> Status: building
+> Status: shipped
 > Deps: [forest-turn](forest-turn.md)
 > Release: R2
 > Tags: constellation, forest
