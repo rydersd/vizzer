@@ -207,5 +207,7 @@ test("light_dark_and_system_are_a_control_of_their_own", async ({ page }) => {
   await expect(page.locator("#lookmenu #schemechoice, #viewmenu #schemechoice")).toHaveCount(0);
   await page.locator("#themechoice").selectOption("rez");
   await expect(scheme.getByRole("button", { name: "Light" })).toBeDisabled();
-  await expect(scheme.getByRole("button", { name: "Light" })).toHaveAttribute("title", "Rez has one version only");
+  await expect(scheme.getByRole("button", { name: "Light" })).toHaveAccessibleDescription("Rez has one version only");
+  await scheme.getByRole("button", { name: "Light" }).focus();
+  await expect(scheme.getByRole("button", { name: "Light" })).toBeFocused();
 });

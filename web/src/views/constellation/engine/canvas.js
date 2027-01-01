@@ -53,7 +53,8 @@ function selectedLinks(renew=false){
 }
 const selectedDirect=i=>sel>=0&&selectedLinks().has(i);
 // An open question keeps its story, the stories linked to it, and a chain the owner asked to see. The rest is hidden.
-const besideQuestion=i=>selectedDirect(i)||inDependencyFocus(i);
+// The route being looked up in the panel comes along, or its arrows would point at nothing.
+const besideQuestion=i=>selectedDirect(i)||inDependencyFocus(i)||Boolean(nodePathPreview?.includes(i));
 // Canvas nodes are intentionally tiny, but their pointer target must not be.
 // Fourteen screen pixels keeps adjacent nodes distinguishable while making a
 // normal mouse click survive sub-pixel projection and hand jitter.

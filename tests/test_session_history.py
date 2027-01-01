@@ -285,7 +285,7 @@ class HistoryTest(unittest.TestCase):
 const vm=require('vm'),fs=require('fs'),assert=require('assert');
 const elements=new Map(),element=id=>{if(!elements.has(id))elements.set(id,{innerHTML:'',value:'',textContent:'',classList:{add(){},toggle(){}},setAttribute(){},addEventListener(){}});return elements.get(id)};
 const noop=()=>{};
-const c={document:{getElementById:element,addEventListener(){},documentElement:{classList:{add(){}}}},SERVED:false,esc:s=>s,setTimeout:()=>1,clearTimeout(){},
+const c={document:{getElementById:element,addEventListener(){},documentElement:{classList:{add(){}}}},questionPanelActive:()=>false,SERVED:false,esc:s=>s,setTimeout:()=>1,clearTimeout(){},
  nodeById:new Map(),P:[],lens:{activity:true},C:{trails:[]},sel:-1,dbody:element('body'),dossier:element('dossier'),dismissDossier:()=>false,
  ctx:{save:noop,restore:noop,setLineDash:noop,beginPath:noop,moveTo:noop,quadraticCurveTo:noop,stroke:noop,arc:noop,fill:noop,fillText:noop}};
 c.window=c;
@@ -337,7 +337,7 @@ assert.equal(vm.runInContext(`hitSessionHistory(${mid.x},${mid.y}).session`,c),'
 const vm=require('vm'),fs=require('fs'),assert=require('assert');
 const elements=new Map(),element=id=>{if(!elements.has(id))elements.set(id,{innerHTML:'',value:'',textContent:'',classList:{add(){},toggle(){}},setAttribute(){},addEventListener(){}});return elements.get(id)};
 const regions={};
-const c={document:{getElementById:element,addEventListener(){},documentElement:{classList:{add(){}}}},SERVED:false,esc:s=>s,setTimeout:()=>1,clearTimeout(){},
+const c={document:{getElementById:element,addEventListener(){},documentElement:{classList:{add(){}}}},questionPanelActive:()=>false,SERVED:false,esc:s=>s,setTimeout:()=>1,clearTimeout(){},
  nodeById:new Map([['story:a',0],['story:b',1],['story:c',2]]),P:[{x:0,y:0,on:true},{x:100,y:0,on:true},{x:100,y:100,on:true}],lens:{activity:true},
  C:{trails:['blue','unused','gold']},sel:-1,dbody:element('body'),dossier:element('dossier'),dismissDossier:()=>false,panel:null,showPanel(model,actions){c.panel={model,actions}},renderStoryMarkdown:text=>text,
  VizzerReact:{renderRegion(name,model,actions){regions[name]={model,actions}},renderPanel(){},clearPanel(){},renderView(){},clear(){}}};

@@ -733,7 +733,8 @@ function contrastNodeColor(rgb,target=4.5){
   }
   contrastColors.set(key,result);return result;
 }
-const canvasVisible=n=>passesMapFilters(n)||inDependencyFocus(nodeById.get(n.id));
+// The story whose question is open is drawn whatever the filters leave out.
+const canvasVisible=n=>passesMapFilters(n)||inDependencyFocus(nodeById.get(n.id))||(n===DATA.nodes[sel]&&questionPanelActive());
 const outsideCluster=n=>Boolean(capFocus||groupFocus)&&!passesHierarchyFocus(n)&&!inDependencyFocus(nodeById.get(n.id));
 
 // Other files change these through a setter: an imported variable is read-only.

@@ -73,7 +73,11 @@ function startAppearance(repaintPage){
   applyColorMode(storedColorMode,{persist:earlierScheme||earlierCyberNames.includes(storedColorMode)});
   applyThemeScheme(storedScheme,{persist:earlierScheme});
   applyTypeSize(storedTypeSize());
-  if(typeof addEventListener==='function')addEventListener('storage',event=>{if(event.key===typeStorageKey)applyTypeSize(event.newValue);});
+  if(typeof addEventListener==='function')addEventListener('storage',event=>{ // another tab changed it
+    if(event.key===typeStorageKey)applyTypeSize(event.newValue);
+    else if(event.key===themeStorageKey)applyColorMode(event.newValue);
+    else if(event.key===schemeStorageKey){applyThemeScheme(event.newValue);repaint();}
+  });
 }
 
 export { startAppearance };

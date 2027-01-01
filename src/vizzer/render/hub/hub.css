@@ -27,7 +27,7 @@ h1{font-size:1rem;white-space:nowrap}
 :is(#typesize,#schemechoice) button+button{border-left:0}
 :is(#typesize,#schemechoice) button:first-child{border-radius:6px 0 0 6px}
 :is(#typesize,#schemechoice) button:last-child{border-radius:0 6px 6px 0}
-#schemechoice button:disabled{opacity:.45;cursor:default}
+#schemechoice button[aria-disabled="true"]{opacity:.45;cursor:default}
 #typesize button:nth-child(2){font-size:1.17em}
 #typesize button:nth-child(3){font-size:1.33em}
 /* A private theme may take the background away, so a ring and the ink carry the choice. */

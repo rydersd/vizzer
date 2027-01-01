@@ -35,12 +35,13 @@ const schemes = [
   ["auto", "System", <path d="M2 3h12v8H2zM6 14h4M8 11v3" />],
 ] as const;
 
-/** Light, dark or the computer's setting. A theme with one version keeps the choice but cannot follow it. */
+/** Light, dark or the computer's setting. A theme with one version keeps the choice but cannot
+ *  follow it: the buttons then stay in reach, so that a keyboard or screen reader finds the reason in their title. */
 export function SchemeChoice({ model, actions }: { model: { scheme: string; theme: string; fixed: boolean }; actions: Actions }) {
   return <>{schemes.map(([value, label, icon]) => <button key={value} type="button" data-scheme={value}
-    aria-label={label} title={model.fixed ? `${model.theme} has one version only` : label} disabled={model.fixed}
+    aria-label={label} title={model.fixed ? `${model.theme} has one version only` : label} aria-disabled={model.fixed || undefined}
     aria-pressed={!model.fixed && model.scheme === value}
-    onClick={() => actions.scheme(value)}><svg viewBox="0 0 16 16" aria-hidden="true">{icon}</svg></button>)}</>;
+    onClick={() => { if (!model.fixed) actions.scheme(value); }}><svg viewBox="0 0 16 16" aria-hidden="true">{icon}</svg></button>)}</>;
 }
 
 export function SidebarType({ model, actions }: { model: any; actions: Actions }) {
