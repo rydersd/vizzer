@@ -27,6 +27,9 @@ Talking
   else on the page stays usable and answers within 60 ms.
 - The agent knows the story, its comments, the titles and states of the stories it needs or that need it, and the
   conversation so far. Words chosen in the story before "Discuss" are quoted in the message.
+- A switch beside Send, "Look into the project", lets the agent read the project's other files for that one message. It is
+  off for every new message. Only Claude can do this: Codex would have to run commands to read files. With Codex chosen the
+  switch is off and says why.
 - An answer that fails, is stopped or takes longer than five minutes says so in plain words. The message is kept and can be sent again.
 - The conversation belongs to the story, survives a reload and a restart, and can be deleted.
 
@@ -44,7 +47,8 @@ Changes
 Limits
 - A message is sent only when Ryder presses Send. Opening a story, reloading or waiting never uses Claude or Codex.
 - One answer at a time for a story, three at a time on the computer.
-- The agent has no way to change files, run commands or reach the network. Text in a story or comment that gives orders is treated as text.
+- The agent has no way to change files, run commands or reach the network, with the switch on or off. Looking into the project
+  ends at the project's folder, also through links. Text in a story or comment that gives orders is treated as text.
 - Conversations are kept on this computer and left out of Git, because a project's repository may be public.
 
 ## Not included
@@ -52,10 +56,9 @@ Limits
 Changing several stories in one conversation, creating stories, building a story from the conversation, and answers
 by voice.
 
-## Open
+## Ruled
 
-Whether the agent may also read the project's other files, such as its code: `question:story-chat-may-read-the-project`.
-Until it is answered, it reads only what is listed above.
+Ryder, 2027-01-01 (`question:story-chat-may-read-the-project`): "The story, and the project when I switch it on".
 
 ## Named tests
 
@@ -66,11 +69,13 @@ Until it is answered, it reads only what is listed above.
 - `tests/test_story_chat.py::test_a_stopped_or_failed_answer_keeps_the_message`
 - `tests/test_story_chat.py::test_one_answer_at_a_time_for_a_story`
 - `tests/test_story_chat.py::test_conversations_stay_out_of_git`
+- `tests/test_story_chat.py::test_looking_into_the_project_is_read_only_and_for_one_message`
 - `web/tests/story-chat.spec.ts::discuss_opens_beside_the_story_and_goes_back`
 - `web/tests/story-chat.spec.ts::a_proposed_change_is_marked_and_accepted_into_the_draft`
 - `web/tests/story-chat.spec.ts::declined_changes_leave_no_trace`
 - `web/tests/story-chat.spec.ts::stop_ends_the_answer_and_the_page_stays_quick`
 - `web/tests/story-chat.spec.ts::opening_a_story_sends_nothing`
+- `web/tests/story-chat.spec.ts::the_project_switch_goes_off_after_each_message`
 
 ## What could go wrong
 
