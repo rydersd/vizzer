@@ -5,7 +5,7 @@ import { fitCamera, project, START, type Angle, type Size } from "../src/views/c
 import { drawForest, TINT } from "../src/views/constellation/forest/draw";
 import type { LeafState } from "../src/views/constellation/forest/model";
 import { finish } from "../src/views/constellation/forest/numbers";
-import { plant } from "../src/views/constellation/forest/plant";
+import { plant, type Planted } from "../src/views/constellation/forest/plant";
 import { css, fade, forestTheme } from "../src/views/constellation/forest/theme";
 import { sampleForest } from "./forest-sample";
 
@@ -18,10 +18,14 @@ const PLAIN: Record<string, string> = { "--bg": "#f7f4ec", "--ink": "#1b1b1b", "
 const themeOf = (colors: Record<string, string>) => forestTheme((name) => colors[name] ?? "");
 const SIZE: Size = { width: 1200, height: 700 };
 
-function painted(sizes: number[], state?: LeafState, size = SIZE, colors = COLORS, roughness = 0.5, angle: Angle = START) {
+function painted(sizes: number[], state?: LeafState, size = SIZE, colors = COLORS, roughness = 0.5) {
   const forest = sampleForest(sizes);
   if (state) for (const grove of forest.groves) for (const tree of grove.trees) for (const leaf of tree.leaves) leaf.state = state;
-  const planted = finish(plant(forest, { land: "a", trees: "a" }, roughness)), calls: unknown[][] = [];
+  return paintedFrom(finish(plant(forest, { land: "a", trees: "a" }, roughness)), START, size, colors);
+}
+
+function paintedFrom(planted: Planted, angle: Angle, size = SIZE, colors = COLORS) {
+  const calls: unknown[][] = [];
   const now: Record<string, unknown> = {};
   const context = new Proxy({}, {
     get: (_, name: string) => (name in now ? now[name] : (...args: unknown[]) => { calls.push([name, ...args, name.startsWith("fill") ? now.globalAlpha : null]); }),
@@ -95,9 +99,9 @@ test("roughness_changes_the_lines_and_moves_nothing", () => {
 
 test("hills_and_trunks_hide_what_is_behind_them", () => {
   // Whatever is nearer has to be painted later, because its paper covers what is behind it.
+  const { planted } = painted([30, 12, 5, 20]), { land, trees } = planted, line = land.columns + 1;
   for (const tilt of [0.16, 0.56, 1.1]) for (let eighth = 0; eighth < 8; eighth += 1) {
-    const angle = { turn: 0.1 + (eighth * Math.PI) / 4, tilt }, { planted, calls } = painted([30, 12, 5, 20], undefined, SIZE, COLORS, 0.5, angle);
-    const { land, trees } = planted, view = project(fitCamera(planted, SIZE, angle), SIZE), line = land.columns + 1;
+    const angle = { turn: 0.1 + (eighth * Math.PI) / 4, tilt }, { calls } = paintedFrom(planted, angle), view = project(fitCamera(planted, SIZE, angle), SIZE);
     const key = (x: number, y: number) => `${x.toFixed(4)} ${y.toFixed(4)}`, ground = new Map<string, number>(), foot = new Map<string, number>();
     land.heights.forEach((z, k) => {
       const x = ((k % line) / land.columns - 0.5) * land.width, y = (Math.floor(k / line) / land.rows - 0.5) * land.depth;
@@ -120,6 +124,7 @@ test("hills_and_trunks_hide_what_is_behind_them", () => {
     expect(order.filter((one) => "tree" in one).length, "every trunk is found").toBe(trees.length);
     expect(order.filter((one) => "points" in one).length).toBe(Math.abs(Math.cos(angle.turn)) >= Math.abs(Math.sin(angle.turn)) ? land.rows : land.columns);
     const reach = Math.max(...trees.map(({ grown }) => grown.half + Math.max(...grown.leaves.map(({ size }) => size)) * 2)) * 1.5 + 12;
+    const wrong: string[] = [];
     order.forEach((one, when) => {
       if (!("tree" in one)) return;
       const { x, y } = trees[one.tree]!, across = view.x(x, y), far = view.far(x, y);
@@ -127,10 +132,11 @@ test("hills_and_trunks_hide_what_is_behind_them", () => {
         if ("tree" in other) {
           const before = trees[other.tree]!;
           // Two trees in one line of sight.
-          if (Math.abs(view.x(before.x, before.y) - across) < 12) expect(view.far(before.x, before.y)).toBeGreaterThan(far - 12);
-        } else for (const [a, , depth] of other.points) if (Math.abs(a - across) < 3) expect(depth, "ground in front of a tree is painted after it").toBeGreaterThan(far - reach);
+          if (Math.abs(view.x(before.x, before.y) - across) < 12 && view.far(before.x, before.y) <= far - 12) wrong.push(`tree ${other.tree} before tree ${one.tree}`);
+        } else if (other.points.some(([a, , depth]) => Math.abs(a - across) < 3 && depth <= far - reach)) wrong.push(`ground in front of tree ${one.tree} before it`);
       }
     });
+    expect(wrong, `turned ${angle.turn.toFixed(2)}, tilted ${tilt}`).toEqual([]);
   }
 });
 
