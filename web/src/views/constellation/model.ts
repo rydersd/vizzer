@@ -21,6 +21,7 @@ export interface Node {
   foundation?: boolean;
   oq?: unknown[];
   assess?: Assessment;
+  size?: { state: "known" | "cannot-tell"; size: number | null } | null;
   facets?: { capability?: string[] };
 }
 

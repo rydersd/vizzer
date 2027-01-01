@@ -357,5 +357,21 @@
         "role": "ready"
       }
     ]
+  },
+  "sizes": {
+    "schema": 1,
+    "items": {
+      "story:snap-to-grid": {
+        "state": "known",
+        "size": 3,
+        "source": "written",
+        "effort": null,
+        "complexity": null,
+        "risk": null,
+        "reason": "",
+        "open": [],
+        "stale": false
+      }
+    }
   }
 }

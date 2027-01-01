@@ -1,6 +1,6 @@
 # The hub shows every project on one screen
 
-> Status: building
+> Status: shipped
 > Deps: [hub-project-dashboard](hub-project-dashboard.md), [hub-hide-and-group-projects](hub-hide-and-group-projects.md)
 > Release: R1
 > Tags: hub, dashboard

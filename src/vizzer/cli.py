@@ -259,13 +259,18 @@ _MUTATION_GENERATION = 0
 
 
 def _refresh_state_token(root: Path, cfg: Config) -> tuple:
+    from .story_sizes import size_path, SizeError
     def mtime(path: Path) -> int | None:
         try:
             return path.stat().st_mtime_ns
         except OSError:
             return None
+    try:
+        sizes_mtime = mtime(size_path(cfg, root))
+    except SizeError:
+        sizes_mtime = None
     return (_MUTATION_GENERATION, mtime(root / GRAPH_RELPATH),
-            mtime(answers_path(cfg, root)))
+            mtime(answers_path(cfg, root)), sizes_mtime)
 
 
 def _refresh_failed(root: Path, reason: str) -> int:
@@ -1502,7 +1507,10 @@ def _build(cfg: Config, root: Path) -> Graph:
         (name, adapter.scan(cfg, root))
         for name, adapter in get_adapters(cfg)
     ]
-    return build_graph(cfg, root, scans)
+    graph = build_graph(cfg, root, scans)
+    from .story_sizes import apply_sizes
+    apply_sizes(graph, cfg, root)
+    return graph
 
 
 def _gitignored_source_directories(graph: Graph, root: Path) -> list[str]:
@@ -1630,6 +1638,86 @@ def _load_config(root: Path, command: str) -> Config | None:
     except (ConfigError, OSError, UnicodeError) as exc:
         print(f"{command}: configuration error: {exc}")
         return None
+
+
+def _size_command(args) -> int:
+    from . import story_sizes
+    root = Path(args.root).resolve()
+    read = cannot = skipped = left = 0
+    error = None
+
+    def waiting(today=None):
+        cfg = Config.load(root)
+        graph = _read_graph(root)
+        if graph is None:
+            raise story_sizes.SizeError("refresh the project first")
+        return cfg, story_sizes.pending(graph, cfg, root, story_sizes.load(cfg, root), today)
+
+    try:
+        if args.limit is not None and args.limit < 0:
+            raise story_sizes.SizeError("limit must not be negative")
+        if args.dry_run:
+            rows = waiting()[1]
+            left, stale = len(rows), sum(row[2] for row in rows)
+            print(f"size: {left - stale} missing, {stale} out of date")
+        else:
+            with story_sizes.estimate_lock(root):
+                # Settings, order and texts are read again for every request.
+                while args.limit is None or read < args.limit:
+                    today = datetime.now().date().isoformat()
+                    cfg, rows = waiting(today)
+                    if not cfg.get("sizes.enabled"):
+                        raise story_sizes.SizeError("estimating is turned off")
+                    if not rows:
+                        break
+                    with _mutation_guard(root):
+                        if datetime.now().date().isoformat() != today:
+                            continue  # midnight passed while waiting: count for the new day
+                        data = story_sizes.load(cfg, root)
+                        allowance = cfg.get("sizes.daily_limit") - data["usage"].get(today, 0)
+                        if allowance <= 0:
+                            raise story_sizes.SizeError("today's allowance is used up")
+                        count = min(len(rows), cfg.get("sizes.per_request"), allowance)
+                        if args.limit is not None:
+                            count = min(count, args.limit - read)
+                        data["usage"] = {today: data["usage"].get(today, 0) + count}
+                        story_sizes.save(cfg, root, data)
+                    read += count
+                    request, answers, bad = story_sizes.run_model(rows[:count], cfg.get("sizes.model"))
+                    with _mutation_guard(root):
+                        data = story_sizes.load(cfg, root)
+                        data["failed"] = {key: entry for key, entry in data["failed"].items()
+                                          if entry["date"] == today}
+                        for key, (item, text) in request.items():
+                            digest = story_sizes.text_hash(text)
+                            if key in answers:
+                                data["items"][item.id] = {**answers[key], "sha256": digest,
+                                                          "model": cfg.get("sizes.model"), "date": today}
+                                data["failed"].pop(item.id, None)
+                            else:
+                                data["failed"][item.id] = {"sha256": digest, "date": today}
+                        story_sizes.save(cfg, root, data)
+                    skipped += bad
+                    cannot += sum(not answer["canTell"] for answer in answers.values())
+    except (story_sizes.SizeError, ConfigError, OSError, UnicodeError, ValueError) as exc:
+        error = str(exc)
+    if not args.dry_run and error not in (story_sizes.STOPPED, story_sizes.BUSY):
+        try:
+            left = len(waiting()[1])
+        except (story_sizes.SizeError, ConfigError, OSError, UnicodeError, ValueError) as exc:
+            error = error or str(exc)
+    if read and error != story_sizes.STOPPED:
+        with redirect_stdout(sys.stderr):
+            refreshed = _refresh(root, lambda: _mutation_guard(root))
+        if refreshed and not error:
+            error = "could not refresh the views"
+    if error:
+        print(f"size: {error}")
+    elif not args.dry_run:
+        print(f"size: read {read}, could not tell {cannot}, skipped {skipped}, left {left}")
+    if args.json:
+        print(json.dumps({"read": read, "cannotTell": cannot, "skipped": skipped, "left": left, "error": error}))
+    return 1 if error else 0
 
 
 def _next(root: Path, as_json: bool, limit: int) -> int:
@@ -3201,6 +3289,13 @@ def _parser() -> argparse.ArgumentParser:
     sync = subparsers.add_parser("sync")
     sync.add_argument("--root", default=".")
     sync.set_defaults(handler=lambda args: _sync(Path(args.root)))
+
+    size = subparsers.add_parser("size", help="estimate story sizes")
+    size.add_argument("--root", default=".")
+    size.add_argument("--limit", type=int, default=None)
+    size.add_argument("--dry-run", action="store_true")
+    size.add_argument("--json", action="store_true")
+    size.set_defaults(handler=lambda args: _size_command(args))
 
     render = subparsers.add_parser("render")
     render.add_argument("--root", default=".")

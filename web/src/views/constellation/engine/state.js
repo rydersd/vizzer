@@ -84,10 +84,10 @@ DATA.nodes.forEach(n=>{
   n.ox = gauss(); n.oy = gauss(); n.oz = gauss();
   n.g = n.g || 'specced';
 });
-// node size modes — 'time': where the activity accumulated; 'delivery': the
-// assessed delivery band when enabled, otherwise the retained authored appetite.
-// Unknown assessed size remains visibly compact instead of impersonating medium.
-let sizeMode = 'time';
+// Keep the original starting view until the project has a recorded size.
+const initialSizeMode = DATA.hasSizes ? 'delivery' : 'time';
+let sizeMode = initialSizeMode;
+let splitOnly = false;
 // Lifecycle is the base; progress has its own durable-evidence lens.
 const lens = {delivery:true, activity:true, structure:true, progress:true};
 const reducedMotion = mediaQuery('(prefers-reduced-motion: reduce)').matches;
@@ -485,6 +485,7 @@ const passesAreaFilters=n=>{
   return values.some(value=>area.values.includes(value));
 };
 const passesMapFilters = n => filt[n.g] && rfilt[relKey(n)]
+  && (!splitOnly || n.size?.state==='known' && n.size.size===5)
   && (roleFocus==='all'||(n.role||'delivery')===roleFocus)
   && passesAreaFilters(n);
 const passesSharedFilters = n => passesMapFilters(n)
@@ -494,7 +495,7 @@ function visible(n){ return passesSharedFilters(n) && passesHierarchyFocus(n); }
 function retarget(){
   let sx=0, sy=0, sz=0, k=0;
   for (const n of DATA.nodes) if (visible(n)){ sx+=n.x; sy+=n.y; sz+=n.z; k++; }
-  const all = k===0 || (!countersActive() && !capFocus && !hasAreaFacets && roleFocus==='all' && Object.values(filt).every(v=>v) && Object.values(rfilt).every(v=>v));
+  const all = k===0 || (!countersActive() && !capFocus && !splitOnly && !hasAreaFacets && roleFocus==='all' && Object.values(filt).every(v=>v) && Object.values(rfilt).every(v=>v));
   ct = all ? {x:0,y:0,z:0} : {x:sx/k, y:sy/k, z:sz/k};
   // A focused cluster owns the camera until exit (exitClusterFocus clears it first).
   if(clusterFocus!==null){ const c=clusterCentroid(clusterFocus); if(c) ct=c; }
@@ -738,6 +739,7 @@ const outsideCluster=n=>Boolean(capFocus||groupFocus)&&!passesHierarchyFocus(n)&
 function setCurrentView(value){return currentView=value;}
 function setRoleFocus(value){return roleFocus=value;}
 function setSizeMode(value){return sizeMode=value;}
+function setSplitOnly(value){return splitOnly=value;}
 function setQuestionOnly(value){questionOnly=value;if(value)chosenCounters.add('questions');else chosenCounters.delete('questions');return questionOnly;}
 function setSearchTerms(value){return searchTerms=value;}
 function setSearchMatches(value){return searchMatches=value;}
@@ -768,6 +770,6 @@ export {
   relKey, relNbr, requestedView, requestedViewParams, retarget, rfilt, rgbCss, rgbOf, roleFocus,
   searchMatches, searchTerms, sel, setAreaFocus, setAreaMode, setCapFocus, setCc, setCt, setCurrentView,
   setDependencyFocus, setGroupFocus, setHover, setQuestionNavFocusId, setQuestionOnly, setRoleFocus,
-  setSearchMatches, setSearchTerms, setSel, setSizeMode, sizeMode, spreadPos, stall, stepClusterSpread,
+  setSearchMatches, setSearchTerms, setSel, setSizeMode, setSplitOnly, sizeMode, initialSizeMode, splitOnly, spreadPos, stall, stepClusterSpread,
   versionChannelName, versionOpacity, visible,
 };

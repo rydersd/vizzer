@@ -68,7 +68,7 @@ def _relayout_probe(tmp_path) -> dict:
         "process.stdout.write(JSON.stringify(out));",
         "const other=ev('sizeMode')==='time'?'delivery':'time';"
         "const chips=sandbox.window.VizzerReact.regions.chips;"
-        "const chip=chips.model.sizes.find(size=>size.label==='size: '+other&&!size.on);"
+        "const chip=chips.model.sizes.find(size=>size.key===other&&!size.on);"
         "if(!chip)throw new Error('size chip missing: '+other);"
         "const before=ev(`(()=>{document.body=document.body||{appendChild(){}};"
         "enterClusterFocus('canvas');for(let f=0;f<400&&stepClusterSpread();f++);"

@@ -38,7 +38,7 @@ function nodePaintColor(rgb,focusAlpha,tier){
   if(tier<FOCUS_BACKGROUND_TIER)return mixA(desaturate(rgb,FOCUS_DESATURATE),RGB.bg,1-focusAlpha);
   return contrastNodeColor(mixA(rgb,RGB.fade,1-focusAlpha),focusAlpha<.5?3.2:4.5);
 }
-const nodeRadius = i => Math.max(3,P[i].s*(sizeMode==='time' ? DATA.nodes[i].tw : (DATA.nodes[i].w||1)))
+const nodeRadius = i => Math.max(DATA.hasSizes&&sizeMode==='delivery'?0:3,P[i].s*(sizeMode==='time' ? DATA.nodes[i].tw : (DATA.nodes[i].w||1)))
   *(focusBackground(i)&&!inDependencyFocus(i)&&!selectedDirect(i)?FOCUS_BACKGROUND_SCALE:1);
 // The selected story and every story it links to directly. Asked for each story in
 // each frame, so the set is built once per selection and renewed by draw().
@@ -56,6 +56,20 @@ const selectedDirect=i=>sel>=0&&selectedLinks().has(i);
 // Fourteen screen pixels keeps adjacent nodes distinguishable while making a
 // normal mouse click survive sub-pixel projection and hand jitter.
 const nodeHitRadius = i => Math.max(14,nodeRadius(i)+4);
+const missingSizeDash=[2,2], noDash=[];
+// Finished stories are never estimated, so nothing is missing there.
+const missingSize=n=>Boolean(DATA.hasSizes&&!n.foundation&&n.g!=='shipped'&&(n.role||'delivery')==='delivery'&&(!n.size||n.size.state==='cannot-tell'));
+function strokeStoryLink(start,end,a,b,direct){
+  let x0=start.x,y0=start.y,x1=end.x,y1=end.y;
+  if(DATA.hasSizes&&!direct){
+    const dx=x1-x0,dy=y1-y0,d=Math.hypot(dx,dy);
+    if(d>0){
+      const from=Math.min(nodeRadius(a)+2,d/2),to=Math.min(nodeRadius(b)+2,d/2);
+      x0+=dx*from/d;y0+=dy*from/d;x1-=dx*to/d;y1-=dy*to/d;
+    }
+  }
+  ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.stroke();
+}
 // Distinguish pixels occupied by a Story glyph from its generous pointer halo.
 // Visible paint wins dense overlaps; an invisible halo must not steal a nearby
 // Story or its centered question X.
@@ -910,7 +924,7 @@ function draw(){
     if(!direct&&(P[a].distant||P[b].distant))ctx.globalAlpha*=.22;
     const start=direct?endpoint.start:P[a],end=direct?endpoint.end:P[b];
     if(direct&&questionMode)directLines.push([start,end,[],ctx.strokeStyle,ctx.globalAlpha]);
-    ctx.beginPath(); ctx.moveTo(start.x,start.y); ctx.lineTo(end.x,end.y); ctx.stroke();
+    strokeStoryLink(start,end,a,b,direct);
     if(lit&&dependencyPeriphery&&(dependencyPeriphery.pulled.has(a)||dependencyPeriphery.pulled.has(b))){
       ctx.save();ctx.globalAlpha=.92;ctx.fillStyle=C.active;ctx.font=mapFont('10px system-ui');
       ctx.textAlign='center';ctx.textBaseline='bottom';
@@ -933,7 +947,7 @@ function draw(){
     if(!direct&&(P[a].distant||P[b].distant))ctx.globalAlpha*=.22;
     const start=direct?endpoint.start:P[a],end=direct?endpoint.end:P[b];
     if(direct&&questionMode)directLines.push([start,end,[4,4],ctx.strokeStyle,ctx.globalAlpha]);
-    ctx.beginPath(); ctx.moveTo(start.x,start.y); ctx.lineTo(end.x,end.y); ctx.stroke();
+    strokeStoryLink(start,end,a,b,direct);
   }
   // Straight agent trails connect only explicit chronological checkpoints.
   // They are not dependency edges and never bridge across a filtered point.
@@ -1106,9 +1120,13 @@ function draw(){
     }
     // Unknown assessed size gets a neutral dashed ring. It must not look like
     // XS merely because both are visually compact.
-    if(sizeMode==='delivery'&&n.assess&&n.assess.band==null&&!dim){
+    if(!DATA.hasSizes&&sizeMode==='delivery'&&n.assess&&n.assess.band==null&&!dim){
       ctx.globalAlpha=.72;ctx.strokeStyle=C.faint;ctx.lineWidth=1;ctx.setLineDash([2,2]);
       ctx.beginPath();ctx.arc(p.x,p.y,rr*1.42,0,7);ctx.stroke();ctx.setLineDash([]);
+    }
+    if(sizeMode==='delivery'&&missingSize(n)&&!dim){
+      ctx.globalAlpha=.8*focusAlpha;ctx.strokeStyle=col;ctx.lineWidth=1.5;ctx.setLineDash(missingSizeDash);
+      ctx.beginPath();ctx.arc(p.x,p.y,rr+4,Math.PI*.15,Math.PI*.85);ctx.stroke();ctx.setLineDash(noDash);
     }
     // Accepted owner override: solid halo = promoted, dashed halo + slash =
     // punted. Downstream-affected nodes get a quieter dotted halo.
@@ -1452,7 +1470,8 @@ function presentPointerState(x,y){
       const trailText=lens.progress&&progressText(n)?` · ${progressText(n)}`:'';
       const opacityText=` · ${Math.round(progressOpacity(n)*100)}% progress fill · ${Math.round(versionOpacity(n)*100)}% version ${versionChannelName(n)}`;
       const courseText=ownerCourseText(best)?` · owner ${ownerCourseText(best)}`:(puntedBy[best].length?` · affected by ${puntedBy[best].length} punt${puntedBy[best].length===1?'':'s'}`:'');
-      tip.innerHTML=`${lens.delivery&&n.rec?icon('star-fill',true)+' ':''}${esc(n.t)}<small>${esc(n.st)} · ${esc(n.c.replace(/-/g,' '))}${esc(opacityText)}${esc(courseText)}${esc(liveText)}${esc(trailText)}</small>${nodeFlowMarkup(best)}`;
+      const sizeText=missingSize(n)?' · size not recorded':'';
+      tip.innerHTML=`${lens.delivery&&n.rec?icon('star-fill',true)+' ':''}${esc(n.t)}${sizeText}<small>${esc(n.st)} · ${esc(n.c.replace(/-/g,' '))}${esc(opacityText)}${esc(courseText)}${esc(liveText)}${esc(trailText)}</small>${nodeFlowMarkup(best)}`;
     }
     tip.style.display='block';positionNodeTip(tip,x,y,presentedHover!==best);
     cv.classList.add('hover-target');

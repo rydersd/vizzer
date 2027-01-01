@@ -1,6 +1,6 @@
 # A clicked story keeps its relationships in view
 
-> Status: building
+> Status: shipped
 > Deps: [open-dependency-periphery](open-dependency-periphery.md), [orbit-about-selection](orbit-about-selection.md)
 > Release: R2
 > Tags: constellation, dependencies, focus

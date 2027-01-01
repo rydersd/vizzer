@@ -1,6 +1,6 @@
 # Each project proposes next steps, in the owner's order
 
-> Status: building
+> Status: shipped
 > Deps: [hub-one-screen](hub-one-screen.md), [story-list-priority](story-list-priority.md)
 > Release: R1
 > Tags: hub, planning, priority
