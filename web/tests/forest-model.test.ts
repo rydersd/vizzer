@@ -128,7 +128,7 @@ test("counts_come_from_all_stories_and_ties_go_to_the_first_grove", () => {
   expect(made.groves.map(({ done, waiting, total }) => [done, waiting, total])).toEqual([[1, 1, 4], [0, 1, 4]]);
   expect(made.barest?.id).toBe("a");
   expect(forest([{ id: "1" }]).barest).toBeNull();
-  expect(forest([])).toEqual({ groves: [], barest: null, needs: new Map() });
+  expect(forest([])).toEqual({ groves: [], barest: null, needs: new Map(), neededBy: new Map() });
 });
 
 test("a_changed_status_keeps_the_order_and_the_parents", () => {

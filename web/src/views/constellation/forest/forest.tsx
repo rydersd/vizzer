@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { Snapshot } from "../model";
+import { useViewActions } from "../parts";
 import { ForestMap, type MapControls } from "./forest-map";
 import { buildForest, type Forest as ForestModel, type Grove } from "./model";
 import { useSeeds } from "./seeds";
@@ -16,6 +17,9 @@ function barestText({ barest, groves }: ForestModel): string {
 const groveText = ({ title, done, total }: Grove) => `“${title}”: ${done} of ${total} ${total === 1 ? "story is" : "stories are"} finished.`;
 
 const STATE = { done: "Finished", open: "Unfinished, with nothing in its way", waiting: "Waiting" };
+
+/** So many linked stories without a leaf are named below the map. The story panel lists them all. */
+const NAMED = 3;
 
 /** What a story is and what it waits for, beside its leaf. */
 function LeafCard({ story, low, forest, snapshot: { data, groveName } }: { story: number; low: boolean; forest: ForestModel; snapshot: Snapshot }) {
@@ -46,7 +50,7 @@ function LeafCard({ story, low, forest, snapshot: { data, groveName } }: { story
 
 /** A project as a forest: groves are capabilities, trees are epics, leaves are stories. */
 export function Forest({ snapshot }: { snapshot: Snapshot }) {
-  const { data, selected } = snapshot;
+  const { data, selected } = snapshot, { openNode } = useViewActions();
   // Built from every story, whatever the filters show. A status only changes with a new page.
   const forest = useMemo(() => buildForest(data, snapshot.groveName), [data]);
   const leaves = useMemo(() => new Set(forest.groves.flatMap((grove) => grove.trees.flatMap((tree) => tree.leaves.map((leaf) => leaf.index)))), [forest]);
@@ -71,7 +75,11 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
   }, [isInside]);
   if (!forest.groves.length) return <section className="forest"><p className="forest-none">No delivery stories in this project.</p></section>;
 
-  const story = data.nodes[selected];
+  const story = data.nodes[selected], names = (indexes: number[]) => indexes.slice(0, NAMED).map((index) => `“${data.nodes[index]!.t}”`).join(", ") + (indexes.length > NAMED ? ` and ${indexes.length - NAMED} more` : "");
+  const leafless = leaves.has(selected) ? ([["it needs", forest.needs], ["it is needed by", forest.neededBy]] as const).flatMap(([how, links]) => {
+    const others = (links.get(selected) ?? []).filter((index) => !leaves.has(index));
+    return others.length ? [`${how} ${names(others)}`] : [];
+  }) : [];
   return <section className="forest" aria-label="Forest">
     <ol className="forest-list" aria-label="Groves, with finished stories">
       {forest.groves.map(({ id, no, title, done, total }, index) => <li key={id}>
@@ -82,13 +90,14 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
         </button>
       </li>)}
     </ol>
-    <ForestMap forest={forest} seeds={seeds} hidden={!snapshot.entries.length} selected={selected} inside={inside} onGrove={enter} onLeaf={(story, low) => point({ story, low })} controls={map}>
+    <ForestMap forest={forest} seeds={seeds} hidden={!snapshot.entries.length} selected={selected} inside={inside} onGrove={enter} onLeaf={(story, low) => point({ story, low })} onStory={openNode} controls={map}>
       {pointed.story >= 0 && <LeafCard key={pointed.story} {...pointed} forest={forest} snapshot={snapshot} />}
     </ForestMap>
     <div className="forest-foot">
       <p className="forest-text" role="status">
         {grove ? groveText(grove) : barestText(forest)}
         {story && !leaves.has(selected) && <> “{story.t}” is not in the forest, because it is not a delivery story.</>}
+        {leafless.length > 0 && ` Linked to it without a leaf: ${leafless.join("; ")}.`}
       </p>
       <div className="forest-buttons">
         <button type="button" onClick={() => map.current?.look("above")}>From above</button>

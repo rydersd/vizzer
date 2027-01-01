@@ -367,7 +367,7 @@ test("another_theme_answers_within_60ms_and_the_forest_follows", async ({ page }
   const ready = () => expect(page.locator(".forest-map canvas[role]")).toHaveAttribute("data-ready", "true", { timeout: 15_000 });
   await page.evaluate(() => {
     const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint;
-    paint.clearRect = function (...box) { if (this.canvas.closest(".forest-map")) this.canvas.dataset.cleared = String(performance.now()); clearRect.apply(this, box); };
+    paint.clearRect = function (...box) { if (this.canvas.matches(".forest-map canvas[role]")) this.canvas.dataset.cleared = String(performance.now()); clearRect.apply(this, box); };
   });
   const samples: number[] = [], lands: number[] = [];
   // Each has another roughness than the one before, so its lines are made again after the colours have changed.

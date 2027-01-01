@@ -1,5 +1,7 @@
 import { project, SLAB, type Camera, type Projection, type Size } from "./camera";
 import { cellX, cellY, heightAt, STYLE, type BankPiece, type Contour } from "./land";
+import { layLinks, NAME_PADDING } from "./links";
+import type { Forest } from "./model";
 import { clamp, distance, lerp, TAU, type Point, type Point3 } from "./numbers";
 import { leafOf, type PlacedLeaf, type Planted, type PlantedGrove, type PlantedTree } from "./plant";
 import { css, fade, type ForestTheme, type Rgb } from "./theme";
@@ -262,13 +264,24 @@ function drawSlab(scene: Scene): void {
   }
 }
 
-/* ---- what a leaf needs ---- */
+/* ---- what a leaf needs, and what needs it ---- */
+
+const middle = ({ tree, drawn: { at } }: PlacedLeaf): Point3 => [tree.x + at[0], tree.y + at[1], tree.z + at[2]];
+/** What a line between two leaves bends toward: a place above them both. */
+const above = (from: Point3, to: Point3, lift: number): Point3 => [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, Math.max(from[2], to[2]) + distance(from, to) * lift + 12];
+
+/** Draws what lies over the land: the links of the leaf that is pointed at, and those of the selected story. Either may be -1. */
+export function drawLinks(context: CanvasRenderingContext2D, planted: Planted, camera: Camera, size: Size, ratio: number, paint: Paint, forest: Forest, pointed: number, selected: number): void {
+  const scene = setScene(context, planted, camera, size, ratio, paint);
+  if (camera.scale <= 0) return;
+  drawNeeds(scene, pointed, forest.needs.get(pointed) ?? []);
+  drawSelected(scene, selected, forest);
+}
 
 /** Draws the leaf of a story and of each story it needs, at full strength, and joins them. A line to an unfinished one is broken. */
-export function drawNeeds(context: CanvasRenderingContext2D, planted: Planted, camera: Camera, size: Size, ratio: number, paint: Paint, story: number, needs: readonly number[]): void {
-  const scene = setScene(context, planted, camera, size, ratio, paint), { view, ink } = scene, own = leafOf(planted, story);
-  if (!own || camera.scale <= 0) return;
-  const middle = ({ tree, drawn: { at } }: PlacedLeaf): Point3 => [tree.x + at[0], tree.y + at[1], tree.z + at[2]];
+function drawNeeds(scene: Scene, story: number, needs: readonly number[]): void {
+  const { context, planted, paint, ratio, view, ink } = scene, own = leafOf(planted, story);
+  if (!own) return;
   const seen = ([x, y, z]: Point3): Point => [view.x(x, y), view.y(x, y, z)], from = middle(own);
   const others = needs.flatMap((index) => leafOf(planted, index) ?? []);
   for (const { tree, drawn } of [own, ...others]) drawBlade(scene, tree, drawn, ink, paint.theme.leaves[tree.grown.kind][drawn.shade]);
@@ -276,16 +289,67 @@ export function drawNeeds(context: CanvasRenderingContext2D, planted: Planted, c
   context.strokeStyle = context.fillStyle = ink;
   context.lineWidth = 1.5;
   for (const other of others) {
-    const to = middle(other), above: Point3 = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, Math.max(from[2], to[2]) + distance(from, to) * 0.3 + 12];
+    const to = middle(other);
     context.beginPath();
     context.moveTo(...seen(from));
-    context.quadraticCurveTo(...seen(above), ...seen(to));
+    context.quadraticCurveTo(...seen(above(from, to, 0.3)), ...seen(to));
     context.setLineDash(other.drawn.leaf.state === "done" ? [] : [7, 5]);
     context.stroke();
     context.setLineDash([]);
     context.beginPath();
     context.arc(...seen(to), 3.2, 0, TAU);
     context.fill();
+  }
+}
+
+/** The selected leaf in the attention colour with a ring, its links both ways, and names at the edge for those out of sight. */
+function drawSelected(scene: Scene, story: number, { needs, neededBy }: Forest): void {
+  const { context, planted, paint: { theme, labelFont }, ratio, view, size, ink, paper } = scene, own = leafOf(planted, story);
+  if (!own) return;
+  const attention = css(theme.attention), from = middle(own), seen = ([x, y, z]: Point3): Point => [view.x(x, y), view.y(x, y, z)];
+  const isDone = ({ drawn }: PlacedLeaf) => drawn.leaf.state === "done";
+  const ends = [[needs, true], [neededBy, false]].flatMap(([links, needed]) => ((links as Forest["needs"]).get(story) ?? []).flatMap((index) => {
+    const leaf = leafOf(planted, index);
+    return leaf ? [{ leaf, needed: needed as boolean }] : [];
+  }));
+  for (const { leaf: { tree, drawn } } of ends) drawBlade(scene, tree, drawn, ink, theme.leaves[tree.grown.kind][drawn.shade]);
+  drawBlade(scene, own.tree, own.drawn, attention, theme.attention);
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  context.font = `600 12px ${labelFont}`;
+  const { lines, marks } = layLinks({ at: seen(from), title: own.drawn.leaf.title }, ends.map(({ leaf, needed }) => ({
+    at: seen(middle(leaf)), bend: seen(above(from, middle(leaf), needed ? 0.3 : 0.18)), grove: leaf.tree.grove, title: leaf.drawn.leaf.title, needed, broken: !isDone(needed ? leaf : own),
+  })), size, (grove) => planted.groves[grove]!.grove.title, (text) => context.measureText(text).width);
+  for (const { from: start, bend, to, needed, broken, dot } of lines) {
+    context.strokeStyle = context.fillStyle = needed ? attention : ink;
+    context.lineWidth = needed ? 1.8 : 1;
+    context.beginPath();
+    context.moveTo(...start);
+    context.quadraticCurveTo(...bend, ...to);
+    context.setLineDash(broken ? [7, 5] : []);
+    context.stroke();
+    context.setLineDash([]);
+    if (!dot) continue;
+    context.beginPath();
+    context.arc(...to, 3.2, 0, TAU);
+    context.fill();
+  }
+  context.beginPath();
+  context.arc(...seen(from), Math.max(9, own.drawn.size * scene.camera.scale * 0.75), 0, TAU);
+  context.strokeStyle = attention;
+  context.lineWidth = 1.8;
+  context.stroke();
+  context.textAlign = "left";
+  for (const { at: [x, y], toward: [u, v], text, left, top, width, height, needed } of marks) {
+    context.fillStyle = needed ? attention : ink;
+    context.beginPath();
+    trace(context, [[x + u * 6, y + v * 6], [x - u * 5 - v * 5, y - v * 5 + u * 5], [x - u * 5 + v * 5, y - v * 5 - u * 5]]);
+    context.closePath();
+    context.fill();
+    if (!text) continue;
+    context.fillStyle = paper;
+    context.fillRect(left, top, width, height);
+    context.fillStyle = ink;
+    context.fillText(text, left + NAME_PADDING, top + 14);
   }
 }
 

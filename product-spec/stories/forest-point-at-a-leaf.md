@@ -1,6 +1,6 @@
 # Point at a leaf to see what it waits for
 
-> Status: building
+> Status: shipped
 > Deps: [forest-map](forest-map.md)
 > Release: R2
 > Tags: constellation, forest

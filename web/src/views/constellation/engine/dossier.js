@@ -135,7 +135,7 @@ function dismissDossier({focusCanvas=true}={}){
   syncQuestionFocus();
   window.VizzerReact?.clearPanel?.();
   showSelection();
-  if(focusCanvas)cv.focus();
+  if(focusCanvas)(currentView==='forest'&&document.querySelector('.forest-map canvas')||cv).focus({preventScroll:true});
 }
 document.getElementById('close').onclick = ()=>dismissDossier();
 addEventListener('keydown',event=>{

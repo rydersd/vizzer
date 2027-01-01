@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
-// Stories: product-spec/stories/forest-map.md, forest-themes.md, forest-turn.md, forest-zoom.md, forest-enter-a-grove.md, forest-point-at-a-leaf.md
+// Stories: product-spec/stories/forest-map.md, forest-themes.md, forest-turn.md, forest-zoom.md, forest-enter-a-grove.md, forest-point-at-a-leaf.md, forest-select-a-story.md
 test.use({ viewport: { width: 1440, height: 900 }, actionTimeout: 4_000 });
 
 const canvas = (page: Page) => page.locator(".forest-map canvas[role]");
@@ -173,7 +173,7 @@ test("a_font_that_arrives_does_not_hold_up_a_new_theme", async ({ page }) => {
   const drawings = await page.evaluate(async () => {
     const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint;
     let count = 0;
-    paint.clearRect = function (...box) { if (this.canvas.closest(".forest-map")) count += 1; clearRect.apply(this, box); };
+    paint.clearRect = function (...box) { if (this.canvas.matches(".forest-map canvas[role]")) count += 1; clearRect.apply(this, box); };
     const font = () => { document.fonts.dispatchEvent(new Event("loadingdone")); return count; };
     const alone = font();
     document.documentElement.dataset.theme = "cyber";
@@ -203,9 +203,9 @@ const dragBy = async (page: Page, across: number, down: number) => {
 /** The leaves as painted in the last drawing: where each starts and how large it is. */
 const watchLeaves = (page: Page) => page.addInitScript(() => {
   const paint = CanvasRenderingContext2D.prototype, { clearRect, fill } = paint, seen = Object.assign(window, { leaves: [] as number[][] });
-  paint.clearRect = function (...box) { if (this.canvas.closest(".forest-map")) seen.leaves = []; clearRect.apply(this, box); };
+  paint.clearRect = function (...box) { if (this.canvas.matches(".forest-map canvas[role]")) seen.leaves = []; clearRect.apply(this, box); };
   paint.fill = function (this: CanvasRenderingContext2D, ...rest: unknown[]) {
-    if (rest[0] instanceof Path2D && this.globalAlpha === 1) { const { e, f } = this.getTransform(); seen.leaves.push([e / devicePixelRatio, f / devicePixelRatio]); }
+    if (rest[0] instanceof Path2D && this.globalAlpha === 1 && this.canvas.matches("[role]")) { const { e, f } = this.getTransform(); seen.leaves.push([e / devicePixelRatio, f / devicePixelRatio]); }
     return (fill as (...all: unknown[]) => void).apply(this, rest);
   } as typeof fill;
 });
@@ -324,6 +324,8 @@ test("one_finger_turns_the_land_and_the_page_stays", async ({ browser }) => {
 
 test("selecting_a_story_and_the_first_turn_do_not_move_it", async ({ page }) => {
   await open(page);
+  // The links of the story come and go over the land.
+  await page.addStyleTag({ content: ".forest-over{visibility:hidden}" });
   await drawn(page);
   const box = (await canvas(page).boundingBox())!, clip = { x: box.x, y: box.y, width: 560, height: box.height - 60 };
   const before = await page.screenshot({ clip });
@@ -488,9 +490,9 @@ const leafSize = async (page: Page) => {
 };
 const watchSizes = (page: Page) => page.addInitScript(() => {
   const paint = CanvasRenderingContext2D.prototype, { clearRect, fill } = paint, seen = Object.assign(window, { sizes: [] as number[] });
-  paint.clearRect = function (...box) { if (this.canvas.closest(".forest-map")) seen.sizes = []; clearRect.apply(this, box); };
+  paint.clearRect = function (...box) { if (this.canvas.matches(".forest-map canvas[role]")) seen.sizes = []; clearRect.apply(this, box); };
   paint.fill = function (this: CanvasRenderingContext2D, ...rest: unknown[]) {
-    if (rest[0] instanceof Path2D && this.globalAlpha === 1) { const { a, b } = this.getTransform(); seen.sizes.push(Math.hypot(a, b) / devicePixelRatio); }
+    if (rest[0] instanceof Path2D && this.globalAlpha === 1 && this.canvas.matches("[role]")) { const { a, b } = this.getTransform(); seen.sizes.push(Math.hypot(a, b) / devicePixelRatio); }
     return (fill as (...all: unknown[]) => void).apply(this, rest);
   } as typeof fill;
 });
@@ -701,13 +703,13 @@ test("zoom_survives_theme_and_window_size", async ({ page }) => {
 const watchGroves = (page: Page) => page.addInitScript(() => {
   const paint = CanvasRenderingContext2D.prototype, { clearRect, fill, fillText } = paint;
   const seen = Object.assign(window, { numbers: {} as Record<string, [number, number]>, strengths: [] as number[] });
-  paint.clearRect = function (...box) { if (this.canvas.closest(".forest-map")) { seen.numbers = {}; seen.strengths = []; } clearRect.apply(this, box); };
+  paint.clearRect = function (...box) { if (this.canvas.matches(".forest-map canvas[role]")) { seen.numbers = {}; seen.strengths = []; } clearRect.apply(this, box); };
   paint.fill = function (this: CanvasRenderingContext2D, ...rest: unknown[]) {
     // The blade of a finished leaf is filled first, more weakly. Its line follows in full.
     if (rest[0] instanceof Path2D) seen.strengths.push(this.globalAlpha);
     return (fill as (...all: unknown[]) => void).apply(this, rest);
   } as typeof fill;
-  paint.fillText = function (text, x, y, ...rest) { if (this.canvas.closest(".forest-map")) seen.numbers[text] = [x, y - 4]; fillText.call(this, text, x, y, ...rest); };
+  paint.fillText = function (text, x, y, ...rest) { if (this.canvas.matches(".forest-map canvas[role]")) seen.numbers[text] = [x, y - 4]; fillText.call(this, text, x, y, ...rest); };
 });
 const grovesShown = async (page: Page) => {
   await held(page);
@@ -868,18 +870,33 @@ const leafOf = async (page: Page, id: string) => {
   return at;
 };
 const card = (page: Page) => page.locator(".forest-card");
-/** What lies over the land while a leaf is pointed at. */
+interface PageData { nodes: { id: string; g: string; t: string }[]; edges: [needed: number, by: number][] }
+/** Opens the sample project with other stories or dependencies. */
+const withData = (page: Page, change: (data: PageData, at: (id: string) => number) => void) => page.route("**/map-forest.html", async (route) => {
+  const body = await (await route.fetch()).text();
+  await route.fulfill({ contentType: "text/html", body: body.replace(/^const DATA=(\{.*\});$/m, (_all, json: string) => {
+    const data = JSON.parse(json) as PageData;
+    change(data, (id) => data.nodes.findIndex((node) => node.id === id));
+    return `const DATA=${JSON.stringify(data)};`;
+  }) });
+});
+interface Line { from: [number, number]; to: [number, number]; dashed: boolean; color: string; width: number }
+/** What lies over the land while a leaf is pointed at or a story is selected. */
 const watchLines = (page: Page) => page.addInitScript(() => {
-  const paint = CanvasRenderingContext2D.prototype, { clearRect, quadraticCurveTo, moveTo, setLineDash, stroke } = paint;
-  const seen = Object.assign(window, { lines: [] as { from: number[]; to: number[]; dashed: boolean }[] });
+  const paint = CanvasRenderingContext2D.prototype, { clearRect, quadraticCurveTo, moveTo, setLineDash, stroke, fillText } = paint;
+  const seen = Object.assign(window, { lines: [] as object[], names: [] as string[] });
   let start: number[] = [], last: { from: number[]; to: number[] } | null = null, dashed = false;
   const over = (context: CanvasRenderingContext2D) => context.canvas.matches(".forest-over");
-  paint.clearRect = function (...box) { if (over(this)) seen.lines = []; clearRect.apply(this, box); };
+  paint.clearRect = function (...box) { if (over(this)) { seen.lines = []; seen.names = []; } clearRect.apply(this, box); };
   paint.moveTo = function (x, y) { if (over(this)) start = [x, y]; moveTo.call(this, x, y); };
   paint.quadraticCurveTo = function (a, b, x, y) { if (over(this)) last = { from: start, to: [x, y] }; quadraticCurveTo.call(this, a, b, x, y); };
   paint.setLineDash = function (dash: number[]) { dashed = dash.length > 0; setLineDash.call(this, dash); };
-  paint.stroke = function (this: CanvasRenderingContext2D, ...rest: []) { if (over(this) && last) { seen.lines.push({ ...last, dashed }); last = null; } stroke.apply(this, rest); };
+  paint.stroke = function (this: CanvasRenderingContext2D, ...rest: []) { if (over(this) && last) { seen.lines.push({ ...last, dashed, color: this.strokeStyle, width: this.lineWidth }); last = null; } stroke.apply(this, rest); };
+  paint.fillText = function (text, ...rest) { if (over(this)) seen.names.push(text); fillText.call(this, text, ...rest); };
 });
+
+const linesOver = (page: Page) => page.evaluate(() => (window as unknown as { lines: Line[] }).lines);
+const namesOver = (page: Page) => page.evaluate(() => (window as unknown as { names: string[] }).names);
 
 test("pointing_at_a_leaf_names_what_it_waits_for", async ({ page }) => {
   await open(page);
@@ -906,17 +923,12 @@ test("pointing_at_a_leaf_names_what_it_waits_for", async ({ page }) => {
 });
 
 test("a_need_in_another_grove_is_named_with_its_grove", async ({ page }) => {
-  await page.route("**/map-forest.html", async (route) => {
-    const body = await (await route.fetch()).text();
-    await route.fulfill({ contentType: "text/html", body: body.replace(/^const DATA=(\{.*\});$/m, (_all, json: string) => {
-      const data = JSON.parse(json) as { nodes: { id: string; g: string }[]; edges: [number, number][] }, at = (id: string) => data.nodes.findIndex((node) => node.id === id);
-      // Ground work has no leaf, but it has a grove.
-      Object.assign(data.nodes[at("story:events-12")]!, { foundation: true });
-      // Without a capability a story stands in the project's own grove.
-      Object.assign(data.nodes[at("story:archive-14")]!, { c: undefined });
-      data.edges = [[at("story:archive-14"), at("story:reading-room-04")], [at("story:events-12"), at("story:reading-room-04")], [at("story:archive-15"), at("story:reading-room-04")], [at("story:lending-00"), at("story:reading-room-04")]];
-      return `const DATA=${JSON.stringify(data)};`;
-    }) });
+  await withData(page, (data, at) => {
+    // Ground work has no leaf, but it has a grove.
+    Object.assign(data.nodes[at("story:events-12")]!, { foundation: true });
+    // Without a capability a story stands in the project's own grove.
+    Object.assign(data.nodes[at("story:archive-14")]!, { c: undefined });
+    data.edges = [[at("story:archive-14"), at("story:reading-room-04")], [at("story:events-12"), at("story:reading-room-04")], [at("story:archive-15"), at("story:reading-room-04")], [at("story:lending-00"), at("story:reading-room-04")]];
   });
   await open(page);
   await drawn(page);
@@ -998,13 +1010,9 @@ test("moving_away_restores_the_forest", async ({ page }) => {
 });
 
 test("a_long_list_of_needs_can_be_read_to_its_end", async ({ page }) => {
-  await page.route("**/map-forest.html", async (route) => {
-    const body = await (await route.fetch()).text();
-    await route.fulfill({ contentType: "text/html", body: body.replace(/^const DATA=(\{.*\});$/m, (_all, json: string) => {
-      const data = JSON.parse(json) as { nodes: { id: string; g: string }[]; edges: [number, number][] }, story = data.nodes.findIndex((node) => node.id === "story:reading-room-04");
-      data.edges = data.nodes.flatMap((node, index): [number, number][] => (node.g !== "shipped" && index !== story && node.id.startsWith("story:") ? [[index, story]] : []));
-      return `const DATA=${JSON.stringify(data)};`;
-    }) });
+  await withData(page, (data, at) => {
+    const story = at("story:reading-room-04");
+    data.edges = data.nodes.flatMap((node, index): [number, number][] => (node.g !== "shipped" && index !== story && node.id.startsWith("story:") ? [[index, story]] : []));
   });
   await open(page);
   await drawn(page);
@@ -1025,15 +1033,11 @@ test("a_long_list_of_needs_can_be_read_to_its_end", async ({ page }) => {
 });
 
 test("the_count_of_needs_that_do_not_fit_is_never_cut_off", async ({ page }) => {
-  await page.route("**/map-forest.html", async (route) => {
-    const body = await (await route.fetch()).text();
-    await route.fulfill({ contentType: "text/html", body: body.replace(/^const DATA=(\{.*\});$/m, (_all, json: string) => {
-      const data = JSON.parse(json) as { nodes: { id: string; g: string; t: string }[]; edges: [number, number][] }, story = data.nodes.findIndex((node) => node.id === "story:reading-room-04");
-      data.edges = data.nodes.flatMap((node, index): [number, number][] => (node.g !== "shipped" && index !== story && node.id.startsWith("story:") ? [[index, story]] : []));
-      // Each title nearly fills a line and cannot be broken, so the count always comes on a line of its own.
-      for (const [index] of data.edges) data.nodes[index]!.t = "m".repeat(40);
-      return `const DATA=${JSON.stringify(data)};`;
-    }) });
+  await withData(page, (data, at) => {
+    const story = at("story:reading-room-04");
+    data.edges = data.nodes.flatMap((node, index): [number, number][] => (node.g !== "shipped" && index !== story && node.id.startsWith("story:") ? [[index, story]] : []));
+    // Each title nearly fills a line and cannot be broken, so the count always comes on a line of its own.
+    for (const [index] of data.edges) data.nodes[index]!.t = "m".repeat(40);
   });
   await open(page);
   // The letters of a font may fill less or more than their line.
@@ -1051,6 +1055,262 @@ test("the_count_of_needs_that_do_not_fit_is_never_cut_off", async ({ page }) => 
       expect(await card(page).evaluate((box) => box.scrollHeight - box.clientHeight), `${font}, in a window ${height} high`).toBeLessThanOrEqual(0);
       await page.mouse.move(1, 1);
     }
+  }
+});
+
+/* ---- a selected story ---- */
+
+const ATTENTION = (page: Page) => page.evaluate(() => {
+  const paint = document.createElement("canvas").getContext("2d")!;
+  const theme = getComputedStyle(document.documentElement);
+  paint.fillStyle = ["--red", "--owner-override", "--accent"].map((name) => theme.getPropertyValue(name).trim()).find(Boolean)!;
+  return paint.fillStyle;
+});
+/** The sample: one story that needs two others, one of them finished, and that one other story needs. */
+const SELECTED = "story:lending-04", NEEDS = { open: "story:reservations-10", done: "story:catalogue-01" }, NEEDED_BY = "story:reservations-05";
+const linked = async (page: Page) => {
+  // Wide enough to show all four beside the open panel.
+  await page.setViewportSize({ width: 1700, height: 900 });
+  await withData(page, (data, at) => { data.edges = [[at(NEEDS.open), at(SELECTED)], [at(NEEDS.done), at(SELECTED)], [at(SELECTED), at(NEEDED_BY)]]; });
+};
+const select = async (page: Page, id: string) => {
+  await page.evaluate((wanted) => VizzerTestDriver.open(VizzerTestDriver.data().nodes.findIndex((node) => node.id === wanted)), id);
+  await page.waitForTimeout(400);
+  return held(page);
+};
+const selectedId = (page: Page) => page.evaluate(() => VizzerTestDriver.data().nodes[VizzerTestDriver.scope.sel as number]?.id ?? "none");
+const titleOf = (page: Page, id: string) => page.evaluate((wanted) => VizzerTestDriver.data().nodes.find((node) => node.id === wanted)!.t, id);
+const needed = (lines: Line[]) => lines.filter(({ width }) => width > 1.2), needing = (lines: Line[]) => lines.filter(({ width }) => width <= 1.2);
+
+test("clicking_a_leaf_opens_the_story_panel_and_closing_returns", async ({ page }) => {
+  await linked(page);
+  await open(page);
+  await drawn(page);
+  await row(page, "Lending").click();
+  await page.waitForTimeout(800);
+  const leaf = await leafOf(page, SELECTED), before = await pixels(page);
+  await page.mouse.click(...leaf);
+  await expect(page.locator("#dossier")).toHaveClass(/open/);
+  await expect(page.locator("#dossier h2").first()).toHaveText("Lending story 04");
+  await page.waitForTimeout(400);
+  expect(apart(await held(page), leaf), "the leaf stays under the pointer").toBeLessThan(0.01);
+  await page.locator("#close").click();
+  await expect(page.locator("#dossier")).not.toHaveClass(/open/);
+  await page.waitForTimeout(400);
+  expect(await pixels(page), "the same angle and grove").toBe(before);
+  expect(await inside(page)).toEqual(["Lending"]);
+  // A drag that starts on a leaf turns the land, and bare ground opens nothing.
+  await page.mouse.move(...await leafOf(page, SELECTED));
+  await page.mouse.down();
+  await page.mouse.move(leaf[0] + 60, leaf[1], { steps: 4 });
+  await page.mouse.up();
+  await expect(page.locator("#dossier")).not.toHaveClass(/open/);
+  const box = (await canvas(page).boundingBox())!;
+  await page.mouse.click(box.x + 4, box.y + 4);
+  await expect(page.locator("#dossier")).not.toHaveClass(/open/);
+});
+
+test("letting_go_far_from_the_press_opens_nothing", async ({ page }) => {
+  await open(page);
+  await drawn(page);
+  const leaf = await leafOf(page, SELECTED);
+  // The browser need not say how the pointer got there.
+  const pressAndLetGo = (from: readonly [number, number], to: readonly [number, number]) => canvas(page).evaluate((sheet: HTMLCanvasElement, [[x, y], [u, v]]) => {
+    sheet.setPointerCapture = () => undefined;
+    const say = (type: string, clientX: number, clientY: number) => sheet.dispatchEvent(new PointerEvent(type, { clientX, clientY, bubbles: true, pointerId: 1, pointerType: "mouse", buttons: type === "pointerdown" ? 1 : 0 }));
+    say("pointerdown", x, y);
+    say("pointerup", u, v);
+  }, [from, to] as const);
+  await pressAndLetGo([leaf[0] + 150, leaf[1] + 90], leaf);
+  await held(page);
+  expect(await selectedId(page)).toBe("none");
+  await pressAndLetGo(leaf, leaf);
+  await expect.poll(() => selectedId(page)).toBe(SELECTED);
+});
+
+test("links_to_what_has_no_leaf_are_named_below_the_map", async ({ page }) => {
+  await withData(page, (data, at) => {
+    for (const id of ["story:events-12", "story:archive-16"]) Object.assign(data.nodes[at(id)]!, { foundation: true });
+    data.edges = [[at("story:events-12"), at(SELECTED)], [at(SELECTED), at("story:archive-16")], [at(NEEDS.open), at(SELECTED)]];
+  });
+  await open(page);
+  await drawn(page);
+  await select(page, SELECTED);
+  await expect(page.locator(".forest-text")).toContainText("Linked to it without a leaf: it needs “Events story 12”; it is needed by “Archive story 16”.");
+  await page.locator("#close").click();
+  await expect(page.locator(".forest-text")).not.toContainText("Linked to it");
+});
+
+test("a_tap_on_a_leaf_opens_its_story", async ({ browser }) => {
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 1180, height: 820 } }), page = await context.newPage();
+  await open(page);
+  await drawn(page);
+  const [x, y] = await leafOf(page, SELECTED);
+  await page.touchscreen.tap(x + 2, y + 2);
+  await expect(page.locator("#dossier")).toHaveClass(/open/);
+  await expect(page.locator("#dossier h2").first()).toHaveText("Lending story 04");
+  await context.close();
+});
+
+test("a_line_is_dashed_while_the_needed_story_is_unfinished", async ({ page }) => {
+  await watchLines(page);
+  await linked(page);
+  await open(page);
+  await drawn(page);
+  const box = (await canvas(page).boundingBox())!, places = { open: await leafOf(page, NEEDS.open), done: await leafOf(page, NEEDS.done), by: await leafOf(page, NEEDED_BY) };
+  const own = await select(page, SELECTED), lines = await linesOver(page), to = (line: Line) => [line.to[0] + box.x, line.to[1] + box.y] as const;
+  expect(lines).toHaveLength(3);
+  for (const { from: [x, y] } of lines) expect(apart([x + box.x, y + box.y], own)).toBeLessThan(1);
+  const attention = await ATTENTION(page);
+  expect(needed(lines).map(({ color, dashed }) => ({ color, dashed }))).toEqual([{ color: attention, dashed: true }, { color: attention, dashed: false }]);
+  expect(apart(to(needed(lines)[0]!), places.open)).toBeLessThan(1);
+  expect(apart(to(needed(lines)[1]!), places.done)).toBeLessThan(1);
+  const [by] = needing(lines);
+  expect(by!.color).not.toBe(attention);
+  expect(by!.dashed, "the selected story is the needed one here, and it is unfinished").toBe(true);
+  expect(apart(to(by!), places.by)).toBeLessThan(1);
+  // Another theme brings its own attention colour.
+  await page.evaluate(() => { document.documentElement.dataset.theme = "orange"; });
+  await expect.poll(async () => [...new Set(needed(await linesOver(page)).map(({ color }) => color))]).toEqual([await ATTENTION(page)]);
+  expect(await ATTENTION(page)).not.toBe(attention);
+  // For a finished story the line to the story that needs it is whole.
+  await page.unroute("**/map-forest.html");
+  await withData(page, (data, at) => { data.edges = [[at(NEEDS.done), at(SELECTED)]]; });
+  await page.reload();
+  await drawn(page);
+  await select(page, NEEDS.done);
+  expect((await linesOver(page)).map(({ dashed }) => dashed)).toEqual([false]);
+});
+
+test("links_of_the_selected_story_stay_while_turning_and_zooming", async ({ page }) => {
+  await watchLines(page);
+  await linked(page);
+  await open(page);
+  await drawn(page);
+  await select(page, SELECTED);
+  const box = (await canvas(page).boundingBox())!;
+  const follow = async (how: string) => {
+    const own = await held(page), lines = await linesOver(page);
+    expect(lines, how).toHaveLength(3);
+    for (const { from: [x, y] } of lines) expect(apart([x + box.x, y + box.y], own), how).toBeLessThan(1);
+    return lines;
+  };
+  const first = await follow("at first");
+  await dragBy(page, 120, 30);
+  const turned = await follow("after a turn");
+  expect(turned).not.toEqual(first);
+  await canvas(page).focus();
+  await page.keyboard.press("+");
+  expect(await follow("after a zoom")).not.toEqual(turned);
+  await page.getByRole("button", { name: "Whole forest" }).click();
+  await page.waitForTimeout(800);
+  await follow("after a flight");
+  await page.locator("#close").click();
+  await held(page);
+  expect(await linesOver(page), "they go with the selection").toEqual([]);
+});
+
+test("another_grove_keeps_the_selected_story_and_its_links", async ({ page }) => {
+  await watchLines(page);
+  await linked(page);
+  await open(page);
+  await drawn(page);
+  await select(page, SELECTED);
+  await row(page, "Events").click();
+  await page.waitForTimeout(800);
+  expect(await selectedId(page)).toBe(SELECTED);
+  const attention = await ATTENTION(page), lines = await linesOver(page), names = await namesOver(page);
+  expect(needed(lines)).toHaveLength(2);
+  expect(needing(lines)).toHaveLength(1);
+  expect(needed(lines).every(({ color }) => color === attention)).toBe(true);
+  // The story that is open is out of sight here, so its name stands at the edge.
+  expect(names).toContain("Lending story 04");
+});
+
+test("a_link_to_a_story_out_of_sight_says_where_it_goes", async ({ page }) => {
+  await watchLines(page);
+  await linked(page);
+  await open(page);
+  await drawn(page);
+  await select(page, SELECTED);
+  expect(await namesOver(page), "everything is in sight").toEqual([]);
+  await canvas(page).focus();
+  for (let i = 0; i < 9; i += 1) await page.keyboard.press("+");
+  await held(page);
+  const size = await canvas(page).evaluate((sheet) => ({ width: sheet.clientWidth, height: sheet.clientHeight })), lines = await linesOver(page);
+  expect((await namesOver(page)).sort()).toEqual(["2 in Reservations", await titleOf(page, NEEDS.done)]);
+  expect(lines).toHaveLength(3);
+  for (const { to: [x, y] } of lines) {
+    expect(Math.min(x, y, size.width - x, size.height - y), "it ends where it leaves the map").toBeLessThan(16);
+    expect(Math.min(x, y, size.width - x, size.height - y), "and still on it").toBeGreaterThan(4);
+  }
+});
+
+test("ends_out_of_sight_in_one_grove_share_a_name", async ({ page }) => {
+  await watchLines(page);
+  await withData(page, (data, at) => { data.edges = [...["story:events-00", "story:events-01", "story:events-12", NEEDS.done].map((id): [number, number] => [at(id), at(SELECTED)])]; });
+  await open(page);
+  await drawn(page);
+  await select(page, SELECTED);
+  await row(page, "Lending").click();
+  await page.waitForTimeout(800);
+  expect((await namesOver(page)).sort()).toEqual(["3 in Events", await titleOf(page, NEEDS.done)]);
+});
+
+test("pointing_elsewhere_keeps_the_links_in_both_directions", async ({ page }) => {
+  await watchLines(page);
+  await withData(page, (data, at) => { data.edges = [[at(NEEDS.open), at(SELECTED)], [at(SELECTED), at(NEEDED_BY)], [at(NEEDS.open), at("story:archive-14")]]; });
+  await open(page);
+  await drawn(page);
+  const other = await leafOf(page, "story:archive-14");
+  await select(page, SELECTED);
+  const before = await linesOver(page);
+  expect(before).toHaveLength(2);
+  await page.mouse.move(...other);
+  await expect(card(page).locator("strong")).toHaveText("Archive story 14");
+  const during = await linesOver(page);
+  expect(during).toHaveLength(3);
+  for (const line of before) expect(during).toContainEqual(line);
+  await page.mouse.move((await canvas(page).boundingBox())!.x + 3, (await canvas(page).boundingBox())!.y + 3);
+  await expect(card(page)).toHaveCount(0);
+  expect(await linesOver(page)).toEqual(before);
+});
+
+test("selection_is_shared_with_the_map", async ({ page }) => {
+  await watchLines(page);
+  await linked(page);
+  await page.goto("/map-forest.html");
+  await page.evaluate((wanted) => VizzerTestDriver.open(VizzerTestDriver.data().nodes.findIndex((node) => node.id === wanted)), SELECTED);
+  const goTo = (view: string) => page.evaluate((hash) => { location.hash = hash; }, view);
+  expect(await selectedId(page)).toBe(SELECTED);
+  await goTo("forest");
+  await drawn(page);
+  await held(page);
+  expect(await linesOver(page)).toHaveLength(3);
+  await page.mouse.click(...await held(page));
+  expect(await selectedId(page)).toBe(SELECTED);
+  await page.locator("#close").click();
+  await held(page);
+  const other = await leafOf(page, NEEDED_BY);
+  await page.mouse.click(...other);
+  await expect.poll(() => selectedId(page)).toBe(NEEDED_BY);
+  await goTo("constellation");
+  await expect(page.locator("#cv")).toBeVisible();
+  expect(await selectedId(page)).toBe(NEEDED_BY);
+  await expect(page.locator("#dossier")).toHaveClass(/open/);
+});
+
+test("closing_a_story_returns_the_focus", async ({ page }) => {
+  await open(page);
+  await drawn(page);
+  const leaf = await leafOf(page, SELECTED);
+  for (const close of [() => page.locator("#close").click(), () => page.keyboard.press("Escape")]) {
+    await page.mouse.click(...leaf);
+    await expect(page.locator("#dossier")).toHaveClass(/open/);
+    await page.locator("#close").focus();
+    await close();
+    await expect(page.locator("#dossier")).not.toHaveClass(/open/);
+    await expect(canvas(page)).toBeFocused();
   }
 });
 
