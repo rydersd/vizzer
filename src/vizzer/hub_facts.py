@@ -9,11 +9,12 @@ from datetime import datetime, timedelta
 import re
 from urllib.parse import quote
 
+from . import checks
 from .config import Config, ConfigError, parse_toml_subset
 from .priority import _string_list
 from .velocity import lifecycle_transitions, parse_stamp
 
-FIGURES = ("total", "shipped", "inProgress", "blocked", "bugs", "release", "openQuestions")
+FIGURES = ("total", "shipped", "inProgress", "blocked", "bugs", "release", "openQuestions", "failingChecks")
 STALE_AFTER = timedelta(days=7)
 RECENT = timedelta(days=7)
 VIEWS = (("constellation", "Map"), ("dashboard", "Dashboard"), ("roadmap", "Roadmap"),
@@ -21,6 +22,11 @@ VIEWS = (("constellation", "Map"), ("dashboard", "Dashboard"), ("roadmap", "Road
          ("bugs", "Bug pulse"), ("structure", "Structure"), ("features", "Features"),
          ("completion", "Completion"), ("reviews", "Reviews"), ("ledgers", "Ledgers"),
          ("table", "Table"))
+
+
+def failing_checks(root, config):
+    # The hub reads only the cached provider answer and local reports.
+    return checks.payload(root, section(config, "ci").get("github", True))["failing"]
 
 
 def settings(data: bytes) -> dict | None:

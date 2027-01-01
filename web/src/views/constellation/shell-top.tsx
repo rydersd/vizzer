@@ -6,11 +6,13 @@ import { BackgroundPanel, LookButton, SchemeChoice, SidebarType, ThemeMenus } fr
 import { RunnerCard, Runners } from "./top-runners";
 import { ClusterLoad, DossierSliver, NodeMenu, QuestionAttention, TextRegion } from "./top-status";
 import { WorkQueue } from "./top-work-queue";
+import { ChecksChip } from "./checks";
 
 /** The top bar and the boxes around the map. */
 export const topRegions: Record<string, Region> = {
   meter: { container: "meter", Component: Meter },
   counters: { container: "counters", Component: Counters },
+  checks: { container: "checks", Component: ChecksChip },
   drawings: { container: "drawings", Component: DrawingsMenu },
   viewsbutton: { container: "viewsbutton", Component: ViewsButton },
   chips: { container: "chips", Component: FilterChips },

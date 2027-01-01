@@ -162,3 +162,25 @@ def test_reading_a_broken_page_stays_quick():
         started = time.monotonic()
         assert hub_facts.page_views(broken) == set() and hub_facts.story_route(broken) is None
         assert time.monotonic() - started < 0.5, broken[:20]
+
+
+def test_failing_checks_count_only_when_known(tmp_path, served):
+    from test_checks import git
+    from vizzer import checks
+
+    made, _ = served
+    failed = figures_project(tmp_path, 'Failed', work('building'), config='\n[ci]\ngithub = false\n')
+    quiet = figures_project(tmp_path, 'Quiet', work('building'))
+    git(failed, 'init', '-b', 'main')
+    git(failed, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com',
+        'commit', '--allow-empty', '-m', 'Initial')
+    run = checks.start(failed, git(failed, 'rev-parse', 'HEAD'), ['lint', 'unit'])
+    checks.set_check(failed, run, 'lint', 'failed')
+    checks.set_check(failed, run, 'unit', 'failed')
+    rows = rows_of(made)[0]
+    assert rows['Failed']['failingChecks'] == 2
+    assert rows['Quiet']['failingChecks'] is None
+    checks.set_check(failed, run, 'lint', 'passed')
+    checks.set_check(failed, run, 'unit', 'passed')
+    checks.finish(failed, run)
+    assert rows_of(made)[0]['Failed']['failingChecks'] == 0
