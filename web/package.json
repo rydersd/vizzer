@@ -8,7 +8,7 @@
     "test:theme": "vitest run tests/theme-tokens.test.ts",
     "test:copy": "vitest run tests/copy-table.test.tsx tests/copy-empty-state.test.tsx tests/copy-catalogs.test.tsx tests/copy-register.test.tsx",
     "test:views": "vitest run --exclude '**/*.spec.ts'",
-    "test:parity": "playwright test tests/parity.spec.ts tests/map-views.spec.ts tests/map-journeys-reviews.spec.ts tests/map-journeys-reviews-more.spec.ts tests/map-panel.spec.ts tests/map-reader.spec.ts tests/story-pane.spec.ts tests/map-rail.spec.ts tests/map-top.spec.ts tests/map-canvas.spec.ts tests/work-queue.spec.ts tests/text-size.spec.ts tests/copy-review.spec.ts tests/copy-discussion.spec.ts tests/hub-link.spec.ts tests/hub-dashboard.spec.ts tests/question-first.spec.ts tests/question-focus.spec.ts tests/slim-header.spec.ts tests/checks.spec.ts tests/forest.spec.ts tests/constellation-submenu.spec.ts",
+    "test:parity": "playwright test tests/parity.spec.ts tests/map-views.spec.ts tests/map-journeys-reviews.spec.ts tests/map-journeys-reviews-more.spec.ts tests/map-panel.spec.ts tests/map-reader.spec.ts tests/story-pane.spec.ts tests/map-rail.spec.ts tests/map-top.spec.ts tests/map-canvas.spec.ts tests/work-queue.spec.ts tests/text-size.spec.ts tests/copy-review.spec.ts tests/copy-discussion.spec.ts tests/hub-link.spec.ts tests/hub-dashboard.spec.ts tests/question-first.spec.ts tests/question-focus.spec.ts tests/slim-header.spec.ts tests/checks.spec.ts tests/forest.spec.ts tests/peaks.spec.ts tests/constellation-submenu.spec.ts",
     "test": "npm run test:views && npm run test:parity"
   },
   "dependencies": {

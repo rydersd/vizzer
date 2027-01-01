@@ -9,4 +9,5 @@ export interface Drawing {
 export const DRAWINGS: readonly Drawing[] = [
   { id: "constellation", name: "Map", use: "See every link, and answer questions" },
   { id: "forest", name: "Forest", use: "See which capability is held up" },
+  { id: "peaks", name: "Peaks", use: "See how much is built and how much is left" },
 ];
