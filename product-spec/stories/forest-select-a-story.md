@@ -37,6 +37,8 @@ The owner opens a story from the forest and goes on seeing what it needs and wha
 - `web/tests/forest.spec.ts::ends_out_of_sight_in_one_grove_share_a_name`
 - `web/tests/forest.spec.ts::closing_a_story_returns_the_focus`
 - `web/tests/forest.spec.ts::a_tap_on_a_leaf_opens_its_story`
+- `web/tests/forest.spec.ts::letting_go_far_from_the_press_opens_nothing`
+- `web/tests/forest.spec.ts::links_to_what_has_no_leaf_are_named_below_the_map`
 - `web/tests/forest-links.test.ts`: where the lines run, and names at the edge that stay apart and on the map
 
 ## State
@@ -45,6 +47,8 @@ The owner opens a story from the forest and goes on seeing what it needs and wha
 selected story itself is out of sight, its own name stands at the edge too, and a link whose two ends are both out of sight
 is only a short line at the edge. A shared name counts both what the story needs and what needs it. A name longer than
 220 pixels is cut. A finger may press up to 20 pixels beside a leaf. The names at the edge cannot be pressed.
+Ends in one grove but on opposite sides of the map get a name each. Where there is no room for a name only the arrowhead
+stays. Linked work without a leaf, such as foundation work, is named in the text below the map.
 
 ## Test plan (RC, not automated)
 

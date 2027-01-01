@@ -345,6 +345,7 @@ function drawSelected(scene: Scene, story: number, { needs, neededBy }: Forest):
     trace(context, [[x + u * 6, y + v * 6], [x - u * 5 - v * 5, y - v * 5 + u * 5], [x - u * 5 + v * 5, y - v * 5 - u * 5]]);
     context.closePath();
     context.fill();
+    if (!text) continue;
     context.fillStyle = paper;
     context.fillRect(left, top, width, height);
     context.fillStyle = ink;

@@ -14,7 +14,7 @@ export interface End {
   broken: boolean;
 }
 export interface LinkLine { from: Point; bend: Point; to: Point; needed: boolean; broken: boolean; dot: boolean }
-/** An arrowhead at the edge of the map, with a name beside it. */
+/** An arrowhead at the edge of the map, with a name beside it. Where there is no room for the name it is empty. */
 export interface Mark { at: Point; toward: Point; text: string; left: number; top: number; width: number; height: number; needed: boolean }
 
 /** How far from the edge of the map an arrowhead stands. */
@@ -44,6 +44,7 @@ export function layLinks(own: { at: Point; title: string }, ends: End[], { width
   const right = width - EDGE, bottom = height - EDGE, middle: Point = [width / 2, height / 2];
   const inSight = ([x, y]: Point) => x >= EDGE && x <= right && y >= EDGE && y <= bottom;
   const lines: LinkLine[] = [], marks: Mark[] = [], taken: Box[] = [];
+  if (right <= EDGE || bottom <= EDGE) return { lines, marks };
 
   /** Marks the edge where the way from one place to another leaves the map. Names that would meet move along the edge. */
   const mark = (from: Point, to: Point, title: string, needed: boolean): Mark => {
@@ -66,27 +67,30 @@ export function layLinks(own: { at: Point; title: string }, ends: End[], { width
     for (let step = 0; step < (atSide ? height : width) && !found; step += NAME.height / 2) {
       found = [place(step, false), place(step, true), place(-step, false), place(-step, true)].find(fits);
     }
-    found ??= place(0, false);
-    // On a map with no room left a name still stays on it.
-    found.left = clamp(found.left, 0, Math.max(0, width - found.width));
-    found.top = clamp(found.top, 0, Math.max(0, height - found.height));
-    taken.push(found, arrowOf(found));
+    if (found) taken.push(found);
+    found ??= { ...place(0, false), text: "", width: 0, height: 0 };
+    taken.push(arrowOf(found));
     marks.push(found);
     return found;
   };
 
   const ownSeen = inSight(own.at), from = ownSeen ? own.at : mark(middle, own.at, own.title, true).at;
-  const away = new Map<number, End[]>();
+  /** Ends out of sight in one grove, and on the same side of the map. */
+  const away: { grove: number; way: Point; group: End[] }[] = [], origin = ownSeen ? from : middle;
   for (const end of ends) {
     const { at, needed, broken, grove } = end;
-    if (!inSight(at)) away.set(grove, [...(away.get(grove) ?? []), end]);
-    else lines.push({ from, bend: ownSeen ? end.bend : [(from[0] + at[0]) / 2, (from[1] + at[1]) / 2], to: at, needed, broken, dot: needed });
+    if (!inSight(at)) {
+      const way: Point = [at[0] - origin[0], at[1] - origin[1]];
+      const same = away.find((other) => other.grove === grove && other.way[0] * way[0] + other.way[1] * way[1] > 0);
+      if (same) same.group.push(end);
+      else away.push({ grove, way, group: [end] });
+    } else lines.push({ from, bend: ownSeen ? end.bend : [(from[0] + at[0]) / 2, (from[1] + at[1]) / 2], to: at, needed, broken, dot: needed });
   }
-  for (const [grove, group] of away) {
+  for (const { grove, group } of away) {
     const mean: Point = [group.reduce((sum, { at }) => sum + at[0], 0) / group.length, group.reduce((sum, { at }) => sum + at[1], 0) / group.length];
-    // The ends of a group may lie on two sides of the map, with their middle in sight.
+    // The ends of a group may lie past two neighbouring edges, with their middle in sight.
     const goal = inSight(mean) ? group[0]!.at : mean;
-    const { at, toward: [u, v] } = mark(ownSeen ? from : middle, goal, group.length > 1 ? `${group.length} in ${groveTitle(grove)}` : group[0]!.title, group.some(({ needed }) => needed));
+    const { at, toward: [u, v] } = mark(origin, goal, group.length > 1 ? `${group.length} in ${groveTitle(grove)}` : group[0]!.title, group.some(({ needed }) => needed));
     const start: Point = ownSeen ? from : [at[0] - u * STUB, at[1] - v * STUB], length = Math.hypot(at[0] - start[0], at[1] - start[1]);
     [[true, false], [true, true], [false, false], [false, true]]
       .filter(([needed, broken]) => group.some((end) => end.needed === needed && end.broken === broken))

@@ -18,6 +18,9 @@ const groveText = ({ title, done, total }: Grove) => `“${title}”: ${done} of
 
 const STATE = { done: "Finished", open: "Unfinished, with nothing in its way", waiting: "Waiting" };
 
+/** So many linked stories without a leaf are named below the map. */
+const NAMED = 3;
+
 /** What a story is and what it waits for, beside its leaf. */
 function LeafCard({ story, low, forest, snapshot: { data, groveName } }: { story: number; low: boolean; forest: ForestModel; snapshot: Snapshot }) {
   const card = useRef<HTMLDivElement>(null), [room, setRoom] = useState(Infinity);
@@ -70,7 +73,8 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
   }, [isInside]);
   if (!forest.groves.length) return <section className="forest"><p className="forest-none">No delivery stories in this project.</p></section>;
 
-  const story = data.nodes[selected];
+  const story = data.nodes[selected], names = (indexes: number[]) => indexes.slice(0, NAMED).map((index) => `“${data.nodes[index]!.t}”`).join(", ") + (indexes.length > NAMED ? ` and ${indexes.length - NAMED} more` : "");
+  const leafless = leaves.has(selected) ? [...new Set([...(forest.needs.get(selected) ?? []), ...(forest.neededBy.get(selected) ?? [])])].filter((index) => !leaves.has(index)) : [];
   return <section className="forest" aria-label="Forest">
     <ol className="forest-list" aria-label="Groves, with finished stories">
       {forest.groves.map(({ id, no, title, done, total }, index) => <li key={id}>
@@ -88,6 +92,7 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
       <p className="forest-text" role="status">
         {grove ? groveText(grove) : barestText(forest)}
         {story && !leaves.has(selected) && <> “{story.t}” is not in the forest, because it is not a delivery story.</>}
+        {leafless.length > 0 && ` Also linked, without a leaf: ${names(leafless)}.`}
       </p>
       <div className="forest-buttons">
         <button type="button" onClick={() => map.current?.look("above")}>From above</button>

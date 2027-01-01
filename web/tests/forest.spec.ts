@@ -1084,6 +1084,37 @@ test("clicking_a_leaf_opens_the_story_panel_and_closing_returns", async ({ page 
   await expect(page.locator("#dossier")).not.toHaveClass(/open/);
 });
 
+test("letting_go_far_from_the_press_opens_nothing", async ({ page }) => {
+  await open(page);
+  await drawn(page);
+  const leaf = await leafOf(page, SELECTED);
+  // The browser need not say how the pointer got there.
+  const pressAndLetGo = (from: readonly [number, number], to: readonly [number, number]) => canvas(page).evaluate((sheet: HTMLCanvasElement, [[x, y], [u, v]]) => {
+    sheet.setPointerCapture = () => undefined;
+    const say = (type: string, clientX: number, clientY: number) => sheet.dispatchEvent(new PointerEvent(type, { clientX, clientY, bubbles: true, pointerId: 1, pointerType: "mouse", buttons: type === "pointerdown" ? 1 : 0 }));
+    say("pointerdown", x, y);
+    say("pointerup", u, v);
+  }, [from, to] as const);
+  await pressAndLetGo([leaf[0] + 150, leaf[1] + 90], leaf);
+  await held(page);
+  expect(await selectedId(page)).toBe("none");
+  await pressAndLetGo(leaf, leaf);
+  await expect.poll(() => selectedId(page)).toBe(SELECTED);
+});
+
+test("links_to_what_has_no_leaf_are_named_below_the_map", async ({ page }) => {
+  await withData(page, (data, at) => {
+    for (const id of ["story:events-12", "story:archive-16"]) Object.assign(data.nodes[at(id)]!, { foundation: true });
+    data.edges = [[at("story:events-12"), at(SELECTED)], [at(SELECTED), at("story:archive-16")], [at(NEEDS.open), at(SELECTED)]];
+  });
+  await open(page);
+  await drawn(page);
+  await select(page, SELECTED);
+  await expect(page.locator(".forest-text")).toContainText("Also linked, without a leaf: “Events story 12”, “Archive story 16”.");
+  await page.locator("#close").click();
+  await expect(page.locator(".forest-text")).not.toContainText("Also linked");
+});
+
 test("a_tap_on_a_leaf_opens_its_story", async ({ browser }) => {
   const context = await browser.newContext({ hasTouch: true, viewport: { width: 1180, height: 820 } }), page = await context.newPage();
   await open(page);

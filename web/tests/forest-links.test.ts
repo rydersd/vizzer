@@ -5,7 +5,7 @@ import { layLinks, type End, type Mark } from "../src/views/constellation/forest
 
 const SIZE = { width: 800, height: 600 }, measure = (text: string) => text.length * 7;
 const end = (x: number, y: number, more: Partial<End> = {}): End => ({ at: [x, y], bend: [x, y - 50], grove: 0, title: `Story at ${x}`, needed: true, broken: false, ...more });
-const lay = (own: [number, number], ends: End[]) => layLinks({ at: own, title: "The open one" }, ends, SIZE, (grove) => `Grove ${grove}`, measure);
+const lay = (own: [number, number], ends: End[], size = SIZE) => layLinks({ at: own, title: "The open one" }, ends, size, (grove) => `Grove ${grove}`, measure);
 const boxes = (marks: Mark[]) => marks.map(({ left, top, width, height }) => ({ left, top, right: left + width, bottom: top + height }));
 
 test("lines_in_sight_join_the_leaves", () => {
@@ -54,4 +54,26 @@ test("a_long_title_is_cut_to_fit", () => {
   const { marks: [mark] } = lay([400, 300], [end(2000, 300, { title: "A story with a very long title that would cover a good part of the map" })]);
   expect(mark!.text).toMatch(/^A story with .*…$/);
   expect(mark!.width).toBeLessThanOrEqual(220);
+});
+
+test("ends_of_one_grove_on_two_sides_get_a_mark_each", () => {
+  const { marks } = lay([400, 300], [end(2000, 300), end(-900, 300), end(2100, 330)]);
+  expect(marks.map(({ text, toward: [u] }) => [text, Math.sign(u)])).toEqual([["2 in Grove 0", 1], ["Story at -900", -1]]);
+});
+
+test("a_map_without_room_keeps_its_arrowheads_and_leaves_out_names", () => {
+  const size = { width: 130, height: 90 };
+  const { marks } = lay([65, 45], Array.from({ length: 14 }, (_, grove) => end(65 + 900 * Math.cos(grove), 45 + 900 * Math.sin(grove), { grove })), size);
+  expect(marks).toHaveLength(14);
+  const named = marks.filter(({ text }) => text), all = boxes(named);
+  expect(named.length).toBeLessThan(14);
+  all.forEach((one, i) => {
+    expect(one.left >= 0 && one.top >= 0 && one.right <= size.width && one.bottom <= size.height).toBe(true);
+    for (const other of all.slice(i + 1)) expect(one.left < other.right && other.left < one.right && one.top < other.bottom && other.top < one.bottom).toBe(false);
+  });
+  for (const { at: [x, y] } of marks) expect(x >= 0 && x <= size.width && y >= 0 && y <= size.height).toBe(true);
+});
+
+test("a_map_too_small_for_an_arrowhead_has_nothing", () => {
+  expect(lay([10, 10], [end(500, 10)], { width: 20, height: 20 })).toEqual({ lines: [], marks: [] });
 });

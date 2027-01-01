@@ -264,8 +264,10 @@ export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, on
     zoom({ x: (from.x + other.x) / 2, y: (from.y + other.y) / 2 }, before && after ? after / before : 1, { x: (to.x + other.x) / 2, y: (to.y + other.y) / 2 });
   };
   const release = (event: PointerEvent) => {
-    if (!pressed.current.delete(event.pointerId) || pressed.current.size) return;
-    const isPress = event.type === "pointerup" && !moving.current, disc = isPress ? discAt(event) : undefined;
+    const finger = pressed.current.get(event.pointerId);
+    if (!finger || !pressed.current.delete(event.pointerId) || pressed.current.size) return;
+    // The last way the pointer went may come with its release only.
+    const isPress = event.type === "pointerup" && !moving.current && Math.hypot(event.clientX - finger.down.x, event.clientY - finger.down.y) < DRAG_FROM, disc = isPress ? discAt(event) : undefined;
     moving.current = false;
     delete canvas.current!.dataset.dragging;
     if (disc) { onGrove(disc.grove); return; }
