@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 
 import { KIND_ORDER } from "../src/views/constellation/forest/kinds";
 import type { Tree } from "../src/views/constellation/forest/model";
-import { growTree } from "../src/views/constellation/forest/tree";
+import { growthOf, growTree } from "../src/views/constellation/forest/tree";
 import { sampleTree } from "./forest-sample";
 
 const KINDS = [...new Set(KIND_ORDER)];
@@ -65,5 +65,47 @@ test("only_finished_leaves_are_filled", () => {
       if (leaf.state === "waiting") expect(art.line.match(/a/g)!.length, kind).toBeGreaterThan(8);
       else expect(art.line, kind).not.toContain("a");
     }
+  }
+});
+
+// Story: product-spec/stories/forest-leaf-sizes.md
+const sized = (size: (index: number) => number | null, count = 40): Tree => { const tree = sampleTree(count); return { ...tree, leaves: tree.leaves.map((leaf) => ({ ...leaf, size: size(leaf.index) })) }; };
+
+test("a_leaf_grows_by_area_in_five_steps_and_size_3_is_as_before", () => {
+  const areas = [1, 2, 3, 4, 5].map((size) => growthOf({ size } as Parameters<typeof growthOf>[0]) ** 2);
+  expect(areas[2]).toBe(1);
+  for (let i = 1; i < 5; i += 1) expect(areas[i]! / areas[i - 1]!).toBeCloseTo(Math.SQRT2, 9);
+  for (const kind of KINDS) {
+    const plain = growTree(sampleTree(), kind, "a"), threes = growTree(sized(() => 3), kind, "a");
+    expect(threes.limbs, kind).toEqual(plain.limbs);
+    expect(threes.leaves.map(({ leaf, ...drawn }) => drawn), kind).toEqual(plain.leaves.map(({ leaf, ...drawn }) => drawn));
+  }
+});
+
+test("big_leaves_have_room_and_stay_in_their_tree", () => {
+  const crowding = (tree: ReturnType<typeof growTree>) => {
+    const near = tree.leaves.map((one) => Math.min(...tree.leaves.filter((other) => other !== one).map((other) => Math.hypot(...one.at.map((v, m) => v - other.at[m]!)) / (one.size + other.size))));
+    return near.reduce((sum, one) => sum + one, 0) / near.length;
+  };
+  for (const kind of KINDS) {
+    const before = crowding(growTree(sampleTree(), kind, "a"));
+    for (const size of [() => 5, (i: number) => 1 + (i * 7) % 5, (i: number) => (i % 10 ? 1 : 5)]) {
+      const tree = growTree(sized(size), kind, "a");
+      expect(crowding(tree), kind).toBeGreaterThan(before * 0.85);
+      for (const { at } of tree.leaves) { expect(at[2], kind).toBeGreaterThan(0); expect(at[2], kind).toBeLessThan(tree.height); }
+    }
+  }
+});
+
+test("a_missing_size_breaks_the_outline_and_moves_nothing", () => {
+  for (const kind of KINDS) {
+    const plain = growTree(sized(() => 3), kind, "a"), missing = growTree(sized(() => null), kind, "a");
+    plain.leaves.forEach((one, i) => {
+      const other = missing.leaves[i]!;
+      expect(other.at, kind).toEqual(one.at);
+      expect(other.size, kind).toBe(one.size);
+      expect(other.art.line, `${kind} ${one.leaf.state}`).not.toBe(one.art.line);
+      if (one.leaf.state !== "waiting") expect(other.art.line.match(/M/g)!.length, kind).toBeGreaterThan(one.art.line.match(/M/g)!.length + 3);
+    });
   }
 });

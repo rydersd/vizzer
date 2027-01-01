@@ -200,6 +200,8 @@ export interface ConstellationData {
   radar?: Radar;
   projectDocuments?: string[];
   projectId?: string;
+  /** Whether any story of the project has a size. */
+  hasSizes?: boolean;
   assessment?: { portfolio?: Record<string, string[]> };
   workstreams?: Workstreams;
   sourceAreas?: SourceArea[];

@@ -65,6 +65,8 @@ interface Spot {
 }
 
 const STEPS = 10;
+/** How much longer and wider a leaf is for its story's size. The area doubles every two steps; size 3 is as drawn before. */
+export const growthOf = ({ size }: Leaf) => (size ? 2 ** ((size - 3) * 3 / 8) : 1);
 const heightFor = (count: number) => 52 + 37 * Math.sqrt(count);
 const load = (twigs: Twig[]): number => twigs.reduce((sum, twig) => sum + 1 + load(twig.children), 0);
 
@@ -137,10 +139,13 @@ export const growTree = (tree: Tree, kind: Kind, salt: string, rough = ROUGHNESS
 export function* growInPieces(tree: Tree, kind: Kind, salt: string, rough = ROUGHNESS): Generator<void, GrownTree> {
   const species = speciesOf(kind), habit = HABITS[kind], next = random(hash(tree.id + salt));
   const count = tree.leaves.length, young = count < 3, room = species.space;
-  const height = heightFor(count) * species.tall;
+  // Big stories need the room of several: by the area of their leaves, not by their number.
+  const area = tree.leaves.reduce((sum, leaf) => sum + growthOf(leaf) ** 2, 0), largest = Math.max(1, ...tree.leaves.map(growthOf));
+  const height = heightFor(area) * species.tall;
   const clear = height * (young ? 0.5 : species.clear), crown = height - clear;
-  const half = !young && species.dome ? height * species.dome
-    : Math.max(young ? room * 0.7 : room * 1.3, (count * room * room * 1.15) / (crown * 1.5) * species.wide);
+  const halfFor = (leaves: number, tall: number) => (!young && species.dome ? tall * species.dome
+    : Math.max(young ? room * 0.7 : room * 1.3, (leaves * room * room * 1.15) / (tall * (1 - (young ? 0.5 : species.clear)) * 1.5) * species.wide));
+  const half = halfFor(area, height);
   const leanX = (next() - 0.5) * 0.13 * height, leanY = (next() - 0.5) * 0.13 * height, lump = next() * 9;
   const widthAt = (t: number, angle: number) => half * crownAt(kind, t) * (1 + 0.13 * Math.sin(angle * 2 + lump) + 0.1 * Math.sin(t * 7 + lump));
 
@@ -185,7 +190,7 @@ export function* growInPieces(tree: Tree, kind: Kind, salt: string, rough = ROUG
       const way = habit.hang
         ? unit([direction[0] * 0.4 + Math.cos(angle) * 0.35, direction[1] * 0.4 + Math.sin(angle) * 0.35, -1])
         : unit([direction[0] + Math.cos(angle) * 0.6, direction[1] + Math.sin(angle) * 0.6, direction[2] * 0.8 + (child.random() - 0.3) * 0.5]);
-      put(child, add(at, way, room * 1.08), way, spot, limb, share);
+      put(child, add(at, way, room * 1.08 * (growthOf(twig.leaf) + growthOf(child.leaf)) / 2), way, spot, limb, share);
     });
   };
   const hangLeaves = (twigs: Twig[], limb: Limb, from: number, angle: number) => twigs.forEach((twig, j) => {
@@ -194,7 +199,7 @@ export function* growInPieces(tree: Tree, kind: Kind, salt: string, rough = ROUG
     const across = side * (1.05 - share * 0.45);
     const rise = (share > 0.55 || habit.hang ? habit.tips : 0.45) + (habit.pairs ? 0 : (twig.random() - 0.5) * 0.5);
     const way = unit([Math.cos(angle) * out - Math.sin(angle) * across, Math.sin(angle) * out + Math.cos(angle) * across, rise]);
-    const reach = room * (habit.spur ?? 0.95) * (1 + (habit.pairs ? 0.1 : twig.random() * 0.5));
+    const reach = room * growthOf(twig.leaf) * (habit.spur ?? 0.95) * (1 + (habit.pairs ? 0.1 : twig.random() * 0.5));
     put(twig, add(limb.path[Math.round(share * STEPS)]!, way, reach), way, null, limb, share);
   });
 
@@ -282,7 +287,7 @@ export function* growInPieces(tree: Tree, kind: Kind, salt: string, rough = ROUG
     hangLeaves(rest, limb, parts.length ? 0.72 : 0.36, angle);
   });
 
-  yield* settle(spots, { room, clear, crown, ceiling: height - species.leafSize, centre: [leanX * 0.6, leanY * 0.6], widthAt });
+  yield* settle(spots, { room, clear, crown, ceiling: height - species.leafSize * largest, centre: [leanX * 0.6, leanY * 0.6], widthAt });
 
   const leaves: DrawnLeaf[] = [];
   for (const spot of spots) {
@@ -292,11 +297,13 @@ export function* growInPieces(tree: Tree, kind: Kind, salt: string, rough = ROUG
     if (habit.hang) way = unit([way[0] * 0.7, way[1] * 0.7, way[2] - 1.1]);
     else if (kind === "valley") way = unit([way[0], way[1], way[2] - 0.3]);
     const direction = unit([way[0] + (own() - 0.5) * 0.6, way[1] + (own() - 0.5) * 0.6, way[2] + (own() - 0.5) * 0.6]);
-    const size = species.leafSize * (0.84 + own() * 0.32);
+    const natural = 0.84 + own() * 0.32;
+    // Where size means something, leaves do not differ by nature as well.
+    const size = species.leafSize * growthOf(twig.leaf) * (twig.leaf.size ? 1 : natural);
     const base = spot.base = add(at, direction, -size * 1.05);
     const bend = mix(from, base, 0.5).map((v) => v + (own() - 0.5) * 4) as Point3;
     // The outline has numbers of its own, so neither a status nor a theme can move a leaf.
-    const art = leafArt(kind, size, twig.leaf.state, random(hash(`${twig.leaf.id}${salt}art`)), rough);
+    const art = leafArt(kind, size, twig.leaf.state, random(hash(`${twig.leaf.id}${salt}art`)), rough, twig.leaf.size === null);
     leaves.push({ leaf: twig.leaf, at, base, from, bend, direction, turn: own() * TAU, size, shade: (hash(twig.leaf.id) % 3) as DrawnLeaf["shade"], art });
     if (leaves.length % 64 === 0) yield;
   }
@@ -307,7 +314,8 @@ export function* growInPieces(tree: Tree, kind: Kind, salt: string, rough = ROUG
     gap: next() < 0.05,
   }));
   return {
-    tree, kind, height, top, wood, half, foot: half + room * 0.4, trunk, bark: barkMarks(kind, top, next),
+    tree, kind, height, top, wood, half, // By the number of stories alone, so that a new size never moves a tree or the land.
+    foot: halfFor(count, heightFor(count) * species.tall) + room * 0.4, trunk, bark: barkMarks(kind, top, next),
     limbs: limbs.filter((limb) => !bare.has(limb)), leaves,
   };
 }
@@ -333,20 +341,22 @@ interface Crown {
 
 /** Pushes leaves apart until each has room, while they stay near their twig and inside the crown. */
 function* settle(spots: Spot[], { room, clear, crown, ceiling, centre, widthAt }: Crown): Generator<void, void> {
+  const growth = spots.map(({ twig }) => growthOf(twig.leaf)), widest = room * Math.max(0, ...growth);
   for (let round = 0; round < 130; round += 1) {
     const cool = 1 - round / 160;
     for (let i = 0; i < spots.length; i += 1) {
       const a = spots[i]!.at;
       for (let j = i + 1; j < spots.length; j += 1) {
         const b = spots[j]!.at, dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], squared = dx * dx + dy * dy + dz * dz;
-        if (squared >= room * room) continue;
-        const away = Math.sqrt(squared) || 0.1, push = ((room - away) / away) * 0.3;
+        if (squared >= widest * widest) continue;
+        const away = Math.sqrt(squared) || 0.1, needed = room * (growth[i]! + growth[j]!) / 2, push = ((needed - away) / away) * 0.3;
+        if (push <= 0) continue;
         a[0] -= dx * push; a[1] -= dy * push; a[2] -= dz * push;
         b[0] += dx * push; b[1] += dy * push; b[2] += dz * push;
       }
     }
-    for (const { at, home, parent } of spots) {
-      const pull = parent ? ((distance(at, parent.at) || 1) - room * 1.12) / (distance(at, parent.at) || 1) * 0.12 : 0.035 * cool;
+    for (const { twig, at, home, parent } of spots) {
+      const pull = parent ? ((distance(at, parent.at) || 1) - room * 1.12 * (growthOf(twig.leaf) + growthOf(parent.twig.leaf)) / 2) / (distance(at, parent.at) || 1) * 0.12 : 0.035 * cool;
       const to = parent ? parent.at : home;
       for (let m = 0; m < 3; m += 1) at[m] = at[m]! + (to[m]! - at[m]!) * pull;
       at[2] = clamp(at[2], clear + 3, ceiling);
