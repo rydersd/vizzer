@@ -5,6 +5,7 @@ import { Forest } from "./forest/forest";
 import { Ledgers } from "./ledgers";
 import { Journeys } from "./journeys";
 import type { Snapshot } from "./model";
+import { Peaks } from "./peaks/peaks";
 import { Roadmap } from "./roadmap";
 import { Reviews } from "./reviews";
 import { Structure } from "./structure";
@@ -18,6 +19,7 @@ interface ConstellationViewProps {
 
 export function ConstellationView({ name, snapshot }: ConstellationViewProps) {
   if (name === "forest") return <Forest snapshot={snapshot} />;
+  if (name === "peaks") return <Peaks snapshot={snapshot} />;
   if (name === "dashboard") return <Dashboard snapshot={snapshot} />;
   if (name === "velocity") return <VelocityView data={snapshot.data} />;
   if (name === "journeys") return <Journeys snapshot={snapshot} />;

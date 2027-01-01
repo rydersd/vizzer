@@ -135,7 +135,7 @@ def test_the_view_names_this_engine_writes_are_the_ones_its_page_opens(tmp_path)
 
 def test_a_project_with_a_forest_keeps_one_map_link(tmp_path, served):
     made, _ = served
-    page_with(figures_project(tmp_path, "Wooded", work("building")), "constellation", "forest", "dashboard")
+    page_with(figures_project(tmp_path, "Wooded", work("building")), "constellation", "forest", "peaks", "dashboard")
     assert [view["label"] for view in rows_of(made)[0]["Wooded"]["views"]] == ["Map", "Dashboard"]
 
 

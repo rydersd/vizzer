@@ -1,0 +1,76 @@
+import { buildForest } from "../forest/model";
+import type { ConstellationData } from "../model";
+
+/** A project as mountains: clusters are peaks, epics are cairns, stories are stones. */
+
+export interface Stone {
+  /** The story's place in the page's node list. */
+  index: number;
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+export interface Cairn {
+  id: string;
+  title: string;
+  /** In the order they are laid, the lowest first. */
+  stones: Stone[];
+}
+
+export interface Peak {
+  no: number;
+  id: string;
+  title: string;
+  cairns: Cairn[];
+  total: number;
+  done: number;
+}
+
+export interface Peaks {
+  peaks: Peak[];
+  /** The peak with the most unfinished stories, or null when everything is finished. */
+  mostLeft: Peak | null;
+}
+
+const goesBefore = (a: Stone, b: Stone) => Number(b.done) - Number(a.done) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** Lays what a story needs before the story; where that leaves a choice, finished stories first and then by id. */
+function inLayingOrder(stones: Stone[], needs: Map<number, number[]>): Stone[] {
+  const left = [...stones].sort(goesBefore), here = new Map(left.map((stone) => [stone.index, stone]));
+  const unmet = new Map(left.map(({ index }) => [index, new Set((needs.get(index) ?? []).filter((needed) => needed !== index && here.has(needed)))]));
+  const laid: Stone[] = [];
+  /** When every story left waits for another, some form a circle. The first of those goes next. */
+  const fromCircle = (): Stone => {
+    const path: Stone[] = [];
+    let at = left[0]!;
+    while (!path.includes(at)) {
+      path.push(at);
+      at = [...unmet.get(at.index)!].map((index) => here.get(index)!).sort(goesBefore)[0]!;
+    }
+    return path.slice(path.indexOf(at)).sort(goesBefore)[0]!;
+  };
+  while (left.length) {
+    const next = left.find(({ index }) => !unmet.get(index)!.size) ?? fromCircle();
+    left.splice(left.indexOf(next), 1);
+    laid.push(next);
+    for (const { index } of left) unmet.get(index)!.delete(next.index);
+  }
+  return laid;
+}
+
+export function buildPeaks(data: ConstellationData, peakName: (cluster: string) => string): Peaks {
+  const needs = new Map<number, number[]>();
+  for (const [needed, dependent] of data.edges ?? []) needs.set(dependent, [...(needs.get(dependent) ?? []), needed]);
+  // The forest divides a project the same way: a grove is a peak, a tree a cairn, and a leaf a stone.
+  const peaks = buildForest(data, peakName).groves.map(({ no, id, title, trees, total, done }): Peak => ({
+    no, id, title, total, done,
+    cairns: trees.map((tree) => ({
+      id: tree.id, title: tree.title,
+      stones: inLayingOrder(tree.leaves.map((leaf) => ({ index: leaf.index, id: leaf.id, title: leaf.title, done: leaf.state === "done" })), needs),
+    })),
+  }));
+  let mostLeft: Peak | null = null;
+  for (const peak of peaks) if (peak.total - peak.done > (mostLeft ? mostLeft.total - mostLeft.done : 0)) mostLeft = peak;
+  return { peaks, mostLeft };
+}
