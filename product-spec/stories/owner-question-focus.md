@@ -51,3 +51,14 @@ The owner chose "The new hub page, and questions first in the constellation" on 
 Tests: `tests/test_question_focus.py` (the page styles and painted pixels need Chrome
 and are skipped without it), `tests/test_trail_visibility.py`, `web/tests/question-first.spec.ts`
 (a hub link shows the question without scrolling, wide and phone-sized), `web/tests/question-focus.spec.ts`.
+
+## Amendment, 2027-01-01: an open question hides the rest of the map
+
+Ryder, with a question open: "also didn't hide the rest of the constellation when looking at the question."
+
+- While the panel shows an open question, the map draws only its story, the stories linked to it with their links, and a
+  dependency chain the owner asked to see. Everything else is hidden and cannot be pressed. This replaces "knocked back
+  but not removed" for an open question; the question filter alone still fades.
+- The other question stories are reached with Previous and Next. Closing the panel brings the map back.
+
+Named test: `tests/test_question_focus.py::test_an_open_question_hides_the_rest_of_the_map`

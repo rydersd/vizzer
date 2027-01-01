@@ -1,19 +1,20 @@
 import { useSyncExternalStore } from "react";
 
-import { ThemeMenus } from "../constellation/top-preferences";
+import { SchemeChoice, ThemeMenus } from "../constellation/top-preferences";
 
-type Themes = { model: unknown; actions: Record<string, (value: string) => void> };
+type Region = { model: any; actions: Record<string, (value: string) => void> };
+type Themes = { themes?: Region; scheme?: Region };
 
-let current: Themes | null = null;
+let current: Themes = {};
 const listeners = new Set<() => void>();
 
 /** The map's theme code hands its menu to whichever page has loaded it. */
 export function receiveThemes() {
   Object.assign(window, {
     VizzerReact: {
-      renderRegion(name: string, model: unknown, actions: Themes["actions"]) {
-        if (name !== "themes") return;
-        current = { model, actions };
+      renderRegion(name: string, model: unknown, actions: Region["actions"]) {
+        if (name !== "themes" && name !== "scheme") return;
+        current = { ...current, [name]: { model, actions } };
         for (const changed of listeners) changed();
       },
     },
@@ -26,9 +27,12 @@ function subscribe(changed: () => void) {
 }
 
 export function PageThemes() {
-  const themes = useSyncExternalStore(subscribe, () => current, () => null);
-  return themes ? (
+  const { themes, scheme } = useSyncExternalStore(subscribe, () => current, () => current);
+  return themes && scheme ? (
     <div className="copy-themes copy-field">
+      <div className="copy-scheme" role="group" aria-label="Light or dark">
+        <SchemeChoice model={scheme.model} actions={scheme.actions} />
+      </div>
       <ThemeMenus model={themes.model} actions={themes.actions} />
     </div>
   ) : null;

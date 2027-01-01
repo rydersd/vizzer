@@ -114,14 +114,60 @@ const localStorage={getItem:k=>store[k],setItem(k,v){store[k]=v}};let recolors=0
 const window={VizzerReact:{renderRegion(name,model,actions){regions[name]={model,actions}}}};
 ''' + source + '''
 const options=regions.themes.model.options.map(option=>option.value);
-assert.deepEqual(options,['system','light','dark','cyber','rez','orange','slate']);
+assert.deepEqual(options,['system','cyber','rez','orange','slate']);
 const pick=mode=>regions.themes.actions.theme(mode);
 assert.equal(regions.themes.model.theme,'system');
 for(const mode of options.slice(1)){
   pick(mode);assert.equal(attrs['data-theme'],mode);assert.equal(store['vizzer:color-mode'],mode);}
 pick('system');assert.equal(attrs['data-theme'],undefined);assert.equal(store['vizzer:color-mode'],'system');
-assert.equal(recolors,8);
+assert.equal(recolors,6);
+// Light, dark and the computer's setting are a choice of their own.
+const scheme=value=>regions.scheme.actions.scheme(value);
+assert.deepEqual(regions.scheme.model,{scheme:'auto',theme:'Standard',fixed:false});
+scheme('dark');assert.equal(attrs['data-theme'],'dark');assert.equal(store['vizzer:theme-scheme'],'dark');
+pick('rez');assert.equal(attrs['data-theme'],'rez');assert.equal(regions.scheme.model.fixed,true);
+pick('system');assert.equal(attrs['data-theme'],'dark'); // the choice outlives a theme that cannot follow it
+scheme('auto');assert.equal(attrs['data-theme'],undefined);assert.equal(store['vizzer:color-mode'],'system');
 applyColorMode('retired-theme');assert.equal(attrs['data-theme'],undefined);assert.equal(regions.themes.model.theme,'system');
+'''
+    subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
+                   text=True, check=True, timeout=5)
+
+
+def test_a_choice_made_in_another_tab_shows_here_too():
+    source = map_script('preferences.js').split('// ---- title-bar', 1)[0]
+    script = '''
+const assert=require('assert');const attrs={},saved=[],regions={},heard=[];
+const document={documentElement:{setAttribute(k,v){attrs[k]=v},removeAttribute(k){delete attrs[k]}},querySelectorAll(){return []}};
+const localStorage={getItem:()=>null,setItem(...pair){saved.push(pair)}};let recolors=0;const recolor=()=>recolors++;
+const addEventListener=(name,listen)=>{if(name==='storage')heard.push(listen)};
+const window={VizzerReact:{renderRegion(name,model,actions){regions[name]={model,actions}}}};
+''' + source + '''
+const elsewhere=(key,newValue)=>{const before=recolors;for(const listen of heard)listen({key,newValue});return recolors-before;};
+assert.equal(elsewhere('vizzer:color-mode','rez'),1);assert.equal(attrs['data-theme'],'rez');assert.equal(regions.themes.model.theme,'rez');
+elsewhere('vizzer:color-mode','system');
+assert.equal(elsewhere('vizzer:theme-scheme','dark'),1);assert.equal(attrs['data-theme'],'dark');assert.equal(regions.scheme.model.scheme,'dark');
+elsewhere('vizzer:theme-scheme',null);assert.equal(attrs['data-theme'],undefined);
+assert.deepEqual(saved,[]); // it is saved already; saving again would echo between the tabs
+'''
+    subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
+                   text=True, check=True, timeout=5)
+
+
+def test_a_saved_light_or_dark_theme_becomes_the_light_or_dark_choice():
+    source = map_script('preferences.js').split('// ---- title-bar',1)[0]
+    script = '''
+const assert=require('assert');
+for(const old of ['light','dark']){
+  const attrs={},regions={},store={'vizzer:color-mode':old,'vizzer:theme-scheme':old==='light'?'dark':'light'};
+  const document={documentElement:{setAttribute(k,v){attrs[k]=v},removeAttribute(k){delete attrs[k]}},querySelectorAll(){return []}};
+  const localStorage={getItem:k=>store[k],setItem(k,v){store[k]=v}};const recolor=()=>{};
+  const window={VizzerReact:{renderRegion(name,model,actions){regions[name]={model,actions}}}};
+''' + source + '''
+  assert.equal(attrs['data-theme'],old);assert.equal(regions.themes.model.theme,'system');
+  assert.equal(regions.scheme.model.scheme,old);
+  assert.deepEqual(store,{'vizzer:color-mode':'system','vizzer:theme-scheme':old});
+}
 '''
     subprocess.run([shutil.which('node'), '-e', script], capture_output=True,
                    text=True, check=True, timeout=5)

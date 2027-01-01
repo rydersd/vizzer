@@ -49,3 +49,13 @@ projects that are not hidden.
 - `tests/test_hub_families.py::test_the_list_answers_while_a_change_waits_to_be_saved`
 - `tests/test_hub_families.py::test_a_list_read_before_a_change_never_replaces_it`
 - `web/tests/hub-families.spec.ts` "projects sit under their family, and a hidden one can be brought back"
+
+## Amendment, 2027-01-01: a menu on every card
+
+Ryder: "for each project card i need a ... menu on the upper right to show / hide and whatever actions come up later."
+
+- Every card has a "…" button at its upper right, at every size. It opens a menu with **Hide**; later actions are added
+  there. A hidden project keeps its **Show** button in the list at the bottom, and the sidebar keeps its Hide button.
+- Opening the menu does not open the card. Arrow keys move in it. Escape, Tab, its own button and a press elsewhere close it.
+
+Named test: `web/tests/hub-one-screen.spec.ts::each_card_has_a_menu_that_hides_it`
