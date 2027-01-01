@@ -127,6 +127,15 @@ test("another_story_during_a_flight_stops_it_where_it_is", () => {
   expect(view.flying()).toBe(false);
 });
 
+test("another_window_size_during_a_flight_still_keeps_the_leaf_in_place", () => {
+  const view = opened(), small: Frame = { ...WIDE, width: 500, height: 600, window: { width: 800, height: 800 } };
+  view.look({ turn: 2, tilt: ABOVE }, LEAF, CENTRE, 0, false);
+  view.at(WIDE, 100);
+  const first = onPage(view.at(small, 100)!, small, LEAF);
+  for (const now of [200, 350, 520]) expect(gap(onPage(view.at(small, now)!, small, LEAF), first)).toBeLessThan(0.01);
+  expect(view.at(small, 530)).toMatchObject({ turn: 2, tilt: ABOVE });
+});
+
 test("the_painted_leaf_of_the_story_is_the_one_that_stays", () => {
   // Only this story is finished, so only its leaf is tinted.
   const own = sampleForest([30, 12, 5]), target = own.groves[1]!.trees[0]!.leaves[3]!;
