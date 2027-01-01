@@ -32,6 +32,8 @@ export const START: Angle = { turn: -0.5, tilt: 0.56 };
 const SIDE = 28, ENDS = 22;
 /** The room around a single grove, and the closest view of one: a small tree alone would be huge. */
 const GROVE_SIDE = 60, GROVE_ENDS = 45, GROVE_CLOSEST = 5;
+/** A small map gives no more than this share of itself to each side. */
+const GROVE_SHARE = 0.1;
 /** Depth of the slab of ground below the land's lowest point. */
 export const SLAB = -14;
 
@@ -75,7 +77,7 @@ export const fitCamera = ({ land, trees }: Planted, size: Size, angle: Angle = S
 /** The camera that shows one grove, by its place in the list, from an angle. */
 export function fitGrove({ land, groves, trees }: Planted, index: number, size: Size, angle: Angle): Camera {
   const { x, y, radius } = groves[index]!;
-  const camera = fit(size, angle, [GROVE_SIDE, GROVE_ENDS], (include) => {
+  const camera = fit(size, angle, [Math.min(GROVE_SIDE, size.width * GROVE_SHARE), Math.min(GROVE_ENDS, size.height * GROVE_SHARE)], (include) => {
     for (let i = 0; i < 16; i += 1) {
       const px = x + Math.cos((i / 16) * TAU) * radius, py = y + Math.sin((i / 16) * TAU) * radius;
       include(px, py, heightAt(land, px, py));

@@ -36,7 +36,7 @@ export interface View {
 export function createView(): View {
   // The camera belongs to `home`, the room it was fitted to. Only what is drawn is moved to the room there is now.
   let planted: Planted | null = null, camera: Camera | null = null, home: Frame | null = null, room: Frame | null = null;
-  let flight: { from: Camera; to: Camera; place: Place; stays: boolean; started: number } | null = null;
+  let flight: { from: Camera; to: Camera; place: Place; fit: Fit | null; started: number } | null = null;
 
   /** The same view from another room on the page: every place stays where it is on the page. */
   const moved = (seen: Camera, from: Frame, to: Frame): Camera => ({
@@ -60,9 +60,9 @@ export function createView(): View {
     home = now;
     camera = fitted(camera);
     if (!flight) return;
-    const from = fitted(flight.from), { to, place, stays } = flight;
+    const from = fitted(flight.from), { to, place, fit } = flight;
     // Two angles can fit differently, so a place that stays is held again from the new start.
-    flight = { ...flight, from, to: stays ? turnTo(from, place, to.turn, to.tilt) : fitted(to) };
+    flight = { ...flight, from, to: fit ? fit(now, to) : turnTo(from, place, to.turn, to.tilt) };
   };
 
   return {
@@ -101,7 +101,7 @@ export function createView(): View {
       if (!camera || !planted || !home || !room) return;
       if (!about) { camera = moved(camera, home, room); home = room; }
       const to = about ? turnTo(camera, about, angle.turn, angle.tilt) : fit(room, angle);
-      flight = still ? null : { from: camera, to, place: about ?? centre, stays: about !== null, started: now };
+      flight = still ? null : { from: camera, to, place: about ?? centre, fit: about ? null : fit, started: now };
       if (still) camera = to;
     },
     stop() { flight = null; },

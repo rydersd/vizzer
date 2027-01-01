@@ -230,4 +230,16 @@ test("a_grove_fills_the_map_and_lies_wholly_in_it", () => {
     for (const [x, y] of points) expect(x! > 0 && x! < WIDE.width && y! > 0 && y! < WIDE.height).toBe(true);
     expect(camera.scale).toBeGreaterThan(fitCamera(planted, WIDE, { turn, tilt }).scale);
   }
+  // A phone held sideways, and next to nothing.
+  for (const size of [{ width: 844, height: 171 }, { width: 100, height: 80 }]) expect(fitGrove(planted, 2, size, START).scale).toBeGreaterThan(fitCamera(planted, size).scale);
+});
+
+test("another_window_size_during_the_flight_into_a_grove_ends_at_the_whole_grove", () => {
+  const view = opened(), grove = planted.groves[2]!, small: Frame = { ...WIDE, width: 420, height: 620, window: { width: 720, height: 820 } };
+  const fit = (size: { width: number; height: number }, angle: { turn: number; tilt: number }) => fitGrove(planted, 2, size, angle);
+  view.look(START, null, [grove.x, grove.y, grove.z], 0, false, fit);
+  view.at(WIDE, 200);
+  view.at(small, 300);
+  const there = view.at(small, 2000)!, wanted = fit(small, START);
+  for (const part of ["scale", "turn", "tilt", "shiftX", "shiftY"] as const) expect(there[part], part).toBeCloseTo(wanted[part], 6);
 });

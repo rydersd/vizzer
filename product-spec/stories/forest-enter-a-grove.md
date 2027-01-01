@@ -31,6 +31,7 @@ The owner can look at one capability alone, then return to the whole forest.
 - `web/tests/forest.spec.ts::reduced_motion_jumps_into_a_grove`
 - `web/tests/forest.spec.ts::the_grove_survives_theme_and_window_size`
 - `web/tests/forest-view.test.ts::a_grove_fills_the_map_and_lies_wholly_in_it`
+- `web/tests/forest-view.test.ts::another_window_size_during_the_flight_into_a_grove_ends_at_the_whole_grove`
 
 ## State
 
