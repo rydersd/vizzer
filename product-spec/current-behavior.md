@@ -79,6 +79,12 @@ browser. While the forest is open, its list takes the place of the story list, a
 view cannot be turned, and leaves cannot be opened, until the next Stories of
 [the forest epic](stories/forest-view.md). See [the forest Story](stories/forest-map.md).
 
+Peaks (`#peaks`) draws each capability as a numbered mountain peak, higher the more stories it has, each epic as a cairn on
+it and each delivery story as a stone: a thick outline when finished, a dotted one when not, with unfinished stones towards
+the top and what a story needs below it. A text names the peak with the most left. **New land** and **New stones** give
+another drawing and are kept for the project in that browser. The view cannot be turned, and stones cannot be opened, until
+the next Stories of [the Peaks epic](stories/peaks-view.md). See [the Peaks Story](stories/peaks-map.md).
+
 ## Self-hosting acceptance contract
 
 - A clone can run documented refresh/check/serve commands without a second engine.
