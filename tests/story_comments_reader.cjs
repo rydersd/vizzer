@@ -5,8 +5,8 @@ const sandbox={SERVED:true,console};sandbox.window=sandbox;sandbox.document={};
 vm.createContext(sandbox);
 const esc="const esc = s => String(s).replace(/[&<>\"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));";
 vm.runInContext(esc+read('markdown.js')+read('story_reader.js')+
-  ';this.api={findQuoteSegments,storyCommentPayload,quoteOccurrenceAt,selectionQuote};',sandbox);
-const {findQuoteSegments,storyCommentPayload,quoteOccurrenceAt,selectionQuote}=sandbox.api;
+  ';this.api={findQuoteSegments,storyCommentPayload,quoteOccurrenceAt,selectionQuote,carryOccurrence};',sandbox);
+const {findQuoteSegments,storyCommentPayload,quoteOccurrenceAt,selectionQuote,carryOccurrence}=sandbox.api;
 const fail=m=>{console.error('FAIL '+m);process.exit(1);};
 const eq=(a,b,m)=>{if(JSON.stringify(a)!==JSON.stringify(b))fail(m+' '+JSON.stringify(a));};
 // anchoring inside one text node
@@ -39,6 +39,20 @@ const quote=selectionQuote(' '+prefix+'q ');
 if(quote.length!==2000)fail('selection quote is capped to what is saved');
 const at=long[0].lastIndexOf(prefix);
 eq(quoteOccurrenceAt(long,quote,0,at),1,'occurrence counted on the saved quote');
+// PR #163 review round 2: a comment keeps its words while the story around it is rewritten.
+const was=['Intro.','The line is kept.','Middle words.','The line is kept.','End.'];
+eq(carryOccurrence(was,was,'The line',1),1,'an unchanged story');
+eq(carryOccurrence(was,['New intro.','The line is kept.','Middle words.','The line is kept.','Another end.'],'The line',1),1,'changes before and after');
+eq(carryOccurrence(was,['New intro.','The line is kept.','Middle words.','The line here.','The line is kept.','Another end.'],'line is kept',1),1,'a near copy added');
+eq(carryOccurrence(was,['Middle words.','The line is kept.','An end.'],'Middle words',0),0,'an earlier block removed');
+eq(carryOccurrence(was,['Intro.','The line is kept.','Middle thoughts.','The line is kept.','End.'],'Middle words',0),null,'the words themselves rewritten');
+eq(carryOccurrence(['Draft one. Keep this. Old end.'],['Draft two. Keep this. New end.'],'Keep this',0),0,'changes around it in one paragraph');
+eq(carryOccurrence(['foo','bar'],['foobar',' foo bar'],'foo bar',0),null,'never on other words when the blocks are divided differently');
+eq(carryOccurrence(['a b'],[],'a b',0),null,'everything removed');
+const many=Array.from({length:3000},(_,i)=>`Paragraph ${i} says something of its own.`);
+const started=Date.now();
+eq(carryOccurrence(many,many.map((t,i)=>i%300?t:'Changed here. '+t),'Paragraph 2950 says',0),0,'a very long story');
+if(Date.now()-started>1000)fail('a very long story is slow: '+(Date.now()-started)+' ms');
 console.log('comments ok');
 
 

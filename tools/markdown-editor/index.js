@@ -123,6 +123,8 @@ export async function mount(root, original, onChange) {
   const disposeToolbar=installResponsiveToolbar(root);
   const editable=root.querySelector('[contenteditable]');
   editable?.setAttribute('aria-label','Formatted Markdown editor');
-  return {getMarkdown:()=>dirty?serialize(crepe.getMarkdown()):original,normalized:baseline,
+  // The listener reports a moment after the last key, so words typed just now are compared here.
+  const current=()=>{const markdown=crepe.getMarkdown();return dirty||markdown!==baseline?serialize(markdown):original;};
+  return {getMarkdown:current,normalized:baseline,
     focus:()=>editable?.focus(),setReadonly:value=>crepe.setReadonly(value),destroy:()=>{ready=false;disposeToolbar();return crepe.destroy();}};
 }

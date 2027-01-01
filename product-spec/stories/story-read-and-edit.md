@@ -55,3 +55,7 @@ there is no server to write with.
 - `web/tests/map-reader.spec.ts::a_draft_older_than_the_file_says_so`
 - `web/tests/map-reader.spec.ts::a_contract_opens_in_the_reader_without_an_edit_button`
 - `web/tests/map-views.spec.ts::read_contract_opens_it_in_the_page`
+
+## Amendment, 2027-01-01: in the details pane
+
+Ryder asked for the story to open "in the vizzer details pane with a back to the details", with an index and a side by side view. [Read a story in the details pane](story-in-the-details-pane.md) replaces the "one full-page reader" above where a details pane is open. Everything about saving stays as it is.

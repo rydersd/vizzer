@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Optional
@@ -31,6 +32,8 @@ MIN_NODE_MAJOR = 24  # the former workflow pinned Node 24
 # pytest ("12 passed in 3s"), vitest ("Tests  3 passed (3)") and Playwright ("4 passed (2.1s)").
 COUNT_LINE = re.compile(r"\b\d+ (passed|failed|skipped)\b")
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "src"))
+from vizzer import checks  # noqa: E402
 
 
 def _git(*args: str) -> str:
@@ -132,11 +135,41 @@ def main(argv: Optional[list[str]] = None) -> int:
     logs.mkdir()
     (root / "dist").mkdir()
     results: dict[str, tuple[bool, float]] = {}
+    contexts = ["react-views", "test setup", *[f"test ({v})" for v in PYTHONS], "pyz"]
+
+    def report(call, *values):
+        # A report that cannot be written never decides what the checks say.
+        try:
+            return call(REPO, *values)
+        except (OSError, ValueError) as error:
+            print(f"checks not reported: {error}", file=sys.stderr)
+
+    report_id = report(checks.start, sha, contexts)
+
+    def reported(runner, name, commands):
+        report(checks.set_check, report_id, name, "running")
+        stopped = threading.Event()
+
+        def heartbeat():
+            started = time.monotonic()
+            while not stopped.wait(300):
+                report(checks.set_check, report_id, name, "running", time.monotonic() - started)
+
+        thread = threading.Thread(target=heartbeat, daemon=True)
+        thread.start()
+        try:
+            ok, seconds = runner.steps(name, commands)
+        finally:
+            stopped.set()
+            thread.join()
+        report(checks.set_check, report_id, name, "passed" if ok else "failed", seconds)
+        return ok, seconds
+
     try:
         _git("worktree", "add", "--detach", str(src), sha)
         print(f"local CI on {sha[:7]} with node {node}  (logs: {logs})", flush=True)
         run = Runner(src, logs)
-        results["react-views"] = run.steps("react-views", [
+        results["react-views"] = reported(run, "react-views", [
             ["npm", "--prefix", "web", "ci"],
             ["npx", "--prefix", "web", "playwright", "install", "chromium"],
             ["uv", "run", "-q", "--python", "3.12", "--with", "pytest",
@@ -144,7 +177,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             ["npm", "--prefix", "web", "run", "test:views"],
             ["npm", "--prefix", "web", "run", "test:parity"],
         ])
-        setup_ok, setup_s = run.steps("test setup", [
+        setup_ok, setup_s = reported(run, "test setup", [
             ["npm", "ci", "--prefix", "tools/developer-flow", "--ignore-scripts"],
             ["npm", "ci", "--prefix", "tools/markdown-editor", "--ignore-scripts"],
             ["npm", "run", "build", "--prefix", "tools/markdown-editor"],
@@ -159,7 +192,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             context = f"test ({version})"
             test_run = Runner(src, logs)
             test_run.env["UV_PROJECT_ENVIRONMENT"] = str(venvs / version)
-            return context, test_run.steps(context, [
+            return context, reported(test_run, context, [
                 ["uv", "run", "-q", "--python", version, "--with", "pytest",
                  "python", "-m", "pytest", "-q", "-p", "no:cacheprovider",
                  # Vite allows one build per project at a time and these jobs share
@@ -169,6 +202,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         if not setup_ok:
             for version in PYTHONS:
                 results[f"test ({version})"] = (False, setup_s)
+                report(checks.set_check, report_id, f"test ({version})", "skipped")
         elif args.serial:
             for version in PYTHONS:
                 context, result = run_test(version)
@@ -182,20 +216,24 @@ def main(argv: Optional[list[str]] = None) -> int:
                     context, result = futures[version].result()
                     results[context] = result
         if all(results[f"test ({v})"][0] for v in PYTHONS):
-            results["pyz"] = run.steps("pyz", [
+            results["pyz"] = reported(run, "pyz", [
                 ["uv", "run", "-q", "--python", "3.12", "python",
                  "scripts/build_pyz.py", str(root / "dist" / "vizzer.pyz")],
             ])
         else:
             results["pyz"] = (False, 0.0)
+            report(checks.set_check, report_id, "pyz", "skipped")
             print("SKIP  pyz  (needs every test job to pass)", flush=True)
     finally:
-        if not args.keep:
-            subprocess.run(["git", "-C", str(REPO), "worktree", "remove", "--force", str(src)],
-                           check=False, stderr=subprocess.DEVNULL)
-            subprocess.run(["git", "-C", str(REPO), "worktree", "prune"], check=False)
-            shutil.rmtree(src, ignore_errors=True)
-            shutil.rmtree(root / "dist", ignore_errors=True)
+        try:
+            report(checks.finish, report_id)
+        finally:
+            if not args.keep:
+                subprocess.run(["git", "-C", str(REPO), "worktree", "remove", "--force", str(src)],
+                               check=False, stderr=subprocess.DEVNULL)
+                subprocess.run(["git", "-C", str(REPO), "worktree", "prune"], check=False)
+                shutil.rmtree(src, ignore_errors=True)
+                shutil.rmtree(root / "dist", ignore_errors=True)
 
     passed = bool(results) and all(ok for ok, _ in results.values())
     total = sum(seconds for _, seconds in results.values())

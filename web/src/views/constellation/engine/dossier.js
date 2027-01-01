@@ -14,6 +14,7 @@ import {
 import { cv, leaveNodeZoom, zoomPickedNode, zoomReturn } from "./canvas.js";
 import { renderCurrentView } from "./views.js";
 import { applyAreaData, areaViews, drawPanel, scheduleAreaPoll } from "./panel.js";
+import { closeReaderForSelection, readerShows } from "./story_reader.js";
 
 // ---- dossier ----
 function storyDeepLink(id){
@@ -122,6 +123,7 @@ addEventListener('resize',()=>{
 function showSelection(){if(currentView==='forest')renderCurrentView();}
 function dismissDossier({focusCanvas=true}={}){
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
+  if(!closeReaderForSelection())return false;
   leaveNodeZoom();setSel(-1);clearDependencyFocus({restoreCamera:true});clearDependencyPeriphery({restoreCamera:true});
   if(typeof clearRailContext==='function')clearRailContext();
   // A closed panel has no counted question: reopening starts at the top.
@@ -137,7 +139,7 @@ function dismissDossier({focusCanvas=true}={}){
 }
 document.getElementById('close').onclick = ()=>dismissDossier();
 addEventListener('keydown',event=>{
-  if(event.key==='Escape'&&!event.defaultPrevented&&dossier.classList.contains('open')){
+  if(event.key==='Escape'&&!event.defaultPrevented&&dossier.classList.contains('open')&&!dossier.querySelector('.storyreaderpane')){
     event.preventDefault();dismissDossier();
   }
 });
@@ -181,6 +183,11 @@ function openNode(i,{inPlace=false}={}){
   activePlanningArea=null;areaRequest++;
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
   if(!Number.isInteger(i)||i<0||i>=DATA.nodes.length)return;
+  // Fresh data is drawn under the reader. A choice closes it, unless it shows that very story.
+  if(!inPlace){
+    if(sel===i&&readerShows(DATA.nodes[i].id))return true;
+    if(!closeReaderForSelection())return false;
+  }
   const transfer=sel!==i&&zoomReturn&&zoomReturn.cluster===clusterFocus&&!dependencyFocus;
   if(sel!==i&&!transfer)leaveNodeZoom();
   if(dependencyFocus&&dependencyFocus.root!==i)clearDependencyFocus({restoreCamera:true});
@@ -239,6 +246,7 @@ function renderPlanningAreaLinks(){
   renderRail();
 }
 async function openPlanningArea(id){
+  if(!closeReaderForSelection())return false;
   const ticket=++areaRequest;activePlanningArea=id;setSel(-1);clearDependencyFocus({restoreCamera:true});clearDependencyPeriphery({restoreCamera:true});
   if(typeof leaveOwnerQuestions==='function')leaveOwnerQuestions();
   areaViews.delete(id);drawPanel('area',id);showSelection();
@@ -258,6 +266,7 @@ if(SERVED)setTimeout(loadPlanningAreas,0);
 function openHierarchyDetails(groupId){
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
   const group=(DATA.groups||[]).find(candidate=>candidate.id===groupId);if(!group)return;
+  if(!closeReaderForSelection())return false;
   activePlanningArea=null;areaRequest++;setSel(-1);clearDependencyFocus();clearDependencyPeriphery();
   if(typeof leaveOwnerQuestions==='function')leaveOwnerQuestions();
   openGroupDependencyPeriphery(groupId);drawPanel('group',groupId);showSelection();

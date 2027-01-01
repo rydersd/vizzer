@@ -1,5 +1,4 @@
 import { mdInline, mdLinkResolver, renderStoryMarkdown, setMdLinkResolver } from "./markdown.js";
-import { sizeQuestionInput } from "./questions.js";
 
 // ---- the one place a story is read and edited ----
 // Owner directive 2026-11-21: "when a question is about a new story, allow it to
@@ -141,6 +140,66 @@ function findQuoteSegments(texts,quote,occurrence=0){
   }
   return null;
 }
+// Pure. The words of one version that are still there in another: for each word its place there, or -1.
+// The shortest edit between both (Myers), so changes before and after a stretch leave it in place.
+// Past STORY_EDITS_MAX changed words only the common start and end count.
+const STORY_EDITS_MAX=1500;
+const storyWords=text=>text.match(/\p{Lu}+\p{Ll}*|\p{Ll}+|\p{N}+|\s+|./gsu)||[];
+const sameWord=(a,b)=>a===b||(b!==undefined&&/^\s/.test(a)&&/^\s/.test(b));
+function keptWords(from,to){
+  const same=(i,j)=>sameWord(from[i],to[j]);
+  const kept=new Array(from.length).fill(-1);
+  let head=0,a=from.length,b=to.length;
+  while(head<a&&head<b&&same(head,head)){kept[head]=head;head++;}
+  while(a>head&&b>head&&same(a-1,b-1))kept[--a]=--b;
+  const n=a-head,m=b-head;if(!n||!m)return kept;
+  const limit=Math.min(n+m,STORY_EDITS_MAX),far=new Int32Array(2*limit+3),trace=[];
+  const mid=limit+1,down=(v,o,k,d)=>k===-d||(k!==d&&v[o+k-1]<v[o+k+1]);
+  for(let d=0;d<=limit;d++){
+    trace.push(far.slice(mid-d-1,mid+d+2)); // what the steps of d start from
+    for(let k=-d;k<=d;k+=2){
+      let x=down(far,mid,k,d)?far[mid+k+1]:far[mid+k-1]+1;
+      while(x<n&&x-k<m&&same(head+x,head+x-k))x++;
+      far[mid+k]=x;
+      if(x<n||x-k<m)continue;
+      let px=n,py=m;
+      for(let step=d;step>=0;step--){
+        const v=trace[step],o=step+1,line=px-py,goesDown=down(v,o,line,step);
+        const before=step?goesDown?line+1:line-1:0,sx=step?v[o+before]:0,sy=step?sx-before:0;
+        const from0=step?goesDown?sx:sx+1:0;
+        while(px>from0){px--;py--;kept[head+px]=head+py;}
+        px=sx;py=sy;
+      }
+      return kept;
+    }
+  }
+  return kept;
+}
+let keptBetween={from:null,to:null};
+// Pure. The copy number a stretch has in another version of the text, or null where that stretch was rewritten.
+function carryOccurrence(from,to,quote,occurrence){
+  const segments=findQuoteSegments(from,quote,occurrence);if(!segments)return null;
+  const a=from.join(''),b=to.join('');
+  if(keptBetween.from!==a||keptBetween.to!==b){
+    const old=storyWords(a),now=storyWords(b);
+    keptBetween={from:a,to:b,old,now,kept:keptWords(old,now)};
+  }
+  const{old,now,kept}=keptBetween,last=segments[segments.length-1];
+  const before=(texts,count)=>{let sum=0;for(let i=0;i<count;i++)sum+=texts[i].length;return sum;};
+  const start=before(from,segments[0].node)+segments[0].start,end=before(from,last.node)+last.end;
+  let word=0,at=0;while(at+old[word].length<=start)at+=old[word++].length;
+  let until=word;for(let pos=at;pos<end;)pos+=old[until++].length;
+  // A new sentence that starts like this one can take its first words; most words decide where it went.
+  const votes=new Map();
+  for(let i=word;i<until;i++)if(kept[i]>=0)votes.set(kept[i]-i,(votes.get(kept[i]-i)||0)+1);
+  const whole=by=>{for(let i=word;i<until;i++)if(!sameWord(old[i],now[i+by]))return false;return true;};
+  const shift=[...votes.keys()].filter(whole).sort((x,y)=>votes.get(y)-votes.get(x))[0];
+  if(shift===undefined)return null;
+  let offset=before(now,word+shift)+start-at;
+  let node=0;while(node<to.length&&offset>=to[node].length)offset-=to[node++].length;
+  const copy=quoteOccurrenceAt(to,quote,node,offset),found=findQuoteSegments(to,quote,copy)?.[0];
+  return found&&found.node===node&&found.start===offset?copy:null; // blocks divided differently can hide it
+}
 // The quote exactly as it is saved (trimmed, capped), so its copy is counted on that text.
 function selectionQuote(text){return String(text).trim().slice(0,STORY_QUOTE_MAX);}
 function storyCommentPayload({storyId,path,questionId,quote,heading,comment,occurrence}){
@@ -187,23 +246,30 @@ let storyReaderState=null,storyReaderSession=0;
 function scrollSnapshot(from){
   const saved=[];
   for(let el=from;el&&el!==document.body;el=el.parentElement){
-    if(el.scrollTop>0)saved.push([el,el.scrollTop]);
+    saved.push([el,el.scrollTop]);
   }
+  const body=document.getElementById("dbody");
+  if(body&&!saved.some(([el])=>el===body))saved.push([body,body.scrollTop]);
   return{saved,windowY:window.scrollY||0};
 }
-function closeStoryReader(){
+function closeStoryReader({restoreFocus=true}={}){
   const state=storyReaderState;if(!state||state.editor?.busy)return;
+  state.editor?.settle?.();
+  clearTimeout(state.editor?.previewTimer);
   storyReaderState=null;
   window.VizzerReact?.clearStoryReader();
-  state.snapshot.saved.forEach(([el,top])=>{el.scrollTop=top;});
-  window.scrollTo(0,state.snapshot.windowY);
-  if(state.opener&&state.opener.isConnected)state.opener.focus({preventScroll:true});
+  if(restoreFocus){
+    state.snapshot.saved.forEach(([el,top])=>{el.scrollTop=top;});
+    window.scrollTo(0,state.snapshot.windowY);
+  }
+  if(restoreFocus&&state.opener&&state.opener.isConnected)state.opener.focus({preventScroll:true});
 }
 function storyReaderModel(state){
   return{session:state.session,status:state.status,slug:state.slug,storyId:state.storyId,path:state.path,
     title:state.content.title,fields:state.content.fields,bodyHtml:state.content.bodyHtml,error:state.error,
     comments:state.comments,commentsError:state.commentsError,canComment:Boolean(state.story&&state.csrf),
-    hasPrevious:Boolean(state.trail.length),backLabel:state.questionId?'← Back to question':'← Back',
+    hasPrevious:Boolean(state.trail.length),backLabel:state.questionId?'Back to question':state.hasPane?'Back to details':'Back',
+    place:state.place,hasPane:state.hasPane,preview:state.editor?.preview||null,previewSection:state.editor?.previewSection??null,
     canEdit:SERVED&&state.status==='ready'&&state.storyId.startsWith('story:'),notice:state.notice,
     editor:state.editor?{...state.editor.model}:null};
 }
@@ -223,10 +289,11 @@ async function fetchReaderItem(id){
 }
 async function showStoryInReader(storyId,notice=''){
   const state=storyReaderState;if(!state)return;
+  clearTimeout(state.editor?.previewTimer);
   state.editor=null;state.notice=notice;
   const slug=storyId.replace(/^story:/,'');
   state.status='loading';state.slug=slug;state.storyId=storyId;state.path='';state.error='';
-  state.story=null;state.content={title:'',fields:[],bodyHtml:''};state.comments=[];state.commentsError='';
+  state.story=null;state.content={title:'',fields:[],bodyHtml:''};state.comments=[];state.commentsError='';state.csrf='';
   drawStoryReader(state);
   // Only the latest request may render: a slower earlier one is dropped.
   const load=state.load=(state.load||0)+1;
@@ -262,6 +329,9 @@ async function editStoryInReader(state){
     const waiting=!draft&&base.latest?.status==='pending-review'&&base.latest.baseHash===base.sourceHash&&base.latest.edited!==base.source?base.latest:null;
     editor.text=typeof draft?.text==='string'?draft.text:waiting?waiting.edited:base.source;
     editor.changed=editor.text!==base.source;
+    editor.preview=storyReaderContent(editor.text,slug);
+    editor.previewText=editor.text;
+    editor.previewAt=performance.now();
     const moved=draft&&draft.sourceHash!==base.sourceHash;
     if(moved){base.sourceHash=draft.sourceHash;base.revision=draft.revision;}
     Object.assign(editor.model,{key:`story:${id}:${++editor.version}`,initialValue:editor.text,ready:true,saved:!editor.changed,
@@ -272,17 +342,31 @@ async function editStoryInReader(state){
   }catch(error){if(state.editor!==editor)return;Object.assign(editor.model,{status:error.message||String(error),alert:true});}
   drawStoryReader(state);
 }
-function keepStoryDraft(state,value){
+function keepStoryDraft(state,value,section){
   const editor=state.editor;if(!editor?.base)return;
   editor.text=value;editor.changed=value!==editor.base.source;editor.model.saved=false;
   try{
     if(editor.changed)localStorage.setItem(storyDraftKey(state.storyId),JSON.stringify({text:value,sourceHash:editor.base.sourceHash,revision:editor.base.revision}));
     else localStorage.removeItem(storyDraftKey(state.storyId));
   }catch(_){}
+  if(section!==undefined)editor.section=section;
+  if(editor.previewTimer||editor.previewText===value)return;
+  // Milkdown already waits 200 ms after its last change. Render on the next
+  // task when the throttle is idle, so that delay does not stack with ours.
+  editor.previewTimer=setTimeout(()=>{
+    editor.previewTimer=null;
+    if(storyReaderState!==state||state.editor!==editor||editor.previewText===editor.text)return;
+    editor.previewText=editor.text;
+    editor.previewAt=performance.now();
+    editor.preview=storyReaderContent(editor.text,state.slug);
+    editor.previewSection=editor.section;
+    drawStoryReader(state);
+  },Math.max(0,150-(performance.now()-editor.previewAt)));
 }
 function leaveStoryEditor(){
   const state=storyReaderState,editor=state?.editor;if(!editor||editor.busy)return;
   const kept=editor.changed;
+  clearTimeout(editor.previewTimer);
   state.editor=null;state.notice=kept?'Your unsaved changes are kept in this browser. Edit to continue.':'';
   drawStoryReader(state);
 }
@@ -307,22 +391,29 @@ async function saveStoryInReader(value){
 }
 const storyReaderActions={
   edit:()=>{if(storyReaderState)editStoryInReader(storyReaderState);},
-  leaveEditor:()=>leaveStoryEditor(),
   editor:{
-    input:value=>{if(storyReaderState)keepStoryDraft(storyReaderState,value);},
-    resize:text=>sizeQuestionInput(text),
+    settles:settle=>{if(storyReaderState?.editor)storyReaderState.editor.settle=settle;},
+    input:(value,section)=>{if(storyReaderState)keepStoryDraft(storyReaderState,value,section);},
+    resize:()=>{},
     back:()=>leaveStoryEditor(),
     submit:value=>saveStoryInReader(value),
     discard:()=>{
       const state=storyReaderState;if(!state?.editor||state.editor.busy)return;
       try{localStorage.removeItem(storyDraftKey(state.storyId));}catch(_){}
+      clearTimeout(state.editor.previewTimer);
       state.editor=null;editStoryInReader(state);
     },
   },
   close:()=>closeStoryReader(),
+  togglePlace:()=>{
+    const state=storyReaderState;if(!state?.hasPane)return;
+    state.place=state.place==='pane'?'page':'pane';
+    try{localStorage.setItem('vizzer:story-place',state.place);}catch(_){}
+    drawStoryReader(state);
+  },
   previous:()=>{const state=storyReaderState;if(!state)return;const back=state.trail.pop();if(back)showStoryInReader(back);},
   openStory:storyId=>{const state=storyReaderState;if(!state)return;state.trail.push(state.storyId);showStoryInReader(storyId);},
-  findQuoteSegments,quoteOccurrenceAt,selectionQuote,
+  findQuoteSegments,quoteOccurrenceAt,selectionQuote,carryOccurrence,
   saveComment:async input=>{
     const state=storyReaderState;if(!state||!state.story)throw new Error('The story is no longer open.');
     const storyId=state.storyId,story=state.story;
@@ -338,13 +429,19 @@ const storyReaderActions={
 function openStoryReader(storyId,opener,{edit=false}={}){
   if(storyReaderState)closeStoryReader();
   if(storyReaderState)return; // a save is still on its way
-  const state={session:++storyReaderSession,opener,snapshot:scrollSnapshot(opener),trail:[],status:'loading',slug:'',
+  const hasPane=Boolean(document.getElementById('dossier')?.classList.contains('open'));
+  let place='pane';try{if(localStorage.getItem('vizzer:story-place')==='page')place='page';}catch(_){}
+  const state={hasPane,place:hasPane?place:'page',session:++storyReaderSession,opener,snapshot:scrollSnapshot(opener),trail:[],status:'loading',slug:'',
     questionId:opener?.closest?.('[data-question-id]')?.dataset.questionId||'',
     storyId:'',story:null,comments:[],commentsError:'',csrf:'',path:'',error:'',notice:'',editor:null,
     content:{title:'',fields:[],bodyHtml:''}};
   storyReaderState=state;
   showStoryInReader(storyId).then(()=>{if(edit&&state.status==='ready')editStoryInReader(state);});
 }
+// Closing or reloading the page right after the last key keeps that key too.
+if(typeof window.addEventListener==='function')window.addEventListener('pagehide',()=>{
+  const editor=storyReaderState?.editor;if(editor&&!editor.busy)editor.settle?.();
+});
 // Delegated: question cards re-render freely without rebinding.
 if(typeof document?.addEventListener==='function'){
   document.addEventListener('click',event=>{
@@ -362,4 +459,9 @@ if(typeof MutationObserver==='function'&&typeof document!=='undefined'&&document
   observer.observe(document.body,{childList:true,subtree:true});
 }
 
-export { openStoryReader };
+function closeReaderForSelection(){
+  closeStoryReader({restoreFocus:false});
+  return !storyReaderState;
+}
+function readerShows(storyId){return Boolean(storyReaderState?.hasPane)&&storyReaderState.storyId===storyId;}
+export { openStoryReader, closeReaderForSelection, readerShows };

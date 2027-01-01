@@ -32,7 +32,7 @@ from .review_service import (
     ReviewServiceError, append_review_event, resolve_evidence, review_state,
 )
 from .story_sidebar import object_detail_providers
-from . import runner_status
+from . import checks, runner_status
 from .session_history import instance as session_history
 
 
@@ -282,6 +282,24 @@ class ClusterLoadHttpExtension:
         return True
 
 
+class ChecksHttpExtension:
+    """Check results exist only in the live project service."""
+
+    def get(self, ctx: ServeRequestContext, parsed: SplitResult) -> bool:
+        if parsed.path != "/api/checks" or parsed.query:
+            return False
+        if ctx.current_engine():
+            kind = ctx.cfg.get("sources.spec_tree.item_kind", "story")
+            stories = checks.story_paths(item for item in ctx.graph.items
+                                          if item.id.startswith(kind + ":"))
+            ctx.send_json(200, checks.payload(ctx.root, ctx.cfg.get("ci.github", True),
+                                              stories=stories, refresh=True))
+        return True
+
+    def post(self, ctx: ServeRequestContext, parsed: SplitResult) -> bool:
+        return False
+
+
 class SessionHistoryHttpExtension:
     """Expose the bounded public-session index to the served constellation."""
 
@@ -480,4 +498,5 @@ class DeveloperFlowHttpExtension:
 SERVE_EXTENSIONS = (
     SessionHistoryHttpExtension(), DeveloperFlowHttpExtension(),
     ReviewHttpExtension(), RunnerStatusHttpExtension(), ClusterLoadHttpExtension(),
+    ChecksHttpExtension(),
 )
