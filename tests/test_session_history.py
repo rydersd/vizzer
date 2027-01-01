@@ -1,3 +1,4 @@
+import contextlib
 import gc
 import hashlib
 import http.client
@@ -972,7 +973,8 @@ def test_only_idle_caches_without_history_are_removed(tmp_path, monkeypatch):
         history.export_index(time.time())
         old = time.time() - age_days * 86400
         for path in history.cache.rglob('*'):
-            os.utime(path, (old, old))
+            with contextlib.suppress(FileNotFoundError):  # SQLite takes its own side files away
+                os.utime(path, (old, old))
         return history
     idle, recent, used, own = cache('idle'), cache('recent', 1), cache('used'), cache('own')
     noted, broken, foreign, busy = map(cache, ('noted', 'broken', 'foreign', 'busy'))
