@@ -3216,6 +3216,11 @@ def _ask(args: argparse.Namespace) -> int:
     return run(args)
 
 
+def _agent_time(args: argparse.Namespace) -> int:
+    from .agent_time import command
+    return command(args)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="vizzer")
     subparsers = parser.add_subparsers(dest="command")
@@ -3296,6 +3301,17 @@ def _parser() -> argparse.ArgumentParser:
     size.add_argument("--dry-run", action="store_true")
     size.add_argument("--json", action="store_true")
     size.set_defaults(handler=lambda args: _size_command(args))
+    agent_time_parser = subparsers.add_parser("agent-time", help="collect or show recorded agent work")
+    agent_time_actions = agent_time_parser.add_subparsers(dest="agent_time_action", required=True)
+    collect_time = agent_time_actions.add_parser("collect")
+    scope = collect_time.add_mutually_exclusive_group()
+    scope.add_argument("--root")
+    scope.add_argument("--all", action="store_true")
+    collect_time.set_defaults(handler=_agent_time)
+    show_time = agent_time_actions.add_parser("show")
+    show_time.add_argument("--root")
+    show_time.add_argument("--json", action="store_true")
+    show_time.set_defaults(handler=_agent_time)
 
     render = subparsers.add_parser("render")
     render.add_argument("--root", default=".")

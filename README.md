@@ -139,6 +139,8 @@ python3 vizzer/engine plan analyze --promote story:some-id
 python3 vizzer/engine plan apply --promote story:some-id --expected-revision 0 --rationale "why"
 python3 vizzer/engine workstreams show
 python3 vizzer/engine sessions show
+python3 vizzer/engine agent-time collect --all
+python3 vizzer/engine agent-time show --json
 python3 vizzer/engine review show
 python3 vizzer/engine review record --plan example --file agent-run.json --expected-revision 0
 ```
@@ -289,6 +291,8 @@ The one file you edit. Keys and defaults:
 | Key | Default | Meaning |
 |---|---|---|
 | `project.name` | `"project"` | Used in view titles. |
+| `agent_time.enabled` | `true` | Collect local agent work in the hub's private store. Set to `false` to exclude this project. |
+| `agent_time.test_log` | `"~/.claude/test-run-log.jsonl"` | Optional local JSONL test-run log. Relative paths are resolved from the project root. |
 | `project.id` | `""` | Stable unique browser-storage scope. Set when enabling per-project background persistence or rail expansion memory. |
 | `ci.github` | `true` | `[ci] github = false` disables read-only GitHub checks in served projects. Local check reports still appear. |
 | `server.port` | `0` | Default loopback port for `serve`; set a distinct nonzero value per project for a bookmarkable URL. `--port` overrides it. |

@@ -559,7 +559,7 @@ def _serve_alone(port: int, open_browser: bool) -> int:
     from .hub_refresh import Refresher
     from .hub_servers import Supervisor
     from .hub_watch import Watcher
-    from . import hub_sizes
+    from . import hub_agent_time, hub_sizes
 
     shared = SharedEngine()
     refresher = Refresher(shared.for_root(hub_registry.load))
@@ -583,6 +583,7 @@ def _serve_alone(port: int, open_browser: bool) -> int:
         threading.Thread(target=watcher.run, args=(stop,), daemon=True),
         threading.Thread(target=hub_sizes.run, args=(stop, size_projects, sizes_ready, shared.for_root(hub_registry.load)),
                          daemon=True),
+        threading.Thread(target=hub_agent_time.run, args=(stop, hub_registry.load), daemon=True),
     ]
 
     def facts() -> None:

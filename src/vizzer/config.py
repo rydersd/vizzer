@@ -56,6 +56,7 @@ DEFAULT_STATUSES = [
 ]
 
 DEFAULTS = {
+    "agent_time": {"enabled": True, "test_log": "~/.claude/test-run-log.jsonl"},
     "sizes": {"enabled": True, "path": "vizzer/story-sizes.json",
               "model": "claude-sonnet-5-5", "per_request": 15, "daily_limit": 200},
     "radar": {"enabled": False},
@@ -692,6 +693,10 @@ class Config:
                 isinstance(value, str) and value for value in values
             ):
                 raise ConfigError(f"area {area_id!r} values must be non-empty strings")
+        if not isinstance(self.get("agent_time.enabled"), bool):
+            raise ConfigError("agent_time.enabled must be true or false")
+        if not isinstance(self.get("agent_time.test_log"), str) or not self.get("agent_time.test_log").strip():
+            raise ConfigError("agent_time.test_log must be a non-empty path")
         if not isinstance(self.get("sizes.enabled"), bool):
             raise ConfigError("sizes.enabled must be true or false")
         size_path = self.get("sizes.path")

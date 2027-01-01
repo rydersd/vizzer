@@ -4,6 +4,7 @@
 > Deps: [story-sizes](story-sizes.md), [release-dates-forecast](release-dates-forecast.md)
 > Release: R1
 > Tags: size, planning, velocity, agents
+> State (2027-01-01): Part 1 (collecting) built, awaiting test execution. Uses a shared private SQLite store, hashed file cursors and durable replay hashes, branch attribution at read time, and local Git for pull request commits and files. The run log's append time minus build and test durations gives its estimated start. Part 2 (estimating) remains unbuilt.
 
 ## Origin
 
