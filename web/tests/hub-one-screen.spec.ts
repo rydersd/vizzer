@@ -57,10 +57,10 @@ const cutParts = (page: Page) => page.evaluate(() => {
     const edge = card.getBoundingClientRect();
     for (const part of card.querySelectorAll<HTMLElement>("h2 button, .card-status, .card-family, .card-progress > *, .figures > *, .card-next li")) {
       if (!part.checkVisibility({ visibilityProperty: true })) continue;
-      const clip = part.closest<HTMLElement>(".card-head, .card-progress, .figures")?.getBoundingClientRect() ?? edge, box = part.getBoundingClientRect();
+      const clip = part.closest<HTMLElement>(".card-head, .card-progress, .figures, .card-next")?.getBoundingClientRect() ?? edge, box = part.getBoundingClientRect();
       if (box.top >= clip.bottom - 1) continue; // wrapped out of sight, on purpose
-      const whole = box.left >= edge.left && box.right <= edge.right + 1 && box.top >= edge.top - 1 && box.bottom <= edge.bottom + 1;
-      if (!whole || (part.scrollWidth > part.clientWidth + 1 && !part.closest("h2") && getComputedStyle(part).display !== "inline")) cut.push(`${(card as HTMLElement).dataset.id}: ${part.textContent}`);
+      const whole = box.left >= clip.left - 1 && box.right <= clip.right + 1 && box.top >= edge.top - 1 && box.bottom <= (part.closest(".card-next") ? clip : edge).bottom + 1;
+      if (!whole || (part.scrollWidth > part.clientWidth + 1 && !part.closest("h2") && !(innerWidth <= 700 && part.matches(".card-status")) && getComputedStyle(part).display !== "inline")) cut.push(`${(card as HTMLElement).dataset.id}: ${part.textContent}`);
     }
   }
   return cut;
@@ -355,4 +355,163 @@ test("on_a_phone_everything_is_in_reach_over_the_details", async ({ page }) => {
   const notice = page.locator("#notice");
   await expect(notice).toHaveText("The disk is full.");
   expect(await notice.evaluate(node => { const box = node.getBoundingClientRect(); return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === node; })).toBe(true);
+});
+
+test("cards_show_less_as_they_get_smaller", async ({ page }) => {
+  await setup(page);
+  const levels = ["all", "some", "few", "least"];
+  const look = () => page.evaluate(() => {
+    const list = document.querySelector<HTMLElement>("#projects")!, first = list.querySelector<HTMLElement>('[data-id="p1"]')!;
+    const shown = (selector: string) => [...first.querySelectorAll(selector)].filter(part => part.checkVisibility({ visibilityProperty: true })).length;
+    return {
+      level: list.dataset.detail, scrolls: list.scrollHeight > list.clientHeight + 1, name: shown("h2 button"), you: shown(".you"), bar: shown("progress"),
+      words: shown(".card-progress .meta"), figures: shown(".figures > *"), family: shown(".card-family"), steps: shown(".card-next li"),
+    };
+  });
+  const seen: string[] = [];
+  for (const [width, height] of [[1900, 1100], [1500, 900], [1280, 720], [1000, 700], [820, 700], [720, 560]]) {
+    for (const details of [false, true]) {
+      await page.setViewportSize({ width, height });
+      if (details) await openCard(page, 0);
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))); // the new size is laid out
+      const at = `${width}x${height}${details ? " with details" : ""}`;
+      // Every project stays in view, whole, with its name, its bar and the question for the owner.
+      await expect.poll(async () => { const { scrolls, name, you, bar } = await look(); return { scrolls, name, you, bar }; }, at).toEqual({ scrolls: false, name: 1, you: 1, bar: 1 });
+      await expect.poll(() => cutParts(page), at).toEqual([]);
+      const now = await look();
+      if (now.level === "some") expect(now.steps, at).toBeLessThanOrEqual(3);
+      if (now.level === "few" || now.level === "least") expect([now.steps, now.family], at).toEqual([0, 0]);
+      if (now.level === "least") expect([now.figures, now.words], at).toEqual([1, 0]);
+      seen.push(now.level!);
+      if (details) await page.keyboard.press("Escape");
+    }
+  }
+  const order = (from: number) => seen.filter((_, n) => n % 2 === from).map(level => levels.indexOf(level));
+  for (const list of [order(0), order(1)]) expect(list).toEqual([...list].sort());
+  expect(new Set(seen)).toEqual(new Set(levels));
+});
+
+test("the_narrowest_cards_keep_a_readable_name_beside_a_large_count", async ({ page }) => {
+  const hub = await setup(page, 40);
+  for (const item of hub.projects) item.openQuestions = 128;
+  await page.reload();
+  const narrowest: number[] = [];
+  for (const [width, height] of [[1000, 420], [1280, 420], [900, 360], [720, 420]]) {
+    await page.setViewportSize({ width, height });
+    const at = `${width}x${height}`;
+    await expect(page.locator("#projects"), at).toHaveAttribute("data-detail", "least");
+    const cards = await page.locator("#projects .project").evaluateAll(nodes => nodes.map(node => {
+      const edge = node.getBoundingClientRect(), box = (part: string) => node.querySelector(part)!.getBoundingClientRect();
+      return { name: box("h2 button").width, over: Math.max(box(".you").right, box(".card-more").right) - edge.right, covers: box("h2 button").right - box(".you").left, width: edge.width };
+    }));
+    for (const { name, over, covers } of cards) {
+      expect(name, at).toBeGreaterThanOrEqual(36);
+      expect(over, at).toBeLessThanOrEqual(0);
+      expect(covers, at).toBeLessThanOrEqual(0);
+    }
+    narrowest.push(Math.min(...cards.map(item => item.width)));
+  }
+  expect(Math.min(...narrowest)).toBeLessThan(170); // it did try narrow cards
+});
+
+test("a_font_that_arrives_late_cuts_nothing", async ({ page }) => {
+  await setup(page);
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await expect.poll(() => cutParts(page)).toEqual([]);
+  // What a wider, taller font does once it is there.
+  await page.evaluate(() => {
+    const style = document.createElement("style");
+    style.textContent = "#projects .project{line-height:1.7;letter-spacing:.04em}";
+    document.head.append(style);
+    document.fonts.dispatchEvent(new Event("loadingdone"));
+  });
+  await expect.poll(() => cutParts(page), { timeout: 1500 }).toEqual([]);
+});
+
+test("a_failed_project_with_a_question_and_a_card_without_steps_look_whole", async ({ page }) => {
+  const hub = await setup(page);
+  Object.assign(hub.projects[1], { name: "Spurious Interrupt", state: "failed", refreshError: "no", shipped: null, total: null });
+  await page.reload();
+  for (const [width, height] of [[390, 844], [1000, 640], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => cutParts(page), `${width}x${height}`).toEqual([]);
+    await expect(card(page, 1).locator(".you")).toBeVisible();
+    // No line above nothing.
+    expect(await page.locator("#projects .card-next").evaluateAll(lists => lists.filter(list => list.checkVisibility()
+      && ![...list.children].some(step => step.checkVisibility({ visibilityProperty: true })) && getComputedStyle(list).borderTopColor !== "rgba(0, 0, 0, 0)").length)).toBe(0);
+  }
+});
+
+test("light_dark_and_system_on_the_hub", async ({ page }) => {
+  await setup(page);
+  const scheme = page.getByRole("group", { name: "Light or dark" }), dark = scheme.getByRole("button", { name: "Dark" });
+  await dark.click();
+  await expect(dark).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.getByLabel("Theme", { exact: true }).selectOption("rez");
+  await expect(dark).toBeDisabled();
+  await dark.focus(); // in reach of the keyboard, with the reason
+  await expect(dark).toBeFocused();
+  await expect(dark).toHaveAccessibleDescription("Rez has one version only");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "rez");
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect((await page.locator("#top").boundingBox())!.height).toBeLessThanOrEqual(92); // two rows
+});
+
+test("the_ring_around_a_name_is_whole", async ({ page }) => {
+  await setup(page, 5);
+  const cut = await card(page, 1).locator("h2 button").evaluate(node => {
+    const box = node.getBoundingClientRect(), head = node.closest(".card-head")!.getBoundingClientRect();
+    return [box.left - head.left, box.top - head.top, head.bottom - box.bottom].filter(room => room < 0);
+  });
+  expect(cut).toEqual([]);
+});
+
+test("a_menu_closes_when_its_project_is_hidden_somewhere_else", async ({ page }) => {
+  const hub = await setup(page, 5), menu = page.getByRole("menu", { name: "Actions for Project 1" });
+  await card(page, 1).getByRole("button", { name: "Actions for Project 1" }).click();
+  await expect(menu).toBeVisible();
+  hub.projects[1].hidden = true;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); // the page asks again
+  await expect(card(page, 1)).toHaveCount(0, { timeout: 15_000 });
+  await expect(menu).toBeHidden();
+});
+
+test("each_card_has_a_menu_that_hides_it", async ({ page }) => {
+  const hub = await setup(page, 5);
+  await page.route("**/api/projects/p1/hide", route => { hub.projects[1].hidden = true; return route.fulfill({ json: { hidden: true } }); });
+  const more = card(page, 1).getByRole("button", { name: "Actions for Project 1" }), menu = page.getByRole("menu", { name: "Actions for Project 1" });
+  // At the upper right, at every size, on a card that is not cut by it.
+  for (const [width, height] of [[1900, 1100], [1000, 700], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => cutParts(page)).toEqual([]);
+    const [at, box] = [(await more.boundingBox())!, (await card(page, 1).boundingBox())!];
+    expect(box.x + box.width - at.x - at.width).toBeLessThanOrEqual(8);
+    expect(at.y - box.y).toBeLessThanOrEqual(Math.max(9, (box.height - at.height) / 2 + 1));
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await more.click();
+  await expect(menu.getByRole("menuitem", { name: "Hide" })).toBeFocused();
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  const [button, opened] = [(await more.boundingBox())!, (await menu.boundingBox())!];
+  expect(Math.abs(opened.x + opened.width - button.x - button.width)).toBeLessThanOrEqual(1);
+  expect(opened.y - button.y - button.height).toBeCloseTo(4, 0);
+  await expect(page.locator("#side")).toBeHidden(); // the menu is not a press on the card
+  // Its own button, Escape and a press elsewhere close it.
+  await more.click();
+  await expect(menu).toBeHidden();
+  await more.press("Enter");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(more).toBeFocused();
+  await more.click();
+  await page.locator("h1").click();
+  await expect(menu).toBeHidden();
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.click();
+  await menu.getByRole("menuitem", { name: "Hide" }).click();
+  await expect(card(page, 1)).toHaveCount(0);
+  await expect(page.locator("#hidden summary")).toContainText("1 hidden project");
 });

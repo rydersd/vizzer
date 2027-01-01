@@ -1,7 +1,7 @@
 import { KIND_ORDER, type Kind } from "./kinds";
 import { addDryLine, heightAt, makeLand, STYLE, type Land } from "./land";
 import type { Forest, Grove } from "./model";
-import { clamp, hash, random, TAU, type Point3, type Random } from "./numbers";
+import { clamp, hash, random, ROUGHNESS, TAU, type Point3, type Random } from "./numbers";
 import { growInPieces, type GrownTree } from "./tree";
 
 /** Grows a forest's trees, gives each grove its place, and lays the land under them. */
@@ -18,7 +18,7 @@ export interface PlantedTree {
 }
 
 export interface PlantedGrove { grove: Grove; kind: Kind; x: number; y: number; z: number; radius: number }
-export interface Planted { land: Land; groves: PlantedGrove[]; trees: PlantedTree[] }
+export interface Planted { land: Land; groves: PlantedGrove[]; trees: PlantedTree[]; roughness: number }
 
 /** Room between two groves, and between a grove and the edge of the land. */
 const BETWEEN = 16, MARGIN = 14;
@@ -114,12 +114,13 @@ function drawEdge(land: Land, { x, y, radius }: Stand, next: Random): void {
   for (let k = 0; k < steps; k += 1) if (k % 4 < 2 && next() > 0.03) addDryLine(land, at(k), at(k + 1), STYLE.edge);
 }
 
-export function* plant(forest: Forest, seeds: Seeds): Generator<void, Planted> {
+/** Everything the drawing needs. Roughness changes the lines and never a place. */
+export function* plant(forest: Forest, seeds: Seeds, roughness = ROUGHNESS): Generator<void, Planted> {
   const stands: Stand[] = [];
   for (const grove of forest.groves) {
     const kind = KIND_ORDER[(grove.no - 1) % KIND_ORDER.length]!, grown: GrownTree[] = [];
     for (const tree of grove.trees) {
-      grown.push(yield* growInPieces(tree, kind, grove.id + seeds.trees));
+      grown.push(yield* growInPieces(tree, kind, grove.id + seeds.trees, roughness));
       yield;
     }
     // A tree's room comes from its number of stories, so new trees stand where the old ones stood.
@@ -129,16 +130,25 @@ export function* plant(forest: Forest, seeds: Seeds): Generator<void, Planted> {
   const { width, depth } = yield* placeGroves(stands, next);
   const sites = stands.map(({ x, y, radius, kind }) => ({ x, y, radius, wet: kind === "willow" }));
   const posts = stands.flatMap((stand) => stand.trees.map((tree) => ({ x: stand.x + tree.x, y: stand.y + tree.y, clear: tree.grown.wood * 1.4 })));
-  const land = yield* makeLand(width, depth, seeds.land, sites, posts);
+  const land = yield* makeLand(width, depth, seeds.land, sites, posts, roughness);
   for (const stand of stands) drawEdge(land, stand, next);
   return {
-    land,
+    land, roughness,
     groves: stands.map(({ grove, kind, x, y, radius }) => ({ grove, kind, x, y, radius, z: heightAt(land, x, y) })),
     trees: stands.flatMap((stand, grove) => stand.trees.map((tree) => {
       const x = stand.x + tree.x, y = stand.y + tree.y;
       return { grown: tree.grown, grove, x, y, z: heightAt(land, x, y) };
     })),
   };
+}
+
+/** Where the leaf of a story is, or null for a story without one. */
+export function leafPlace({ trees }: Planted, story: number): Point3 | null {
+  for (const { grown, x, y, z } of trees) {
+    const found = grown.leaves.find(({ leaf }) => leaf.index === story);
+    if (found) return [x + found.at[0], y + found.at[1], z + found.at[2]];
+  }
+  return null;
 }
 
 /** Runs work in short pieces, so that the page keeps answering in between. */

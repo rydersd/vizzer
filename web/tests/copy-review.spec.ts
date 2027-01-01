@@ -334,16 +334,18 @@ test("the_page_offers_every_theme_and_keeps_the_choice", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("User interface text");
   const theme = page.getByLabel("Theme", { exact: true });
   await expect(theme.locator("option")).toHaveText(
-    ["System", "Light", "Dark", "Cyber", "Rez", "Orange", "Slate", "Plain paper"]);
+    ["Standard", "Cyber", "Rez", "Orange", "Slate", "Plain paper"]);
   const color = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  await theme.selectOption("light");
+  const scheme = page.getByRole("group", { name: "Light or dark" });
+  await scheme.getByRole("button", { name: "Light" }).click();
   const light = await color();
-  await theme.selectOption("dark");
+  await scheme.getByRole("button", { name: "Dark" }).click();
   expect(await color()).not.toBe(light);
-  expect(await page.evaluate(() => localStorage.getItem("vizzer:color-mode"))).toBe("dark");
-  await expect(page.getByLabel("Light or dark")).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem("vizzer:theme-scheme"))).toBe("dark");
+  await theme.selectOption("rez");
+  await expect(scheme.getByRole("button", { name: "Dark" })).toBeDisabled();
   await theme.selectOption("plain-paper");
-  await expect(page.getByLabel("Light or dark")).toBeVisible();
+  await expect(scheme.getByRole("button", { name: "Dark" })).toBeEnabled();
   await page.goto("/copy.html");
   await expect(theme).toHaveValue("plain-paper");
 });

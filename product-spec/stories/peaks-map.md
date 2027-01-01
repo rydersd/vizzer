@@ -1,6 +1,6 @@
 # See a project as peaks and cairns
 
-> Status: specced
+> Status: building
 > Deps: [forest-map](forest-map.md), [constellation-submenu](constellation-submenu.md)
 > Release: R3
 > Tags: constellation, peaks
@@ -80,6 +80,8 @@ In Safari, on a project with epics and one without: can you tell from the whole 
 ## Approval
 
 - 2026-12-31: Ryder approved building it after the forest's base (`question:peaks-view-first-build`).
+- 2027-01-01: Ryder approved publishing and merging it, and the next parts as they are done
+  (`question:publish-peaks-first-view`).
 - 2026-12-31: assessed by Codex, which did not write it: buildable as one piece, no question for Ryder, and several lines too
   loose to test. The wording above was tightened accordingly. What is new in it was decided here: the text below the map, the
   order by id, and what **New stones** leaves alone.

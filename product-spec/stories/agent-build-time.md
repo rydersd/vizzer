@@ -1,0 +1,73 @@
+# How long agents take to build a story
+
+> Status: specced
+> Deps: [story-sizes](story-sizes.md), [release-dates-forecast](release-dates-forecast.md)
+> Release: R1
+> Tags: size, planning, velocity, agents
+
+## Origin
+
+Ryder, 2027-01-01, about story sizes: "and with agent time not human time?", "do we have enough data around how long it takes
+agents to build yet to start coming up with a model?", "for time to delivery?" and "if we don't we need to improve what we are
+collecting to start accurately determining the actual time required to build w agents and agent teams (inclusing reasonable
+amounts of testing)".
+
+## What one project's records show
+
+Measured once on 2027-01-01, from session records, merged pull requests and the test log:
+
+- 883 merged pull requests since October. 452 have recorded agent time, and 412 of the 580 since December.
+- 52 finished stories, rated without showing their times. Middle values by size, 2 to 5: 17, 54, 99 and 170 minutes of agent work;
+  1.1, 2.8, 4.0 and 11.5 hours from first work to merged, added up over a story's pull requests. No story came out as size 1.
+- Size and agent time rise together (rank correlation 0.48), but the size's middle value misses a single story by a factor of 2.6, and
+  only a third are within a factor of two. That is enough for a range over many stories, not for a promise about one.
+- 38 of the 52 were rated from text written after the build, because the story did not exist before it. That can flatter the result.
+- An agent was active in about 11 % of the time from first work to merged. The rest is waiting: a device, a queue, a review, an answer.
+- Logged builds and tests came to 45 % of the recorded agent time. On average 1.5 agents worked at once.
+
+What is missing:
+
+- Session records are deleted after about a month, and with them the times.
+- 193 of 701 hours since December belong to sessions that were not on a story's branch, so to no story.
+- 28 % of the logged test runs name a commit that is in no merged pull request.
+- Nothing says why a story waited, or what size it had before work began.
+
+## Acceptance: collecting
+
+- For each story, Vizzer keeps: first work, each pull request opened and merged, agent minutes, minutes with at least one agent
+  at work, the most agents at once, build and test minutes, number of test runs and how many failed, and the models used.
+- Agent minutes count from the session records of Claude and Codex. A pause counts as work for at most 10 minutes, unless a
+  command was running. Two agents at work for 10 minutes are 20 agent minutes and 10 minutes of work.
+- Work counts for a story by its branch, its worktree or the files an agent changed there, also when the session itself was started elsewhere.
+  Work that fits no story is kept as "not tied to a story", and its share is shown. It is never spread over the stories.
+- Time without work has one reason where the records show it: device, build queue, review, question for the owner. Else it says "unknown".
+- The story's size, the three ratings and its text's fingerprint are kept as they were when work began.
+- Only times, counts, model names, branches and pull request numbers are kept. Nothing from a conversation is read into the records.
+- The records stay on this computer, outside the project's repository, and older ones survive the deletion of the sessions.
+- The hub collects once an hour in the background, reads only what is new, and never makes a page wait.
+
+## Acceptance: estimating
+
+- A story shows two ranges, agent work and time to delivery, each from the lower to the upper quarter of finished stories of its
+  size in the same project. Testing is part of both.
+- A range needs 10 finished stories of that size in the project. Below that it says "not enough finished stories yet" and how many there are.
+- Work and waiting are shown apart, so it is visible which of them makes a story late.
+- Each finished story is compared with the range it had before work began. The page shows how many fell inside it. If fewer than
+  four in ten do over the last 30 stories, the ranges are marked as unreliable.
+- Ranges never become a date by themselves. The release forecast may use them once half of the last 30 stories fell inside theirs.
+
+## Not included
+
+Cost in tokens or money, comparing people, and human hours.
+
+## Named tests
+
+- `tests/test_agent_time.py::test_two_agents_at_once_count_twice_as_work_and_once_as_time`
+- `tests/test_agent_time.py::test_a_long_pause_is_waiting_and_a_running_command_is_work`
+- `tests/test_agent_time.py::test_work_from_another_folder_counts_for_the_story_it_changed`
+- `tests/test_agent_time.py::test_work_without_a_story_is_shown_and_never_spread`
+- `tests/test_agent_time.py::test_records_survive_deleted_sessions_and_hold_no_conversation`
+- `tests/test_agent_time.py::test_the_size_before_work_began_is_kept`
+- `tests/test_agent_time.py::test_too_few_finished_stories_give_no_range`
+- `tests/test_agent_time.py::test_ranges_say_how_often_they_were_right`
+- `web/tests/agent-time.spec.ts::a_story_shows_work_and_waiting_apart`

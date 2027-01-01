@@ -48,11 +48,17 @@ def render_page(csrf_token: str) -> str:
 </style></head><body><main>
 <header id="top"><h1>Vizzer hub</h1><p id="summary"></p>
 <details id="questions" class="fold" hidden><summary id="question-summary"></summary><ul id="question-groups"></ul></details>
+<div id="schemechoice" role="group" aria-label="Light or dark">
+<button type="button" data-scheme="light" aria-label="Light"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.5 1.5M11.5 11.5L13 13M13 3l-1.5 1.5M4.5 11.5L3 13"/></svg></button>
+<button type="button" data-scheme="dark" aria-label="Dark"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7z"/></svg></button>
+<button type="button" data-scheme="auto" aria-label="System"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12v8H2zM6 14h4M8 11v3"/></svg></button>
+</div>
 <select id="themechoice" aria-label="Theme" title="Theme">{options}</select>
 <div id="typesize" role="group" aria-label="Text size"></div></header>
 <p id="notice" class="error" role="status"></p>
 <div id="stage"><ul id="projects" aria-label="Projects"></ul><aside id="side" aria-label="Project details" hidden></aside></div>
 <footer id="foot"><details id="hidden" class="fold" hidden></details><details id="watch" class="fold" hidden></details></footer>
+<div id="card-menu" role="menu" popover="auto"></div>
 <p id="live" class="spoken" aria-live="polite"></p></main>
 <script nonce="{nonce}" src="local/themes.js"></script>
 <script nonce="{nonce}">

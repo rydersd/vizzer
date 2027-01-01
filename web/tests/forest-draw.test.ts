@@ -1,30 +1,37 @@
 /** Fitting and painting the forest. Story: product-spec/stories/forest-map.md */
 import { expect, test } from "vitest";
 
-import { fitCamera, project, type Size } from "../src/views/constellation/forest/camera";
-import { drawForest, FINISHED_SHARE } from "../src/views/constellation/forest/draw";
+import { fitCamera, project, START, type Angle, type Size } from "../src/views/constellation/forest/camera";
+import { drawForest, TINT } from "../src/views/constellation/forest/draw";
 import type { LeafState } from "../src/views/constellation/forest/model";
 import { finish } from "../src/views/constellation/forest/numbers";
-import { plant } from "../src/views/constellation/forest/plant";
+import { plant, type Planted } from "../src/views/constellation/forest/plant";
+import { css, fade, forestTheme } from "../src/views/constellation/forest/theme";
 import { sampleForest } from "./forest-sample";
 
 // The drawing makes its paths from text; here a path only remembers it.
 class TextPath { constructor(readonly text: string) {} }
 Object.assign(globalThis, { Path2D: TextPath });
 
-const paint = { paper: "#f7f4ec", ink: "#1b1b1b", labelFont: "sans-serif" };
+const COLORS: Record<string, string> = { "--bg": "#f7f4ec", "--ink": "#1b1b1b", "--owner-override": "#b3260f", "--active": "#1f6fa8", "--ready": "#3f7d3a", "--shipped": "#a8741a" };
+const PLAIN: Record<string, string> = { "--bg": "#f7f4ec", "--ink": "#1b1b1b", "--owner-override": "#b3260f" };
+const themeOf = (colors: Record<string, string>) => forestTheme((name) => colors[name] ?? "");
 const SIZE: Size = { width: 1200, height: 700 };
 
-function painted(sizes: number[], state?: LeafState, size = SIZE) {
+function painted(sizes: number[], state?: LeafState, size = SIZE, colors = COLORS, roughness = 0.5) {
   const forest = sampleForest(sizes);
   if (state) for (const grove of forest.groves) for (const tree of grove.trees) for (const leaf of tree.leaves) leaf.state = state;
-  const planted = finish(plant(forest, { land: "a", trees: "a" })), calls: unknown[][] = [];
+  return paintedFrom(finish(plant(forest, { land: "a", trees: "a" }, roughness)), START, size, colors);
+}
+
+function paintedFrom(planted: Planted, angle: Angle, size = SIZE, colors = COLORS) {
+  const calls: unknown[][] = [];
   const now: Record<string, unknown> = {};
   const context = new Proxy({}, {
     get: (_, name: string) => (name in now ? now[name] : (...args: unknown[]) => { calls.push([name, ...args, name.startsWith("fill") ? now.globalAlpha : null]); }),
     set: (_, name: string, value) => { now[name] = value; calls.push(["=", name, value]); return true; },
   }) as CanvasRenderingContext2D;
-  const discs = drawForest(context, planted, fitCamera(planted, size), size, 2, paint);
+  const discs = drawForest(context, planted, fitCamera(planted, size, angle), size, 2, { theme: themeOf(colors), labelFont: "sans-serif" });
   return { planted, calls, discs };
 }
 
@@ -52,19 +59,85 @@ test("every_grove_has_one_numbered_disc_inside_the_window", () => {
 });
 
 test("finished_open_and_waiting_leaves_are_drawn_differently", () => {
-  const count = (state: LeafState) => {
-    const { calls } = painted([9], state);
+  // In a theme without usable colours too, so colour is never the only sign.
+  const count = (state: LeafState, colors: Record<string, string>, strength: number) => {
+    const { calls } = painted([9], state, SIZE, colors);
     return {
       paths: calls.filter(([name, path]) => name === "fill" && path instanceof TextPath).length,
-      tinted: calls.filter(([name, path, alpha]) => name === "fill" && path instanceof TextPath && alpha === FINISHED_SHARE).length,
+      tinted: calls.filter(([name, path, alpha]) => name === "fill" && path instanceof TextPath && (alpha as number) > strength * 0.6 && (alpha as number) <= strength).length,
       dotted: calls.filter(([name, dash]) => name === "setLineDash" && (dash as number[]).length > 0).length,
     };
   };
-  expect(count("done")).toEqual({ paths: 18, tinted: 9, dotted: 0 });
-  expect(count("open")).toEqual({ paths: 9, tinted: 0, dotted: 0 });
-  const waiting = count("waiting");
-  expect([waiting.paths, waiting.tinted]).toEqual([9, 0]);
-  expect(waiting.dotted).toBeGreaterThan(0);
+  for (const [colors, strength] of [[COLORS, TINT.color], [PLAIN, TINT.ink]] as const) {
+    expect(count("done", colors, strength)).toEqual({ paths: 18, tinted: 9, dotted: 0 });
+    expect(count("open", colors, strength)).toEqual({ paths: 9, tinted: 0, dotted: 0 });
+    const waiting = count("waiting", colors, strength);
+    expect([waiting.paths, waiting.tinted]).toEqual([9, 0]);
+    expect(waiting.dotted).toBeGreaterThan(0);
+  }
+});
+
+test("leaves_and_banks_take_their_colors_and_nothing_takes_the_attention_color", () => {
+  const { calls } = painted([30, 12, 5], "done"), theme = themeOf(COLORS);
+  const used = new Set(calls.filter(([name, what]) => name === "=" && (what === "fillStyle" || what === "strokeStyle")).map(([, , color]) => color));
+  for (const shade of theme.leaves.oak) expect(used).toContain(css(shade));
+  const banks = Array.from({ length: 101 }, (_, i) => css(fade(theme, "water", i / 100)));
+  expect(banks.some((color) => used.has(color))).toBe(true);
+  expect(used).not.toContain(css(theme.attention));
+});
+
+test("roughness_changes_the_lines_and_moves_nothing", () => {
+  const [clean, rough] = [0, 1].map((roughness) => painted([30, 12, 5], undefined, SIZE, COLORS, roughness).planted);
+  const places = ({ land, groves, trees }: typeof clean & object) => ({
+    heights: land.heights, rivers: land.rivers, groves,
+    trees: trees.map(({ grown, ...at }) => ({ ...at, trunk: grown.trunk, limbs: grown.limbs, leaves: grown.leaves.map(({ art, ...leaf }) => leaf) })),
+  });
+  expect(places(rough!)).toEqual(places(clean!));
+  expect(rough!.trees[0]!.grown.leaves[0]!.art).not.toEqual(clean!.trees[0]!.grown.leaves[0]!.art);
+  expect(rough!.land.byRow).not.toEqual(clean!.land.byRow);
+});
+
+test("hills_and_trunks_hide_what_is_behind_them", () => {
+  // Whatever is nearer has to be painted later, because its paper covers what is behind it.
+  const { planted } = painted([30, 12, 5, 20]), { land, trees } = planted, line = land.columns + 1;
+  for (const tilt of [0.16, 0.56, 1.1]) for (let eighth = 0; eighth < 8; eighth += 1) {
+    const angle = { turn: 0.1 + (eighth * Math.PI) / 4, tilt }, { calls } = paintedFrom(planted, angle), view = project(fitCamera(planted, SIZE, angle), SIZE);
+    const key = (x: number, y: number) => `${x.toFixed(4)} ${y.toFixed(4)}`, ground = new Map<string, number>(), foot = new Map<string, number>();
+    land.heights.forEach((z, k) => {
+      const x = ((k % line) / land.columns - 0.5) * land.width, y = (Math.floor(k / line) / land.rows - 0.5) * land.depth;
+      ground.set(key(view.x(x, y), view.y(x, y, z)), view.far(x, y));
+    });
+    trees.forEach(({ x, y, z, grown }, i) => { const [a, b, c] = grown.trunk[0]!.at; foot.set(key(view.x(x + a, y + b), view.y(x + a, y + b, z + c)), i); });
+    /** The paper shapes in the order they are painted: pieces of ground, and trunks. */
+    const order: ({ tree: number } | { points: [number, number, number][] })[] = [];
+    let shape: [number, number][] = [];
+    for (const [name, x, y] of calls as [string, number, number][]) {
+      if (name === "beginPath") shape = [];
+      else if (name === "moveTo" || name === "lineTo") shape.push([x, y]);
+      else if (name === "fill" && shape.length) {
+        const first = shape[0]!, last = shape.at(-1)!, trunk = foot.get(key((first[0] + last[0]) / 2, (first[1] + last[1]) / 2));
+        const points = shape.flatMap(([a, b]): [number, number, number][] => { const far = ground.get(key(a, b)); return far === undefined ? [] : [[a, b, far]]; });
+        if (trunk !== undefined) order.push({ tree: trunk });
+        else if (points.length === shape.length) order.push({ points });
+      }
+    }
+    expect(order.filter((one) => "tree" in one).length, "every trunk is found").toBe(trees.length);
+    expect(order.filter((one) => "points" in one).length).toBe(Math.abs(Math.cos(angle.turn)) >= Math.abs(Math.sin(angle.turn)) ? land.rows : land.columns);
+    const reach = Math.max(...trees.map(({ grown }) => grown.half + Math.max(...grown.leaves.map(({ size }) => size)) * 2)) * 1.5 + 12;
+    const wrong: string[] = [];
+    order.forEach((one, when) => {
+      if (!("tree" in one)) return;
+      const { x, y } = trees[one.tree]!, across = view.x(x, y), far = view.far(x, y);
+      for (const other of order.slice(0, when)) {
+        if ("tree" in other) {
+          const before = trees[other.tree]!;
+          // Two trees in one line of sight.
+          if (Math.abs(view.x(before.x, before.y) - across) < 12 && view.far(before.x, before.y) <= far - 12) wrong.push(`tree ${other.tree} before tree ${one.tree}`);
+        } else if (other.points.some(([a, , depth]) => Math.abs(a - across) < 3 && depth <= far - reach)) wrong.push(`ground in front of tree ${one.tree} before it`);
+      }
+    });
+    expect(wrong, `turned ${angle.turn.toFixed(2)}, tilted ${tilt}`).toEqual([]);
+  }
 });
 
 test("drawing_twice_gives_the_same_calls", () => {

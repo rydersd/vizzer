@@ -97,6 +97,19 @@ def test_private_themes_stay_out_of_git_and_out_of_every_page(tmp_path, make_rep
     assert [path.name for path in (views / 'local').iterdir()] == ['mine.txt']
 
 
+def test_private_forest_values_stay_out_of_every_page(tmp_path, make_repo):
+    # Story: product-spec/stories/forest-themes.md
+    repo = make_repo(tmp_path, 'mixed_proj')
+    private_theme(css=':root[data-theme="studio"]{--bg:#123456;--map-line-roughness:.735192;--map-leaf-share:.246837}')
+    assert main(['refresh', '--root', str(repo)]) == 0
+    views = repo / 'vizzer/views'
+    script = (views / 'local/themes.js').read_text()
+    assert '--map-line-roughness:.735192' in script and '--map-leaf-share:.246837' in script
+    for page in (path for path in views.iterdir() if path.is_file()):
+        text = page.read_bytes()
+        assert b'.735192' not in text and b'.246837' not in text and b'studio' not in text.lower(), page.name
+
+
 def test_font_install_reads_css_or_file_names_and_refuses_unsafe_input(tmp_path, capsys):
     home = Path(os.environ['VIZZER_HOME'])
     home.mkdir(parents=True, exist_ok=True)
@@ -176,17 +189,17 @@ globalThis.document={head,createElement:node,
 Object.defineProperty(globalThis,'localStorage',{value:{getItem:k=>store[k],setItem(k,v){store[k]=v}}});
 ''' + _script(themes, {}).decode() + preferences + '''
 const media=()=>document.querySelectorAll().map(s=>s.dataset.vizzerScheme+' '+s.media);
-const localOptions=regions.themes.model.options.slice(7);
+const localOptions=regions.themes.model.options.slice(5);
 const out={menu:localOptions.map(c=>c.options?[c.label,...c.options.map(o=>o.value)]:c.value),
-  hidden:!regions.themes.model.showScheme,auto:media()};
-const seen=recoloured;regions.themes.actions.scheme('dark');
+  fixed:regions.scheme.model.fixed,auto:media()};
+const seen=recoloured;regions.scheme.actions.scheme('dark');
 out.dark=media();out.saved=store['vizzer:theme-scheme'];out.recoloured=recoloured>seen;
-regions.themes.actions.theme('paper');out.single=!regions.themes.model.showScheme;
+regions.themes.actions.theme('paper');out.single=regions.scheme.model.fixed;
 console.log(JSON.stringify(out));'''
     done = subprocess.run([shutil.which('node'), '-e', program], capture_output=True, text=True, timeout=10)
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout) == {
-        'menu': [['Paper', 'paper', 'paper-warm'], 'studio'], 'hidden': False,
+        'menu': [['Paper', 'paper', 'paper-warm'], 'studio'], 'fixed': False,
         'auto': ['light (prefers-color-scheme:light)', 'dark (prefers-color-scheme:dark)'],
         'dark': ['light not all', 'dark all'], 'saved': 'dark', 'recoloured': True, 'single': True}
 
@@ -204,7 +217,7 @@ const assert=require('assert');const run=(themes,stored)=>{
   const window={VizzerReact:{renderRegion(name,model,actions){regions[name]={model,actions}}}};
   globalThis.VIZZER_LOCAL_THEMES=themes;
 ''' + source + '''
-  return {theme:attrs['data-theme'],options:regions.themes.model.options.slice(7).map(o=>[o.value,o.label]),value:regions.themes.model.theme};
+  return {theme:attrs['data-theme'],options:regions.themes.model.options.slice(5).map(o=>[o.value,o.label]),value:regions.themes.model.theme};
 };
 assert.deepEqual(run([{id:'studio',label:'Studio'}],'studio'),
   {theme:'studio',options:[['studio','Studio']],value:'studio'});

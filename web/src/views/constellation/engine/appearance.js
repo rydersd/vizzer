@@ -4,7 +4,7 @@ const themeStorageKey='vizzer:color-mode';
 const earlierCyberNames=['matrix','cyper'];
 // Themes kept on this computer, never in the project. Absent on most machines.
 const localThemes=(globalThis.VIZZER_LOCAL_THEMES||[]);
-const builtInThemeOptions=[['system','System'],['light','Light'],['dark','Dark'],['cyber','Cyber'],['rez','Rez'],['orange','Orange'],['slate','Slate']]
+const builtInThemeOptions=[['system','Standard'],['cyber','Cyber'],['rez','Rez'],['orange','Orange'],['slate','Slate']]
   .map(([value,label])=>({value,label}));
 const themeGroups=new Map(),themeMenuOptions=builtInThemeOptions.slice();
 for(const theme of localThemes){
@@ -14,12 +14,16 @@ for(const theme of localThemes){
   if(!group){group={label:theme.group,options:[]};themeGroups.set(theme.group,group);themeMenuOptions.push(group);}
   group.options.push(option);
 }
-// A private theme with both a light and a dark version follows the computer unless told.
+// Light, dark or the computer's setting is a choice of its own, kept whatever the theme is.
+// Standard and the private themes with two versions follow it; the other themes have one version.
 const schemeStorageKey='vizzer:theme-scheme';
 let selectedTheme='system',selectedScheme='auto';
 let repaint=()=>{}; // the map redraws its canvas; the hub has nothing to repaint
-function renderThemeMenus(){window.VizzerReact?.renderRegion?.('themes',{theme:selectedTheme,scheme:selectedScheme,
-  showScheme:Boolean(localThemes.find(theme=>theme.id===selectedTheme)?.schemes),options:themeMenuOptions},themeMenuActions);}
+const hasSchemes=()=>selectedTheme==='system'||Boolean(localThemes.find(theme=>theme.id===selectedTheme)?.schemes);
+const themeName=()=>themeMenuOptions.flatMap(item=>item.options||[item]).find(item=>item.value===selectedTheme).label;
+function renderThemeMenus(){window.VizzerReact?.renderRegion?.('lookbutton',{theme:themeName()},{});
+  window.VizzerReact?.renderRegion?.('themes',{theme:selectedTheme,options:themeMenuOptions},themeMenuActions);
+  window.VizzerReact?.renderRegion?.('scheme',{scheme:selectedScheme,theme:themeName(),fixed:!hasSchemes()},themeMenuActions);}
 const themeMenuActions={theme:value=>applyColorMode(value,{persist:true}),scheme:value=>applyThemeScheme(value,{persist:true})};
 function applyThemeScheme(scheme,{persist=false}={}){
   scheme=['light','dark'].includes(scheme)?scheme:'auto';
@@ -28,15 +32,19 @@ function applyThemeScheme(scheme,{persist=false}={}){
     const own=sheet.dataset.vizzerScheme;
     sheet.media=scheme==='auto'?`(prefers-color-scheme:${own})`:scheme===own?'all':'not all';
   }
-  renderThemeMenus();
+  markTheme();renderThemeMenus();
   if(persist){repaint();try{localStorage.setItem(schemeStorageKey,scheme);}catch(_){}}
+}
+// The Standard theme is the page's own light and dark palette.
+function markTheme(){
+  const mark=selectedTheme!=='system'?selectedTheme:selectedScheme==='auto'?'':selectedScheme;
+  if(mark)document.documentElement.setAttribute('data-theme',mark);
+  else document.documentElement.removeAttribute('data-theme');
 }
 function applyColorMode(mode,{persist=false}={}){
   if(earlierCyberNames.includes(mode))mode='cyber'; // Migrate existing saved preferences.
-  mode=['light','dark','cyber','rez','orange','slate','system',...localThemes.map(theme=>theme.id)].includes(mode)?mode:'system';
-  if(mode==='system')document.documentElement.removeAttribute('data-theme');
-  else document.documentElement.setAttribute('data-theme',mode);
-  selectedTheme=mode;renderThemeMenus();
+  mode=['cyber','rez','orange','slate',...localThemes.map(theme=>theme.id)].includes(mode)?mode:'system';
+  selectedTheme=mode;markTheme();renderThemeMenus();
   repaint();
   if(persist){try{localStorage.setItem(themeStorageKey,mode);}catch(_){}}
 }
@@ -58,11 +66,18 @@ function storedTypeSize(){try{return localStorage.getItem(typeStorageKey);}catch
 function startAppearance(repaintPage){
   repaint=repaintPage;
   let storedScheme='auto';try{storedScheme=localStorage.getItem(schemeStorageKey)||'auto';}catch(_){}
-  applyThemeScheme(storedScheme);
   let storedColorMode='system';try{storedColorMode=localStorage.getItem(themeStorageKey)||'system';}catch(_){}
-  applyColorMode(storedColorMode,{persist:earlierCyberNames.includes(storedColorMode)});
+  // Light and Dark were themes once; whoever had chosen one keeps it.
+  const earlierScheme=['light','dark'].includes(storedColorMode);
+  if(earlierScheme){storedScheme=storedColorMode;storedColorMode='system';}
+  applyColorMode(storedColorMode,{persist:earlierScheme||earlierCyberNames.includes(storedColorMode)});
+  applyThemeScheme(storedScheme,{persist:earlierScheme});
   applyTypeSize(storedTypeSize());
-  if(typeof addEventListener==='function')addEventListener('storage',event=>{if(event.key===typeStorageKey)applyTypeSize(event.newValue);});
+  if(typeof addEventListener==='function')addEventListener('storage',event=>{ // another tab changed it
+    if(event.key===typeStorageKey)applyTypeSize(event.newValue);
+    else if(event.key===themeStorageKey)applyColorMode(event.newValue);
+    else if(event.key===schemeStorageKey){applyThemeScheme(event.newValue);repaint();}
+  });
 }
 
 export { startAppearance };

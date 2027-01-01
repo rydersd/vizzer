@@ -301,6 +301,19 @@ def test_a_log_link_is_never_followed(make_project, supervisor, tmp_path):
     assert precious.read_text() == "keep me"
 
 
+@pytest.mark.parametrize("says, answer", [
+    ("exit 1", {}),
+    ("echo 'lsof: no pwd entry' >&2; exit 1", None),
+])
+def test_nothing_listening_is_an_answer_and_a_complaint_is_not(tmp_path, monkeypatch, says, answer):
+    # lsof exits 1 both when it found nothing and when it could not look.
+    tool = tmp_path / "lsof"
+    tool.write_text("#!/bin/sh\n" + says + "\n")
+    tool.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
+    assert hub_servers._listening_ports() == answer
+
+
 def test_a_failed_check_never_starts_a_second_server(
         make_project, supervisor, outside, monkeypatch):
     project, port = hub_registry.add(make_project("Busy")), free_port()
@@ -1071,7 +1084,7 @@ def test_the_hub_offers_built_in_and_private_themes(tmp_path, served):
     response = connection.getresponse()
     page, policy = response.read().decode(), response.getheader("Content-Security-Policy")
     assert "font-src 'self'" in policy and "unsafe-inline" not in policy
-    built_in = ["system", "light", "dark", "cyber", "rez", "orange", "slate"]
+    built_in = ["system", "cyber", "rez", "orange", "slate"]
 
     script = page.rsplit("<script", 1)[1].split(">", 1)[1].split("</script>")[0]
     program = tmp_path / "themes.js"

@@ -16,6 +16,15 @@
       group.children[at]?.focus();
       return;
     }
+    if (name === "scheme") {
+      for (const button of byId("schemechoice").children) {
+        button.setAttribute("aria-disabled", String(Boolean(model.fixed)));
+        button.title = model.fixed ? model.theme + " has one version only" : button.getAttribute("aria-label");
+        button.setAttribute("aria-pressed", String(!model.fixed && model.scheme === button.dataset.scheme));
+        button.onclick = () => { if (!model.fixed) actions.scheme(button.dataset.scheme); };
+      }
+      return;
+    }
     if (name !== "themes") return;
     themeAction = actions.theme;
     themeChoice.replaceChildren(...model.options.map(item => {
@@ -30,7 +39,7 @@
     }));
     themeChoice.value = model.theme;
   }};
-  themeChoice.addEventListener("change", () => themeAction(themeChoice.value));
+  themeChoice.addEventListener("change", () => { themeAction(themeChoice.value); layout(); });
 /*APPEARANCE*/
   const csrf = "__CSRF__";
   const list = byId("projects"), side = byId("side"), notice = byId("notice"), live = byId("live");
@@ -135,7 +144,7 @@
     const control = goControl(project, "", project.questionUrl, {question: (project.todos || project.questions || [])[0]}, key);
     control.className = "you";
     control.setAttribute("aria-label", counted(project.openQuestions, "open question") + " in " + project.name);
-    control.append(element("strong", String(project.openQuestions)), " for you");
+    control.append(element("strong", String(project.openQuestions)), element("span", "for you"));
     return control;
   }
 
@@ -149,9 +158,13 @@
     name.setAttribute("aria-expanded", String(selected === project.id));
     title.append(name);
     head.append(title);
+    const more = button("\u2026", project.id + ":menu", () => openMenu(project.id, more), "Actions for " + project.name);
+    more.className = "card-more";
+    more.setAttribute("aria-haspopup", "menu");
+    more.setAttribute("aria-expanded", String(menuOf === project.id));
     const state = stateOf(project), aside = [state === "stopped" ? state : "", project.family ? project.family + " family" : ""].filter(Boolean);
     if (aside.length) head.append(element("span", aside.join(" \u00b7 "), "card-family meta"));
-    node.append(head);
+    node.append(head, more);
     const bad = state === "failed" || state === "missing" || Boolean(project.refreshError);
     const status = [state === "running" || state === "stopped" ? "" : state, project.refreshError ? "refresh failed" : "", project.data === "fresh" ? "" : age(project)].filter(Boolean);
     if (status.length) node.append(element("span", status.join(" \u00b7 "), "card-status meta" + (bad ? " bad" : "")));
@@ -162,11 +175,12 @@
     }
     const figures = element("div", "", "figures");
     if (project.openQuestions) figures.append(questionFigure(project));
+    if (project.failingChecks) figures.append(figureLine(project.failingChecks, "checks failing", "bugs"));
     if (hasData(project)) {
       if (project.bugs) figures.append(figureLine(project.bugs, project.bugs === 1 ? "bug" : "bugs", "bugs"));
       if (project.inProgress) figures.append(figureLine(project.inProgress, "in progress"));
-      if (project.blocked) figures.append(figureLine(project.blocked, "blocked"));
-      if (project.shippedRecently) figures.append(figureLine(project.shippedRecently, "shipped in 7 days"));
+      if (project.blocked) figures.append(figureLine(project.blocked, "blocked", "extra"));
+      if (project.shippedRecently) figures.append(figureLine(project.shippedRecently, "shipped in 7 days", "extra"));
     }
     node.append(figures);
     const steps = stepsOf(project);
@@ -177,11 +191,48 @@
       node.append(next);
     }
     node.addEventListener("click", event => {
-      if (!event.target.closest(".you")) choose(project.id);
+      if (!event.target.closest(".you,.card-more")) choose(project.id);
     });
     draggable(node, {kind: "project", id: project.id});
     return node;
   }
+  // What can be done with a project from its card. A new action is one more line here.
+  const cardActions = project => [["Hide", () => setHidden(project, true)]];
+  const cardMenu = byId("card-menu");
+  let menuOf = null; // the project whose menu is open
+  const menuButton = () => menuOf && document.querySelector('[data-focus="' + CSS.escape(menuOf + ":menu") + '"]');
+  function openMenu(id, from) {
+    if (menuOf === id) return closeMenu();
+    const project = rowOf(id);
+    if (!project) return;
+    closeMenu();
+    cardMenu.setAttribute("aria-label", "Actions for " + project.name);
+    cardMenu.replaceChildren(...cardActions(project).map(([label, act]) => {
+      const item = button(label, "", () => { closeMenu(); act(); });
+      item.setAttribute("role", "menuitem");
+      return item;
+    }));
+    menuOf = id;
+    from.setAttribute("aria-expanded", "true");
+    cardMenu.showPopover();
+    cardMenu.firstElementChild.focus();
+  }
+  function closeMenu(back) {
+    const from = menuButton();
+    menuOf = null;
+    from?.setAttribute("aria-expanded", "false");
+    if (cardMenu.matches(":popover-open")) cardMenu.hidePopover();
+    if (back) from?.focus();
+  }
+  // A press elsewhere closes it too; on its own button that press must not open it again.
+  cardMenu.addEventListener("toggle", event => { if (event.newState === "closed" && menuOf) closeMenu(); });
+  cardMenu.addEventListener("keydown", event => {
+    const items = [...cardMenu.children], at = items.indexOf(document.activeElement);
+    const to = {ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1}[event.key];
+    if (to !== undefined) { event.preventDefault(); items[(to + items.length) % items.length].focus(); }
+    else if (event.key === "Escape") { event.preventDefault(); closeMenu(true); }
+    else if (event.key === "Tab") closeMenu(true);
+  });
   function choose(id) {
     const before = selected;
     selected = selected === id ? null : id;
@@ -204,7 +255,26 @@
     const now = [...list.children];
     if (now.length !== nodes.length || nodes.some((node, i) => node !== now[i])) list.replaceChildren(...nodes);
   }
-  // Columns for the room there is, then only figures and next steps that fit whole.
+  // The less room a card has, the less it says: what it shows, and from which width and height in rem.
+  const DETAIL = [["all", 17, 11.5], ["some", 13, 8], ["few", 10, 5.5], ["least", 9, 3.5]];
+  // The most detail for which every card fits the window, and the columns nearest to a card's best shape.
+  function gridFor(count, width, height) {
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), gap = parseFloat(getComputedStyle(list).columnGap) || 0;
+    for (const [detail, leastWidth, leastHeight] of DETAIL) {
+      let best = null, bestScore = Infinity, most = 1;
+      for (let columns = 1; columns <= Math.min(8, count); columns++) {
+        const down = Math.ceil(count / columns);
+        const wide = (width - gap * (columns - 1)) / columns, high = (height - gap * (down - 1)) / down;
+        if (wide < leastWidth * rem) break;
+        most = columns;
+        const score = Math.abs(Math.log(wide / high / 1.25)) + (columns * down - count) * .02;
+        if (high >= leastHeight * rem && score < bestScore) { bestScore = score; best = columns; }
+      }
+      // With more projects than can stay readable the grid scrolls inside itself.
+      if (best || detail === "least") return [detail, best || most];
+    }
+  }
+  // Columns and detail for the room there is, then only figures and next steps that fit whole.
   function layout() {
     const count = shownRows().length, width = list.clientWidth, height = list.clientHeight;
     // On a phone the details cover the page, so what is under them cannot be reached.
@@ -212,26 +282,25 @@
     list.inert = byId("foot").inert = covered;
     for (const part of byId("top").children) part.inert = covered && !(part === questionFold && questionFold.open);
     if (!count || !width) return;
-    let best = 1, bestScore = Infinity;
-    for (let columns = 2; columns <= Math.min(8, count) && width / columns >= 205; columns++) {
-      const across = Math.ceil(count / columns), shape = (width / columns) / (height / across);
-      const score = Math.abs(Math.log(shape / 1.25)) + (columns * across - count) * .02;
-      if (score < bestScore) { bestScore = score; best = columns; }
-    }
-    const columns = String(phone ? 1 : best);
+    const [detail, best] = phone ? ["phone", 1] : gridFor(count, width, height), columns = String(best);
     if (list.dataset.cols !== columns) list.dataset.cols = columns;
+    if (list.dataset.detail !== detail) list.dataset.detail = detail;
     for (const node of list.querySelectorAll("[data-tight]")) node.removeAttribute("data-tight");
     // Read every position first, then write: one layout pass however many cards there are.
     const fits = [...list.querySelectorAll(".project")].map(node => {
       const end = node.getBoundingClientRect().bottom + (phone ? 1 : -4);
-      return [node, [...node.querySelectorAll(".figures>*,.card-next li")].map(part => [part, part.getBoundingClientRect().bottom <= end])];
+      const steps = node.querySelector(".card-next")?.getBoundingClientRect().bottom + .5;
+      return [node, [...node.querySelectorAll(".figures>*,.card-next li")].map(part => {
+        const box = part.getBoundingClientRect(), step = part.localName === "li";
+        return [part, box.bottom <= (step ? steps : end), step && box.height > 0];
+      })];
     });
     for (const [node, parts] of fits) {
       // A question for the owner is always in view: on a tiny card the progress makes room.
       const you = parts.find(([part]) => part.classList.contains("you"));
       if (you && !you[1]) { node.setAttribute("data-tight", ""); you[1] = true; }
       for (const [part, whole] of parts) whole ? part.removeAttribute("data-cut") : part.setAttribute("data-cut", "");
-      node.querySelector(".card-next")?.classList.toggle("none", !node.querySelector(".card-next li:not([data-cut])"));
+      node.querySelector(".card-next")?.classList.toggle("none", !parts.some(([, whole, step]) => whole && step));
     }
   }
 
@@ -350,7 +419,7 @@
   let drag = null, skipClick = false;
   function draggable(node, what) {
     node.addEventListener("pointerdown", event => {
-      if (event.button || event.target.closest(".moves,.you,select")) return;
+      if (event.button || event.target.closest(".moves,.you,.card-more,select")) return;
       drag = {...what, node, x: event.clientX, y: event.clientY, touch: event.pointerType === "touch", active: false, ready: false, over: null};
       if (drag.touch) { const mine = drag; setTimeout(() => { if (drag === mine) { mine.ready = true; startDrag(); } }, 350); }
     });
@@ -471,7 +540,8 @@
     if (problem) parts.push(element("p", problem, "error"));
     const figures = element("div", "", "figures");
     figures.append(project.openQuestions ? questionFigure(project, "side-questions") : figureLine(project.openQuestions, project.openQuestions == null ? "questions" : "need your answer", "you"));
-    // No graph means no figures at all, rather than a row of zeros.
+    if (project.failingChecks != null) figures.append(figureLine(project.failingChecks, "checks failing", project.failingChecks ? "bugs" : ""));
+    // Graph figures require a readable graph.
     if (hasData(project)) {
       figures.append(figureLine(project.inProgress, "in progress"), figureLine(project.bugs, project.bugs === 1 ? "bug" : "bugs", project.bugs ? "bugs" : ""),
         figureLine(project.blocked, "blocked"), figureLine(project.shippedRecently, "shipped in 7 days"));
@@ -591,6 +661,7 @@
     waiting = false;
     const focused = document.activeElement?.dataset?.focus, shown = shownRows();
     byId("summary").textContent = byId("summary").title = headline(totals);
+    if (menuOf && !shown.some(project => project.id === menuOf)) closeMenu(); // hidden from somewhere else
     drawSide(shown);
     drawCards(shown);
     drawQuestions(shown);
@@ -655,6 +726,8 @@
   }
   document.addEventListener("visibilitychange", refresh);
   questionFold.addEventListener("toggle", layout);
-  window.addEventListener("resize", layout);
+  window.addEventListener("resize", () => { closeMenu(); layout(); });
+  // A theme's font arrives after the page was measured and may need more room.
+  document.fonts?.addEventListener("loadingdone", layout);
   refresh(); setInterval(refresh, 3000);
 })();

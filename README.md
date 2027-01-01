@@ -129,6 +129,10 @@ python3 vizzer/engine refresh   # re-read sources → graph → every view
 python3 vizzer/engine sync      # graph only, for inspection or automation
 python3 vizzer/engine render    # render an already-synced graph only
 python3 vizzer/engine check     # exit 1 if graph/views are stale (CI-friendly)
+python3 vizzer/engine checks start --commit "$(git rev-parse HEAD)" --name lint
+python3 vizzer/engine checks set <run> lint running
+python3 vizzer/engine checks set <run> lint passed --seconds 12
+python3 vizzer/engine checks finish <run>
 python3 vizzer/engine serve     # loopback constellation; honors [server] port
 python3 vizzer/engine open story:some-id  # validated direct source opener
 python3 vizzer/engine plan analyze --promote story:some-id
@@ -243,6 +247,8 @@ projects that commit their views stay clean. Do not publish that folder.
 | `--map-node-name-font` | Writes story names beside nodes where they fit, up to 80 |
 | `--map-outline-width` | Node outline in pixels |
 | `--map-overprint` | A canvas blend mode, such as `multiply`, for a flat disc under each node |
+| `--map-line-roughness` | Forest: how uneven the lines are, from 0 (clean) to 1 (rough); .5 if unset |
+| `--map-leaf-share` | Forest: how far leaves move from their natural colour to the theme's, from 0 to 1; .7 if unset |
 
 ## The graph contract
 
@@ -284,6 +290,7 @@ The one file you edit. Keys and defaults:
 |---|---|---|
 | `project.name` | `"project"` | Used in view titles. |
 | `project.id` | `""` | Stable unique browser-storage scope. Set when enabling per-project background persistence or rail expansion memory. |
+| `ci.github` | `true` | `[ci] github = false` disables read-only GitHub checks in served projects. Local check reports still appear. |
 | `server.port` | `0` | Default loopback port for `serve`; set a distinct nonzero value per project for a bookmarkable URL. `--port` overrides it. |
 | `sources.spec_tree.glob` | `""` | Story-file glob; each `*` directory is a hierarchy level. |
 | `sources.spec_tree.levels` | `[]` | Names for those levels, e.g. `["capability", "epic"]`. |

@@ -11,12 +11,14 @@ import { loadReviewContext, refreshReviewContext } from "./review-store";
 import { ConstellationView } from "./views";
 import { regions } from "./shell";
 import { StoryReader, type StoryReaderActions, type StoryReaderModel } from "./story-reader";
+import { publishChecks } from "./checks";
 
 declare global {
   interface Window {
     VizzerReact?: {
       renderView(name: string, container: HTMLElement, snapshot: Snapshot, actions: ViewActions): void;
       clear(container: HTMLElement): void;
+      publishChecks: typeof publishChecks;
       renderPanel(model: PanelModel, actions: PanelActions): void;
       clearPanel(): void;
       renderStoryReader(model: StoryReaderModel, actions: StoryReaderActions): void;
@@ -42,15 +44,27 @@ const editorRoots = new WeakMap<HTMLElement, Root>();
 const regionRoots = new Map<string, { container: HTMLElement; root: Root }>();
 let storyReaderRoot: Root | null = null;
 
-function readerRoot() {
-  if (storyReaderRoot) return storyReaderRoot;
+let readerCovered: Array<[HTMLElement, boolean]> = [];
+function uncoverReader() {
+  readerCovered.forEach(([element, inert]) => { element.inert = inert; });
+  readerCovered = [];
+}
+function readerRoot(model: StoryReaderModel) {
   let container = document.getElementById("vizzer-react-story-reader");
   if (!container) {
     container = document.createElement("div");
     container.id = "vizzer-react-story-reader";
     document.body.append(container);
   }
-  storyReaderRoot = createRoot(container);
+  const dossier = document.getElementById("dossier");
+  const parent = model.place === "pane" && !model.editor && dossier ? dossier : document.body;
+  if (container.parentElement !== parent) parent.append(container);
+  if (model.hasPane && dossier && !readerCovered.length) {
+    readerCovered = Array.from(dossier.children).filter((child): child is HTMLElement =>
+      child instanceof HTMLElement && child !== container).map(child => [child, child.inert]);
+    readerCovered.forEach(([child]) => { child.inert = true; });
+  }
+  if (!storyReaderRoot) storyReaderRoot = createRoot(container);
   return storyReaderRoot;
 }
 
@@ -68,6 +82,7 @@ function createEntry(container: HTMLElement, actions: ViewActions): RootEntry {
 }
 
 window.VizzerReact = {
+  publishChecks,
   renderView(name, container, snapshot, actions) {
     let entry = roots.get(container);
     if (entry === undefined) {
@@ -116,10 +131,11 @@ window.VizzerReact = {
     });
   },
   renderStoryReader(model, actions) {
-    flushSync(() => readerRoot().render(<StoryReader model={model} actions={actions} />));
+    flushSync(() => readerRoot(model).render(<StoryReader model={model} actions={actions} />));
   },
   clearStoryReader() {
     if (storyReaderRoot) flushSync(() => storyReaderRoot!.render(null));
+    uncoverReader();
   },
   renderEditor(container, model, actions) {
     let root = editorRoots.get(container);
