@@ -4,6 +4,13 @@ import { fitCamera } from "./camera";
 import { drawForest } from "./draw";
 import type { Forest } from "./model";
 import { inPieces, plant, type Planted, type Seeds } from "./plant";
+import { forestTheme, type ForestTheme } from "./theme";
+
+/** The page's theme as it is now. */
+function readTheme(): ForestTheme {
+  const page = getComputedStyle(document.documentElement);
+  return forestTheme((name) => page.getPropertyValue(name));
+}
 
 /** Calls back when the page's colours change, by its own choice or the computer's. */
 function onColorChange(changed: () => void): () => void {
@@ -17,9 +24,15 @@ function onColorChange(changed: () => void): () => void {
 /** Waits until the frame that shows the list and "Drawing the forest" is on the screen. */
 const nextPaint = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
 
+/** With more stories than this, drawing can take longer than an answer may (60 ms). */
+const LARGE = 500;
+
 /** The land with its trees. The canvas is painted here and never by React. */
 export function ForestMap({ forest, seeds, hidden }: { forest: Forest; seeds: Seeds; hidden: boolean }) {
   const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), planted = useRef<Planted | null>(null);
+  const theme = useRef<ForestTheme>(null), plantedFrom = useRef<Forest>(null), plantedSeeds = useRef<Seeds>(null);
+  theme.current ??= readTheme();
+  const [roughness, setRoughness] = useState(theme.current.roughness);
   const [state, setState] = useState<"drawing" | "drawn" | "failed">("drawing");
 
   const draw = () => {
@@ -29,20 +42,22 @@ export function ForestMap({ forest, seeds, hidden }: { forest: Forest; seeds: Se
     const { canvas: sheet } = context, width = Math.round(size.width * ratio), height = Math.round(size.height * ratio);
     if (sheet.width !== width) sheet.width = width;
     if (sheet.height !== height) sheet.height = height;
-    const page = getComputedStyle(document.documentElement);
-    const paint = { paper: page.getPropertyValue("--bg").trim(), ink: page.getPropertyValue("--ink").trim(), labelFont: getComputedStyle(box.current).fontFamily };
-    drawForest(context, planted.current, fitCamera(planted.current, size), size, ratio, paint);
+    drawForest(context, planted.current, fitCamera(planted.current, size), size, ratio, { theme: theme.current!, labelFont: getComputedStyle(box.current).fontFamily });
   };
 
   useEffect(() => {
     const work = new AbortController();
     const make = async () => {
-      setState("drawing");
+      // Other lines for the same trees: the drawing stays until they are ready, already in the new colours.
+      const same = plantedFrom.current === forest && plantedSeeds.current === seeds;
+      if (!same) setState("drawing");
       delete canvas.current!.dataset.ready;
       await nextPaint();
       work.signal.throwIfAborted();
-      planted.current = await inPieces(plant(forest, seeds), work.signal);
+      planted.current = await inPieces(plant(forest, seeds, roughness), work.signal);
       work.signal.throwIfAborted();
+      plantedFrom.current = forest;
+      plantedSeeds.current = seeds;
       draw();
       canvas.current!.dataset.ready = "true";
       setState("drawn");
@@ -53,13 +68,30 @@ export function ForestMap({ forest, seeds, hidden }: { forest: Forest; seeds: Se
       setState("failed");
     });
     return () => work.abort();
-  }, [forest, seeds]);
+  }, [forest, seeds, roughness]);
 
   useEffect(() => {
-    const sizes = new ResizeObserver(draw);
+    let changes = 0, drawnChanges = 0;
+    // A theme with another typeface changes the size as well. One drawing does for both.
+    const sizes = new ResizeObserver(() => {
+      if (drawnChanges !== changes) return;
+      const { width, height } = canvas.current!, ratio = window.devicePixelRatio || 1;
+      if (width !== Math.round(box.current!.clientWidth * ratio) || height !== Math.round(box.current!.clientHeight * ratio)) draw();
+    });
     sizes.observe(box.current!);
-    const stopColors = onColorChange(draw);
-    return () => { sizes.disconnect(); stopColors(); };
+    const stopColors = onColorChange(async () => {
+      const change = changes += 1;
+      theme.current = readTheme();
+      setRoughness(theme.current.roughness);
+      // A large forest lets the page change first and follows it.
+      if ((planted.current?.groves ?? []).reduce((sum, { grove }) => sum + grove.total, 0) > LARGE) await nextPaint();
+      if (change !== changes) return;
+      drawnChanges = change;
+      draw();
+    });
+    // The numbers on the land take the theme's font once it is there.
+    document.fonts.addEventListener("loadingdone", draw);
+    return () => { sizes.disconnect(); stopColors(); document.fonts.removeEventListener("loadingdone", draw); };
   }, []);
 
   return <div className="forest-map" ref={box} data-hidden={hidden || undefined}>

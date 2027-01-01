@@ -1,6 +1,6 @@
 # The forest follows the theme
 
-> Status: backlog
+> Status: building
 > Deps: [forest-map](forest-map.md), [local-themes-and-fonts](local-themes-and-fonts.md)
 > Release: R2
 > Tags: constellation, forest
@@ -31,15 +31,27 @@ weight difference" in the owner's reference books.
 
 Changing the private themes themselves.
 
-## Named tests (planned)
+## Named tests
 
 - `web/tests/forest-theme.test.ts::every_built_in_theme_has_readable_ink_water_and_selection`
 - `web/tests/forest-theme.test.ts::water_is_blue_or_the_strongest_color`
-- `web/tests/forest.spec.ts::theme_change_keeps_angle_grove_and_story`
+- `web/tests/forest.spec.ts::theme_change_keeps_the_land_and_the_open_story`
+- `web/tests/forest.spec.ts::angle_survives_theme_and_window_size`, built with [forest-turn](forest-turn.md)
+- `web/tests/forest.spec.ts::the_grove_survives_theme_and_window_size`, built with [forest-enter-a-grove](forest-enter-a-grove.md)
 - `tests/test_local_themes.py::test_private_forest_values_stay_out_of_every_page`
 - `web/tests/forest-theme.test.ts::a_theme_without_usable_colors_falls_back_to_ink`
 - `web/tests/forest-theme.test.ts::private_values_override_and_missing_ones_use_the_built_in`
 - `web/tests/forest.spec.ts::states_can_be_told_apart_without_color`
+- `web/tests/forest-theme.test.ts::water_too_pale_for_the_paper_is_darkened`
+- `web/tests/forest-theme.test.ts::leaves_keep_their_kind_and_lean_to_the_theme`
+- `web/tests/forest-draw.test.ts::leaves_and_banks_take_their_colors_and_nothing_takes_the_attention_color`
+- `web/tests/forest-draw.test.ts::roughness_changes_the_lines_and_moves_nothing`
+- `web/tests/constellation-perf.spec.ts::the_forest_takes_another_theme_within_60ms` (run by itself, not part of local CI)
+
+## State
+
+2026-12-31: colors, roughness, and the two values a theme can set are built. Left: keeping the angle and the grove, which do not
+exist yet, and the attention color on a selected story. The Stories that bring those also test them under a new theme.
 
 ## Test plan (RC, not automated)
 

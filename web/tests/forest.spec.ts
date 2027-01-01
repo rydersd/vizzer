@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 
 import { expect, test, type Page } from "@playwright/test";
 
-// Story: product-spec/stories/forest-map.md
+// Stories: product-spec/stories/forest-map.md, forest-themes.md
 test.use({ viewport: { width: 1440, height: 900 }, actionTimeout: 4_000 });
 
 const canvas = (page: Page) => page.locator(".forest-map canvas");
@@ -20,6 +20,21 @@ const open = async (page: Page, path = "/map-forest.html") => {
 };
 const pixels = (page: Page) => canvas(page).evaluate((sheet: HTMLCanvasElement) => sheet.toDataURL());
 const seeds = (page: Page) => page.evaluate(() => localStorage.getItem(Object.keys(localStorage).find((key) => key.startsWith("vizzer:forest-seeds:")) ?? "none"));
+
+/** Counts what the page paints for the leaves: a finished one has a faint fill, a waiting one a dotted twig. */
+const countMarks = (page: Page) => page.addInitScript(() => {
+  const paint = CanvasRenderingContext2D.prototype, { fill, setLineDash } = paint;
+  const seen = Object.assign(window, { marks: { filled: 0, leaves: 0, dotted: 0 } }).marks;
+  paint.fill = function (this: CanvasRenderingContext2D, ...rest: unknown[]) {
+    if (rest[0] instanceof Path2D) seen[this.globalAlpha < 1 ? "filled" : "leaves"] += 1;
+    return (fill as (...all: unknown[]) => void).apply(this, rest);
+  } as typeof fill;
+  paint.setLineDash = function (this: CanvasRenderingContext2D, dash: number[]) { if (dash.length) seen.dotted += 1; setLineDash.call(this, dash); };
+});
+const marksAndStories = (page: Page) => page.evaluate(() => {
+  const delivery = VizzerTestDriver.data().nodes.filter((node) => !node.foundation && (node.role || "delivery") === "delivery");
+  return { marks: (window as unknown as { marks: { filled: number; leaves: number; dotted: number } }).marks, stories: { all: delivery.length, done: delivery.filter((node) => node.g === "shipped").length } };
+});
 
 test("forest_opens_from_the_views_menu_and_from_a_file", async ({ page }, info) => {
   const file = info.outputPath("forest.html");
@@ -63,23 +78,11 @@ test("list_and_map_do_not_overlap", async ({ page }) => {
 });
 
 test("leaf_marks_match_the_status", async ({ page }) => {
-  // Counts what the page paints for the leaves: a finished one has a faint fill, a waiting one a dotted twig.
-  await page.addInitScript(() => {
-    const paint = CanvasRenderingContext2D.prototype, { fill, setLineDash } = paint;
-    const seen = Object.assign(window, { marks: { filled: 0, leaves: 0, dotted: 0 } }).marks;
-    paint.fill = function (this: CanvasRenderingContext2D, ...rest: unknown[]) {
-      if (rest[0] instanceof Path2D) seen[this.globalAlpha < 1 ? "filled" : "leaves"] += 1;
-      return (fill as (...all: unknown[]) => void).apply(this, rest);
-    } as typeof fill;
-    paint.setLineDash = function (this: CanvasRenderingContext2D, dash: number[]) { if (dash.length) seen.dotted += 1; setLineDash.call(this, dash); };
-  });
+  await countMarks(page);
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
   await open(page);
   await drawn(page);
-  const { marks, stories } = await page.evaluate(() => {
-    const delivery = VizzerTestDriver.data().nodes.filter((node) => !node.foundation && (node.role || "delivery") === "delivery");
-    return { marks: (window as unknown as { marks: { filled: number; leaves: number; dotted: number } }).marks, stories: { all: delivery.length, done: delivery.filter((node) => node.g === "shipped").length } };
-  });
+  const { marks, stories } = await marksAndStories(page);
   expect(marks.leaves).toBe(stories.all);
   expect(marks.filled).toBe(stories.done);
   expect(marks.dotted).toBeGreaterThan(0);
@@ -89,6 +92,60 @@ test("leaf_marks_match_the_status", async ({ page }) => {
   const light = await pixels(page);
   await page.emulateMedia({ colorScheme: "dark" });
   await expect.poll(() => pixels(page)).not.toBe(light);
+});
+
+test("states_can_be_told_apart_without_color", async ({ page }) => {
+  await countMarks(page);
+  await open(page);
+  await drawn(page);
+  const colors = ["ready", "foundation", "parked", "shipped", "specced", "active", "conflict", ...[1, 2, 3, 4, 5, 6].map((i) => `agent-trail-${i}`)];
+  await page.addStyleTag({ content: `:root:root:root{--bg:#ffffff;--ink:#111111;${colors.map((name) => `--${name}:#777777`).join(";")}}` });
+  await page.evaluate(() => {
+    Object.assign((window as unknown as { marks: object }).marks, { filled: 0, leaves: 0, dotted: 0 });
+    document.documentElement.dataset.theme = "light";
+  });
+  await expect.poll(async () => (await marksAndStories(page)).marks.leaves).toBeGreaterThan(0);
+  const { marks, stories } = await marksAndStories(page);
+  expect(marks).toMatchObject({ leaves: stories.all, filled: stories.done });
+  expect(marks.dotted).toBeGreaterThan(0);
+  const colored = await canvas(page).evaluate((sheet: HTMLCanvasElement) => {
+    const { data } = sheet.getContext("2d")!.getImageData(0, 0, sheet.width, sheet.height);
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i + 3]! > 200 && Math.max(data[i]!, data[i + 1]!, data[i + 2]!) - Math.min(data[i]!, data[i + 1]!, data[i + 2]!) > 8) count += 1;
+    return count;
+  });
+  expect(colored, "everything is drawn in ink").toBe(0);
+});
+
+test("theme_change_keeps_the_land_and_the_open_story", async ({ page }) => {
+  const errors = errorsOf(page);
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+  await open(page);
+  await page.getByRole("button", { name: "New land" }).click();
+  await drawn(page);
+  await page.evaluate(() => VizzerTestDriver.open(0));
+  await expect(page.locator("#dossier")).toHaveClass(/open/);
+  const choose = async (theme: string) => {
+    await page.evaluate((name) => { document.documentElement.dataset.theme = name; }, theme);
+    // The drawing stays while other lines are made for it.
+    await expect(page.locator(".forest-wait")).toHaveCount(0);
+    await page.waitForTimeout(100);
+    await drawn(page);
+  };
+  await choose("light");
+  const [light, kept, story] = [await pixels(page), await seeds(page), await page.locator("#dossier").innerText()];
+  const seen = new Set([light]);
+  for (const theme of ["dark", "cyber", "orange", "rez", "slate"]) {
+    await choose(theme);
+    seen.add(await pixels(page));
+    await expect(page.locator("#dossier")).toHaveClass(/open/);
+  }
+  expect(seen.size, "each theme has its own drawing").toBe(6);
+  await choose("light");
+  expect(await pixels(page), "the same land, trees and lines come back").toBe(light);
+  expect(await seeds(page)).toBe(kept);
+  expect(await page.locator("#dossier").innerText()).toBe(story);
+  expect(errors).toEqual([]);
 });
 
 test("new_land_is_kept_for_the_project", async ({ page }) => {
@@ -122,6 +179,7 @@ test("projects_without_capabilities_or_stories_open", async ({ page }) => {
   await drawn(page);
   await expect(page.locator(".forest-list li")).toHaveCount(1);
   await expect(page.locator(".forest-name")).toHaveText("flat fixture");
+  await expect(page.locator(".forest-text"), "one grove has none to compare with").not.toContainText("barest grove");
   await open(page, "/map-empty.html");
   await expect(page.locator(".forest")).toHaveText("No delivery stories in this project.");
   await expect(page.locator("#viewempty")).toBeHidden();

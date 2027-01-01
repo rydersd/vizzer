@@ -236,7 +236,7 @@ export const speciesOf = (kind: Kind): Species => SPECIES[kind];
 const short = (value: number) => value.toFixed(1);
 
 /** A line as a filled shape whose width wavers and that breaks here and there, like ink on paper. */
-function ink(points: Point[], from: number, to: number, random: Random, { gap = 0.02, wobble = 0.35, step = 5 } = {}): string {
+function ink(points: Point[], from: number, to: number, random: Random, rough: number, { gap = 0.02, wobble = 0.35, step = 5 } = {}): string {
   const line = resample(points, step), last = line.length - 1;
   let text = "", drift = 0;
   let run: [Point, Point][] = [];
@@ -251,20 +251,20 @@ function ink(points: Point[], from: number, to: number, random: Random, { gap = 
     const a = line[Math.max(0, i - 1)]!, b = line[Math.min(last, i + 1)]!;
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
     const nx = -(b[1] - a[1]) / length, ny = (b[0] - a[0]) / length;
-    drift = drift * 0.7 + (random() - 0.5) * wobble * ROUGHNESS;
-    const half = (lerp(from, to, i / Math.max(1, last)) * (lerp(0.95, 0.55, ROUGHNESS) + random() * 0.75 * ROUGHNESS)) / 2;
+    drift = drift * 0.7 + (random() - 0.5) * wobble * rough;
+    const half = (lerp(from, to, i / Math.max(1, last)) * (lerp(0.95, 0.55, rough) + random() * 0.75 * rough)) / 2;
     run.push([[x + nx * (drift + half), y + ny * (drift + half)], [x + nx * (drift - half), y + ny * (drift - half)]]);
-    if (random() < gap * ROUGHNESS && i > 1 && i < last - 1) flush();
+    if (random() < gap * rough && i > 1 && i < last - 1) flush();
   });
   flush();
   return text;
 }
 
-function dots(points: Point[], size: number, step: number, random: Random): string {
+function dots(points: Point[], size: number, step: number, random: Random, rough: number): string {
   return resample(points, step).map(([x, y]) => {
-    if (random() < 0.04 * ROUGHNESS) return "";
-    const px = x + (random() - 0.5) * 0.5 * ROUGHNESS, py = y + (random() - 0.5) * 0.5 * ROUGHNESS;
-    const r = (size * lerp(1, 0.7 + random() * 0.55, ROUGHNESS)).toFixed(2), across = (2 * Number(r)).toFixed(2);
+    if (random() < 0.04 * rough) return "";
+    const px = x + (random() - 0.5) * 0.5 * rough, py = y + (random() - 0.5) * 0.5 * rough;
+    const r = (size * lerp(1, 0.7 + random() * 0.55, rough)).toFixed(2), across = (2 * Number(r)).toFixed(2);
     return `M${short(px - Number(r))} ${short(py)}a${r} ${r} 0 1 0 ${across} 0a${r} ${r} 0 1 0 -${across} 0Z`;
   }).join("");
 }
@@ -277,23 +277,23 @@ export interface LeafArt {
 }
 
 /** A leaf with its stalk at 0,0, pointing along x. A waiting story is a dotted bud. */
-export function leafArt(kind: Kind, size: number, state: LeafState, random: Random): LeafArt {
+export function leafArt(kind: Kind, size: number, state: LeafState, random: Random, rough = ROUGHNESS): LeafArt {
   if (state === "waiting") {
     const bud = Array.from({ length: 15 }, (_, i): Point => {
       const a = (i / 14) * TAU;
       return [size * (0.42 - 0.4 * Math.cos(a)), size * 0.2 * Math.sin(a) * (1 + 0.3 * Math.cos(a))];
     });
-    return { line: dots(bud, size * 0.055, size * 0.24, random) };
+    return { line: dots(bud, size * 0.055, size * 0.24, random, rough) };
   }
   const shape = SPECIES[kind].leaf(random);
   const scaled = (points: Point[]) => points.map(([x, y]): Point => [x * size, y * size]);
   const width = size * 0.085, edge = width * (shape.outlines.length > 1 ? 0.8 : 1);
   const outlines = shape.outlines.map(scaled);
-  const line = outlines.map((points) => ink([...points, points[0]!], edge, edge, random, { gap: 0.012, step: size * 0.12, wobble: size * 0.014 })).join("")
-    + ink(scaled(shape.stalk), width, width * 0.8, random, { gap: 0, step: size * 0.2, wobble: 0.1 });
+  const line = outlines.map((points) => ink([...points, points[0]!], edge, edge, random, rough, { gap: 0.012, step: size * 0.12, wobble: size * 0.014 })).join("")
+    + ink(scaled(shape.stalk), width, width * 0.8, random, rough, { gap: 0, step: size * 0.2, wobble: 0.1 });
   if (state === "open") return { line };
   return {
-    line: line + shape.veins.map((vein) => ink(scaled(vein), width * 0.6, width * 0.35, random, { gap: 0.05, step: size * 0.22, wobble: size * 0.01 })).join(""),
+    line: line + shape.veins.map((vein) => ink(scaled(vein), width * 0.6, width * 0.35, random, rough, { gap: 0.05, step: size * 0.22, wobble: size * 0.01 })).join(""),
     fill: outlines.map((points) => `M${points.map(([x, y]) => `${short(x)} ${short(y)}`).join("L")}Z`).join(""),
   };
 }

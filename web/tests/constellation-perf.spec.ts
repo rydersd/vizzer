@@ -361,6 +361,40 @@ async function expectQuickOpening(page: Page, drawing: "constellation" | "forest
 // Story: product-spec/stories/forest-map.md
 test("forest_opens_with_list_and_counts_within_60ms", async ({ page }) => { await expectQuickOpening(page, "forest"); });
 
+// Story: product-spec/stories/forest-themes.md
+test("the_forest_takes_another_theme_within_60ms", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/constellation.html#forest");
+  const ready = () => expect(page.locator(".forest-map canvas")).toHaveAttribute("data-ready", "true", { timeout: 15_000 });
+  await page.evaluate(() => {
+    const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint;
+    paint.clearRect = function (...box) { if (this.canvas.closest(".forest-map")) this.canvas.dataset.cleared = String(performance.now()); clearRect.apply(this, box); };
+  });
+  const samples: number[] = [], lands: number[] = [];
+  // Each has another roughness than the one before, so its lines are made again after the colours have changed.
+  for (const theme of ["cyber", "light", "orange", "dark", "slate", "light"]) {
+    await page.waitForTimeout(300);
+    await ready();
+    const { page: pageMs, land, changed } = await page.evaluate(async (name) => {
+      const painted = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
+      const paper = () => getComputedStyle(document.querySelector(".forest")!).backgroundColor;
+      const sheet = document.querySelector<HTMLElement>(".forest-map canvas")!, before = paper(), started = performance.now();
+      document.documentElement.dataset.theme = name;
+      await painted();
+      const page = performance.now() - started, changed = paper() !== before;
+      while (!(Number(sheet.dataset.cleared) >= started)) await painted();
+      await painted();
+      return { page, changed, land: performance.now() - started };
+    }, theme);
+    expect(changed, theme).toBe(true);
+    samples.push(pageMs);
+    lands.push(land);
+  }
+  const text = (values: number[]) => values.map((value) => value.toFixed(0)).join(", ");
+  console.log(`forest theme change: page ${text(samples)} ms, land ${text(lands)} ms`);
+  expect(Math.max(...samples)).toBeLessThanOrEqual(60);
+});
+
 // Story: product-spec/stories/constellation-submenu.md
 test("changing_the_drawing_answers_within_60ms", async ({ page }) => { await expectQuickOpening(page, "constellation"); });
 
