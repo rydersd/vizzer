@@ -1,6 +1,6 @@
 # Discuss a story with an agent, and accept its changes
 
-> Status: specced
+> Status: shipped
 > Release: R2
 > Deps: [story-in-the-details-pane](story-in-the-details-pane.md)
 > Tags: constellation, stories, editing, agents
@@ -39,6 +39,7 @@ Changes
 - Each change can be accepted or declined, and there is "Accept all". Accepting puts the change into the draft
   that [side by side writing](story-in-the-details-pane.md) already has. Saving is a separate press, with the same protection as
   for changes made by hand.
+- Two tabs with different drafts of one story: Vizzer asks which to keep, and saves nothing until then.
 - A change whose place in the story has been rewritten since is shown as "no longer fits" and cannot be accepted.
 - The agent cannot change the status, dependencies or other lines at the head of the story, nor "Origin" and "Approval". It can suggest
   such a change in words.
@@ -76,6 +77,23 @@ Ryder, 2027-01-01 (`question:story-chat-may-read-the-project`): "The story, and 
 - `web/tests/story-chat.spec.ts::stop_ends_the_answer_and_the_page_stays_quick`
 - `web/tests/story-chat.spec.ts::opening_a_story_sends_nothing`
 - `web/tests/story-chat.spec.ts::the_project_switch_goes_off_after_each_message`
+- `web/tests/story-chat.spec.ts::another_tabs_answer_appears_on_focus_and_reload`
+- `web/tests/story-chat.spec.ts::discussion_switches_between_widened_and_narrow`
+- `web/tests/story-chat.spec.ts::a_failed_answer_can_be_sent_again_and_a_refused_send_restores_the_field`
+- `web/tests/story-chat.spec.ts::accepted_changes_share_the_editor_draft_and_conflict_protection`
+- `web/tests/story-chat.spec.ts::a_long_answer_opens_at_its_first_line`
+- `web/tests/story-chat.spec.ts::discard_and_undo_reopen_accepted_changes_but_save_remembers_them`
+- `web/tests/story-chat.spec.ts::reload_checks_a_pending_send_until_the_server_records_its_id`
+- `web/tests/story-chat.spec.ts::a_lost_send_response_is_reconciled_and_an_unconfirmed_repeat_reuses_its_id`
+- `web/tests/story-chat.spec.ts::stop_reaches_the_server_before_a_delayed_send_and_stops_it_again_if_needed`
+- `web/tests/story-chat.spec.ts::discussion_keeps_the_answer_scroll_place_when_moved_or_hidden`
+- `web/tests/story-pane.spec.ts::a_draft_keeps_its_revision_even_if_the_story_returns_to_its_original_text`
+- `web/tests/story-pane.spec.ts::two_tabs_keep_both_drafts_until_a_choice_and_a_save_keeps_a_newer_draft`
+- `tests/test_story_chat.py::test_stop_works_when_nothing_more_can_be_written`
+- `tests/test_story_chat.py::test_an_endless_answer_is_ended`
+- `tests/test_story_chat.py::test_three_slot_limit_across_two_processes`
+- `tests/test_story_chat.py::test_sigterm_on_a_real_serve_stops_the_model`
+- `tests/test_story_chat.py::test_restart_leaves_running_message_stopped`
 
 ## What could go wrong
 
