@@ -122,23 +122,26 @@ export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, on
   };
   /** Points at the leaf of a story, or at none. */
   const point = (to: number, y = 0) => {
-    const sheet = over.current, land = canvas.current, context = sheet?.getContext("2d"), camera = view.current!.at(room(), performance.now());
-    if (!sheet || !land || !context || !camera || !planted.current) return;
+    const sheet = over.current, land = canvas.current, context = sheet?.getContext("2d");
+    if (!sheet || !land || !context) return;
     if (to < 0) {
       if (pointed.current < 0) return;
       context.setTransform(1, 0, 0, 1, 0, 0);
       context.clearRect(0, 0, sheet.width, sheet.height);
       delete land.dataset.faded;
-    } else {
-      if (sheet.width !== land.width) sheet.width = land.width;
-      if (sheet.height !== land.height) sheet.height = land.height;
-      sheet.style.width = land.style.width;
-      sheet.style.height = land.style.height;
-      const frame = room();
-      drawNeeds(context, planted.current, camera, frame, window.devicePixelRatio || 1, { theme: theme.current!, labelFont: "" }, to, plantedFrom.current!.needs.get(to) ?? []);
-      land.dataset.faded = "true";
+      pointed.current = -1;
+      onLeaf(-1, false);
+      return;
     }
-    if (to !== pointed.current) onLeaf(to, y > room().height / 2);
+    const frame = room(), camera = view.current!.at(frame, performance.now());
+    if (!camera || !planted.current) return;
+    if (sheet.width !== land.width) sheet.width = land.width;
+    if (sheet.height !== land.height) sheet.height = land.height;
+    sheet.style.width = land.style.width;
+    sheet.style.height = land.style.height;
+    drawNeeds(context, planted.current, camera, frame, window.devicePixelRatio || 1, { theme: theme.current!, labelFont: "" }, to, plantedFrom.current!.needs.get(to) ?? []);
+    land.dataset.faded = "true";
+    if (to !== pointed.current) onLeaf(to, y > frame.height / 2);
     pointed.current = to;
   };
   const draw = () => {
@@ -221,6 +224,7 @@ export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, on
     if (event.button > 0 || pressed.current.size > (event.pointerType === "touch" ? 1 : 0)) return;
     const at = { x: event.clientX, y: event.clientY };
     if (pressed.current.size) moving.current = true;
+    point(-1);
     pressed.current.set(event.pointerId, { down: at, last: at });
     event.currentTarget.setPointerCapture(event.pointerId);
   };
@@ -275,7 +279,8 @@ export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, on
   };
 
   // A flight goes about one place. With another story there is another place, so it ends where it is.
-  useEffect(() => view.current!.stop(), [selected]);
+  useEffect(() => { view.current!.stop(); point(-1); }, [selected]);
+  useEffect(() => { if (hidden) point(-1); }, [hidden]);
 
   useEffect(() => {
     const work = new AbortController();

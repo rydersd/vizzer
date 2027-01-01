@@ -29,14 +29,15 @@ What waits for a story that is only pointed at. Reading without a pointer: [the 
 - `web/tests/forest.spec.ts::pointing_draws_lines_to_what_the_story_needs`
 - `web/tests/forest.spec.ts::moving_away_restores_the_forest`
 - `web/tests/forest.spec.ts::a_need_in_another_grove_is_named_with_its_grove`
+- `web/tests/forest.spec.ts::a_long_list_of_needs_can_be_read_to_its_end`
 - `web/tests/forest-point.test.ts` (the nearest leaf, hills that hide one, and only the leaves of the grove you are in)
 
 ## State
 
 2027-01-01: built. Decided while building, not by Ryder: the lines are ink and not red as in the mockup, because red is only
 for a selected story. A line to an unfinished story is broken. The story is named on a card in a corner of the map, at the
-top when its leaf is in the lower half. A leaf behind a hill cannot be pointed at. Turning, zooming and going elsewhere end
-the pointing. A finger cannot point; touching a leaf comes with [selecting a story](forest-select-a-story.md).
+top when its leaf is in the lower half. A leaf behind a hill cannot be pointed at. Turning, zooming, pressing the
+button, opening a story and going elsewhere end the pointing. A finger cannot point; touching a leaf comes with [selecting a story](forest-select-a-story.md).
 
 ## Test plan (RC, not automated)
 

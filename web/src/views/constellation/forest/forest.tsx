@@ -18,18 +18,16 @@ const groveText = ({ title, done, total }: Grove) => `“${title}”: ${done} of
 const STATE = { done: "Finished", open: "Unfinished, with nothing in its way", waiting: "Waiting" };
 
 /** What a story is and what it waits for, beside its leaf. */
-function LeafCard({ story, low, forest, data }: { story: number; low: boolean; forest: ForestModel; data: Snapshot["data"] }) {
-  const groveOf = (index: number) => forest.groves.find((grove) => grove.trees.some((tree) => tree.leaves.some((leaf) => leaf.index === index)));
-  const grove = groveOf(story), tree = grove?.trees.find(({ leaves }) => leaves.some(({ index }) => index === story)), leaf = tree?.leaves.find(({ index }) => index === story);
-  const node = data.nodes[story];
-  if (!grove || !leaf || !node) return null;
+function LeafCard({ story, low, forest, snapshot: { data, groveName } }: { story: number; low: boolean; forest: ForestModel; snapshot: Snapshot }) {
+  const node = data.nodes[story], leaf = forest.groves.flatMap((grove) => grove.trees.flatMap((tree) => tree.leaves)).find(({ index }) => index === story);
+  if (!leaf || !node) return null;
   const first = (forest.needs.get(story) ?? []).flatMap((index) => {
-    const needed = data.nodes[index]!, other = groveOf(index);
-    return needed.g === "shipped" ? [] : [other && other !== grove ? `${needed.t} (${other.title})` : needed.t];
+    const needed = data.nodes[index]!;
+    return needed.g === "shipped" ? [] : [needed.c && needed.c !== node.c ? `${needed.t} (${groveName(needed.c)})` : needed.t];
   });
   return <div className="forest-card" data-top={low || undefined}>
     <strong>{node.t}</strong>
-    <p>{STATE[leaf.state]}. {[grove.title, ...(node.e ? [node.e] : [])].join(", ")}.{node.st && ` Status: ${node.st}.`}</p>
+    <p>{STATE[leaf.state]}. {[groveName(node.c ?? ""), ...(node.e ? [node.e] : [])].join(", ")}.{node.st && ` Status: ${node.st}.`}</p>
     {first.length > 0 && <p className="forest-needs">Needs first: {first.join("; ")}</p>}
   </div>;
 }
@@ -73,7 +71,7 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
       </li>)}
     </ol>
     <ForestMap forest={forest} seeds={seeds} hidden={!snapshot.entries.length} selected={selected} inside={inside} onGrove={enter} onLeaf={(story, low) => point({ story, low })} controls={map}>
-      {pointed.story >= 0 && <LeafCard {...pointed} forest={forest} data={data} />}
+      {pointed.story >= 0 && <LeafCard {...pointed} forest={forest} snapshot={snapshot} />}
     </ForestMap>
     <div className="forest-foot">
       <p className="forest-text" role="status">

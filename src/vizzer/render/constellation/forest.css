@@ -26,7 +26,7 @@
 /* While a leaf is pointed at, the land steps back. The leaf and what it needs are drawn on a sheet above it. */
 .forest-map canvas[data-faded]{opacity:.38}
 .forest-map .forest-over{pointer-events:none}
-.forest-card{position:absolute;left:16px;bottom:0;max-width:min(60ch,calc(100% - 32px));max-height:50%;overflow:hidden;padding:10px 14px;border-top:3px solid var(--ink);background:var(--bg);color:var(--ink);font-size:14px;line-height:1.4;pointer-events:none}
+.forest-card{position:absolute;left:16px;bottom:0;max-width:min(80ch,calc(100% - 32px));max-height:100%;overflow:hidden;padding:10px 14px;border-top:3px solid var(--ink);background:var(--bg);color:var(--ink);font-size:14px;line-height:1.4;pointer-events:none}
 .forest-card[data-top]{top:0;bottom:auto}
 .forest-card p{margin-top:2px;color:var(--mut)}
 .forest-card .forest-needs{color:var(--ink)}
