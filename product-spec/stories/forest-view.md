@@ -1,7 +1,7 @@
 # Epic: see a project as a forest
 
 > Status: backlog
-> Deps: [forest-map](forest-map.md), [forest-turn-and-zoom](forest-turn-and-zoom.md), [forest-read-a-story](forest-read-a-story.md), [forest-key](forest-key.md), [forest-themes](forest-themes.md), [forest-water-and-wind](forest-water-and-wind.md), [forest-large-projects](forest-large-projects.md)
+> Deps: [forest-map](forest-map.md), [forest-turn-and-zoom](forest-turn-and-zoom.md), [forest-read-a-story](forest-read-a-story.md), [forest-key](forest-key.md), [forest-themes](forest-themes.md), [forest-water-and-wind](forest-water-and-wind.md), [forest-large-projects](forest-large-projects.md), [story-sizes](story-sizes.md)
 > Release: R2
 > Tags: constellation, forest, dependencies
 
@@ -49,8 +49,8 @@ water and wind can follow in any order. The epic ships when every child has, and
   to 5 or unknown, and unknown looks unknown, not small. Ryder decided that a model estimates it for each
   unfinished story, that a size written by a person wins, and that estimates are marked as such
   (`question:where-story-sizes-come-from`). While a project has no size at all, every leaf has its kind's own size and
-  the key says "sizes not recorded". From its first size on, a missing one is shown (`question:unknown-size-look`). This
-  epic does not cover it: one shared story for all views will.
+  the key says "sizes not recorded". From its first size on, a missing one is shown (`question:unknown-size-look`). [One
+  shared Story for all views](story-sizes.md) brings the values. How the forest draws them needs a Story of its own.
 - The present map stays. It is what opens the first time, and when nothing else is remembered. The forest is an
   addition.
 

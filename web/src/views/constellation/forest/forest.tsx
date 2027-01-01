@@ -5,10 +5,12 @@ import { ForestMap } from "./forest-map";
 import { buildForest, type Forest as ForestModel } from "./model";
 import { useSeeds } from "./seeds";
 
-function barestText({ barest }: ForestModel): string {
+function barestText({ barest, groves }: ForestModel): string {
   if (!barest) return "Nothing waits.";
   const { title, waiting, total } = barest;
-  return `“${title}” is the barest grove: ${waiting} of ${total} ${total === 1 ? "story waits" : "stories wait"} for something unfinished.`;
+  const waits = `${waiting} of ${total} ${total === 1 ? "story waits" : "stories wait"} for something unfinished.`;
+  // A single grove has none to compare with.
+  return groves.length === 1 ? waits : `“${title}” is the barest grove: ${waits}`;
 }
 
 /** A project as a forest: groves are capabilities, trees are epics, leaves are stories. */

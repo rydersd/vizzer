@@ -243,6 +243,8 @@ projects that commit their views stay clean. Do not publish that folder.
 | `--map-node-name-font` | Writes story names beside nodes where they fit, up to 80 |
 | `--map-outline-width` | Node outline in pixels |
 | `--map-overprint` | A canvas blend mode, such as `multiply`, for a flat disc under each node |
+| `--map-line-roughness` | Forest: how uneven the lines are, from 0 (clean) to 1 (rough); .5 if unset |
+| `--map-leaf-share` | Forest: how far leaves move from their natural colour to the theme's, from 0 to 1; .7 if unset |
 
 ## The graph contract
 
