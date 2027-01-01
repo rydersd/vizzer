@@ -48,5 +48,8 @@ const USUAL_AREA = 2.05;
 /** How far a stone reaches, so that equal sizes cover equal areas however long or round the stone is. */
 export const reachOf = (size: number | null, outline: Point[]) => STEPS[(size ?? 3) - 1]! * Math.sqrt(USUAL_AREA / areaOf(outline));
 
+/** The square of a usual stone's reach: how much room a size takes, whatever the stone looks like. */
+export const roomOf = (size: number | null) => STEPS[(size ?? 3) - 1]! ** 2;
+
 /** Sand lies over part of a stone whose size nobody can know yet. Finished stories are not estimated, so they stay whole. */
 export const isCovered = (stone: Stone, sized: boolean) => sized && stone.size === null && stone.state !== "done";

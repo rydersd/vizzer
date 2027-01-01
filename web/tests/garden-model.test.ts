@@ -2,6 +2,7 @@
 import { expect, test } from "vitest";
 
 import { findStories, gardenText, islandText, storyText } from "../src/views/constellation/garden/reading";
+import { addressOf, readPlace } from "../src/views/constellation/garden/seeds";
 import { dataOf, gardenOf } from "./garden-sample";
 
 test("every_delivery_story_appears_once_and_references_do_not", () => {
@@ -32,4 +33,21 @@ test("words_say_what_the_marks_say", () => {
   expect(gardenText(model).lines[0]).toContain("roughest around two: 1 story waits");
   const plain = dataOf([{ id: "only" }]), garden = gardenOf(plain);
   expect(storyText(garden, findStories(garden), findStories(garden).get(0)!, plain.nodes[0]!, "ready").lines[0]).not.toContain("ize");
+});
+
+test("a_story_names_the_unfinished_page_it_waits_for", () => {
+  const data = dataOf([{ id: "a", cluster: "x" }]);
+  data.nodes.push({ id: "doc", t: "Rules", role: "reference", g: "open" }, { id: "old", t: "Old rules", role: "reference", g: "shipped" });
+  data.edges!.push([1, 0], [2, 0]);
+  const model = gardenOf(data), stories = findStories(model);
+  expect(stories.get(0)!.story.state).toBe("waiting");
+  expect(storyText(model, stories, stories.get(0)!, data.nodes[0]!, "ready").first).toBe("Needs first: Rules");
+});
+
+test("address_names_the_island_and_not_its_place_in_the_list", () => {
+  const seeds = { garden: "a", formations: "b" };
+  for (const island of ["lending desk & more", "", null]) {
+    const place = { seeds, island, story: "story:x-1" };
+    expect(readPlace("nowhere", addressOf(place))).toEqual(place);
+  }
 });

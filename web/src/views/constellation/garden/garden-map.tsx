@@ -13,7 +13,8 @@ interface Props {
   hidden: boolean;
   /** The selected story's place in the node list, or null when it is not in the garden. */
   chosen: number | null;
-  focus: number | null;
+  /** The island that is close, by its id. */
+  focus: string | null;
   /** What the list points at. */
   spot: Spot;
   /** Counts the requests for the whole garden, which also come while no island is close. */

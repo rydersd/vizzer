@@ -1,6 +1,6 @@
 import { clamp, hash, lerp, random, TAU, type Random } from "../forest/numbers";
 import { FORM_NAMES, FORMS, type FormName } from "./forms";
-import { isCovered, KINDS, reachOf, wear } from "./stones";
+import { isCovered, KINDS, reachOf, roomOf, wear } from "./stones";
 import { RIM_STEPS, type Formation, type GardenModel, type Island, type Layout, type PlacedIsland, type PlacedStone, type Point, type Seeds, type Stone } from "./types";
 
 /**
@@ -20,15 +20,15 @@ const MOST_RINGS = 7;
 /** A stone before its island has a place: in units of a middling stone's reach. */
 interface Loose { stone: Stone; formation: string | null; x: number; y: number; r: number; turn: number; outline: Point[]; breadth: number; kind: PlacedStone["kind"]; tint: number; seed: number }
 
-interface Draft {
+/** What decides where an island can lie. */
+interface Outer {
   island: Island;
-  stones: Loose[];
-  rings: number;
-  rims: number[][];
   /** How far it reaches in each of LOOKS directions, and at most. */
   reaches: number[];
   radius: number;
 }
+
+interface Draft extends Outer { stones: Loose[]; rings: number; rims: number[][] }
 
 const at = <T>(list: T[], index: number): T => list[((index % list.length) + list.length) % list.length]!;
 
@@ -203,9 +203,9 @@ function drawShore(draft: Draft, scale: number, gap: number): void {
   });
 }
 
-const reachTowards = (draft: Draft, angle: number) => at(draft.reaches, Math.round((angle / TAU) * LOOKS));
+const reachTowards = (draft: Outer, angle: number) => at(draft.reaches, Math.round((angle / TAU) * LOOKS));
 /** Free bed between two islands: less than nothing when they touch. */
-function between(a: Draft, b: Draft, [ax, ay]: Point, [bx, by]: Point): number {
+function between(a: Outer, b: Outer, [ax, ay]: Point, [bx, by]: Point): number {
   const away = Math.hypot(bx - ax, by - ay);
   if (away > a.radius + b.radius + 20) return away - a.radius - b.radius;
   const angle = Math.atan2(by - ay, bx - ax);
@@ -215,7 +215,7 @@ function between(a: Draft, b: Draft, [ax, ay]: Point, [bx, by]: Point): number {
 export interface Arrangement { places: Point[]; score: number }
 
 /** Each island starts at the roomiest of a few random places, the largest island first. */
-function scatter(drafts: Draft[], margin: number, next: Random): Point[] {
+function scatter(drafts: Outer[], margin: number, next: Random): Point[] {
   const places: Point[] = [], bySize = drafts.map((_, i) => i).sort((a, b) => drafts[b]!.radius - drafts[a]!.radius);
   const set: number[] = [];
   for (const i of bySize) {
@@ -233,7 +233,7 @@ function scatter(drafts: Draft[], margin: number, next: Random): Point[] {
 }
 
 /** More is better: one large quiet space, needs near each other, no rows and nothing in the dead centre. */
-function judge(drafts: Draft[], places: Point[]): number {
+function judge(drafts: Outer[], places: Point[]): number {
   const diagonal = Math.hypot(WIDTH, HEIGHT);
   let quiet = 0;
   for (let row = 1; row < 14; row += 1) {
@@ -254,12 +254,12 @@ function judge(drafts: Draft[], places: Point[]): number {
   return (quiet / diagonal) * 3.2 - (links ? (far / links / diagonal) * 1.5 : 0) - (rows / drafts.length) * 0.35 - centred * 0.5;
 }
 
-/** One random arrangement, or null when islands would touch or leave the bed. */
-function* propose(drafts: Draft[], gap: number, next: Random): Generator<void, Arrangement | null> {
-  const margin = 15 + gap * 2, places = scatter(drafts, margin, next), GATHER = 45;
+/** Pushes islands apart until none touch, or returns false when there is no room. `places` is changed. */
+function* settle(drafts: Outer[], gap: number, places: Point[], gathers: boolean): Generator<void, boolean> {
+  const margin = 15 + gap * 2, GATHER = gathers ? 45 : 0;
   const fits = drafts.every((draft) => reachTowards(draft, 0) + reachTowards(draft, Math.PI) <= WIDTH - 2 * margin
     && reachTowards(draft, Math.PI / 2) + reachTowards(draft, -Math.PI / 2) <= HEIGHT - 2 * margin);
-  if (!fits) return null;
+  if (!fits) return false;
   for (let round = 0; round < 190; round += 1) {
     let worst = 0;
     // At first islands are drawn towards what they need.
@@ -292,22 +292,45 @@ function* propose(drafts: Draft[], gap: number, next: Random): Generator<void, A
       place[1] = clamp(place[1], margin + reachTowards(draft, -Math.PI / 2), HEIGHT - margin - reachTowards(draft, Math.PI / 2));
     });
     yield;
-    if (round > GATHER && worst < 0.4) break;
+    if (round >= GATHER && worst < 0.4) break;
   }
-  for (let i = 0; i < drafts.length; i += 1) {
-    for (let j = i + 1; j < drafts.length; j += 1) if (between(drafts[i]!, drafts[j]!, places[i]!, places[j]!) < gap * 0.8) return null;
-  }
-  return { places, score: judge(drafts, places) };
+  return drafts.every((draft, i) => drafts.slice(i + 1).every((other, k) => between(draft, other, places[i]!, places[i + 1 + k]!) >= gap * 0.8));
+}
+
+/** One random arrangement, or null when islands would touch or leave the bed. */
+function* propose(drafts: Outer[], gap: number, next: Random): Generator<void, Arrangement | null> {
+  const places = scatter(drafts, 15 + gap * 2, next);
+  return (yield* settle(drafts, gap, places, true)) ? { places, score: judge(drafts, places) } : null;
 }
 
 /** The best of the arrangements that came out. */
 export const bestOf = (arrangements: (Arrangement | null)[]) =>
   arrangements.reduce((best, one) => (one && (!best || one.score > best.score) ? one : best), null);
 
-function* proposeMany(drafts: Draft[], gap: number, next: Random, count: number): Generator<void, (Arrangement | null)[]> {
-  const all: (Arrangement | null)[] = [];
-  for (let i = 0; i < count; i += 1) all.push(yield* propose(drafts, gap, next));
-  return all;
+/** Circles cannot fill a bed: above this share of it a try is a waste of time. */
+const isTooFull = (drafts: Outer[]) => drafts.reduce((sum, { reaches }) => sum + reaches.reduce((all, reach) => all + (Math.PI * reach * reach) / LOOKS, 0), 0) > WIDTH * HEIGHT * 0.66;
+
+/** Of an island's circle, the share its stones cover. So low that most outlines fit inside, and few islands have to give way. */
+const FILLED = 0.22;
+
+/**
+ * Where the islands lie, whatever their formations look like: each counts as a circle with room for its stones and rings.
+ * So new formations keep the arrangement.
+ */
+function* arrange(islands: Island[], scale: number, gap: number, next: Random): Generator<void, Point[]> {
+  const rooms = islands.map(({ formations }) => formations.reduce((sum, { stones }) => sum + stones.reduce((all, { size }) => all + roomOf(size), 0), 0));
+  for (let attempt = 0; ; attempt += 1) {
+    const rings = attempt > 6 ? gap * 0.93 ** (attempt - 6) : gap, size = scale * 0.93 ** attempt;
+    const circles = islands.map((island, i): Outer => {
+      const radius = Math.sqrt(rooms[i]! / FILLED) * size + rings * (ringsOf(island) + 0.5);
+      return { island, radius, reaches: Array<number>(LOOKS).fill(radius) };
+    });
+    if (isTooFull(circles)) continue;
+    const all: (Arrangement | null)[] = [];
+    for (let i = 0; i < Math.round(clamp(900 / islands.length, 6, 60)); i += 1) all.push(yield* propose(circles, rings, next));
+    const best = bestOf(all);
+    if (best) return best.places;
+  }
 }
 
 export function* layOut(model: GardenModel, seeds: Seeds): Generator<void, Layout> {
@@ -325,23 +348,24 @@ export function* layOut(model: GardenModel, seeds: Seeds): Generator<void, Layou
     drafts.push({ island, stones: yield* nest(formations, random(hash(`${scope}nest`))), rings: ringsOf(island), rims: [], reaches: [], radius: 0 });
   }
 
-  const area = drafts.reduce((sum, { stones }) => sum + stones.reduce((all, { r }) => all + Math.PI * r * r, 0), 0);
-  let scale = Math.min(17, Math.sqrt((WIDTH * HEIGHT * (islands.length > 12 ? 0.17 : 0.2)) / area));
-  const next = random(hash(`places ${seeds.garden} ${project}`));
-  // Circles cannot fill a bed: above this share of it a try is a waste of time.
-  const isTooFull = () => drafts.reduce((sum, { reaches }) => sum + reaches.reduce((all, reach) => all + (Math.PI * reach * reach) / LOOKS, 0), 0) > WIDTH * HEIGHT * 0.66;
-  let best: Arrangement | null = null;
-  for (let attempt = 0; !best; attempt += 1) {
+  const covered = islands.reduce((sum, { formations }) => sum + formations.reduce((all, { stones }) => all + stones.reduce((more, { size }) => more + Math.PI * roomOf(size), 0), 0), 0);
+  let scale = Math.min(17, Math.sqrt((WIDTH * HEIGHT * (islands.length > 12 ? 0.17 : 0.2)) / covered));
+  const middles = yield* arrange(islands, scale, gap, random(hash(`places ${seeds.garden} ${project}`))), nudge = random(hash(`nudge ${seeds.garden} ${project}`));
+  let places: Point[] | null = null;
+  for (let attempt = 0; !places; attempt += 1) {
     if (attempt) scale *= 0.93;
     // Rings alone can fill the bed when there are very many islands.
     if (attempt > 6) gap *= 0.93;
     for (const draft of drafts) { drawShore(draft, scale, gap); yield; }
-    for (let once = 0; once < 6 && !best && !isTooFull(); once += 1) best = yield* propose(drafts, gap, next);
+    // The islands stay where they are, and only give way where an outline needs it. A crowd may need a nudge to come loose.
+    for (let once = 0; once < 6 && !places && !isTooFull(drafts); once += 1) {
+      const tried = middles.map(([x, y]): Point => [x + (nudge() - 0.5) * 16 * once, y + (nudge() - 0.5) * 16 * once]);
+      if (yield* settle(drafts, gap, tried, false)) places = tried;
+    }
   }
-  best = bestOf([best, ...(yield* proposeMany(drafts, gap, next, Math.round(clamp(900 / islands.length, 4, 60))))])!;
 
   const placed = drafts.map((draft, place): PlacedIsland => {
-    const { island, rims, radius } = draft, [x, y] = best.places[place]!;
+    const { island, rims, radius } = draft, [x, y] = places![place]!;
     const stones = draft.stones.map(({ stone, ...loose }): PlacedStone =>
       ({ ...loose, story: stone, island: place, x: x + loose.x * scale, y: y + loose.y * scale, r: loose.r * scale, covered: isCovered(stone, sized) }));
     return { island, x, y, radius, rims, stones, finished: island.done / island.total, rough: Math.sqrt(island.waiting / island.total) };

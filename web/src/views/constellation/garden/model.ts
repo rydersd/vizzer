@@ -21,8 +21,15 @@ export function buildGarden(data: ConstellationData, islandName: (cluster: strin
 
   const needs = new Map<number, Set<number>>();
   const neededBy = new Map<number, number[]>();
+  const others = new Map<number, Set<string>>();
   for (const [needed, dependent] of data.edges ?? []) {
-    if (needed === dependent || !leafOf.has(needed) || !leafOf.has(dependent)) continue;
+    if (needed === dependent || !leafOf.has(dependent)) continue;
+    if (!leafOf.has(needed)) {
+      // It makes the story wait all the same, so the story can name it.
+      const node = data.nodes[needed];
+      if (node && node.g !== "shipped") others.set(dependent, (others.get(dependent) ?? new Set()).add(node.t ?? node.id));
+      continue;
+    }
     const known = needs.get(dependent) ?? new Set<number>();
     if (known.has(needed)) continue;
     needs.set(dependent, known.add(needed));
@@ -31,7 +38,7 @@ export function buildGarden(data: ConstellationData, islandName: (cluster: strin
 
   const sized = data.hasSizes === true;
   const toStone = ({ index, id, title, state }: Leaf): Stone =>
-    ({ index, id, title, state, needs: [...(needs.get(index) ?? [])], size: sized ? wholeSize(data.nodes[index]!.size?.size) : null });
+    ({ index, id, title, state, needs: [...(needs.get(index) ?? [])], others: [...(others.get(index) ?? [])], size: sized ? wholeSize(data.nodes[index]!.size?.size) : null });
 
   const islands = groves.map((grove): Island => {
     const formations: Formation[] = [], single: Stone[] = [];

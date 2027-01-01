@@ -202,6 +202,8 @@ export interface ConstellationData {
   radar?: Radar;
   projectDocuments?: string[];
   projectId?: string;
+  /** Former ids of stories, each with the present one. */
+  storyAliases?: Record<string, string>;
   assessment?: { portfolio?: Record<string, string[]> };
   workstreams?: Workstreams;
   sourceAreas?: SourceArea[];

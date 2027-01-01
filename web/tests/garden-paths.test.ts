@@ -1,6 +1,7 @@
 /** Stepping stones between islands. Story: product-spec/stories/garden-reading.md */
 import { expect, test } from "vitest";
 
+import { finish } from "../src/views/constellation/forest/numbers";
 import { walksFrom } from "../src/views/constellation/garden/links";
 import { outside } from "../src/views/constellation/garden/rake";
 import { dataOf, layoutOf, type SampleStory } from "./garden-sample";
@@ -11,7 +12,7 @@ test("stepping_stones_avoid_other_islands", () => {
   for (const seed of ["a", "b", "c", "d", "e"]) {
     const layout = layoutOf(dataOf(stories), { garden: seed, formations: seed });
     layout.islands.forEach((from, place) => {
-      const walks = walksFrom(layout, place), laid = [...walks.values()].flat();
+      const walks = finish(walksFrom(layout, place)), laid = [...walks.values()].flat();
       expect([...walks.keys()].sort()).toEqual([...from.island.needs.keys()].sort());
       for (const [to, walk] of walks) {
         for (const step of walk) {
@@ -24,4 +25,14 @@ test("stepping_stones_avoid_other_islands", () => {
     });
   }
   expect(steps).toBeGreaterThan(200);
+});
+
+test("stepping_stones_are_worked_out_in_short_slices", () => {
+  const stories = Array.from({ length: 30 }, (_, c) => ({ id: `c${c}`, cluster: `c${String(c).padStart(2, "0")}`, needs: c ? [] : Array.from({ length: 29 }, (_, k) => `c${k + 1}`) }));
+  const layout = layoutOf(dataOf(stories)), work = walksFrom(layout, 0);
+  let slices = 0, step = work.next();
+  for (; !step.done; step = work.next()) slices += 1;
+  expect(step.value.size).toBe(29);
+  // Twenty for each walk: the page can answer between any two.
+  expect(slices).toBe(29 * 20);
 });

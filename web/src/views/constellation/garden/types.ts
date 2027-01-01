@@ -12,6 +12,8 @@ export interface Stone {
   state: LeafState;
   /** The stories it needs, as places in the node list. */
   needs: number[];
+  /** Titles of unfinished things it needs that are not in the garden, such as a reference page. */
+  others: string[];
   /** The shared size from 1 to 5, or null when none is recorded. */
   size: number | null;
 }

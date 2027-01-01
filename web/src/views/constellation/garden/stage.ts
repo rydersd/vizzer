@@ -16,7 +16,7 @@ export interface Asks {
   point(spot: Spot): void;
   /** A story was chosen, or null to close the chosen one. */
   choose(story: number | null): void;
-  enter(island: number | null): void;
+  enter(island: string | null): void;
   /** True while the view is not the whole garden, straight. */
   away(isAway: boolean): void;
 }
@@ -52,6 +52,8 @@ export class Stage {
   private byHand = false;
   private labels: { x: number; y: number; reach: number; place: number }[] = [];
   private readonly walks = new Map<number, Map<number, { step: Step; path: Path2D }[]>>();
+  /** The island whose stepping stones are being worked out. */
+  private laying: { place: number; work: AbortController } | null = null;
   private readonly stop = new AbortController();
   private isAway = false;
 
@@ -62,11 +64,12 @@ export class Stage {
     on("pointermove", this.movePointer);
     on("pointerup", this.release);
     on("pointercancel", this.release);
+    on("lostpointercapture", this.release);
     on("pointerleave", () => { if (!this.held.size) this.pointAt(null); });
     // The story panel may open right under the pointer, so the second press of a double click is caught for the whole page.
     addEventListener("pointerdown", (event) => {
       const { opened, chosen } = this;
-      if (opened && chosen && event.timeStamp - opened.at < DOUBLE_MS && Math.hypot(event.clientX - opened.x, event.clientY - opened.y) < 6) this.asks.enter(chosen.island);
+      if (opened && chosen && event.timeStamp - opened.at < DOUBLE_MS && Math.hypot(event.clientX - opened.x, event.clientY - opened.y) < 6) this.enterAt(chosen.island);
       this.opened = null;
     }, { signal, capture: true });
     on("wheel", this.wheel);
@@ -79,6 +82,7 @@ export class Stage {
     this.stop.abort();
     this.sharpening?.abort();
     this.painting?.abort();
+    this.laying?.work.abort();
     cancelAnimationFrame(this.frame);
     cancelAnimationFrame(this.flight);
     clearTimeout(this.rest);
@@ -88,8 +92,16 @@ export class Stage {
 
   /** Shows a new garden once its layers are painted, and rakes it in. */
   async show(garden: Garden, signal: AbortSignal): Promise<void> {
-    await inPieces(garden.painter.prepare(this.view), signal);
-    signal.throwIfAborted();
+    // A window or finish that changes meanwhile makes the layers out of date before anyone sees them.
+    for (let made: View | null = null; made !== this.view;) {
+      made = this.view;
+      await inPieces(garden.painter.prepare(made), signal);
+      signal.throwIfAborted();
+    }
+    this.painting?.abort();
+    this.laying?.work.abort();
+    this.laying = null;
+    clearTimeout(this.rest);
     const isFirst = !this.garden, old = this.garden, { view } = this;
     this.garden = garden;
     old?.painter.dispose();
@@ -162,13 +174,17 @@ export class Stage {
   }
 
   /** Goes closer to an island, or back to the whole garden. */
-  enter(place: number | null, flies = true): void {
+  enter(id: string | null, flies = true): void {
     const { garden } = this;
     if (!garden) return;
-    this.focus = place === null ? null : garden.layout.islands[place] ?? null;
+    this.focus = garden.layout.islands.find(({ island }) => island.id === id) ?? null;
     const to = this.focus ? this.closeTo(this.focus) : fit(garden.layout, this.view.size);
     if (flies) this.fly(to);
     else { this.camera = to; this.request(); }
+  }
+
+  private enterAt(place: number): void {
+    this.asks.enter(this.garden!.layout.islands[place]!.island.id);
   }
 
   /** The camera that shows one island at the present angle. */
@@ -201,7 +217,15 @@ export class Stage {
 
   private moveTo(camera: Camera): void {
     this.camera = camera;
+    this.tellAway();
     this.request();
+  }
+
+  /** At once and not with the next frame, so that an Escape right after a turn finds it. */
+  private tellAway(): boolean {
+    const { garden, camera, view: { size } } = this, isWhole = !garden || isSame(camera, fit(garden.layout, size), size);
+    if (this.isAway === isWhole) this.asks.away(this.isAway = !isWhole);
+    return isWhole;
   }
 
   /* Drawing. */
@@ -223,15 +247,14 @@ export class Stage {
     this.frame = 0;
     const { garden, view, camera } = this, base = this.base.getContext("2d")!, over = this.over.getContext("2d")!;
     if (!garden) return;
-    const { layout, painter } = garden;
+    const { painter } = garden;
     const raked = this.rakedFrom === null ? 1 : clamp((performance.now() - this.rakedFrom) / RAKE_MS, 0, 1);
     painter.draw(base, camera, view, raked);
     if (raked < 1) this.request();
     else this.rakedFrom = null;
     this.drawOver(over, garden);
 
-    const isWhole = isSame(camera, fit(layout, view.size), view.size);
-    if (this.isAway === isWhole) this.asks.away(this.isAway = !isWhole);
+    const isWhole = this.tellAway();
     this.sharpening?.abort();
     this.sharpening = null;
     clearTimeout(this.sharpenSoon);
@@ -314,12 +337,9 @@ export class Stage {
       context.lineWidth = 1.8 / this.camera.zoom;
       context.stroke();
     }
-    let walks = this.walks.get(place);
-    if (!walks) {
-      walks = new Map([...walksFrom(layout, place)].map(([to, steps]) => [to, steps.map((step) => ({ step, path: stonePath(step.outline, step.x, step.y, step.reach, step.turn) }))]));
-      this.walks.set(place, walks);
-    }
-    for (const [to, steps] of walks) {
+    const walks = this.walks.get(place);
+    if (!walks) this.layWalks(layout, place);
+    for (const [to, steps] of walks ?? []) {
       const isOpen = island.island.needs.get(to)!.unfinished > 0;
       for (const { path } of steps) {
         if (!isOpen) {
@@ -337,6 +357,22 @@ export class Stage {
       }
     }
     context.setLineDash([]);
+  }
+
+  /** Works the stepping stones out between frames: round many islands that takes longer than an answer may. */
+  private layWalks(layout: Layout, place: number): void {
+    if (this.laying?.place === place) return;
+    this.laying?.work.abort();
+    const work = new AbortController();
+    this.laying = { place, work };
+    inPieces(walksFrom(layout, place), work.signal).then((walks) => {
+      if (work.signal.aborted) return;
+      this.walks.set(place, new Map([...walks].map(([to, steps]) => [to, steps.map((step) => ({ step, path: stonePath(step.outline, step.x, step.y, step.reach, step.turn) }))])));
+      this.laying = null;
+      this.request();
+    }, (error: unknown) => {
+      if (!work.signal.aborted) console.error("Vizzer garden:", error);
+    });
   }
 
   private drawLink(context: CanvasRenderingContext2D, { line, needed, dashed, leaves }: Link): void {
@@ -464,7 +500,7 @@ export class Stage {
       this.opened = { at: event.timeStamp, x: event.clientX, y: event.clientY };
       this.asks.choose(spot.story);
     } else if (this.chosen) this.asks.choose(null);
-    else if (spot && this.garden!.layout.islands[spot.island] !== this.focus) this.asks.enter(spot.island);
+    else if (spot && this.garden!.layout.islands[spot.island] !== this.focus) this.enterAt(spot.island);
   };
 
   private wheel = (event: WheelEvent) => {
@@ -493,7 +529,7 @@ export class Stage {
     } else if (event.key === "Enter" && this.spot) {
       event.preventDefault();
       if ("story" in this.spot) this.asks.choose(this.spot.story);
-      else this.asks.enter(this.spot.island);
+      else this.enterAt(this.spot.island);
     }
   };
 

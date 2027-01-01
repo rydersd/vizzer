@@ -23,8 +23,8 @@ export const findStories = ({ islands }: GardenModel): Map<number, Found> =>
 
 export function storyText(model: GardenModel, stories: Map<number, Found>, { story, island: place, formation }: Found, node: Node, statusName: string): Text {
   const island = model.islands[place]!, needing = model.neededBy.get(story.index)?.length ?? 0;
-  const first = story.needs.flatMap((index) => stories.get(index) ?? []).filter((needed) => needed.story.state !== "done")
-    .map((needed) => needed.story.title + (needed.island === place ? "" : ` (${model.islands[needed.island]!.title})`));
+  const first = [...story.needs.flatMap((index) => stories.get(index) ?? []).filter((needed) => needed.story.state !== "done")
+    .map((needed) => needed.story.title + (needed.island === place ? "" : ` (${model.islands[needed.island]!.title})`)), ...story.others];
   const covered = isCovered(story, model.sized) ? " Sand lies over part of it for that reason." : "";
   return {
     title: story.title,

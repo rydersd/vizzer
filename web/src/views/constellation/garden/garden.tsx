@@ -26,38 +26,46 @@ function FullGarden({ snapshot, model }: { snapshot: Snapshot; model: GardenMode
   const stories = useMemo(() => findStories(model), [model]);
   const [start] = useState(() => readPlace(scope, location.hash));
   const [seeds, setSeeds] = useState<Seeds>(start.seeds), [look, setLook] = useState<Look>(() => keptLook(scope));
-  const [focus, setFocus] = useState<number | null>(start.island !== null && start.island <= model.islands.length ? start.island - 1 : null);
+  // By its id: a project that changes may give the island another place in the list.
+  const [close, setClose] = useState(start.island);
+  const closePlace = model.islands.findIndex(({ id }) => id === close), focus = closePlace < 0 ? null : closePlace, focusId = focus === null ? null : close;
   const [spot, setSpot] = useState<Spot>(null), [listed, setListed] = useState<Spot>(null), [isAway, setAway] = useState(false);
+  const awayNow = useRef(false);
   const chosen = stories.has(selected) ? selected : null;
 
   // The address always tells which garden this is and what is selected, so that it can be passed on.
-  const addressFor = (which: Seeds) => addressOf({ seeds: which, island: focus === null ? null : focus + 1, story: chosen === null ? asked.current : data.nodes[chosen]!.id });
+  const addressFor = (which: Seeds) => addressOf({ seeds: which, island: focusId, story: data.nodes[selected]?.id ?? asked.current });
+  const placeOf = (story: string | null) => (story === null ? -1 : data.nodes.findIndex(({ id }) => id === (data.storyAliases?.[story] ?? story)));
   // The page opens the story in the address only after this view is there, so it stays in the address until then.
-  const asked = useRef(start.story);
+  const asked = useRef(placeOf(start.story) < 0 ? null : start.story);
   useEffect(() => {
-    if (chosen !== null) asked.current = null;
+    if (selected >= 0) asked.current = null;
     if (isHere()) history.replaceState(history.state, "", addressFor(seeds));
-  }, [seeds, focus, chosen]);
+  }, [seeds, focusId, selected]);
   useEffect(() => {
     const back = () => {
       if (!isHere()) return;
-      const place = readPlace(scope, location.hash);
+      const place = readPlace(scope, location.hash), story = placeOf(place.story);
+      // The story first: the address is written again from what is open.
+      asked.current = null;
+      if (story >= 0) actions.openNode(story);
+      else actions.closeNode();
       setSeeds((now) => (now.garden === place.seeds.garden && now.formations === place.seeds.formations ? now : place.seeds));
-      setFocus(place.island !== null && place.island <= model.islands.length ? place.island - 1 : null);
+      setClose(place.island);
     };
     addEventListener("popstate", back);
     return () => removeEventListener("popstate", back);
   }, [model]);
   // The story panel takes the first Escape. This one comes after it, and goes back to the whole garden.
   useEffect(() => {
-    const leave = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || focus === null) return;
+    const press = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || (focus === null && !awayNow.current)) return;
       event.preventDefault();
-      setFocus(null);
+      leave();
     };
-    addEventListener("keydown", leave);
-    return () => removeEventListener("keydown", leave);
-  }, [focus]);
+    addEventListener("keydown", press);
+    return () => removeEventListener("keydown", press);
+  }, [focus, chosen]);
 
   const rearrange = (which: Partial<Seeds>) => {
     const next = { ...seeds, ...which };
@@ -68,13 +76,13 @@ function FullGarden({ snapshot, model }: { snapshot: Snapshot; model: GardenMode
   const [leaving, setLeaving] = useState(0);
   const leave = () => {
     if (chosen !== null) actions.closeNode();
-    setFocus(null);
+    setClose(null);
     setLeaving((count) => count + 1);
   };
   const other = look === "sand" ? "ink" : "sand";
   const changeLook = () => { keep(scope, { look: other }); setLook(other); };
 
-  const at = spot ?? listed, story = at && "story" in at ? at.story : at ? null : chosen, island = at && "island" in at ? at.island : focus;
+  const at = spot ?? listed, story = at && "story" in at ? at.story : at ? null : chosen, island = at && "island" in at && model.islands[at.island] ? at.island : focus;
   const found = story === null ? undefined : stories.get(story), node = found && data.nodes[found.story.index]!;
   const text = found && node ? storyText(model, stories, found, node, snapshot.glab[node.g ?? ""] ?? "") : island !== null ? islandText(model, island) : gardenText(model);
   const marked = found ? found.island : island, needs = focus === null ? null : model.islands[focus]!.needs;
@@ -88,7 +96,7 @@ function FullGarden({ snapshot, model }: { snapshot: Snapshot; model: GardenMode
         return <li key={one.id} data-span={rows && place >= first! && place <= last! ? (place === first ? "first" : place === last ? "last" : "middle") : undefined}
           data-need={link ? (link.unfinished ? "open" : "done") : undefined}>
           <button type="button" aria-current={place === focus || undefined} data-marked={place === marked || undefined}
-            onClick={() => (place === focus ? leave() : setFocus(place))}
+            onClick={() => (place === focus ? leave() : setClose(one.id))}
             onPointerEnter={() => setListed({ island: place })} onPointerLeave={() => setListed(null)}
             onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) setListed({ island: place }); }} onBlur={() => setListed(null)}>
             <span className="garden-no">{one.no}</span>
@@ -98,12 +106,12 @@ function FullGarden({ snapshot, model }: { snapshot: Snapshot; model: GardenMode
         </li>;
       })}
     </ol>
-    <GardenMap model={model} seeds={seeds} look={look} hidden={!snapshot.entries.length} chosen={chosen} focus={focus} spot={listed} leaving={leaving}
+    <GardenMap model={model} seeds={seeds} look={look} hidden={!snapshot.entries.length} chosen={chosen} focus={focusId} spot={listed} leaving={leaving}
       asks={{
         point: setSpot,
         choose: (index) => (index === null ? actions.closeNode() : actions.openNode(index)),
-        enter: setFocus,
-        away: setAway,
+        enter: setClose,
+        away: (isNow) => { awayNow.current = isNow; setAway(isNow); },
       }} />
     <div className="garden-foot">
       <div className="garden-text" aria-live="polite">

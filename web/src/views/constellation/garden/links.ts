@@ -94,7 +94,7 @@ export function signsOf(links: Link[], layout: Layout, size: Size, measure: (tex
 export interface Step { x: number; y: number; reach: number; turn: number; outline: Point[] }
 
 /** A walk from one island to another, round everything that lies between. */
-function walk(layout: Layout, from: PlacedIsland, to: PlacedIsland): Step[] {
+function* walk(layout: Layout, from: PlacedIsland, to: PlacedIsland): Generator<void, Step[]> {
   const COUNT = 46, CLEAR = 9, pair = `${from.island.id}>${to.island.id}`, bow = hash(pair) % 2 ? 0.05 : -0.05, dx = to.x - from.x, dy = to.y - from.y;
   const path = Array.from({ length: COUNT }, (_, i): Point => {
     const t = i / (COUNT - 1), aside = Math.sin(t * Math.PI) * bow;
@@ -103,7 +103,8 @@ function walk(layout: Layout, from: PlacedIsland, to: PlacedIsland): Step[] {
   const between = layout.islands.filter((island) => island !== from && island !== to);
   const push = (point: Point, clear: number) => {
     for (const island of between) {
-      if (Math.hypot(point[0] - island.x, point[1] - island.y) >= island.radius + clear + 3) continue;
+      const dx = point[0] - island.x, dy = point[1] - island.y, room = island.radius + clear + 3;
+      if (dx * dx + dy * dy >= room * room) continue;
       const free = outside(island, ...point) - clear;
       if (free >= 0) continue;
       const x = point[0] - island.x, y = point[1] - island.y, away = Math.hypot(x, y) || 1;
@@ -120,6 +121,7 @@ function walk(layout: Layout, from: PlacedIsland, to: PlacedIsland): Step[] {
       point[1] = (point[1] + (before[1] + after[1]) / 2) / 2;
       push(point, CLEAR);
     }
+    if (round % 8 === 7) yield;
   }
   const fine = Math.sqrt(layout.gap / 7.6), next = random(hash(pair));
   let open = path.filter((point) => outside(from, ...point) > 1 && outside(to, ...point) > 1);
@@ -137,11 +139,11 @@ function walk(layout: Layout, from: PlacedIsland, to: PlacedIsland): Step[] {
 }
 
 /** The walks to every island this one needs. Where two walks meet they share their stones. */
-export function walksFrom(layout: Layout, place: number): Map<number, Step[]> {
+export function* walksFrom(layout: Layout, place: number): Generator<void, Map<number, Step[]>> {
   const from = layout.islands[place]!, laid: Step[] = [], walks = new Map<number, Step[]>();
   const distance = (to: number) => Math.hypot(layout.islands[to]!.x - from.x, layout.islands[to]!.y - from.y);
   for (const to of [...from.island.needs.keys()].sort((a, b) => distance(a) - distance(b))) {
-    const steps = walk(layout, from, layout.islands[to]!).filter((step) => !laid.some((other) => Math.hypot(other.x - step.x, other.y - step.y) < other.reach + step.reach - 1));
+    const steps = (yield* walk(layout, from, layout.islands[to]!)).filter((step) => !laid.some((other) => Math.hypot(other.x - step.x, other.y - step.y) < other.reach + step.reach - 1));
     laid.push(...steps);
     walks.set(to, steps);
   }

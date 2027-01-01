@@ -171,7 +171,8 @@ test("click_goes_closer_and_escape_returns", async ({ page }) => {
 });
 
 test("one_click_opens_the_story_and_does_not_move_the_view", async ({ page }) => {
-  await open(page);
+  // In this garden both pebbles lie where the story panel does not cover them.
+  await open(page, "#garden?garden=2&formations=1");
   const before = await placeOf(page, "lending-00"), other = await placeOf(page, "catalogue-00");
   await choose(page, "lending-00");
   await expect(page.locator("#dossier")).toContainText("Lending story 00");
@@ -223,7 +224,7 @@ test("address_restores_the_selection", async ({ page }) => {
   await open(page);
   await row(page, "Lending").click();
   await choose(page, "lending-06");
-  await expect.poll(() => page.url()).toContain("island=5&story=story%3Alending-06");
+  await expect.poll(() => page.url()).toContain("island=lending&story=story%3Alending-06");
   const address = page.url();
   await page.goto("about:blank");
   await page.goto(address);
@@ -234,7 +235,8 @@ test("address_restores_the_selection", async ({ page }) => {
 });
 
 test("choosing_and_the_first_turn_do_not_move_the_view", async ({ page }) => {
-  await open(page);
+  // In this garden both pebbles lie where the story panel does not cover them.
+  await open(page, "#garden?garden=2&formations=1");
   await choose(page, "lending-00");
   const before = await placeOf(page, "lending-00"), { zoom } = await seen(page);
   await drag(page, { x: before.x + 130, y: before.y }, 0, 60);
@@ -321,13 +323,105 @@ test("back_returns_to_the_last_garden", async ({ page }) => {
   expect(page.url()).toBe(old);
 });
 
+test("back_returns_to_the_story_that_was_open", async ({ page }) => {
+  /** Opens a story whose pebble the panel will not cover: the gardens here are left to chance. */
+  const openOne = async (not = "") => {
+    for (let k = 0; k < 12; k += 1) {
+      const id = `${k % 2 ? "catalogue" : "lending"}-0${k >> 1}`;
+      if (id === not || (await placeOf(page, id)).x > 850) continue;
+      await choose(page, id);
+      await expect.poll(() => page.url()).toContain(`story=story%3A${id}`);
+      return id;
+    }
+    throw new Error("no pebble in the open");
+  };
+  const titleOf = (id: string) => `${id.startsWith("lending") ? "Lending" : "Catalogue"} story ${id.slice(-2)}`;
+  await open(page);
+  const plain = page.url();
+  await page.getByRole("button", { name: "New garden" }).click();
+  await drawn(page);
+  const first = await openOne(), withStory = page.url();
+  await page.getByRole("button", { name: "New formations" }).click();
+  await drawn(page);
+  const second = await openOne(first);
+  await expect(page.locator("#dossier")).toContainText(titleOf(second));
+  await page.goBack();
+  await expect(page.locator("#dossier")).toContainText(titleOf(first));
+  await expect.poll(() => page.url()).toBe(withStory);
+  await page.goBack();
+  await expect(page.locator("#dossier")).not.toHaveClass(/open/);
+  await expect.poll(() => page.url()).toBe(plain);
+});
+
+test("address_forgets_what_is_no_longer_there", async ({ page }) => {
+  await open(page, "#garden?garden=1&formations=1&island=gone&story=story%3Agone");
+  await expect.poll(() => page.url()).toMatch(/#garden\?garden=1&formations=1$/);
+  await expect(text(page).locator("h2")).toHaveText("Most still to do: Archive");
+});
+
+test("escape_straightens_a_turned_garden", async ({ page }) => {
+  await open(page);
+  const whole = await seen(page);
+  await garden(page).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await seen(page)).turn).not.toBe(whole.turn);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => seen(page)).toEqual(whole);
+});
+
+test("a_drag_that_loses_the_pointer_ends", async ({ page }) => {
+  await open(page);
+  const { x, y } = (await page.locator(".garden-map").boundingBox())!;
+  await page.mouse.move(x + 100, y + 100);
+  await page.mouse.down();
+  await page.mouse.move(x + 180, y + 140, { steps: 4 });
+  await garden(page).evaluate((sheet) => sheet.releasePointerCapture(1));
+  await page.mouse.move(x + 200, y + 160, { steps: 2 });
+  const after = await seen(page);
+  await page.mouse.move(x + 320, y + 260, { steps: 4 });
+  await page.waitForTimeout(80);
+  expect(await seen(page)).toEqual(after);
+  await expect(garden(page)).toHaveAttribute("data-held", "");
+});
+
+const picture = (page: Page) => page.locator(".garden-base canvas").evaluate((sheet: HTMLCanvasElement) => sheet.toDataURL());
+/** Pictures are only compared after the machine-load bar, which arrives a moment after the page and makes the map lower. */
+const arrived = async (page: Page) => { await drawn(page); await expect(page.locator("#clusterload")).toBeVisible(); await page.waitForTimeout(400); };
+
+test("finish_chosen_while_raking_is_the_one_drawn", async ({ page }) => {
+  await open(page);
+  await arrived(page);
+  await page.locator(".garden-map").evaluate((box) => {
+    const { vizzerGarden: stage } = box as unknown as { vizzerGarden: { show(...all: unknown[]): Promise<void> } }, show = stage.show.bind(stage);
+    stage.show = (...all) => {
+      const shown = show(...all);
+      [...document.querySelectorAll<HTMLElement>(".garden-buttons button")].find((one) => one.textContent === "Draw in ink")!.click();
+      return shown;
+    };
+  });
+  await page.getByRole("button", { name: "New garden" }).click();
+  await expect(page.getByRole("button", { name: "Draw in sand" })).toBeVisible();
+  await arrived(page);
+  const raked = await picture(page);
+  await page.reload();
+  await arrived(page);
+  expect(await picture(page) === raked).toBe(true);
+});
+
 test("finish_choice_is_remembered", async ({ page }) => {
   await open(page);
+  await arrived(page);
+  const sand = await picture(page);
   await page.getByRole("button", { name: "Draw in ink" }).click();
   await expect(page.getByRole("button", { name: "Draw in sand" })).toBeVisible();
+  await expect.poll(async () => await picture(page) === sand).toBe(false);
+  await page.waitForTimeout(400);
+  const ink = await picture(page);
   await page.goto("about:blank");
   await open(page);
+  await arrived(page);
   await expect(page.getByRole("button", { name: "Draw in sand" })).toBeVisible();
+  expect(await picture(page) === ink).toBe(true);
 });
 
 test("raking_can_be_interrupted_and_is_skipped_with_reduced_motion", async ({ page }) => {
