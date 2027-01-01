@@ -140,6 +140,20 @@ function findQuoteSegments(texts,quote,occurrence=0){
   }
   return null;
 }
+// Pure. The copy number a stretch has in another version of the text, or null where that stretch was rewritten.
+// Everything before the first difference and after the last one is the same text in both.
+function carryOccurrence(from,to,quote,occurrence){
+  const segments=findQuoteSegments(from,quote,occurrence);if(!segments)return null;
+  const a=from.join(''),b=to.join('');if(a===b)return occurrence;
+  const least=Math.min(a.length,b.length);
+  let head=0;while(head<least&&a[head]===b[head])head++;
+  let tail=0;while(tail<least-head&&a[a.length-1-tail]===b[b.length-1-tail])tail++;
+  const before=node=>from.slice(0,node).reduce((sum,text)=>sum+text.length,0),last=segments[segments.length-1];
+  const start=before(segments[0].node)+segments[0].start,end=before(last.node)+last.end;
+  let at=end<=head?start:start>=a.length-tail?start+b.length-a.length:-1;if(at<0)return null;
+  let node=0;while(at>=to[node].length)at-=to[node++].length;
+  return quoteOccurrenceAt(to,quote,node,at);
+}
 // The quote exactly as it is saved (trimmed, capped), so its copy is counted on that text.
 function selectionQuote(text){return String(text).trim().slice(0,STORY_QUOTE_MAX);}
 function storyCommentPayload({storyId,path,questionId,quote,heading,comment,occurrence}){
@@ -330,7 +344,6 @@ async function saveStoryInReader(value){
 }
 const storyReaderActions={
   edit:()=>{if(storyReaderState)editStoryInReader(storyReaderState);},
-  leaveEditor:()=>leaveStoryEditor(),
   editor:{
     input:(value,section)=>{if(storyReaderState)keepStoryDraft(storyReaderState,value,section);},
     resize:()=>{},
@@ -352,7 +365,7 @@ const storyReaderActions={
   },
   previous:()=>{const state=storyReaderState;if(!state)return;const back=state.trail.pop();if(back)showStoryInReader(back);},
   openStory:storyId=>{const state=storyReaderState;if(!state)return;state.trail.push(state.storyId);showStoryInReader(storyId);},
-  findQuoteSegments,quoteOccurrenceAt,selectionQuote,
+  findQuoteSegments,quoteOccurrenceAt,selectionQuote,carryOccurrence,
   saveComment:async input=>{
     const state=storyReaderState;if(!state||!state.story)throw new Error('The story is no longer open.');
     const storyId=state.storyId,story=state.story;
@@ -398,5 +411,5 @@ function closeReaderForSelection(){
   closeStoryReader({restoreFocus:false});
   return !storyReaderState;
 }
-function storyReaderCoversPane(){return Boolean(storyReaderState?.hasPane);}
-export { openStoryReader, closeReaderForSelection, storyReaderCoversPane };
+function readerShows(storyId){return Boolean(storyReaderState?.hasPane)&&storyReaderState.storyId===storyId;}
+export { openStoryReader, closeReaderForSelection, readerShows };

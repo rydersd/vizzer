@@ -55,6 +55,8 @@ mark.storycommentmark{background:color-mix(in srgb,var(--accent) 35%,transparent
 .storyreader button[aria-pressed="true"]{outline:2px solid var(--accent);outline-offset:-2px;font-weight:700}
 .storyreaderreading{flex:1;min-width:0;min-height:0;display:flex}
 .storyreaderbody{min-width:0;min-height:0}
+.storyreaderbody:focus{outline:none}
+p.storycommentadd{margin:0;padding:6px 10px;border:1px solid var(--accent);border-radius:6px;font:12px/1.5 var(--sans,system-ui,sans-serif)}
 /* Without room for columns: the index is a menu on top and the comments follow the story. */
 .storyreadercompact .storyreaderreading{flex-direction:column}
 .storyreadercompact .storyreaderbody{max-width:none;padding:16px 16px 48px}

@@ -4,6 +4,7 @@ import { click, openStory, openReader, select, STORIES } from "./map-reader-help
 declare const DATA: { nodes: { id: string; oq?: unknown[] }[] };
 declare const P: { x: number; y: number; on: boolean }[];
 declare function openNode(index: number): void;
+declare function refreshDossier(): void;
 declare const hover: number;
 declare const sel: number;
 declare const rx: number, ry: number, zoom: number, panX: number, panY: number;
@@ -118,8 +119,11 @@ test("the_index_jumps_to_sections_and_follows_the_reading", async ({ page }) => 
   expect(indent[2]).toBeGreaterThan(indent[1]);
   const navTop = (await nav.boundingBox())!.y;
   await headings.nth(4).evaluate(node => node.scrollIntoView({ block: "start" }));
-  await page.clock.runFor(32);
-  await expect(nav.getByRole("button", { name: "Last", exact: true })).toHaveAttribute("aria-current", "true");
+  // The browser sends the scroll event in its own time, so the page clock moves until it has arrived.
+  await expect.poll(async () => {
+    await page.clock.runFor(32);
+    return nav.getByRole("button", { name: "Last", exact: true }).getAttribute("aria-current");
+  }).toBe("true");
   expect((await nav.boundingBox())!.y).toBe(navTop);
 });
 
@@ -264,6 +268,9 @@ test("comments_work_in_the_pane_and_while_writing", async ({ page }) => {
   await expect(page.locator(".markdownmode button")).toBeEnabled();
   await add("Why", "Writing comment");
   expect(state.sent.map(item => item.body.comment)).toEqual(["Pane comment", "Wide comment", "Writing comment"]);
+  // A heading is shown in capitals; its comment has the words of the file and finds them again.
+  expect(state.sent.at(-1)!.body.quote).toBe("Why");
+  await expect(page.locator(".storycommentitem").last()).not.toContainText("unanchored");
 });
 
 test("another_story_on_the_map_closes_the_reader_and_keeps_the_draft", async ({ page }) => {
@@ -299,4 +306,73 @@ test("another_story_on_the_map_closes_the_reader_and_keeps_the_draft", async ({ 
   await page.evaluate(() => openNode(DATA.nodes.findIndex(node => node.id === "story:full-03")));
   await click(page, "[data-edit-story]");
   await expect(source(page)).toHaveValue("# Third\n\nMy unsaved words.\n");
+});
+
+test("a_comment_stays_on_its_words_while_the_story_is_rewritten", async ({ page }) => {
+  const state = await openStory(page, path);
+  await openReader(page); // "The line is drawn. The line is kept.", with a comment on the second copy
+  await editSource(page);
+  const marked = () => body(page).locator("mark.storycommentmark").first().evaluate(mark => mark.nextSibling?.textContent);
+  expect(await marked()).toContain("is kept");
+  await source(page).fill((await source(page).inputValue()).replace("The line is drawn.", "The line is new. The line is drawn."));
+  await page.clock.runFor(400);
+  await expect(body(page)).toContainText("The line is new.");
+  expect(await marked()).toContain("is kept");
+  // What is chosen in the draft is counted in the file, where the new copy does not exist yet.
+  await select(page, "The line", 2);
+  await page.clock.runFor(20);
+  await reader(page).getByRole("button", { name: "Comment", exact: true }).click();
+  await page.getByRole("textbox", { name: "Your comment" }).fill("Same words");
+  await click(page, ".storycommentform [type=submit]");
+  await expect.poll(() => state.sent.at(-1)?.body.occurrence).toBe(1);
+  await expect(page.locator(".storycommentform")).toHaveCount(0);
+  await select(page, "is new");
+  await page.clock.runFor(20);
+  await expect(reader(page).getByRole("button", { name: "Comment", exact: true })).toHaveCount(0);
+  await expect(reader(page)).toContainText("Save first to comment on words you just wrote.");
+});
+
+test("escape_in_the_story_beside_keeps_the_last_words", async ({ page }) => {
+  await openStory(page, path);
+  await openReader(page);
+  await click(page, "[data-story-reader-edit]");
+  await expect(page.locator(".markdownmode button")).toBeEnabled();
+  const words = page.locator(".questioneditor .ProseMirror p").filter({ hasText: "is kept" });
+  await words.click();
+  await page.keyboard.type("Lastwords"); // the editor hands its words over a moment later
+  await expect(words).toContainText("Lastwords");
+  await body(page).focus();
+  await page.keyboard.press("Escape");
+  await expect(reader(page).getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => Object.values(localStorage).join())).toContain("Lastwords");
+});
+
+test("the_pane_follows_a_choice_and_fresh_data_while_a_story_is_read", async ({ page }) => {
+  await openStory(page, path);
+  await openReader(page);
+  // Fresh data is drawn under the reader, which stays.
+  await page.evaluate(() => { (DATA.nodes.find(node => node.id === "story:full-03") as any).t = "Renamed meanwhile"; refreshDossier(); });
+  await expect(reader(page)).toBeVisible();
+  await expect(page.locator("#dossieridentity h2")).toContainText("Renamed meanwhile");
+  // Another story was opened by a link; choosing the first one on the map shows its details again.
+  await body(page).locator("[data-md-story]").first().click();
+  await expect(reader(page).getByRole("button", { name: "Previous story" })).toBeVisible();
+  await page.evaluate(() => openNode(DATA.nodes.findIndex(node => node.id === "story:full-03")));
+  await expect(reader(page)).toHaveCount(0);
+  expect(await page.locator("#dbody").evaluate(node => (node as HTMLElement).inert)).toBe(false);
+});
+
+test("two_headings_need_no_index_and_escape_returns_to_the_text", async ({ page }) => {
+  const state = await openStory(page, path);
+  state.files["story:full-03"] = "## Third one\n\nWords here.\n\n## Second\n\nMore words.\n";
+  await click(page, "[data-open-question-story]");
+  await expect(body(page)).toContainText("More words.");
+  await expect(reader(page).getByRole("navigation", { name: "Sections" })).toHaveCount(0);
+  await select(page, "More words");
+  await page.clock.runFor(20);
+  await reader(page).getByRole("button", { name: "Comment", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Your comment" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(body(page)).toBeFocused();
+  await expect(reader(page)).toBeVisible();
 });
