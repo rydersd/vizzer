@@ -255,6 +255,44 @@ test("dragging_turns_and_tilts", async ({ page }) => {
   expect(await pixels(page), "it stops straight above").toBe(above);
 });
 
+test("a_drag_ends_with_the_left_button_even_when_the_right_one_is_held", async ({ page }) => {
+  await open(page);
+  await drawn(page);
+  // As a browser reports it: no release, but the next movement no longer names the left button.
+  const say = (type: string, x: number, buttons: number) => canvas(page).evaluate((sheet, [kind, clientX, held]) => {
+    sheet.dispatchEvent(new PointerEvent(kind as string, { pointerId: 1, isPrimary: true, button: kind === "pointerdown" ? 0 : -1, buttons: held as number, clientX: clientX as number, clientY: 400, bubbles: true }));
+  }, [type, x, buttons]);
+  await canvas(page).evaluate((sheet) => { sheet.setPointerCapture = () => {}; });
+  await say("pointerdown", 600, 1);
+  await say("pointermove", 660, 3);
+  await held(page);
+  const before = await pixels(page);
+  for (const x of [700, 760]) await say("pointermove", x, 2);
+  await held(page);
+  expect(await pixels(page)).toBe(before);
+  await say("pointerdown", 600, 1);
+  await say("pointermove", 660, 1);
+  await held(page);
+  expect(await pixels(page), "the next drag turns again").not.toBe(before);
+});
+
+test("another_story_while_the_land_flies_moves_nothing", async ({ page }) => {
+  await open(page);
+  await openLeaf(page, 5);
+  await drawn(page);
+  const places = await page.evaluate(async () => {
+    const sheet = document.querySelector<HTMLCanvasElement>(".forest-map canvas")!, seen: string[] = [];
+    [...document.querySelectorAll("button")].find((button) => button.textContent === "From above")!.click();
+    VizzerTestDriver.open(30);
+    for (const started = performance.now(); performance.now() - started < 800;) { await new Promise(requestAnimationFrame); seen.push(sheet.dataset.held!); }
+    return seen;
+  });
+  // The first frames may still name the story before.
+  const [x, y] = places.at(-1)!.split(" ").map(Number);
+  const strays = places.slice(3).filter((place) => { const [a, b] = place.split(" ").map(Number); return Math.hypot(a! - x!, b! - y!) > 0.01; });
+  expect(strays).toEqual([]);
+});
+
 test("every_button_fits_beside_or_below_the_text", async ({ page }) => {
   await open(page);
   for (const width of [390, 820, 1440]) {

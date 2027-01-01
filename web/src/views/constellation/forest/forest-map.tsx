@@ -116,13 +116,15 @@ export function ForestMap({ forest, seeds, hidden, selected, controls }: { fores
   }), []);
 
   const press = (event: PointerEvent) => {
-    if (!event.isPrimary || event.button > 0) return;
+    if (!event.isPrimary || event.button > 0 || drag.current) return;
     drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, moving: false };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
   const move = (event: PointerEvent) => {
     const from = drag.current;
     if (from?.pointer !== event.pointerId) return;
+    // While another button is held, the browser does not say that the first one was released.
+    if (!(event.buttons & 1)) { release(event); return; }
     const across = event.clientX - from.x, down = event.clientY - from.y;
     if (!from.moving && Math.hypot(across, down) < DRAG_FROM) return;
     drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, moving: true };
@@ -141,6 +143,9 @@ export function ForestMap({ forest, seeds, hidden, selected, controls }: { fores
     turn(...arrow);
   };
 
+  // A flight goes about one place. With another story there is another place, so it ends where it is.
+  useEffect(() => view.current!.stop(), [selected]);
+
   useEffect(() => {
     const work = new AbortController();
     const make = async () => {
@@ -154,7 +159,7 @@ export function ForestMap({ forest, seeds, hidden, selected, controls }: { fores
       work.signal.throwIfAborted();
       plantedFrom.current = forest;
       plantedSeeds.current = seeds;
-      view.current!.show(planted.current);
+      view.current!.show(planted.current, same);
       draw();
       canvas.current!.dataset.ready = "true";
       setState("drawn");

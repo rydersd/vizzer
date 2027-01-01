@@ -1,9 +1,11 @@
 /** Keeping and changing how the forest is seen. Story: product-spec/stories/forest-turn.md */
 import { expect, test } from "vitest";
 
-import { project, START, type Camera } from "../src/views/constellation/forest/camera";
+import { fitCamera, project, START, type Camera } from "../src/views/constellation/forest/camera";
+import { drawForest } from "../src/views/constellation/forest/draw";
 import { finish, type Point3 } from "../src/views/constellation/forest/numbers";
 import { leafPlace, plant } from "../src/views/constellation/forest/plant";
+import { forestTheme } from "../src/views/constellation/forest/theme";
 import { createView, type Frame } from "../src/views/constellation/forest/view";
 import { ABOVE } from "../src/views/constellation/land-movement";
 import { sampleForest } from "./forest-sample";
@@ -18,7 +20,7 @@ const story = forest.groves[1]!.trees[0]!.leaves[3]!.index, LEAF = leafPlace(pla
 /** Where a place is on the page. */
 const onPage = (camera: Camera, frame: Frame, [x, y, z]: Point3) => { const view = project(camera, frame); return [frame.left + view.x(x, y), frame.top + view.y(x, y, z)] as const; };
 const gap = (a: readonly [number, number], b: readonly [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-const opened = (frame = WIDE) => { const view = createView(); view.show(planted); view.at(frame, 0); return view; };
+const opened = (frame = WIDE) => { const view = createView(); view.show(planted, false); view.at(frame, 0); return view; };
 
 test("the_place_of_a_story_is_its_leaf_and_not_the_foot_of_its_tree", () => {
   const tree = planted.trees.find(({ grown }) => grown.leaves.some(({ leaf }) => leaf.index === story))!;
@@ -84,14 +86,75 @@ test("turning_stops_a_flight", () => {
   expect(view.at(WIDE, 400)!.turn).toBeCloseTo(turn + 0.1, 9);
 });
 
-test("another_land_is_shown_whole_from_the_same_angle_and_other_lines_change_nothing", () => {
+test("another_land_or_other_trees_are_shown_whole_and_other_lines_change_nothing", () => {
   const view = opened();
   view.turn(CENTRE, 1, 0.3);
-  const before = view.at(WIDE, 0)!;
-  view.show(finish(plant(forest, { land: "a", trees: "a" }, 0)));
+  const before = view.at(WIDE, 0)!, angle = { turn: START.turn + 1, tilt: START.tilt + 0.3 };
+  view.show(finish(plant(forest, { land: "a", trees: "a" }, 0)), true);
   expect(view.at(WIDE, 0)).toEqual(before);
-  view.show(finish(plant(forest, { land: "b", trees: "a" })));
-  const now = view.at(WIDE, 0)!;
-  expect(now).toMatchObject({ turn: START.turn + 1, tilt: START.tilt + 0.3 });
-  expect(now).not.toEqual(before);
+  for (const seeds of [{ land: "a", trees: "b" }, { land: "b", trees: "b" }]) {
+    const next = finish(plant(forest, seeds));
+    view.show(next, false);
+    const now = view.at(WIDE, 0)!;
+    for (const [part, value] of Object.entries(fitCamera(next, WIDE, angle))) expect(now[part as keyof Camera], part).toBeCloseTo(value, 9);
+  }
+});
+
+test("another_window_size_while_a_story_is_open_still_fits_the_land_when_it_closes", () => {
+  const view = opened(), small: Frame = { ...WIDE, width: 800, height: 600, window: { width: 1100, height: 800 } };
+  for (const frame of [BESIDE, { ...small, width: 400 }, small]) view.at(frame, 0);
+  const now = view.at(small, 0)!, fitted = fitCamera(planted, small);
+  expect(now.scale).toBeCloseTo(fitted.scale, 9);
+  expect(gap(onPage(now, small, CENTRE), onPage(fitted, small, CENTRE))).toBeLessThan(1e-6);
+});
+
+test("a_map_too_small_to_draw_on_keeps_its_view", () => {
+  const view = opened(), before = view.at(WIDE, 0);
+  for (const frame of [{ ...WIDE, width: 50, height: 40 }, { ...WIDE, width: 52, height: 40 }]) expect(view.at(frame, 0)).toBeNull();
+  expect(view.at(WIDE, 0)).toEqual(before);
+  const late = createView();
+  late.show(planted, false);
+  expect(late.at({ ...WIDE, width: 50, height: 40 }, 0)).toBeNull();
+  expect(late.at(WIDE, 0)).toEqual(before);
+});
+
+test("another_story_during_a_flight_stops_it_where_it_is", () => {
+  const view = opened();
+  view.look({ turn: 2, tilt: ABOVE }, LEAF, CENTRE, 0, false);
+  const on = view.at(WIDE, 200)!;
+  view.stop();
+  expect(view.at(WIDE, 400)).toEqual(on);
+  expect(view.flying()).toBe(false);
+});
+
+test("the_painted_leaf_of_the_story_is_the_one_that_stays", () => {
+  // Only this story is finished, so only its leaf is tinted.
+  const own = sampleForest([30, 12, 5]), target = own.groves[1]!.trees[0]!.leaves[3]!;
+  let index = 0;
+  for (const grove of own.groves) for (const tree of grove.trees) for (const leaf of tree.leaves) { leaf.index = index++; leaf.state = leaf === target ? "done" : "open"; }
+  const land = finish(plant(own, { land: "a", trees: "a" })), view = createView(), place = leafPlace(land, target.index)!;
+  Object.assign(globalThis, { Path2D: class {} });
+  const middle = (camera: Camera): [number, number] => {
+    const now: Record<string, unknown> = {}, tinted: [number, number][] = [];
+    let at: number[] = [];
+    const context = new Proxy({}, {
+      get: (_, name: string) => (name in now ? now[name] : (...args: unknown[]) => {
+        if (name === "setTransform") at = args as number[];
+        if (name === "fill" && args.length && (now.globalAlpha as number) < 1) tinted.push([at[4]!, at[5]!]);
+      }),
+      set: (_, name: string, value) => { now[name] = value; return true; },
+    }) as CanvasRenderingContext2D;
+    drawForest(context, land, camera, WIDE, 1, { theme: forestTheme(() => ""), labelFont: "x" });
+    expect(tinted).toHaveLength(1);
+    // The stalk starts a little under the middle of the blade, along the leaf.
+    const leaf = land.trees.flatMap(({ grown }) => grown.leaves).find((one) => one.leaf === target)!, { x, y } = project(camera, WIDE);
+    const [dx, dy, dz] = [0, 1, 2].map((axis) => leaf.at[axis]! - leaf.base[axis]!) as Point3;
+    return [tinted[0]![0] + x(dx, dy) - x(0, 0), tinted[0]![1] + y(dx, dy, dz) - y(0, 0, 0)];
+  };
+  view.show(land, false);
+  const before = middle(view.at(WIDE, 0)!);
+  for (const [turn, tilt] of [[0.7, 0], [0, 0.6], [2.5, -0.9]] as const) {
+    view.turn(place, turn, tilt);
+    expect(gap(middle(view.at(WIDE, 0)!), before)).toBeLessThan(0.01);
+  }
 });

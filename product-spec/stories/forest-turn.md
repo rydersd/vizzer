@@ -47,6 +47,9 @@ Moving the land sideways by hand, and saving an angle for later. Zoom and groves
 - `web/tests/forest.spec.ts::the_map_shows_focus_and_names_its_keys`
 - `web/tests/forest.spec.ts::one_finger_turns_the_land_and_the_page_stays`
 - `web/tests/forest.spec.ts::every_button_fits_beside_or_below_the_text`
+- `web/tests/forest.spec.ts::a_drag_ends_with_the_left_button_even_when_the_right_one_is_held`
+- `web/tests/forest.spec.ts::another_story_while_the_land_flies_moves_nothing`
+- `web/tests/forest-view.test.ts::the_painted_leaf_of_the_story_is_the_one_that_stays`
 - `web/tests/forest-view.test.ts` (keeping the view when a story opens, the window changes or the land is new)
 - `web/tests/land-movement.test.ts` (the movement itself, shared with Peaks)
 
