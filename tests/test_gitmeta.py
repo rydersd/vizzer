@@ -1,5 +1,8 @@
 # tests/test_gitmeta.py
 import subprocess
+from types import SimpleNamespace
+
+from vizzer import gitmeta
 from vizzer.gitmeta import collect
 
 def _git(repo, *args, date=None):
@@ -49,3 +52,13 @@ def test_non_ascii_paths_are_found_regardless_of_quotepath(tmp_path):
     meta, warnings = collect(repo, [])
     assert meta.commits("café.md") == 1, "non-ASCII path lost to quoting"
     assert meta.created("café.md") is not None
+
+
+def test_times_read_the_same_from_every_git(tmp_path, monkeypatch):
+    def log(offset):
+        text = f"C\t1767323045\t2026-01-02T03:04:05{offset}\n\na.md\n"
+        monkeypatch.setattr(gitmeta.subprocess, "run", lambda *args, **rest: SimpleNamespace(stdout=text))
+        return gitmeta.collect(tmp_path, [])[0].modified("a.md")
+
+    assert log("+00:00") == log("Z") == "2026-01-02T03:04:05Z"
+    assert log("-08:00") == "2026-01-02T03:04:05-08:00"

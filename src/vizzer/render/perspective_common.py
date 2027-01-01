@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
-from ..gitmeta import GitMeta, collect
+from ..gitmeta import GitMeta, collect, iso_time
 
 
 PATH_TOKEN = re.compile(
@@ -90,7 +90,7 @@ def git_introduced(root_value: str, path: str, needle: str) -> str | None:
         )
     except (OSError, subprocess.SubprocessError):
         return None
-    return next((line.strip() for line in result.stdout.splitlines() if line.strip()), None)
+    return next((iso_time(line.strip()) for line in result.stdout.splitlines() if line.strip()), None)
 
 
 def safe_source_text(root: Path, relpath: object) -> str:
