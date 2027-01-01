@@ -57,6 +57,9 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
   // Built from every story, whatever the filters show. A status only changes with a new page.
   const forest = useMemo(() => buildForest(data, snapshot.groveName), [data]);
   const leaves = useMemo(() => new Set(forest.groves.flatMap((grove) => grove.trees.flatMap((tree) => tree.leaves.map((leaf) => leaf.index)))), [forest]);
+  // A new set only for other stories, because each one draws the land again.
+  const shown = new Set(snapshot.entries.map(({ index }) => index)), key = [...leaves].filter((index) => !shown.has(index)).join(" ");
+  const excluded = useMemo(() => new Set(key ? key.split(" ").map(Number) : []), [key]);
   const map = useRef<MapControls>(null);
   const [seeds, renew] = useSeeds(snapshot.storageScope, data.projectId ?? "");
   const [chosen, choose] = useState<string | null>(null), inside = forest.groves.findIndex(({ id }) => id === chosen), grove = forest.groves[inside];
@@ -89,7 +92,7 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
     number.setAttribute("y", String(y));
     for (const [name, value] of [["cx", x], ["cy", y], ["r", isOnMap ? reach : 0]] as const) ring.setAttribute(name, String(value));
   };
-  useLayoutEffect(drawJoin, [marked, rows, inside, snapshot.entries.length]);
+  useLayoutEffect(drawJoin, [marked, rows, inside, snapshot.allFiltered]);
   const enter = (index: number) => { choose(forest.groves[index]!.id); map.current?.enter(index); };
   const leave = () => { choose(null); map.current?.look("whole"); };
   const [pointed, point] = useState({ story: -1, low: false });
@@ -124,11 +127,11 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
         </button>
       </li>)}
     </ol>
-    <ForestMap forest={forest} seeds={seeds} hidden={!snapshot.entries.length} selected={selected} inside={inside} onGrove={enter} onNumber={mark} onDrawn={(drawn) => { discs.current = drawn; drawJoin(); }} onLeaf={(story, low) => point({ story, low })} onStory={openNode} controls={map}>
+    <ForestMap forest={forest} seeds={seeds} hidden={snapshot.allFiltered} selected={selected} excluded={excluded} inside={inside} onGrove={enter} onNumber={mark} onDrawn={(drawn) => { discs.current = drawn; drawJoin(); }} onLeaf={(story, low) => point({ story, low })} onStory={openNode} controls={map}>
       {pointed.story >= 0 && <LeafCard key={pointed.story} {...pointed} forest={forest} snapshot={snapshot} />}
     </ForestMap>
     {grove && rows && grove.needs.length > 0 && <Bracket forest={forest} inside={inside} rows={rows} />}
-    {marked >= 0 && snapshot.entries.length > 0 && <svg className="forest-join" ref={join} data-grove={marked} aria-hidden="true"><path /><circle /><text /></svg>}
+    {marked >= 0 && !snapshot.allFiltered && <svg className="forest-join" ref={join} data-grove={marked} aria-hidden="true"><path /><circle /><text /></svg>}
     <div className="forest-foot">
       <p className="forest-text" role="status">
         {grove ? groveText(grove) : barestText(forest)}

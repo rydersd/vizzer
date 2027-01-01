@@ -34,10 +34,16 @@ test("a_leaf_behind_a_hill_cannot_be_pointed_at", () => {
   expect(leafAt(wall, above.camera, SIZE, above.x, above.y), "nothing hides it from above").toBeGreaterThanOrEqual(0);
 });
 
+test("a_leaf_the_filters_exclude_gives_way_to_the_next", () => {
+  const { camera, x, y } = seenAt(stories[3]!);
+  expect(leafAt(planted, camera, SIZE, x, y, { excluded: new Set([stories[3]!]) })).not.toBe(stories[3]);
+  expect(leafAt(planted, camera, SIZE, x, y, { excluded: new Set(stories) })).toBe(-1);
+});
+
 test("in_a_grove_only_its_own_leaves_count", () => {
   const two = sampleForest([12, 12]), land = finish(plant(two, { land: "a", trees: "a" })), camera = fitCamera(land, SIZE), view = project(camera, SIZE);
   for (const tree of land.trees) for (const { at } of tree.grown.leaves) {
     const x = view.x(tree.x + at[0], tree.y + at[1]), y = view.y(tree.x + at[0], tree.y + at[1], tree.z + at[2]);
-    if (tree.grove === 1) expect(leafAt(land, camera, SIZE, x, y, 0)).toBe(-1);
+    if (tree.grove === 1) expect(leafAt(land, camera, SIZE, x, y, { inside: 0 })).toBe(-1);
   }
 });

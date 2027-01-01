@@ -35,6 +35,7 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
     glab: { specced: "Specced", building: "Building", shipped: "Shipped" },
     roleLabels: { delivery: "Delivery" },
     searchActive: false,
+    allFiltered: false,
     served: false,
     isFoundational: () => false,
     ...overrides,

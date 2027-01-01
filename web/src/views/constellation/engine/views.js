@@ -25,7 +25,7 @@ const viewEntries=()=>DATA.nodes.map((node,index)=>({node,index})).filter(({node
   !node.foundation&&visible(node)&&searchMatches[index]);
 function reactSnapshot(){
   return {entries:viewEntries(),data:DATA,rels:RELS,relLabels:Object.fromEntries(RELS.map(release=>[release,releaseLabel(release)])),glab:GLAB,roleLabels:ROLE_LABELS,
-    searchActive:searchTerms.length>0,served:SERVED,selected:sel,storageScope,
+    searchActive:searchTerms.length>0,allFiltered:!DATA.nodes.some(node=>!node.foundation&&visible(node)),served:SERVED,selected:sel,storageScope,
     groveName:cluster=>cluster?capabilityTitle(cluster):DATA.projectName,
     isFoundational:(group,nodes)=>foundationalGroup(group,nodes)};
 }

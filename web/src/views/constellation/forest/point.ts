@@ -20,13 +20,22 @@ function behindGround(land: Land, { turn, tilt }: Camera, [x, y, z]: Point3): bo
   }
 }
 
-/** The story whose leaf is nearest to a point of the map and within reach of it, or -1. In a grove only its own leaves count. */
-export function leafAt({ trees, groves, land }: Planted, camera: Camera, size: Size, x: number, y: number, inside = -1, reach = REACH): number {
+export interface Among {
+  /** In a grove only its own leaves count. */
+  inside?: number;
+  /** How far beside a leaf the point may be, in pixels. */
+  reach?: number;
+  /** Stories the filters exclude do not count. */
+  excluded?: ReadonlySet<number>;
+}
+/** The story whose leaf is nearest to a point of the map and within reach of it, or -1. */
+export function leafAt({ trees, groves, land }: Planted, camera: Camera, size: Size, x: number, y: number, { inside = -1, reach = REACH, excluded }: Among = {}): number {
   const view = project(camera, size);
   let found = -1, nearest = Infinity;
   for (const tree of trees) {
     if (groves[inside] && tree.grove !== inside) continue;
     for (const { at, size: long, leaf } of tree.grown.leaves) {
+      if (excluded?.has(leaf.index)) continue;
       const place: Point3 = [tree.x + at[0], tree.y + at[1], tree.z + at[2]];
       const away = Math.hypot(view.x(place[0], place[1]) - x, view.y(...place) - y);
       if (away >= nearest || away > Math.max(reach, long * camera.scale) || behindGround(land, camera, place)) continue;

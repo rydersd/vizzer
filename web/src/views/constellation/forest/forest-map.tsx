@@ -90,6 +90,8 @@ interface Props {
   seeds: Seeds;
   hidden: boolean;
   selected: number;
+  /** The stories the filters exclude. The same set as long as its stories are the same. */
+  excluded: ReadonlySet<number>;
   /** The grove the owner is in, by its place in the list, or -1. */
   inside: number;
   /** The owner pressed the number of a grove. */
@@ -108,7 +110,7 @@ interface Props {
 }
 
 /** The land with its trees. The canvas is painted here and never by React. */
-export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, onNumber, onDrawn, onLeaf, onStory, children, controls }: Props) {
+export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, onGrove, onNumber, onDrawn, onLeaf, onStory, children, controls }: Props) {
   const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), planted = useRef<Planted | null>(null);
   /** A sheet over the land, for the links of the selected story and of what is pointed at: the land itself is not drawn again. */
   const over = useRef<HTMLCanvasElement>(null), pointed = useRef(-1), isBlank = useRef(true);
@@ -116,19 +118,20 @@ export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, on
   theme.current ??= readTheme();
   const [roughness, setRoughness] = useState(theme.current.roughness);
   const [state, setState] = useState<"drawing" | "drawn" | "failed">("drawing");
-  const view = useRef<View>(null), story = useRef(selected), within = useRef(inside), discs = useRef<Disc[]>([]), nextFrame = useRef(0);
+  const view = useRef<View>(null), story = useRef(selected), within = useRef(inside), without = useRef(excluded), discs = useRef<Disc[]>([]), nextFrame = useRef(0);
   /** The fingers or the mouse on the map, each where it came down and where it was last, and whether they have begun to move it. */
   const pressed = useRef(new Map<number, { down: Point; last: Point }>()), moving = useRef(false);
   view.current ??= createView();
   story.current = selected;
   within.current = inside;
+  without.current = excluded;
 
   /** Where the map is on the page now. */
   const room = (): Frame => {
     const { left, top } = box.current!.getBoundingClientRect();
     return { left, top, width: box.current!.clientWidth, height: box.current!.clientHeight, window: { width: window.innerWidth, height: window.innerHeight } };
   };
-  const paint = (): Paint => ({ theme: theme.current!, labelFont: getComputedStyle(box.current!).fontFamily, inside: within.current, needed: plantedFrom.current?.groves[within.current]?.needs.map(({ grove }) => grove) });
+  const paint = (): Paint => ({ theme: theme.current!, labelFont: getComputedStyle(box.current!).fontFamily, inside: within.current, needed: plantedFrom.current?.groves[within.current]?.needs.map(({ grove }) => grove), excluded: without.current });
   /** Draws what lies over the land, on a sheet of the land's size. */
   const drawOver = () => {
     const sheet = over.current, land = canvas.current, context = sheet?.getContext("2d");
@@ -251,7 +254,7 @@ export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, on
     onNumber(disc?.grove ?? -1);
     const frame = room(), x = event.clientX - frame.left, y = event.clientY - frame.top, camera = view.current!.at(frame, performance.now());
     if (!planted.current || !camera || view.current!.flying()) return;
-    const leaf = disc ? -1 : leafAt(planted.current, camera, frame, x, y, within.current);
+    const leaf = disc ? -1 : leafAt(planted.current, camera, frame, x, y, { inside: within.current, excluded: without.current });
     if (leaf !== pointed.current) point(leaf, y);
   };
   const leave = () => { delete canvas.current!.dataset.number; onNumber(-1); point(-1); };
@@ -280,7 +283,8 @@ export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, on
     if (disc) { onGrove(disc.grove); return; }
     const frame = room(), camera = view.current!.at(frame, performance.now());
     if (!isPress || !planted.current || !camera) return;
-    const leaf = leafAt(planted.current, camera, frame, event.clientX - frame.left, event.clientY - frame.top, within.current, event.pointerType === "touch" ? TAP : undefined);
+    const leaf = leafAt(planted.current, camera, frame, event.clientX - frame.left, event.clientY - frame.top,
+      { inside: within.current, excluded: without.current, ...(event.pointerType === "touch" ? { reach: TAP } : {}) });
     if (leaf >= 0) onStory(leaf);
   };
   const pressKey = (event: KeyboardEvent) => {
@@ -296,6 +300,7 @@ export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, on
 
   // A flight goes about one place. With another story there is another place, so it ends where it is.
   useEffect(() => { view.current!.stop(); point(-1); drawOver(); }, [selected]);
+  useEffect(() => { if (excluded.has(pointed.current)) point(-1); drawSoon(); }, [excluded]);
 
   useEffect(() => {
     const work = new AbortController();
