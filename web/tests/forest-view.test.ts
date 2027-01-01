@@ -193,11 +193,14 @@ test("turning_when_zoomed_in_keeps_the_leaf_its_place_and_its_size", () => {
   const view = opened();
   view.zoom(300, 200, 4);
   const before = view.at(WIDE, 0)!;
-  view.turn(LEAF, 1.3, 0.3);
-  view.look({ turn: 0, tilt: 0.16 }, LEAF, CENTRE, 0, true);
-  const now = view.at(WIDE, 0)!;
-  expect(now.scale).toBeCloseTo(before.scale, 9);
-  expect(gap(onPage(now, WIDE, LEAF), onPage(before, WIDE, LEAF))).toBeLessThan(0.01);
+  for (const go of [() => view.turn(LEAF, 1.3, 0.3), () => view.look({ turn: 0.2, tilt: 0.16 }, LEAF, CENTRE, 0, true)]) {
+    const { turn } = view.angle();
+    go();
+    const now = view.at(WIDE, 0)!;
+    expect(Math.abs(now.turn - turn)).toBeGreaterThan(0.1);
+    expect(now.scale).toBeCloseTo(before.scale, 9);
+    expect(gap(onPage(now, WIDE, LEAF), onPage(before, WIDE, LEAF))).toBeLessThan(0.01);
+  }
 });
 
 test("the_whole_land_comes_back_from_any_view", () => {

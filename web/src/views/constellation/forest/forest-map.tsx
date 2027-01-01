@@ -168,7 +168,7 @@ export function ForestMap({ forest, seeds, hidden, selected, controls }: { fores
     canvas.current!.dataset.dragging = "true";
     if (!other) { turn((to.x - from.x) * DRAG.turn, (to.y - from.y) * DRAG.tilt); return; }
     const before = Math.hypot(from.x - other.x, from.y - other.y), after = Math.hypot(to.x - other.x, to.y - other.y);
-    if (before && after) zoom({ x: (from.x + other.x) / 2, y: (from.y + other.y) / 2 }, after / before, { x: (to.x + other.x) / 2, y: (to.y + other.y) / 2 });
+    zoom({ x: (from.x + other.x) / 2, y: (from.y + other.y) / 2 }, before && after ? after / before : 1, { x: (to.x + other.x) / 2, y: (to.y + other.y) / 2 });
   };
   const release = (event: PointerEvent) => {
     if (!pressed.current.delete(event.pointerId) || pressed.current.size) return;
