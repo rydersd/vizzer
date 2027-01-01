@@ -1,6 +1,6 @@
 import { crownAt, HABITS, leafArt, speciesOf, type Kind, type LeafArt } from "./kinds";
 import type { Leaf, Tree } from "./model";
-import { add, clamp, distance, finish, hash, lerp, mix, random, TAU, unit, type Point, type Point3, type Random } from "./numbers";
+import { add, clamp, distance, finish, hash, lerp, mix, random, ROUGHNESS, TAU, unit, type Point, type Point3, type Random } from "./numbers";
 
 /** One tree in three dimensions. z is up and the foot of the trunk is at 0,0,0. */
 
@@ -24,6 +24,8 @@ export interface DrawnLeaf {
   direction: Point3;
   turn: number;
   size: number;
+  /** Which of its kind's three colours a finished leaf has. */
+  shade: 0 | 1 | 2;
   art: LeafArt;
 }
 
@@ -130,9 +132,9 @@ function barkMarks(kind: Kind, top: number, next: Random): GrownTree["bark"] {
   return marks;
 }
 
-export const growTree = (tree: Tree, kind: Kind, salt: string): GrownTree => finish(growInPieces(tree, kind, salt));
+export const growTree = (tree: Tree, kind: Kind, salt: string, rough = ROUGHNESS): GrownTree => finish(growInPieces(tree, kind, salt, rough));
 
-export function* growInPieces(tree: Tree, kind: Kind, salt: string): Generator<void, GrownTree> {
+export function* growInPieces(tree: Tree, kind: Kind, salt: string, rough = ROUGHNESS): Generator<void, GrownTree> {
   const species = speciesOf(kind), habit = HABITS[kind], next = random(hash(tree.id + salt));
   const count = tree.leaves.length, young = count < 3, room = species.space;
   const height = heightFor(count) * species.tall;
@@ -293,9 +295,9 @@ export function* growInPieces(tree: Tree, kind: Kind, salt: string): Generator<v
     const size = species.leafSize * (0.84 + own() * 0.32);
     const base = spot.base = add(at, direction, -size * 1.05);
     const bend = mix(from, base, 0.5).map((v) => v + (own() - 0.5) * 4) as Point3;
-    // The outline has numbers of its own, so a status can never move a leaf.
-    const art = leafArt(kind, size, twig.leaf.state, random(hash(`${twig.leaf.id}${salt}art`)));
-    leaves.push({ leaf: twig.leaf, at, base, from, bend, direction, turn: own() * TAU, size, art });
+    // The outline has numbers of its own, so neither a status nor a theme can move a leaf.
+    const art = leafArt(kind, size, twig.leaf.state, random(hash(`${twig.leaf.id}${salt}art`)), rough);
+    leaves.push({ leaf: twig.leaf, at, base, from, bend, direction, turn: own() * TAU, size, shade: (hash(twig.leaf.id) % 3) as DrawnLeaf["shade"], art });
     if (leaves.length % 64 === 0) yield;
   }
   const trunk = Array.from({ length: STEPS + 1 }, (_, i) => ({

@@ -3,6 +3,11 @@
 /* The active-work box would cover groves, so it stays away here, as in Journeys. */
 :root[data-view="forest"] :is(#rail,#railcollapsed,#railresize,#workqueue){display:none}
 :root[data-view="forest"] #viewpanel{left:0;bottom:var(--attention-space,0px);overflow:hidden;scrollbar-gutter:auto;padding:0;background:none}
+/* How rough the lines are and how much of a leaf's colour is the theme's, from 0 to 1. Other themes use .5 and .7. */
+:root[data-theme="cyber"]{--map-line-roughness:0;--map-leaf-share:1}
+:root[data-theme="rez"]{--map-line-roughness:0;--map-leaf-share:1}
+:root[data-theme="orange"]{--map-line-roughness:.25;--map-leaf-share:1}
+:root[data-theme="slate"]{--map-line-roughness:.15;--map-leaf-share:1}
 .forest{display:grid;grid-template-columns:max(236px,var(--rail-width)) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;height:100%;background:var(--bg);color:var(--ink)}
 .forest-list{grid-row:1/3;overflow-y:auto;margin:8px 0 0 12px;padding:0 0 20px;border-top:4px solid var(--ink);list-style:none;scrollbar-width:thin}
 .forest-list li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:baseline;padding:7px 0 8px;
