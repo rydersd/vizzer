@@ -60,10 +60,10 @@ function FullGarden({ snapshot, model }: { snapshot: Snapshot; model: GardenMode
   }, [model]);
   // An island that is gone is not chosen again when it comes back.
   useEffect(() => { if (close !== null && focus === null) setClose(null); }, [close, focus]);
-  // The story panel takes the first Escape. This one comes after it, and goes back to the whole garden.
+  // The story panel takes the first Escape, or keeps a story that is being read. The next one goes back to the whole garden.
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || (focus === null && !awayNow.current)) return;
+      if (event.key !== "Escape" || event.defaultPrevented || document.getElementById("dossier")?.classList.contains("open") || (focus === null && !awayNow.current)) return;
       event.preventDefault();
       leave();
     };

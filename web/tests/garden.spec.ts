@@ -397,6 +397,27 @@ test("escape_straightens_a_turned_garden", async ({ page }) => {
   await expect.poll(() => seen(page)).toEqual(whole);
 });
 
+test("escape_in_the_garden_leaves_the_story_that_is_being_read", async ({ page }) => {
+  await open(page);
+  await row(page, "Lending").click();
+  await settled(page);
+  await choose(page, "lending-05");
+  await page.locator("#dossier [data-read-item]").first().click();
+  const reader = page.locator("#dossier .storyreader");
+  await expect(reader).toBeVisible();
+  const before = await seen(page);
+  await garden(page).focus();
+  await page.keyboard.press("Escape");
+  await settled(page);
+  await expect(reader).toBeVisible();
+  await expect(page.locator("#dossier")).toHaveClass(/open/);
+  await expect(row(page, "Lending")).toHaveAttribute("aria-current", "true");
+  expect(await seen(page)).toEqual(before);
+  // Choosing another pebble closes the reader and opens that story.
+  await choose(page, "lending-04");
+  await expect(reader).toHaveCount(0);
+});
+
 test("a_drag_that_loses_the_pointer_ends", async ({ page }) => {
   await open(page);
   const { x, y } = (await page.locator(".garden-map").boundingBox())!;

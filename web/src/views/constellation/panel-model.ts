@@ -83,7 +83,13 @@ export interface HistoryPanelModel {
   body: any;
 }
 
-export type PanelModel = StoryPanelModel | GroupPanelModel | AreaPanelModel | HistoryPanelModel;
+export interface ChecksPanelModel {
+  kind: "checks";
+  key: string;
+  commit?: string;
+}
+
+export type PanelModel = StoryPanelModel | GroupPanelModel | AreaPanelModel | HistoryPanelModel | ChecksPanelModel;
 
 export interface PanelActions {
   [name: string]: (...args: any[]) => any;
