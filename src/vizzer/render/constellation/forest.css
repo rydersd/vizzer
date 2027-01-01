@@ -40,6 +40,8 @@
 .forest-bracket{width:var(--bracket)}
 .forest-bracket [data-unfinished]{stroke-dasharray:4 3}
 .forest-join{inset:0;width:100%;height:100%;overflow:hidden}
+.forest-join[data-number] circle{fill:var(--bg)}
+.forest-join text{fill:var(--ink);stroke:none;font-size:12px;font-weight:700;text-anchor:middle;dominant-baseline:central}
 .forest-foot{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:4px 20px;padding:10px 16px 14px 28px}
 .forest-text{flex:1 1 34ch;max-width:70ch;padding-top:7px;color:var(--mut);font-size:14px;line-height:1.4;text-wrap:pretty}
 .forest-buttons{display:flex;flex-wrap:wrap;gap:8px}

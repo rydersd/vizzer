@@ -1386,6 +1386,36 @@ test("pointing_at_a_grove_marks_it_in_the_list_and_on_the_land", async ({ page }
   await page.mouse.move(map.x + 4, map.y + 4);
   await expect(marked).toHaveCount(0);
   await expect(page.locator(".forest-join")).toHaveCount(0);
+  // Nor does a mark stay while the land is dragged by a number, or when filters hide the land.
+  await page.mouse.move(map.x + numbers[5]![0], map.y + numbers[5]![1]);
+  await expect(marked).toHaveCount(1);
+  await page.mouse.down();
+  await page.mouse.move(map.x + numbers[5]![0] + 40, map.y + numbers[5]![1], { steps: 3 });
+  await expect(page.locator(".forest-join"), "while dragging").toHaveCount(0);
+  await page.mouse.move(map.x + numbers[5]![0], map.y + numbers[5]![1], { steps: 3 });
+  await page.mouse.up();
+  await row(page, names[1]!).hover();
+  await expect(page.locator(".forest-join")).toHaveCount(1);
+  await page.locator("#searchinput").fill("no such story");
+  await expect(page.locator(".forest-map")).toHaveAttribute("data-hidden");
+  await expect(page.locator(".forest-join"), "over a hidden land").toHaveCount(0);
+  await page.locator("#searchinput").fill("");
+  // In a grove the land has no number for a grove it does not need. Pointing shows it.
+  await row(page, "Lending").click();
+  await page.waitForTimeout(800);
+  const other = names.indexOf("Reading room") + 1;
+  await row(page, "Reading room").hover();
+  await expect(page.locator(".forest-join circle"), "off the map there is only the line to the edge").toHaveAttribute("r", "0");
+  await canvas(page).focus();
+  for (let i = 0; i < 7; i += 1) await page.keyboard.press("-");
+  await held(page);
+  expect(Object.keys((await grovesShown(page)).numbers)).not.toContain(String(other));
+  await row(page, "Reading room").hover();
+  await expect(page.locator(".forest-join text")).toHaveText(String(other));
+  await page.getByRole("button", { name: "Whole forest" }).click();
+  await page.waitForTimeout(800);
+  await row(page, names[1]!).hover();
+  await expect(page.locator(".forest-join text"), "its number is there already").toHaveText("");
   // The ring follows its number while the land turns.
   await canvas(page).focus();
   await row(page, names[1]!).hover();
@@ -1422,7 +1452,7 @@ test("a_need_without_a_grove_is_named_below_the_map", async ({ page }) => {
   await open(page);
   await drawn(page);
   await row(page, "Lending").click();
-  await expect(page.locator(".forest-text")).toContainText("It also needs work that has no grove here: ");
+  await expect(page.locator(".forest-text")).toContainText("It also needs work that has no grove here: “cap:ground”.");
   await expect(page.locator(".forest-bracket")).toHaveCount(0);
 });
 

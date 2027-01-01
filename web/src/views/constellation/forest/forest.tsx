@@ -81,9 +81,15 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
     const reach = disc.radius + 5, length = Math.hypot(x - from[0], y - from[1]) || 1, rest = isOnMap ? Math.max(0, 1 - reach / length) : 1;
     sheet.querySelector("path")!.setAttribute("d", `M${from[0]} ${from[1]}L${from[0] + (x - from[0]) * rest} ${from[1] + (y - from[1]) * rest}`);
     const ring = sheet.querySelector("circle")!;
+    // In a grove the land has no number for most others, so the ring brings it.
+    const number = sheet.querySelector("text")!, isMissing = isOnMap && !disc.drawn;
+    sheet.toggleAttribute("data-number", isMissing);
+    number.textContent = isMissing ? String(forest.groves[disc.grove]!.no) : "";
+    number.setAttribute("x", String(x));
+    number.setAttribute("y", String(y));
     for (const [name, value] of [["cx", x], ["cy", y], ["r", isOnMap ? reach : 0]] as const) ring.setAttribute(name, String(value));
   };
-  useLayoutEffect(drawJoin, [marked, rows]);
+  useLayoutEffect(drawJoin, [marked, rows, inside, snapshot.entries.length]);
   const enter = (index: number) => { choose(forest.groves[index]!.id); map.current?.enter(index); };
   const leave = () => { choose(null); map.current?.look("whole"); };
   const [pointed, point] = useState({ story: -1, low: false });
@@ -122,7 +128,7 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
       {pointed.story >= 0 && <LeafCard key={pointed.story} {...pointed} forest={forest} snapshot={snapshot} />}
     </ForestMap>
     {grove && rows && grove.needs.length > 0 && <Bracket forest={forest} inside={inside} rows={rows} />}
-    {marked >= 0 && <svg className="forest-join" ref={join} data-grove={marked} aria-hidden="true"><path /><circle /></svg>}
+    {marked >= 0 && snapshot.entries.length > 0 && <svg className="forest-join" ref={join} data-grove={marked} aria-hidden="true"><path /><circle /><text /></svg>}
     <div className="forest-foot">
       <p className="forest-text" role="status">
         {grove ? groveText(grove) : barestText(forest)}

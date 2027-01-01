@@ -233,6 +233,7 @@ export function ForestMap({ forest, seeds, hidden, selected, inside, onGrove, on
     const at = { x: event.clientX, y: event.clientY };
     if (pressed.current.size) moving.current = true;
     point(-1);
+    onNumber(-1);
     pressed.current.set(event.pointerId, { down: at, last: at });
     event.currentTarget.setPointerCapture(event.pointerId);
   };

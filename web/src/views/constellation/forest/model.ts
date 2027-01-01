@@ -158,10 +158,13 @@ export function buildForest(data: ConstellationData, groveName: (cluster: string
     const count = (wanted: LeafState) => all.filter((leaf) => leaf.state === wanted).length;
     return { no: place + 1, id, title, trees: [...trees.values()], total: all.length, done: count("done"), waiting: count("waiting"), needs: [], needsElsewhere: [] };
   });
+  // Work without a leaf, such as foundation work, needs things as well.
+  const members = new Map<string, number[]>();
+  nodes.forEach((node, index) => pushTo(members, node.c ?? "", index));
   const placeOf = new Map(groves.map(({ id }, place) => [id, place]));
   for (const grove of groves) {
     const found = new Map<string, boolean>();
-    for (const needed of clusters.get(grove.id)!.flatMap((index) => needs.get(index) ?? [])) {
+    for (const needed of members.get(grove.id)!.flatMap((index) => needs.get(index) ?? [])) {
       const cluster = nodes[needed]!.c ?? "";
       if (cluster !== grove.id) found.set(cluster, (found.get(cluster) ?? true) && finished(nodes[needed]!));
     }

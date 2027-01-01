@@ -138,3 +138,16 @@ test("a_changed_status_keeps_the_order_and_the_parents", () => {
   const after = stories.map((story) => (story.id === "a" ? { ...story, g: "shipped" } : story));
   expect(shape(forest(after))).toEqual(shape(forest(stories)));
 });
+
+// Story: product-spec/stories/forest-what-a-grove-needs.md
+test("a_grove_needs_what_any_of_its_stories_needs", () => {
+  const made = forest([
+    { id: "1", cluster: "a", needs: ["2", "3"] }, { id: "4", cluster: "a", needs: ["1", "3"] },
+    { id: "ground", cluster: "a", foundation: true, needs: ["5", "6"] },
+    { id: "2", cluster: "b", g: "shipped" }, { id: "3", cluster: "b" }, { id: "5", cluster: "c", g: "shipped" }, { id: "6", cluster: "only ground", foundation: true },
+  ]);
+  const [a, b, c] = made.groves;
+  expect(a!.needs, "one entry for each grove, without its own").toEqual([{ grove: 1, done: false }, { grove: 2, done: true }]);
+  expect(a!.needsElsewhere).toEqual(["only ground"]);
+  expect([b!.needs, c!.needs]).toEqual([[], []]);
+});
