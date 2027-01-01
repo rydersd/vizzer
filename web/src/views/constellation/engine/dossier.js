@@ -135,7 +135,8 @@ function dismissDossier({focusCanvas=true}={}){
   syncQuestionFocus();
   window.VizzerReact?.clearPanel?.();
   showSelection();
-  if(focusCanvas)(currentView==='forest'&&document.querySelector('.forest-map canvas')||cv).focus({preventScroll:true});
+  const opener=storyOpener?.isConnected?storyOpener:null;storyOpener=null;
+  if(focusCanvas)(opener||currentView==='forest'&&document.querySelector('.forest-map canvas')||cv).focus({preventScroll:true});
 }
 document.getElementById('close').onclick = ()=>dismissDossier();
 addEventListener('keydown',event=>{
@@ -179,7 +180,9 @@ async function queueTestDesignRequest(i,button){
     catch(error){if(typeof toast==='function')toast('Test review was queued, but the prompt could not be copied.',true);}
   }
 }
-function openNode(i,{inPlace=false}={}){
+// What a view opened the story from, or null for its map. Another story on the way, without an opener of its own, leaves it.
+let storyOpener=null;
+function openNode(i,{inPlace=false,opener}={}){
   activePlanningArea=null;areaRequest++;
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
   if(!Number.isInteger(i)||i<0||i>=DATA.nodes.length)return;
@@ -188,6 +191,7 @@ function openNode(i,{inPlace=false}={}){
     if(sel===i&&readerShows(DATA.nodes[i].id))return true;
     if(!closeReaderForSelection())return false;
   }
+  if(opener!==undefined)storyOpener=opener;
   const transfer=sel!==i&&zoomReturn&&zoomReturn.cluster===clusterFocus&&!dependencyFocus;
   if(sel!==i&&!transfer)leaveNodeZoom();
   if(dependencyFocus&&dependencyFocus.root!==i)clearDependencyFocus({restoreCamera:true});

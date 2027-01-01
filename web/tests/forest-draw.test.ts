@@ -1,4 +1,4 @@
-/** Fitting and painting the forest. Story: product-spec/stories/forest-map.md */
+/** Fitting and painting the forest. Stories: product-spec/stories/forest-map.md, forest-filters.md */
 import { expect, test } from "vitest";
 
 import { fitCamera, project, START, type Angle, type Size } from "../src/views/constellation/forest/camera";
@@ -24,14 +24,14 @@ function painted(sizes: number[], state?: LeafState, size = SIZE, colors = COLOR
   return paintedFrom(finish(plant(forest, { land: "a", trees: "a" }, roughness)), START, size, colors);
 }
 
-function paintedFrom(planted: Planted, angle: Angle, size = SIZE, colors = COLORS) {
+function paintedFrom(planted: Planted, angle: Angle, size = SIZE, colors = COLORS, excluded?: ReadonlySet<number>) {
   const calls: unknown[][] = [];
   const now: Record<string, unknown> = {};
   const context = new Proxy({}, {
-    get: (_, name: string) => (name in now ? now[name] : (...args: unknown[]) => { calls.push([name, ...args, name.startsWith("fill") ? now.globalAlpha : null]); }),
+    get: (_, name: string) => (name in now ? now[name] : (...args: unknown[]) => { calls.push([name, ...args, name.startsWith("fill") || name === "stroke" ? now.globalAlpha : null]); }),
     set: (_, name: string, value) => { now[name] = value; calls.push(["=", name, value]); return true; },
   }) as CanvasRenderingContext2D;
-  const discs = drawForest(context, planted, fitCamera(planted, size, angle), size, 2, { theme: themeOf(colors), labelFont: "sans-serif" });
+  const discs = drawForest(context, planted, fitCamera(planted, size, angle), size, 2, { theme: themeOf(colors), labelFont: "sans-serif", excluded });
   return { planted, calls, discs };
 }
 
@@ -84,6 +84,27 @@ test("leaves_and_banks_take_their_colors_and_nothing_takes_the_attention_color",
   const banks = Array.from({ length: 101 }, (_, i) => css(fade(theme, "water", i / 100)));
   expect(banks.some((color) => used.has(color))).toBe(true);
   expect(used).not.toContain(css(theme.attention));
+});
+
+test("a_willow_strand_fades_unless_it_carries_a_leaf_that_stays", () => {
+  // The fourth grove has willows.
+  const planted = finish(plant(sampleForest([1, 1, 1, 25]), { land: "a", trees: "a" }, 0.5)), view = project(fitCamera(planted, SIZE, START), SIZE);
+  const willow = planted.trees.find(({ grown }) => grown.kind === "willow")!, strands = willow.grown.limbs.filter((limb) => limb.carries);
+  expect(strands.length).toBeGreaterThan(6);
+  expect(strands.flatMap((limb) => limb.carries!).sort((a, b) => a - b), "each story hangs on one, or on another story there").toEqual(Array.from({ length: 25 }, (_, index) => index));
+  const strengths = (excluded?: ReadonlySet<number>) => {
+    const { calls } = paintedFrom(planted, START, SIZE, COLORS, excluded);
+    return strands.map(({ path: [[x, y, z]] }) => {
+      const [px, py] = [view.x(willow.x + x, willow.y + y), view.y(willow.x + x, willow.y + y, willow.z + z)];
+      const start = calls.findIndex(([name, a, b]) => name === "moveTo" && a === px && b === py);
+      return calls.slice(start).find(([name]) => name === "stroke")![1];
+    });
+  };
+  const full = strengths()[0] as number;
+  expect(new Set(strengths())).toEqual(new Set([full]));
+  const shown = strengths(new Set(Array.from({ length: 25 }, (_, index) => index).filter((index) => index !== 11)));
+  strands.forEach(({ carries }, i) => { if (carries!.includes(11)) expect(shown[i]).toBe(full); else expect(shown[i]).toBeLessThan(full * 0.3); });
+  expect(new Set(strengths(new Set([99]))), "a filter that leaves this tree alone").toEqual(new Set([full]));
 });
 
 test("roughness_changes_the_lines_and_moves_nothing", () => {

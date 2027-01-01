@@ -15,7 +15,7 @@ export function measureRows(list: HTMLElement): Rows {
   const corner = list.closest(".forest")!.getBoundingClientRect(), { right, top, bottom } = list.getBoundingClientRect();
   return {
     right: right - corner.left, top: top - corner.top + list.clientTop, bottom: bottom - corner.top,
-    middles: [...list.querySelectorAll("button")].map((row) => { const box = row.getBoundingClientRect(); return (box.top + box.bottom) / 2 - corner.top; }),
+    middles: [...list.querySelectorAll(":scope > li > button")].map((row) => { const box = row.getBoundingClientRect(); return (box.top + box.bottom) / 2 - corner.top; }),
   };
 }
 

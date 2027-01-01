@@ -1,6 +1,6 @@
 # Filter and search the forest
 
-> Status: building
+> Status: shipped
 > Deps: [forest-select-a-story](forest-select-a-story.md)
 > Release: R2
 > Tags: constellation, forest
@@ -25,6 +25,8 @@ The owner uses the header's filters in the forest as on the map.
 - `web/tests/forest.spec.ts::search_fades_leaves_and_keeps_the_counts`
 - `web/tests/forest.spec.ts::an_excluded_leaf_cannot_be_pointed_at`
 - `web/tests/forest.spec.ts::a_filter_keeps_the_selected_story_and_its_links`
+- `web/tests/forest-draw.test.ts::a_willow_strand_fades_unless_it_carries_a_leaf_that_stays`
+- `web/tests/forest.spec.ts::the_search_count_stays_clear_of_the_field`
 
 ## State
 
@@ -32,6 +34,10 @@ The owner uses the header's filters in the forest as on the map.
 too, and trunks, branches and ground stay as they are. A search without a match leaves every leaf faint. When the filters
 themselves leave nothing, the land is hidden and the page says so, as in the other views. The text below the map keeps
 counting every story.
+
+2027-01-01, after it went live: in a large project the strands of the willows hid the leaves a search had found. A strand
+now fades too, unless a story that stays hangs on it. The count under the search field is shorter, because it ran over
+two lines and into the field, in every view.
 
 ## Test plan (RC, not automated)
 

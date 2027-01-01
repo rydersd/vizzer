@@ -436,6 +436,7 @@ function drawTree(scene: Scene, tree: PlantedTree): void {
       context.quadraticCurveTo(...points[i]!, ...end);
     }
   };
+  const isThinned = excluded !== undefined && grown.leaves.some(({ leaf }) => excluded.has(leaf.index));
   const drawLimb = (limb: Limb) => {
     const middleLine = limb.path.map((point): Point => [X(point), Y(point)]);
     context.strokeStyle = dark;
@@ -444,7 +445,10 @@ function drawTree(scene: Scene, tree: PlantedTree): void {
       context.moveTo(...middleLine[0]!);
       curve(middleLine);
       context.lineWidth = limb.width < 0.2 ? 0.6 * pen : Math.max(0.75 * pen, limb.width * 1.5 * scale);
+      // A willow's strands are most of its lines. In full they would hide the few leaves a search finds.
+      if (isThinned && limb.carries && !limb.carries.some((index) => !excluded.has(index))) context.globalAlpha = presence * FAINT.excluded;
       context.stroke();
+      context.globalAlpha = presence;
       return;
     }
     const one: Point[] = [], other: Point[] = [];
