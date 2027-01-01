@@ -58,3 +58,18 @@ each project, and the question list below the projects. What a block said is now
 ## Approval
 
 2026-12-31: Ryder saw the mockup with real projects and chose "Sidebar" (Vizzer answers, revision 38).
+
+## Amendment, 2027-01-01: less detail as a card gets smaller
+
+Ryder, with a picture of cards that cut their text: "not handling responsive well" and "reduce lod on cards as view
+constricts." Nothing above is narrowed except what a small card shows; the sidebar still says everything.
+
+- The grid shows the most detail for which every card fits. In order: everything; at most three next steps, one line
+  each; no next steps, family, blocked or shipped figures; only name, count for the owner and bar.
+- A name's focus ring is whole, and a theme font that arrives late is measured again.
+
+Named tests:
+
+- `web/tests/hub-one-screen.spec.ts::cards_show_less_as_they_get_smaller`
+- `web/tests/hub-one-screen.spec.ts::a_font_that_arrives_late_cuts_nothing`
+- `web/tests/hub-one-screen.spec.ts::the_ring_around_a_name_is_whole`

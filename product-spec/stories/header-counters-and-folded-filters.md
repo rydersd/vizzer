@@ -65,3 +65,12 @@ A table for each counter. The story list beside the map is the list.
 - `web/tests/slim-header.spec.ts` (one row at 1280, 1440 and 1920 px; order; counts;
   union of counters; filters panel; look panel; phone; keyboard)
 - `tests/test_header_counters.py` (what each counter counts, with the other filters)
+
+## Amendment, 2027-01-01: the Look button names the theme
+
+Ryder, about the theme in use: "should show what it's set to not the menu name."
+
+- The button of the Look menu shows the theme in use, for example "Rez". "Look" is read aloud before it. A long name ends in dots.
+- The version beside the title is 9px in every theme. Ryder: "the v number should be smaller text".
+
+Named test: `web/tests/slim-header.spec.ts::the_look_button_names_the_theme`

@@ -666,7 +666,8 @@ const QUESTION_KNOCKBACK=.4;
 const questionPanelActive = () => sel>=0&&nodeHasOwnerQuestions(DATA.nodes[sel])
   &&DATA.nodes[sel].role!=='reference'&&document.getElementById('dossier').classList.contains('open');
 const questionFocusActive = () => countersActive()||questionPanelActive();
-const focusStory = (n,answering) => broughtForward(n) || (answering && nodeHasOwnerQuestions(n));
+// While a question is open only its own story is in front; the panel's Previous and Next lead to the others.
+const focusStory = (n,answering) => answering ? n===DATA.nodes[sel] : broughtForward(n);
 function syncQuestionFocus(){
   document.documentElement.classList.toggle("question-focus",questionFocusActive());
   document.documentElement.classList.toggle("question-answering",questionPanelActive());
@@ -734,7 +735,8 @@ function contrastNodeColor(rgb,target=4.5){
   }
   contrastColors.set(key,result);return result;
 }
-const canvasVisible=n=>passesMapFilters(n)||inDependencyFocus(nodeById.get(n.id));
+// The story whose question is open is drawn whatever the filters leave out.
+const canvasVisible=n=>passesMapFilters(n)||inDependencyFocus(nodeById.get(n.id))||(n===DATA.nodes[sel]&&questionPanelActive());
 const outsideCluster=n=>Boolean(capFocus||groupFocus)&&!passesHierarchyFocus(n)&&!inDependencyFocus(nodeById.get(n.id));
 
 // Other files change these through a setter: an imported variable is read-only.

@@ -25,6 +25,9 @@ const FILTER_WORDING = [
 const OTHER_VIEWS = ["dashboard", "velocity", "journeys", "roadmap", "structure", "features", "completion", "workstreams", "reviews", "ledgers"]
   .map((view) => `#viewmenu [data-view="${view}"]`);
 
+// Light, dark and the computer's setting left the theme list for a control of their own (story:
+// constellation-named-themes), so the two theme menus differ; slim-header.spec.ts covers them.
+
 /** Puts the old page's open questions where today's page has them. */
 export async function questionsFirst(page: Page): Promise<void> {
   if (!new URL(page.url()).pathname.startsWith("/legacy/")) return;
@@ -40,7 +43,7 @@ export async function seen(page: Page, areas: readonly string[]): Promise<string
   const parts: string[] = [];
   // The header's containers and counter wording changed deliberately. Compare
   // the unchanged controls individually, including their order and state.
-  const comparable = areas.flatMap(area => area === "#top" ? ["#title", "#shippedcount", "#defectcount", "#chips", "#themepick", "#sidebartype", "#frictiontoggle", "#restart-service", "#restart-service-status", ...OTHER_VIEWS, "#exportmenu"] : [area]);
+  const comparable = areas.flatMap(area => area === "#top" ? ["#title", "#shippedcount", "#defectcount", "#chips", "#sidebartype", "#frictiontoggle", "#restart-service", "#restart-service-status", ...OTHER_VIEWS, "#exportmenu"] : [area]);
   for (const area of comparable) {
     const root = page.locator(area);
     if (!await root.count() || await root.evaluate((node) => (node as HTMLElement).hidden)) { parts.push(`${area}: not shown`); continue; }

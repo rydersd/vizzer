@@ -5,6 +5,11 @@ import subprocess
 from pathlib import Path
 
 
+def iso_time(stamp: str) -> str:
+    """A git time, written the same by every git: older ones write UTC as +00:00, newer ones as Z."""
+    return stamp[:-6] + "Z" if stamp.endswith("+00:00") else stamp
+
+
 class GitMeta:
     def __init__(
         self,
@@ -72,7 +77,7 @@ def collect(root: Path, mention_globs: list[str]) -> tuple[GitMeta, list[str]]:
     for line in result.stdout.splitlines():
         if line.startswith("C\t"):
             _, raw_epoch, iso_date = line.split("\t", 2)
-            epoch = int(raw_epoch)
+            epoch, iso_date = int(raw_epoch), iso_time(iso_date)
         elif line and iso_date:
             if line not in modified:
                 modified[line] = iso_date

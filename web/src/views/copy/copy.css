@@ -94,6 +94,42 @@ body {
 .copy-themes {
   display: flex;
   flex: none;
+  gap: 8px;
+}
+.copy-scheme {
+  display: flex;
+}
+.copy-scheme button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  background: none;
+  color: var(--mut);
+}
+.copy-scheme button + button {
+  border-left: 0;
+}
+.copy-scheme button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.copy-scheme button:last-child {
+  border-radius: 0 6px 6px 0;
+}
+.copy-scheme button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--bg);
+}
+.copy-scheme button:disabled {
+  opacity: 0.45;
+}
+.copy-scheme svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
 }
 .copy-unowned {
   display: inline-flex;

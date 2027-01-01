@@ -14,6 +14,11 @@ function Slider({ onSlide, onSettle, ...rest }: { onSlide(value: number): void; 
   return <input ref={input} type="range" onChange={event => onSlide(Number(event.currentTarget.value))} {...rest} />;
 }
 
+/** The Look menu's button says which theme is on; what the menu is for is read aloud only. */
+export function LookButton({ model }: { model: { theme: string } }) {
+  return <><span className="sr-only">Look: </span><span className="lookname">{model.theme}</span></>;
+}
+
 export function ThemeMenus({ model, actions }: { model: any; actions: Actions }) {
   return <>
     <select id="themechoice" aria-label="Theme" title="Theme" value={model.theme} onChange={event => actions.theme(event.currentTarget.value)}>
@@ -21,11 +26,22 @@ export function ThemeMenus({ model, actions }: { model: any; actions: Actions })
         ? <optgroup key={item.label} label={item.label}>{item.options.map((option: any) => <option key={option.value} value={option.value}>{option.label}</option>)}</optgroup>
         : <option key={item.value} value={item.value}>{item.label}</option>)}
     </select>
-    <select id="schemechoice" aria-label="Light or dark" title="Light or dark" hidden={!model.showScheme}
-      value={model.scheme} onChange={event => actions.scheme(event.currentTarget.value)}>
-      <option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option>
-    </select>
   </>;
+}
+
+const schemes = [
+  ["light", "Light", <><circle cx="8" cy="8" r="3" /><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.5 1.5M11.5 11.5L13 13M13 3l-1.5 1.5M4.5 11.5L3 13" /></>],
+  ["dark", "Dark", <path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7z" />],
+  ["auto", "System", <path d="M2 3h12v8H2zM6 14h4M8 11v3" />],
+] as const;
+
+/** Light, dark or the computer's setting. A theme with one version keeps the choice but cannot
+ *  follow it: the buttons then stay in reach, so that a keyboard or screen reader finds the reason in their title. */
+export function SchemeChoice({ model, actions }: { model: { scheme: string; theme: string; fixed: boolean }; actions: Actions }) {
+  return <>{schemes.map(([value, label, icon]) => <button key={value} type="button" data-scheme={value}
+    aria-label={label} title={model.fixed ? `${model.theme} has one version only` : label} aria-disabled={model.fixed || undefined}
+    aria-pressed={!model.fixed && model.scheme === value}
+    onClick={() => { if (!model.fixed) actions.scheme(value); }}><svg viewBox="0 0 16 16" aria-hidden="true">{icon}</svg></button>)}</>;
 }
 
 export function SidebarType({ model, actions }: { model: any; actions: Actions }) {
