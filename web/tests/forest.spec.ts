@@ -1652,6 +1652,11 @@ test("closing_returns_the_focus_to_the_list_entry", async ({ page }) => {
   await expect(page.locator("#dossier")).toHaveClass(/open/);
   await page.locator("#close").click();
   await expect(canvas(page)).toBeFocused();
+  // Without its entry, the grove you are in takes the focus.
+  await entry(page, "Lending story 04").click();
+  await storiesButton(page).click();
+  await page.locator("#close").click();
+  await expect(row(page, "Lending")).toBeFocused();
 });
 
 test("an_open_list_keeps_the_other_groves_and_their_brackets_near", async ({ page }) => {

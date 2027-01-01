@@ -1,7 +1,7 @@
 /** Fitting and painting the forest. Stories: product-spec/stories/forest-map.md, forest-filters.md */
 import { expect, test } from "vitest";
 
-import { fitCamera, project, START, type Angle, type Size } from "../src/views/constellation/forest/camera";
+import { fitCamera, project, START, type Angle, type Camera, type Size } from "../src/views/constellation/forest/camera";
 import { drawForest, TINT } from "../src/views/constellation/forest/draw";
 import type { LeafState } from "../src/views/constellation/forest/model";
 import { finish } from "../src/views/constellation/forest/numbers";
@@ -24,14 +24,14 @@ function painted(sizes: number[], state?: LeafState, size = SIZE, colors = COLOR
   return paintedFrom(finish(plant(forest, { land: "a", trees: "a" }, roughness)), START, size, colors);
 }
 
-function paintedFrom(planted: Planted, angle: Angle, size = SIZE, colors = COLORS, excluded?: ReadonlySet<number>) {
+function paintedFrom(planted: Planted, angle: Angle, size = SIZE, colors = COLORS, excluded?: ReadonlySet<number>, camera: Camera = fitCamera(planted, size, angle)) {
   const calls: unknown[][] = [];
   const now: Record<string, unknown> = {};
   const context = new Proxy({}, {
     get: (_, name: string) => (name in now ? now[name] : (...args: unknown[]) => { calls.push([name, ...args, name.startsWith("fill") || name === "stroke" ? now.globalAlpha : null]); }),
     set: (_, name: string, value) => { now[name] = value; calls.push(["=", name, value]); return true; },
   }) as CanvasRenderingContext2D;
-  const discs = drawForest(context, planted, fitCamera(planted, size, angle), size, 2, { theme: themeOf(colors), labelFont: "sans-serif", excluded });
+  const discs = drawForest(context, planted, camera, size, 2, { theme: themeOf(colors), labelFont: "sans-serif", excluded });
   return { planted, calls, discs };
 }
 
@@ -88,12 +88,12 @@ test("leaves_and_banks_take_their_colors_and_nothing_takes_the_attention_color",
 
 test("a_willow_strand_fades_unless_it_carries_a_leaf_that_stays", () => {
   // The fourth grove has willows.
-  const planted = finish(plant(sampleForest([1, 1, 1, 25]), { land: "a", trees: "a" }, 0.5)), view = project(fitCamera(planted, SIZE, START), SIZE);
+  const planted = finish(plant(sampleForest([1, 1, 1, 25]), { land: "a", trees: "a" }, 0.5)), fitted = fitCamera(planted, SIZE, START);
   const willow = planted.trees.find(({ grown }) => grown.kind === "willow")!, strands = willow.grown.limbs.filter((limb) => limb.carries);
   expect(strands.length).toBeGreaterThan(6);
   expect(strands.flatMap((limb) => limb.carries!).sort((a, b) => a - b), "each story hangs on one, or on another story there").toEqual(Array.from({ length: 25 }, (_, index) => index));
-  const strengths = (excluded?: ReadonlySet<number>) => {
-    const { calls } = paintedFrom(planted, START, SIZE, COLORS, excluded);
+  const strengths = (excluded?: ReadonlySet<number>, camera = fitted) => {
+    const { calls } = paintedFrom(planted, START, SIZE, COLORS, excluded, camera), view = project(camera, SIZE);
     return strands.map(({ path: [[x, y, z]] }) => {
       const [px, py] = [view.x(willow.x + x, willow.y + y), view.y(willow.x + x, willow.y + y, willow.z + z)];
       const start = calls.findIndex(([name, a, b]) => name === "moveTo" && a === px && b === py);
@@ -105,6 +105,11 @@ test("a_willow_strand_fades_unless_it_carries_a_leaf_that_stays", () => {
   const shown = strengths(new Set(Array.from({ length: 25 }, (_, index) => index).filter((index) => index !== 11)));
   strands.forEach(({ carries }, i) => { if (carries!.includes(11)) expect(shown[i]).toBe(full); else expect(shown[i]).toBeLessThan(full * 0.3); });
   expect(new Set(strengths(new Set([99]))), "a filter that leaves this tree alone").toEqual(new Set([full]));
+  // Close by, a strand is thick enough to have two sides. Nothing of it is drawn in full then either.
+  const near = { ...fitted, scale: 8, x: willow.x, y: willow.y, z: willow.z + willow.grown.height / 2, shiftX: 0, shiftY: 0 };
+  const all = new Set(Array.from({ length: 25 }, (_, index) => index)), strokes = (excluded?: ReadonlySet<number>) => paintedFrom(planted, START, SIZE, COLORS, excluded, near).calls.filter(([name, strength]) => name === "stroke" && (strength as number) < full * 0.3).length;
+  expect(strokes()).toBe(0);
+  expect(strokes(all)).toBeGreaterThanOrEqual(strands.length * 2);
 });
 
 test("roughness_changes_the_lines_and_moves_nothing", () => {

@@ -135,7 +135,8 @@ function dismissDossier({focusCanvas=true}={}){
   syncQuestionFocus();
   window.VizzerReact?.clearPanel?.();
   showSelection();
-  const opener=storyOpener?.isConnected?storyOpener:null;storyOpener=null;
+  // The list may have closed in the meantime. Then the grove the owner is in takes the keyboard.
+  const opener=storyOpener?.isConnected?storyOpener:storyOpener&&document.querySelector('.forest-list>li>[aria-current]');storyOpener=null;
   if(focusCanvas)(opener||currentView==='forest'&&document.querySelector('.forest-map canvas')||cv).focus({preventScroll:true});
 }
 document.getElementById('close').onclick = ()=>dismissDossier();
@@ -188,10 +189,11 @@ function openNode(i,{inPlace=false,opener}={}){
   if(!Number.isInteger(i)||i<0||i>=DATA.nodes.length)return;
   // Fresh data is drawn under the reader. A choice closes it, unless it shows that very story.
   if(!inPlace){
-    if(sel===i&&readerShows(DATA.nodes[i].id))return true;
-    if(!closeReaderForSelection())return false;
+    const isRead=sel===i&&readerShows(DATA.nodes[i].id);
+    if(!isRead&&!closeReaderForSelection())return false;
+    if(opener!==undefined)storyOpener=opener;
+    if(isRead)return true;
   }
-  if(opener!==undefined)storyOpener=opener;
   const transfer=sel!==i&&zoomReturn&&zoomReturn.cluster===clusterFocus&&!dependencyFocus;
   if(sel!==i&&!transfer)leaveNodeZoom();
   if(dependencyFocus&&dependencyFocus.root!==i)clearDependencyFocus({restoreCamera:true});
