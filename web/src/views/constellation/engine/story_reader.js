@@ -1,4 +1,5 @@
 import { mdInline, mdLinkResolver, renderStoryMarkdown, setMdLinkResolver } from "./markdown.js";
+import { applyChanges } from "../story-changes.ts";
 
 // ---- the one place a story is read and edited ----
 // Owner directive 2026-11-21: "when a question is about a new story, allow it to
@@ -253,7 +254,7 @@ function scrollSnapshot(from){
   return{saved,windowY:window.scrollY||0};
 }
 function closeStoryReader({restoreFocus=true}={}){
-  const state=storyReaderState;if(!state||state.editor?.busy)return;
+  const state=storyReaderState;if(!state||state.editor?.busy||state.draftBusy)return;
   state.editor?.settle?.();
   clearTimeout(state.editor?.previewTimer);
   storyReaderState=null;
@@ -269,7 +270,10 @@ function storyReaderModel(state){
     title:state.content.title,fields:state.content.fields,bodyHtml:state.content.bodyHtml,error:state.error,
     comments:state.comments,commentsError:state.commentsError,canComment:Boolean(state.story&&state.csrf),
     hasPrevious:Boolean(state.trail.length),backLabel:state.questionId?'Back to question':state.hasPane?'Back to details':'Back',
-    place:state.place,hasPane:state.hasPane,preview:state.editor?.preview||null,previewSection:state.editor?.previewSection??null,
+    place:state.place,hasPane:state.hasPane,preview:state.editor?.preview||state.chatPreview||null,
+    storyText:state.editor?.text??state.draft?.text??state.story?.markdown??'',
+    chatKey:typeof DATA==='undefined'?'':storyDraftKey(state.storyId).replace('vizzer-story-draft:','vizzer-story-chat:'), chatReady:Boolean(state.chatBase||state.editor?.base),
+    accepted:state.draft?.accepted||0, draftBusy:Boolean(state.draftBusy), previewSection:state.editor?.previewSection??null,
     canEdit:SERVED&&state.status==='ready'&&state.storyId.startsWith('story:'),notice:state.notice,
     editor:state.editor?{...state.editor.model}:null};
 }
@@ -290,7 +294,7 @@ async function fetchReaderItem(id){
 async function showStoryInReader(storyId,notice=''){
   const state=storyReaderState;if(!state)return;
   clearTimeout(state.editor?.previewTimer);
-  state.editor=null;state.notice=notice;
+  state.editor=null;state.notice=notice;state.chatBase=null;state.chatPreview=null;state.draft=null;
   const slug=storyId.replace(/^story:/,'');
   state.status='loading';state.slug=slug;state.storyId=storyId;state.path='';state.error='';
   state.story=null;state.content={title:'',fields:[],bodyHtml:''};state.comments=[];state.commentsError='';state.csrf='';
@@ -301,6 +305,11 @@ async function showStoryInReader(storyId,notice=''){
   if(storyReaderState!==state||state.load!==load)return;
   state.path=result.ok?result.path:'';state.status=result.ok?'ready':'error';state.error=result.ok?'':result.error;
   state.story=result.ok?result:null;state.content=result.ok?storyReaderContent(result.markdown,slug):{title:'',fields:[],bodyHtml:''};
+  if(result.ok&&storyId.startsWith('story:')){
+    state.draft=readStoryDraft(storyId);
+    if(state.draft?.text===result.markdown)state.draft=null;
+    if(state.draft?.text!==undefined)state.chatPreview=storyReaderContent(state.draft.text,slug);
+  }
   drawStoryReader(state);
   if(result.ok&&storyId.startsWith('story:'))refreshStoryComments(state);
 }
@@ -309,22 +318,76 @@ async function showStoryInReader(storyId,notice=''){
 // Saving replaces the file in the project; the server keeps the text it replaced in
 // vizzer/story-edits. A draft stays in this browser until it is saved or dropped.
 const storyDraftKey=id=>`vizzer-story-draft:${DATA.root||location.origin}:${id}`;
+function readStoryDraft(id){
+  try{const draft=JSON.parse(localStorage.getItem(storyDraftKey(id))||'null');return typeof draft?.text==='string'?draft:null;}catch(_){return null;}
+}
+function writeStoryDraft(state,text,base,accepted=state.draft?.accepted||0){
+  const draft=text===base.source?null:{text,sourceHash:base.sourceHash,revision:base.revision,accepted};
+  if(draft)localStorage.setItem(storyDraftKey(state.storyId),JSON.stringify(draft));
+  else localStorage.removeItem(storyDraftKey(state.storyId));
+  state.draft=draft;
+}
+async function prepareStoryChat(){
+  const state=storyReaderState,id=state?.storyId,load=state?.load;
+  if(!state||state.chatBase||state.editor?.base)return;
+  const base=await storyEditState(id);
+  if(storyReaderState!==state||state.storyId!==id||state.load!==load)return;
+  // Keep the text and conflict token paired even if the file changed since Read.
+  if(!state.editor&&!state.draft&&state.story?.markdown!==base.source){
+    state.story={...state.story,markdown:base.source};state.content=storyReaderContent(base.source,state.slug);
+  }
+  state.chatBase=base;
+  drawStoryReader(state);
+}
+function currentStoryText(){
+  const state=storyReaderState;
+  state?.editor?.settle?.();
+  return state?.editor?.text??state?.draft?.text??state?.story?.markdown??'';
+}
+function acceptStoryChanges(changes){
+  const state=storyReaderState,editor=state?.editor;
+  if(!state||state.draftBusy||editor?.busy||(editor&&(!editor.model.ready||!editor.replace)))return [];
+  const text=currentStoryText();
+  const base=editor?.base||state.chatBase;
+  if(!base)return [];
+  const {text:next,accepted}=applyChanges(text,changes);
+  if(!accepted.length)return [];
+  // An existing draft owns its original conflict token, regardless of the latest GET.
+  const basis=state.draft?{...base,sourceHash:state.draft.sourceHash,revision:state.draft.revision}:base;
+  const count=(state.draft?.accepted||0)+accepted.length;
+  writeStoryDraft(state,next,basis,count);
+  if(editor){
+    editor.text=next;editor.changed=next!==editor.base.source;
+    editor.model.hasDraft=editor.changed;editor.model.saved=!editor.changed;
+    editor.replace?.(next);
+    clearTimeout(editor.previewTimer);editor.previewTimer=null;
+    editor.previewText=next;editor.preview=storyReaderContent(next,state.slug);
+  }else state.chatPreview=storyReaderContent(next,state.slug);
+  drawStoryReader(state);
+  return accepted;
+}
+function discardChatDraft(){
+  const state=storyReaderState;if(!state||state.draftBusy||state.editor)return;
+  localStorage.removeItem(storyDraftKey(state.storyId));state.draft=null;state.chatPreview=null;state.notice='';drawStoryReader(state);
+}
 async function storyEditState(id){
   const response=await fetch('/api/story-edits/'+encodeURIComponent(id),{cache:'no-store'});
   const body=await response.json();if(!response.ok)throw new Error(body.error||'The story could not be loaded.');
   return body;
 }
 async function editStoryInReader(state){
-  if(storyReaderState!==state||state.editor)return;
+  if(storyReaderState!==state||state.editor||state.draftBusy)return;
   const id=state.storyId,slug=id.replace(/^story:/,'');
   const editor=state.editor={base:null,busy:false,text:'',changed:false,version:0,model:{key:`story:${id}:0`,kind:'story',
     ariaLabel:'Edit story',title:state.content.title||slug,label:'Story · Markdown',textareaId:'story-editor-text',initialValue:'',
     ready:false,busy:false,saved:false,status:'Loading story…',alert:false,focusToken:0,hasDraft:false}};
   state.notice='';drawStoryReader(state);
   try{
-    const base=editor.base=await storyEditState(id);if(state.editor!==editor)return;
-    let draft=null;try{draft=JSON.parse(localStorage.getItem(storyDraftKey(id))||'null');}catch(_){}
+    const base=editor.base=await storyEditState(id);if(storyReaderState!==state||state.editor!==editor)return;
+    state.chatBase={...base};
+    let draft=readStoryDraft(id);
     if(draft?.text===base.source)draft=null;
+    state.draft=draft;
     // An edit from before saving reached the file is still offered, unless the file moved on.
     const waiting=!draft&&base.latest?.status==='pending-review'&&base.latest.baseHash===base.sourceHash&&base.latest.edited!==base.source?base.latest:null;
     editor.text=typeof draft?.text==='string'?draft.text:waiting?waiting.edited:base.source;
@@ -345,10 +408,7 @@ async function editStoryInReader(state){
 function keepStoryDraft(state,value,section){
   const editor=state.editor;if(!editor?.base)return;
   editor.text=value;editor.changed=value!==editor.base.source;editor.model.saved=false;
-  try{
-    if(editor.changed)localStorage.setItem(storyDraftKey(state.storyId),JSON.stringify({text:value,sourceHash:editor.base.sourceHash,revision:editor.base.revision}));
-    else localStorage.removeItem(storyDraftKey(state.storyId));
-  }catch(_){}
+  try{writeStoryDraft(state,value,editor.base);}catch(_){}
   if(section!==undefined)editor.section=section;
   if(editor.previewTimer||editor.previewText===value)return;
   // Milkdown already waits 200 ms after its last change. Render on the next
@@ -367,32 +427,43 @@ function leaveStoryEditor(){
   const state=storyReaderState,editor=state?.editor;if(!editor||editor.busy)return;
   const kept=editor.changed;
   clearTimeout(editor.previewTimer);
+  state.chatPreview=kept?storyReaderContent(editor.text,state.slug):null;
   state.editor=null;state.notice=kept?'Your unsaved changes are kept in this browser. Edit to continue.':'';
   drawStoryReader(state);
 }
 async function saveStoryInReader(value){
-  const state=storyReaderState,editor=state?.editor;if(!editor?.base||editor.busy||!value.trim())return;
-  keepStoryDraft(state,value);editor.busy=true;
-  Object.assign(editor.model,{busy:true,status:'Saving…',alert:false});drawStoryReader(state);
+  const state=storyReaderState,editor=state?.editor;
+  if(!state||state.draftBusy||editor?.busy||!value.trim())return;
+  const base=editor?.base||(state.draft&&state.chatBase?{...state.chatBase,sourceHash:state.draft.sourceHash,revision:state.draft.revision}:null);
+  if(!base)return;
+  if(editor){keepStoryDraft(state,value);editor.busy=true;Object.assign(editor.model,{busy:true,status:'Saving…',alert:false});}
+  else{state.draftBusy=true;state.notice='Saving…';}
+  drawStoryReader(state);
   const id=state.storyId;
   try{
     const{csrfToken}=await storyEditState(id);
     const response=await fetch('/api/story-edits',{method:'POST',headers:{'Content-Type':'application/json','X-Vizzer-CSRF':csrfToken},
-      body:JSON.stringify({storyId:id,expectedSourceHash:editor.base.sourceHash,expectedRevision:editor.base.revision,text:value})});
+      body:JSON.stringify({storyId:id,expectedSourceHash:base.sourceHash,expectedRevision:base.revision,text:value})});
     const result=await response.json();if(!response.ok)throw new Error(result.error||'The story could not be saved.');
     try{localStorage.removeItem(storyDraftKey(id));}catch(_){}
-    if(state.editor!==editor)return;
+    state.draftBusy=false;
+    if(storyReaderState!==state||state.storyId!==id)return;
     await showStoryInReader(id,`Saved to ${result.sourcePath}. Reload the page to see it on the map.`);
   }catch(error){
-    if(state.editor!==editor)return;
-    editor.busy=false;Object.assign(editor.model,{busy:false,saved:false,hasDraft:true,status:error.message||String(error),alert:true,
-      focusToken:editor.model.focusToken+1});drawStoryReader(state);
+    if(storyReaderState!==state||state.storyId!==id)return;
+    state.draftBusy=false;
+    if(editor){editor.busy=false;Object.assign(editor.model,{busy:false,saved:false,hasDraft:true,status:error.message||String(error),alert:true,focusToken:editor.model.focusToken+1});}
+    else state.notice=error.message||String(error);
+    drawStoryReader(state);
   }
 }
 const storyReaderActions={
+  prepareChat:prepareStoryChat,currentStoryText,acceptStoryChanges,discardChatDraft,
+  saveChatDraft:()=>{const state=storyReaderState;if(state?.draft)void saveStoryInReader(state.draft.text);},
+  renderMarkdown:renderStoryMarkdown,keptWords,
   edit:()=>{if(storyReaderState)editStoryInReader(storyReaderState);},
   editor:{
-    settles:settle=>{if(storyReaderState?.editor)storyReaderState.editor.settle=settle;},
+    settles:(settle,replace)=>{if(storyReaderState?.editor){storyReaderState.editor.settle=settle;storyReaderState.editor.replace=replace;}},
     input:(value,section)=>{if(storyReaderState)keepStoryDraft(storyReaderState,value,section);},
     resize:()=>{},
     back:()=>leaveStoryEditor(),
@@ -401,7 +472,7 @@ const storyReaderActions={
       const state=storyReaderState;if(!state?.editor||state.editor.busy)return;
       try{localStorage.removeItem(storyDraftKey(state.storyId));}catch(_){}
       clearTimeout(state.editor.previewTimer);
-      state.editor=null;editStoryInReader(state);
+      state.draft=null;state.chatPreview=null;state.editor=null;editStoryInReader(state);
     },
   },
   close:()=>closeStoryReader(),
@@ -411,8 +482,8 @@ const storyReaderActions={
     try{localStorage.setItem('vizzer:story-place',state.place);}catch(_){}
     drawStoryReader(state);
   },
-  previous:()=>{const state=storyReaderState;if(!state)return;const back=state.trail.pop();if(back)showStoryInReader(back);},
-  openStory:storyId=>{const state=storyReaderState;if(!state)return;state.trail.push(state.storyId);showStoryInReader(storyId);},
+  previous:()=>{const state=storyReaderState;if(!state||state.draftBusy)return;const back=state.trail.pop();if(back)showStoryInReader(back);},
+  openStory:storyId=>{const state=storyReaderState;if(!state||state.draftBusy)return;state.trail.push(state.storyId);showStoryInReader(storyId);},
   findQuoteSegments,quoteOccurrenceAt,selectionQuote,carryOccurrence,
   saveComment:async input=>{
     const state=storyReaderState;if(!state||!state.story)throw new Error('The story is no longer open.');

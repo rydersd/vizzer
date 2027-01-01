@@ -24,7 +24,7 @@ export interface EditorActions {
   input(value: string, section?: number): void;
   resize(textarea: HTMLTextAreaElement): void;
   /** Hands over the call that collects the words typed last, for whoever closes the editor from outside. */
-  settles?(settle: () => void): void;
+  settles?(settle: () => void, replace: (value: string) => void): void;
   back(value: string): void;
   submit(value: string): Promise<void>;
   discard?(): void;
@@ -46,6 +46,47 @@ declare global {
   }
 }
 
+function changedSpan(before: string, after: string) {
+  let from = 0, end = before.length, nextEnd = after.length;
+  while (from < end && from < nextEnd && before[from] === after[from]) from++;
+  while (end > from && nextEnd > from && before[end - 1] === after[nextEnd - 1]) { end--; nextEnd--; }
+  const map = (offset: number) => {
+    if (offset <= from) return offset;
+    if (offset >= end) return offset + nextEnd - end;
+    // Accept all may leave an untouched stretch between two replacements.
+    for (const size of [24, 12, 6]) {
+      const left = before.slice(Math.max(0, offset - size), offset);
+      const right = before.slice(offset, offset + size);
+      for (const [context, shift] of [[left + right, left.length], [left, left.length], [right, 0]] as const) {
+        if (context.length < size) continue;
+        const at = after.indexOf(context);
+        if (at >= 0 && after.indexOf(context, at + 1) < 0) return at + shift;
+      }
+    }
+    return Math.min(offset, nextEnd);
+  };
+  return { from, end, nextEnd, map };
+}
+
+function cursorIn(root: HTMLElement) {
+  const selection = window.getSelection();
+  if (!selection?.anchorNode || !selection.focusNode || !root.contains(selection.anchorNode) || !root.contains(selection.focusNode)) return null;
+  const offset = (node: Node, at: number) => { const range = document.createRange(); range.selectNodeContents(root); range.setEnd(node, at); return range.toString().length; };
+  return [offset(selection.anchorNode, selection.anchorOffset), offset(selection.focusNode, selection.focusOffset)] as const;
+}
+function restoreCursor(root: HTMLElement, selection: readonly [number, number]) {
+  const locate = (offset: number): [Node, number] => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+      if (offset <= node.length) return [node, offset];
+      offset -= node.length;
+    }
+    return [root, root.childNodes.length];
+  };
+  const [anchor, at] = locate(selection[0]), [focus, end] = locate(selection[1]);
+  window.getSelection()?.setBaseAndExtent(anchor, at, focus, end);
+}
+
 const metadata = (value: string) => (value.match(/^> (?:Status|Release|Deps|Tags):.*$/gm) || []).join("\n");
 
 export function Editor({ model, actions }: { model: EditorModel; actions: EditorActions }) {
@@ -61,6 +102,16 @@ export function Editor({ model, actions }: { model: EditorModel; actions: Editor
   const [hasText, setHasText] = useState(Boolean(model.initialValue.trim()));
   const [saved, setSaved] = useState(model.saved);
   const [generation, setGeneration] = useState(0);
+  const caret = useRef<readonly [number, number] | null>(null);
+  useEffect(() => {
+    const remember = () => {
+      const root = host.current?.querySelector<HTMLElement>(".ProseMirror");
+      const current = root && cursorIn(root);
+      if (current) caret.current = current;
+    };
+    document.addEventListener("selectionchange", remember);
+    return () => document.removeEventListener("selectionchange", remember);
+  }, []);
   const destroy = () => {
     const old = editor.current; editor.current = null;
     if (old) void old.destroy();
@@ -147,9 +198,62 @@ export function Editor({ model, actions }: { model: EditorModel; actions: Editor
     const value = toText.current(editor.current.getMarkdown());
     if (value !== text.current.value) changed(value);
   };
-  const latestSettle = useRef(settle);
-  latestSettle.current = settle;
-  useEffect(() => { actions.settles?.(() => latestSettle.current()); }, [actions]);
+  const replace = (value: string) => {
+    const area = text.current;
+    if (!area || area.value === value) return;
+    const before = area.value, range = changedSpan(before, value);
+    if (source) {
+      const start = range.map(area.selectionStart), end = range.map(area.selectionEnd);
+      area.focus({ preventScroll: true }); area.setSelectionRange(range.from, range.end);
+      // The native insertion retains the source editor's undo history.
+      const insertion = value.slice(range.from, range.nextEnd);
+      if (!document.execCommand(insertion ? "insertText" : "delete", false, insertion) || area.value !== value) area.value = value;
+      area.setSelectionRange(start, end); changed(); return;
+    }
+    const root = host.current?.querySelector<HTMLElement>(".ProseMirror"), mounted = editor.current;
+    if (root && mounted) {
+      const selection = cursorIn(root) || caret.current;
+      const oldVisible = root.textContent || "";
+      const oldMarkdown = mounted.getMarkdown();
+      const [head, markdown] = splitFrontMatter(value);
+      // Milkdown handles a plain Markdown paste as a ProseMirror transaction.
+      // Select the document through its keymap so the change can be undone.
+      mounted.focus();
+      const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+      const selectAll = new KeyboardEvent("keydown", { key: "a", code: "KeyA", metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true });
+      root.dispatchEvent(selectAll);
+      try {
+        if (selectAll.defaultPrevented) {
+          const clipboard = new DataTransfer(); clipboard.setData("text/plain", markdown);
+          root.dispatchEvent(new ClipboardEvent("paste", { clipboardData: clipboard, bubbles: true, cancelable: true }));
+          const normalized = mounted.getMarkdown();
+          const keep = keepUntouched(markdown, normalized);
+          if (keep && metadata(value) === metadata(head + normalized)) {
+            const previous = toText.current;
+            toText.current = current => current === oldMarkdown ? previous(current) : head + keep(current);
+            if (selection) {
+              const moved = changedSpan(oldVisible, root.textContent || "");
+              restoreCursor(root, [moved.map(selection[0]), moved.map(selection[1])]);
+            }
+            changed(value);
+            return;
+          }
+        }
+      } catch { /* Source mode preserves the change if the formatted paste fails. */ }
+      // A Markdown form the formatter cannot represent remains exact in source.
+      // Set the new source before destroying the old surface, including the last key.
+      destroy(); setSource(true); setNote("This change is kept in Markdown source to preserve its exact text.");
+      area.value = value; changed(value);
+      const oldRaw = splitFrontMatter(before)[0].length;
+      const caretAt = selection ? range.map(oldRaw + selection[1]) : range.from;
+      requestAnimationFrame(() => { area.focus({ preventScroll: true }); area.setSelectionRange(caretAt, caretAt); });
+      return;
+    }
+    changed(value); setGeneration(current => current + 1);
+  };
+  const latestSettle = useRef(settle), latestReplace = useRef(replace);
+  latestSettle.current = settle; latestReplace.current = replace;
+  useEffect(() => { actions.settles?.(() => latestSettle.current(), value => latestReplace.current(value)); }, [actions]);
   const back = () => {
     if (!text.current || model.busy) return;
     settle(); actions.back(text.current.value);

@@ -1,0 +1,39 @@
+.storychatcolumn{display:flex;flex:0 0 300px;flex-direction:column;min-height:0;min-width:0;border-left:1px solid var(--line);background:var(--panel)}
+.storychatcolumn[hidden],.storychathost[hidden]{display:none}
+.storychatcolumn .storycomments{width:auto;flex:1;max-height:none;margin:0;border:0}
+.storychathost,.storychat{display:flex;flex:1;flex-direction:column;min-height:0;min-width:0}
+.storychat{font:12px/1.5 var(--sans,system-ui,sans-serif);color:var(--ink);overflow:hidden}
+.storychatrow,.storychatheader,.storychatconfirm{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.storychatheader,.storychatconfirm,.storychatswitch{padding:8px;border-bottom:1px solid var(--line)}
+.storychatheader label{flex:1;min-width:0;color:var(--mut)}
+.storychatheader select{display:block;box-sizing:border-box;width:100%;padding:6px 8px;min-height:32px;font:inherit;color:var(--ink);background:var(--bg2);border:1px solid var(--line);border-radius:6px}
+.storychat button,.storychatswitch button,.storyselectionactions button,.storychatrow button{font:600 12px var(--sans,system-ui,sans-serif);color:var(--ink);background:var(--bg2);border:1px solid var(--line);border-radius:6px;padding:6px 8px;cursor:pointer}
+.storychat button.storychatprimary{background:var(--owner-override);border-color:var(--owner-override);color:var(--bg)}
+.storychat button:disabled,.storychatrow button:disabled{opacity:.45;cursor:default}
+.storychat :is(button,textarea,select,input):focus-visible,.storychatswitch button:focus-visible,.storyselectionactions button:focus-visible,.storyreader [data-story-discuss]:focus-visible,.storychatrow button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.storyreader .storychatswitch button[aria-pressed="true"]{outline-color:var(--ink)}
+.storychatmessages{flex:1;min-height:0;overflow:auto;padding:12px}
+.storychatmessage{margin:0 0 16px;padding:8px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.storychatowner{margin-left:24px;text-align:right}
+.storychatowner p,.storychatowner blockquote{text-align:left}
+.storychatplain,.storychatdiff{white-space:pre-wrap;overflow-wrap:anywhere}
+.storychat blockquote{margin:6px 0;padding-left:8px;border-left:3px solid var(--line);color:var(--mut);white-space:pre-wrap;overflow-wrap:anywhere}
+.storychatcard{margin:8px 0;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg2)}
+.storychat button.storychatdiff{text-align:left;display:block;width:100%;font-weight:400;line-height:1.5}
+.storychatcard p{margin:6px 0}
+.storychat ins,.storyfull ins[data-story-change]{text-decoration:underline;text-underline-offset:2px;white-space:pre-wrap;color:inherit;background:none}
+.storychat del,.storyfull del[data-story-change]{text-decoration:line-through;color:inherit;background:none}
+.storychatcompose{padding:10px;display:grid;gap:8px;border-top:1px solid var(--line)}
+.storychatcompose textarea{box-sizing:border-box;width:100%;min-height:48px;max-height:calc(12em + 16px);padding:8px;resize:none;overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+.storychatcompose small{color:var(--mut)}
+.storychatcompose p{margin:0}
+.storychatproject{flex:1;display:flex;align-items:center;min-height:32px;gap:5px}
+.storychatproject input{accent-color:var(--owner-override)}
+.storychatrunning{padding:8px 12px;justify-content:space-between}
+.storychatsr{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+.storyselectionactions{display:flex;gap:8px;align-items:center;padding:4px;border-radius:6px;max-width:calc(100% - 24px);box-sizing:border-box}
+.storyreader.storychatreplaces .storyreaderreading,.storyreader.storychatreplaces .questioneditor,.storyreader.storychatreplaces .storyreaderswitch{display:none}
+.storychatreplaces .storychatcolumn{flex:1;border:0}
+.storychat-editbar{justify-content:flex-end}
+@media(max-width:899px){.storychatcolumn{width:100%}.storyreader.storychatreplaces .storyreaderlayout{flex-direction:column}}
+@media(max-width:759px){.storychatheader select,.storychatproject{min-height:44px}}

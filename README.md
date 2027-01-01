@@ -870,6 +870,8 @@ loopback UI reads `GET /api/questions` and submits validated answers to
 `POST /api/questions/<encoded-id>/answer`; the repository overlay, not browser state
 or a particular LLM session, remains authoritative.
 
+When story chat is enabled, the served story reader offers **Discuss** with Claude or Codex. Proposed changes enter the existing browser draft when accepted, and Save writes the story.
+
 The optional **Reviews** view keeps source Definition of Done, derived steps, agent execution,
 captured evidence, and owner repetition as separate claims. Agents append only agent runs through
 `vizzer review record`; served owner forms append an independent owner event and never overwrite
