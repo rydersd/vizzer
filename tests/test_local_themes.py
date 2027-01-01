@@ -176,17 +176,17 @@ globalThis.document={head,createElement:node,
 Object.defineProperty(globalThis,'localStorage',{value:{getItem:k=>store[k],setItem(k,v){store[k]=v}}});
 ''' + _script(themes, {}).decode() + preferences + '''
 const media=()=>document.querySelectorAll().map(s=>s.dataset.vizzerScheme+' '+s.media);
-const localOptions=regions.themes.model.options.slice(7);
+const localOptions=regions.themes.model.options.slice(5);
 const out={menu:localOptions.map(c=>c.options?[c.label,...c.options.map(o=>o.value)]:c.value),
-  hidden:!regions.themes.model.showScheme,auto:media()};
-const seen=recoloured;regions.themes.actions.scheme('dark');
+  fixed:regions.scheme.model.fixed,auto:media()};
+const seen=recoloured;regions.scheme.actions.scheme('dark');
 out.dark=media();out.saved=store['vizzer:theme-scheme'];out.recoloured=recoloured>seen;
-regions.themes.actions.theme('paper');out.single=!regions.themes.model.showScheme;
+regions.themes.actions.theme('paper');out.single=regions.scheme.model.fixed;
 console.log(JSON.stringify(out));'''
     done = subprocess.run([shutil.which('node'), '-e', program], capture_output=True, text=True, timeout=10)
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout) == {
-        'menu': [['Paper', 'paper', 'paper-warm'], 'studio'], 'hidden': False,
+        'menu': [['Paper', 'paper', 'paper-warm'], 'studio'], 'fixed': False,
         'auto': ['light (prefers-color-scheme:light)', 'dark (prefers-color-scheme:dark)'],
         'dark': ['light not all', 'dark all'], 'saved': 'dark', 'recoloured': True, 'single': True}
 
@@ -204,7 +204,7 @@ const assert=require('assert');const run=(themes,stored)=>{
   const window={VizzerReact:{renderRegion(name,model,actions){regions[name]={model,actions}}}};
   globalThis.VIZZER_LOCAL_THEMES=themes;
 ''' + source + '''
-  return {theme:attrs['data-theme'],options:regions.themes.model.options.slice(7).map(o=>[o.value,o.label]),value:regions.themes.model.theme};
+  return {theme:attrs['data-theme'],options:regions.themes.model.options.slice(5).map(o=>[o.value,o.label]),value:regions.themes.model.theme};
 };
 assert.deepEqual(run([{id:'studio',label:'Studio'}],'studio'),
   {theme:'studio',options:[['studio','Studio']],value:'studio'});

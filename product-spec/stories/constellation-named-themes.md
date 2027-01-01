@@ -158,3 +158,20 @@ over a node (headless WebKit does not draw the filter).
 The map page is moving to React. Ryder approved naming the browser tests that take over on 2026-12-24 (`question:react-map-replacement-tests`, "Approve all 11 now"). What this Story promises does not change, and the tests above keep their names. The browser tests ran on the page from before the move and on the new one:
 
 - `web/tests/map-top.spec.ts::themes_text_size_and_the_folded_list_are_remembered`
+
+## Amendment, 2027-01-01: light, dark and system on their own
+
+Ryder: "light / dark / system are separate controls from views."
+
+- The header has a control of its own for Light, Dark and System: sun, moon and computer. It is in no menu, so it is not mixed with the themes or the views. This replaces System, Light and Dark as entries of the theme list, and the second menu that only some themes had.
+- The theme list holds themes only. What System, Light and Dark used to show is the theme "Standard".
+- The choice is kept whatever the theme is. Standard and every private theme with a light and a dark version follow it. A theme with one version shows the control switched off and says why.
+- Whoever had chosen Light or Dark as a theme keeps that look.
+- The map, the hub and the page for interface text have the same control.
+- Between 761 and 840 px the progress bar makes room for it. Its figures are still read aloud.
+
+Named tests:
+
+- `web/tests/slim-header.spec.ts::light_dark_and_system_are_a_control_of_their_own`
+- `tests/test_constellation_appearance.py::test_a_saved_light_or_dark_theme_becomes_the_light_or_dark_choice`
+- `web/tests/copy-review.spec.ts::the_page_offers_every_theme_and_keeps_the_choice`

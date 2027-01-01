@@ -257,10 +257,9 @@ async function interactionSamples(page: import("@playwright/test").Page, interac
     } else if (kind === "rail-expand") click(document.querySelectorAll("details.railcapability")[1].querySelector(":scope > summary"));
     else if (kind.startsWith("view:")) click(document.querySelector(`#viewmenu [data-view="${kind.slice(5)}"]`));
     else if (kind === "theme") {
-      const select = document.querySelector<HTMLSelectElement>("#themechoice");
-      if (!select) throw new Error("missing theme selector");
-      select.value = select.value === "dark" ? "light" : "dark";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
+      const other = document.querySelector<HTMLButtonElement>('#schemechoice [aria-pressed="false"]:not([data-scheme="auto"])');
+      if (!other) throw new Error("missing light or dark control");
+      other.click();
     } else if (kind === "zoom") document.querySelector("#cv")!.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -100, ctrlKey: true, clientX: innerWidth / 2, clientY: innerHeight / 2 }));
     else if (kind === "orbit") {
       const canvas = document.querySelector("#cv")!;

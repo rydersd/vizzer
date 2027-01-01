@@ -52,6 +52,8 @@ function selectedLinks(renew=false){
   return directLinks;
 }
 const selectedDirect=i=>sel>=0&&selectedLinks().has(i);
+// An open question keeps its story, the stories linked to it, and a chain the owner asked to see. The rest is hidden.
+const besideQuestion=i=>selectedDirect(i)||inDependencyFocus(i);
 // Canvas nodes are intentionally tiny, but their pointer target must not be.
 // Fourteen screen pixels keeps adjacent nodes distinguishable while making a
 // normal mouse click survive sub-pixel projection and hand jitter.
@@ -866,10 +868,10 @@ function drawLinkLabels(bounds,order){
   }
   ctx.restore();
 }
-// Fades what one canvas holds so far, evenly, whatever drew it.
-function knockBack(context){
+// Fades what one canvas holds so far, evenly, whatever drew it. Behind an open question nothing of it stays.
+function knockBack(context,keep=questionPanelActive()?0:QUESTION_KNOCKBACK){
   context.save();context.globalCompositeOperation='destination-out';
-  context.globalAlpha=1-QUESTION_KNOCKBACK;context.fillStyle='#000';
+  context.globalAlpha=1-keep;context.fillStyle='#000';
   context.fillRect(0,0,W,H);context.restore();
 }
 function draw(){
@@ -925,6 +927,7 @@ function draw(){
     const start=direct?endpoint.start:P[a],end=direct?endpoint.end:P[b];
     if(direct&&questionMode)directLines.push([start,end,[],ctx.strokeStyle,ctx.globalAlpha]);
     strokeStoryLink(start,end,a,b,direct);
+    if(!direct&&answering&&lit)directLines.push([start,end,[],ctx.strokeStyle,ctx.globalAlpha]);
     if(lit&&dependencyPeriphery&&(dependencyPeriphery.pulled.has(a)||dependencyPeriphery.pulled.has(b))){
       ctx.save();ctx.globalAlpha=.92;ctx.fillStyle=C.active;ctx.font=mapFont('10px system-ui');
       ctx.textAlign='center';ctx.textBaseline='bottom';
@@ -1006,8 +1009,8 @@ function draw(){
   ctx.setLineDash([]);
   ctx.globalAlpha = 1;
   // nodes, painter-sorted
-  const foreground=i=>forward(i)||Boolean(directSet?.has(i));
-  const order = DATA.nodes.map((_,i)=>i).filter(i=>P[i].on).sort((a,b)=>
+  const foreground=i=>forward(i)||(answering?besideQuestion(i):Boolean(directSet?.has(i)));
+  const order = DATA.nodes.map((_,i)=>i).filter(i=>P[i].on&&(!answering||foreground(i))).sort((a,b)=>
     (questionMode?(2*Number(forward(a))+Number(Boolean(directSet?.has(a))))-
       (2*Number(forward(b))+Number(Boolean(directSet?.has(b)))):0)||P[b].d-P[a].d);
   // Find the transition while painting, without an additional story scan.
@@ -1215,7 +1218,7 @@ function draw(){
   const lit=order.filter(i=>!P[i].distant&&!dimmed(i)&&(!questionMode||forward(i)));
   drawOverlapGlare(lit);
   // Behind the glass a node is ambient light, so selection does not dim it.
-  const behind=P.flatMap((p,i)=>p.behind&&!outsideCluster(DATA.nodes[i])&&!focusBackground(i)
+  const behind=P.flatMap((p,i)=>p.behind&&(!answering||foreground(i))&&!outsideCluster(DATA.nodes[i])&&!focusBackground(i)
     &&!(searchTerms.length&&!searchMatches[i])?[i]:[]);
   for(const i of behind){
     ctx.globalAlpha=.9*(questionMode&&!forward(i)?QUESTION_KNOCKBACK:1);
@@ -1401,7 +1404,7 @@ function updatePointerState(x,y){
     // In capability focus the rest of the constellation is scenery. It stays
     // visibly contextual but cannot steal a hover or a click through the
     // selected capability.
-    if(!p.on||(focusBackground(i)&&!inDependencyFocus(i)&&!selectedDirect(i))){p.near=0;continue;}
+    if(!p.on||(answering&&!besideQuestion(i))||(focusBackground(i)&&!inDependencyFocus(i)&&!selectedDirect(i))){p.near=0;continue;}
     const distance=Math.hypot(p.x-x,p.y-y), hitRadius=nodeHitRadius(i);
     p.near=Math.max(0,1-Math.max(0,distance-hitRadius)/32);
     if(distance<=hitRadius&&(distance<bestDistance-.25||(Math.abs(distance-bestDistance)<=.25&&p.d<bestDepth))){best=i;bestDistance=distance;bestDepth=p.d;}

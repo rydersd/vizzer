@@ -664,7 +664,8 @@ const QUESTION_KNOCKBACK=.4;
 const questionPanelActive = () => sel>=0&&nodeHasOwnerQuestions(DATA.nodes[sel])
   &&DATA.nodes[sel].role!=='reference'&&document.getElementById('dossier').classList.contains('open');
 const questionFocusActive = () => countersActive()||questionPanelActive();
-const focusStory = (n,answering) => broughtForward(n) || (answering && nodeHasOwnerQuestions(n));
+// While a question is open only its own story is in front; the panel's Previous and Next lead to the others.
+const focusStory = (n,answering) => answering ? n===DATA.nodes[sel] : broughtForward(n);
 function syncQuestionFocus(){
   document.documentElement.classList.toggle("question-focus",questionFocusActive());
   document.documentElement.classList.toggle("question-answering",questionPanelActive());

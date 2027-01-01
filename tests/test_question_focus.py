@@ -1,4 +1,4 @@
-"""Owner questions come forward and the rest of the map is faded, not removed.
+"""Owner questions come forward: the filter fades the rest of the map, an open question hides it.
 
 Story: product-spec/stories/owner-question-focus.md
 """
@@ -19,12 +19,12 @@ from test_render_constellation import _CONSTELLATION_COUNT_DOM_SHIM, readable_pa
 SCRIPT = _CONSTELLATION_COUNT_DOM_SHIM.split('const out={initial:', 1)[0] + r'''
 const asks=ev(`DATA.nodes.findIndex(n=>n.t==='Asks')`),other=ev(`DATA.nodes.findIndex(n=>n.t==='Other')`);
 ev(`DATA.nodes[${asks}].oq=[0]`);
-ev(`globalThis.frame=()=>{let flares=[],knocks=0;
+ev(`globalThis.frame=()=>{let flares=[],knocks=0,kept=[];
   const keepFlares=syncPanelFlares,keepKnock=knockBack;
-  syncPanelFlares=list=>{flares=[...list]};knockBack=()=>{knocks++};
+  syncPanelFlares=list=>{flares=[...list]};knockBack=(context,keep=questionPanelActive()?0:QUESTION_KNOCKBACK)=>{knocks++;kept.push(keep)};
   project();P.forEach((p,i)=>{p.x=300+90*i;p.y=300;p.on=canvasVisible(DATA.nodes[i]);p.distant=false;});
   draw();syncPanelFlares=keepFlares;knockBack=keepKnock;
-  return{flares:flares.sort(),knocks,canvas:DATA.nodes.map(canvasVisible),listed:DATA.nodes.map(visible)};}`);
+  return{flares:flares.sort(),knocks,kept,canvas:DATA.nodes.map(canvasVisible),listed:DATA.nodes.map(visible)};}`);
 const out={asks,other};
 ev(`sel=-1;questionOnly=false`);out.plain=ev(`frame()`);
 ev(`questionOnly=true`);out.filtered=ev(`frame()`);
@@ -35,6 +35,9 @@ ev(`searchTerms=['zzz'];searchMatches=DATA.nodes.map(()=>false)`);out.searching=
 ev(`searchTerms=[];searchMatches=DATA.nodes.map(()=>true)`);
 ev(`dossier.classList.remove('open')`);out.panelHidden=ev(`questionFocusActive()`);ev(`dossier.classList.add('open')`);
 ev(`DATA.nodes[${asks}].role='reference'`);out.reference=ev(`questionFocusActive()`);ev(`DATA.nodes[${asks}].role='delivery'`);
+ev(`globalThis.at=i=>{project();P.forEach((p,n)=>Object.assign(p,{x:200+200*n,y:300,d:0,s:8,on:true,distant:false}));updatePointerState(200+200*i,300);return hover;}`);
+out.pickHidden=ev(`at(${other})`);out.pickAsked=ev(`at(${asks})`);
+ev(`nbr[${asks}].up.push(${other});selectedLinks(true)`);out.pickLinked=ev(`at(${other})`);ev(`nbr[${asks}].up.pop();selectedLinks(true)`);
 ev(`sel=${other}`);out.otherSelected=ev(`questionFocusActive()`);
 ev(`globalThis.pick=()=>{project();P.forEach(p=>{p.on=false;});
   for(const [i,d] of [[${asks},20],[${other},-20]])Object.assign(P[i],{x:400,y:300,d,s:8,on:true,distant:false});
@@ -87,6 +90,15 @@ def test_other_filters_still_remove_stories_while_questions_are_forward(frames):
 def test_both_canvases_are_knocked_back_only_while_questions_are_forward(frames):
     assert frames['plain']['knocks'] == 0
     assert frames['filtered']['knocks'] == frames['answering']['knocks'] == 2
+
+
+def test_an_open_question_hides_the_rest_of_the_map(frames):
+    assert set(frames['filtered']['kept']) == {0.4}
+    assert set(frames['answering']['kept']) == {0}
+    # What is hidden cannot be pressed; the story itself and what it is linked to can.
+    assert frames['pickHidden'] == -1
+    assert frames['pickAsked'] == frames['asks']
+    assert frames['pickLinked'] == frames['other']
 
 
 def test_the_map_stays_faded_when_no_question_story_is_on_screen(frames):

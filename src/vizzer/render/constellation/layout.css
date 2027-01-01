@@ -23,7 +23,9 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
 #title b{color:var(--ink);font-weight:600}
 #hublink{padding:0 8px;color:var(--mut);text-underline-offset:3px}#hublink:hover{color:var(--ink)}#hublink:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #hublink+b::before{content:"/";content:"/" / "";margin:0 .6em 0 0;color:var(--mut);font-weight:400}
-#title small{margin-left:8px;color:var(--mut);font-size:11px;letter-spacing:.06em}
+#title small{margin-left:8px;color:var(--mut)}
+/* The version is a footnote to the title, in every theme. */
+#top #title small{font-size:9px!important;letter-spacing:.02em!important}
 #top details{position:relative;flex:none;font:11px/1.2 ui-monospace,"SF Mono",Menlo,monospace;color:var(--mut)}
 #top summary{box-sizing:border-box;display:flex;align-items:center;gap:4px;height:32px;list-style:none;border:1px solid var(--line);border-radius:6px;padding:4px 8px;background:var(--panel);cursor:pointer;color:var(--ink)}
 #top summary::-webkit-details-marker{display:none}
@@ -40,7 +42,18 @@ body{background:var(--sky-gradient);background-attachment:fixed;color:var(--ink)
 #top #drawings div>a{display:grid;gap:3px;padding-left:20px}
 #drawings small{color:var(--mut);font-size:11px;font-weight:400}
 .views-word{white-space:pre}
-@media(max-width:900px){.views-word{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}}
+.lookname{display:inline-block;max-width:9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+#schemechoice{display:flex;flex:none}
+#top #schemechoice button{box-sizing:border-box;display:grid;place-items:center;width:30px;height:32px;padding:0 8px;border:1px solid var(--line);border-radius:0;background:var(--panel);color:var(--mut);cursor:pointer}
+#top #schemechoice button+button{border-left:0}
+#top #schemechoice button:first-child{border-radius:6px 0 0 6px}#top #schemechoice button:last-child{border-radius:0 6px 6px 0}
+/* A private theme may take the background away, so the ring and the ink carry the choice. */
+#top #schemechoice button[aria-pressed="true"]{background:var(--bg2);color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--ink)}
+#top #schemechoice button[aria-pressed="true"] svg{stroke-width:2}
+#top #schemechoice button:disabled{opacity:.45;cursor:default}
+#schemechoice svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+@media(min-width:761px) and (max-width:960px){#top{gap:4px}#top #schemechoice button{width:28px}#schemechoice svg{width:11px;height:11px}.lookname{max-width:4.5rem}}
+@media(max-width:960px){.views-word{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}}
 #top #lookmenu>div{display:grid;gap:10px;min-width:180px;padding:10px}
 #top :is(#chips,#lookmenu) :is(button,select){min-height:32px;padding-left:8px;padding-right:8px}
 #top #sidebartype{height:auto;justify-self:stretch}#top #sidebartype button{flex:1;width:auto}
@@ -256,8 +269,8 @@ html.dossier-open #workqueue{right:var(--dossier-width);border-radius:8px 0 0 8p
 #chips>*{flex-shrink:0}
 
 #themepick{display:flex;gap:6px}
-#themechoice,#schemechoice{box-sizing:border-box;height:var(--toolbar-control-height);background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--ink);font:11px/1.2 var(--font-mono);padding:0 8px;cursor:pointer}
-#themechoice :is(option,optgroup),#schemechoice option{background:var(--panel);color:var(--ink)}
+#themechoice{box-sizing:border-box;height:var(--toolbar-control-height);background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--ink);font:11px/1.2 var(--font-mono);padding:0 8px;cursor:pointer}
+#themechoice :is(option,optgroup){background:var(--panel);color:var(--ink)}
 /* Slate: yellow is the accent (owner 2026-12-21), a rule under the header and an edge on section heads, never a fill. */
 :root[data-theme="slate"] #top{box-shadow:inset 0 -3px 0 var(--accent)}
 :root[data-theme="slate"] #top :is(#title,#title b){color:var(--accent)}
@@ -273,10 +286,13 @@ input::placeholder{color:var(--mut);opacity:1}
 .railfeedback{display:block;margin-top:2px;font:11px/1.3 var(--font-mono);color:var(--mut)}
 /* Between a phone and a laptop the bar alone shows progress; its label keeps the figures. */
 @media(min-width:761px) and (max-width:1100px){#meterlab{display:none}#top #filtermenu>div{position:fixed;right:12px;top:calc(var(--cluster-load-height,0px) + 53px)}}
+/* Narrower still there is no room for the bar; its figures are read aloud only. */
+@media(min-width:761px) and (max-width:840px){#meter{width:0;overflow:hidden;margin-right:-4px}#title{min-width:50px}}
 /* A phone gets two rows: title, Look, Views and Export stay put; the second row is swiped. */
 @media(max-width:760px){
   #top{align-items:flex-end;gap:6px;height:80px;padding:0 8px 4px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
-  #title{position:fixed;left:8px;right:244px;top:calc(var(--cluster-load-height,0px) + 8px);letter-spacing:0}
+  .lookname{max-width:3.5rem}
+  #title{position:fixed;left:8px;right:260px;top:calc(var(--cluster-load-height,0px) + 8px);letter-spacing:0}
   #top :is(#lookmenu,#viewmenu,#exportmenu){position:fixed;top:calc(var(--cluster-load-height,0px) + 4px)}
   #lookmenu{right:166px}#viewmenu{right:84px}#exportmenu{right:8px}
   #runners{top:calc(var(--cluster-load-height,0px) + 80px)}

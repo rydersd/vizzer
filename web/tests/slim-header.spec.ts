@@ -11,7 +11,7 @@ const open = async (page: Page, width = 1440, height = 900) => {
   await expect(page.locator("#counters")).toBeVisible();
 };
 
-for (const width of [761, 800, 1000, 1280, 1440, 1920]) {
+for (const width of [761, 800, 841, 1000, 1280, 1440, 1920]) {
   test(`the header is one row at ${width} px`, async ({ page }) => {
     await open(page, width);
     const header = await page.locator("#top").evaluate((top) => {
@@ -25,7 +25,7 @@ for (const width of [761, 800, 1000, 1280, 1440, 1920]) {
       expect(part.right, part.id).toBeLessThanOrEqual(header.right);
       if (at) expect(part.left, `${part.id} after ${header.shown[at - 1].id}`).toBeGreaterThanOrEqual(header.shown[at - 1].right);
     }
-    expect(header.shown.map((part) => part.id)).toEqual(["title", "meter", "counters", "filtermenu", "lookmenu", "viewmenu", "exportmenu"]);
+    expect(header.shown.map((part) => part.id)).toEqual(["title", ...(width > 840 ? ["meter"] : []), "counters", "filtermenu", "schemechoice", "lookmenu", "viewmenu", "exportmenu"]);
   });
 }
 
@@ -168,4 +168,44 @@ test("a phone-sized header has two rows that can be reached", async ({ page }) =
   const panel = (await page.locator("#chips").boundingBox())!;
   expect(panel.x).toBeGreaterThanOrEqual(0);
   expect(panel.x + panel.width).toBeLessThanOrEqual(390);
+});
+
+test("the_look_button_names_the_theme", async ({ page }) => {
+  await open(page);
+  const button = page.locator("#lookbutton");
+  await expect(button.locator(".lookname")).toHaveText("Standard");
+  await button.click();
+  await page.locator("#themechoice").selectOption("rez");
+  await expect(button.locator(".lookname")).toHaveText("Rez");
+  await expect(button).toContainText("Look: Rez"); // what is read aloud
+  // A long name ends in dots and pushes nothing out of the bar.
+  await button.locator(".lookname").evaluate((name) => { name.textContent = "A theme with a remarkably long name"; });
+  expect(await button.locator(".lookname").evaluate((name) => name.scrollWidth > name.clientWidth)).toBe(true);
+  expect(await page.locator("#top").evaluate((top) => top.scrollWidth <= top.clientWidth)).toBe(true);
+  expect(await page.locator("#title small").evaluate((version) => getComputedStyle(version).fontSize)).toBe("9px");
+});
+
+test("light_dark_and_system_are_a_control_of_their_own", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await open(page);
+  const scheme = page.getByRole("group", { name: "Light or dark" });
+  const ground = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
+  await expect(scheme.getByRole("button", { name: "System" })).toHaveAttribute("aria-pressed", "true");
+  const light = await ground();
+  await scheme.getByRole("button", { name: "Dark" }).click(); // no menu to open first
+  const dark = await ground();
+  expect(dark).not.toBe(light);
+  await page.reload();
+  expect(await ground()).toBe(dark);
+  await scheme.getByRole("button", { name: "System" }).click();
+  expect(await ground()).toBe(light);
+  await page.emulateMedia({ colorScheme: "dark" });
+  expect(await ground()).toBe(dark);
+  // No menu mixes it with the themes or the views, and a theme with one version says so.
+  await page.locator("#lookbutton").click();
+  expect(await page.locator("#themechoice option").allTextContents()).not.toEqual(expect.arrayContaining(["Light"]));
+  await expect(page.locator("#lookmenu #schemechoice, #viewmenu #schemechoice")).toHaveCount(0);
+  await page.locator("#themechoice").selectOption("rez");
+  await expect(scheme.getByRole("button", { name: "Light" })).toBeDisabled();
+  await expect(scheme.getByRole("button", { name: "Light" })).toHaveAttribute("title", "Rez has one version only");
 });

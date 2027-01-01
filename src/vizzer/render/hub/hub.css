@@ -22,14 +22,19 @@ code{font:inherit;color:var(--ink);user-select:all;overflow-wrap:anywhere}
 header{display:flex;align-items:center;gap:8px 14px;flex:none}
 h1{font-size:1rem;white-space:nowrap}
 #summary{flex:1;min-width:0;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#typesize{display:flex}
-#typesize button{min-width:34px;border-radius:0}
-#typesize button+button{border-left:0}
-#typesize button:first-child{border-radius:6px 0 0 6px}
-#typesize button:last-child{border-radius:0 6px 6px 0}
+:is(#typesize,#schemechoice){display:flex;flex:none}
+:is(#typesize,#schemechoice) button{min-width:34px;border-radius:0}
+:is(#typesize,#schemechoice) button+button{border-left:0}
+:is(#typesize,#schemechoice) button:first-child{border-radius:6px 0 0 6px}
+:is(#typesize,#schemechoice) button:last-child{border-radius:0 6px 6px 0}
+#schemechoice button:disabled{opacity:.45;cursor:default}
 #typesize button:nth-child(2){font-size:1.17em}
 #typesize button:nth-child(3){font-size:1.33em}
-#typesize [aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+/* A private theme may take the background away, so a ring and the ink carry the choice. */
+#top :is(#typesize,#schemechoice) button{color:var(--mut)}
+#top :is(#typesize,#schemechoice) [aria-pressed="true"]{color:var(--ink);font-weight:700;box-shadow:inset 0 0 0 1.5px var(--ink)}
+#schemechoice button{display:grid;place-items:center}
+#schemechoice svg{width:1rem;height:1rem;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 #notice:empty{position:absolute} /* no room taken, still there for screen readers */
 
 /* Folds that open over the page, so nothing moves. */
@@ -42,7 +47,8 @@ footer{display:flex;flex-wrap:wrap;gap:0 24px;flex:none}
 footer .fold>:not(summary){bottom:100%;left:0;width:max-content;max-width:min(40rem,calc(100vw - 32px));max-height:60dvh}
 
 #stage{flex:1;min-height:0;display:flex;gap:12px}
-#projects{flex:1;min-width:0;display:grid;gap:10px;grid-auto-rows:minmax(6.25rem,1fr);overflow:auto}
+#projects{flex:1;min-width:0;display:grid;gap:10px;grid-auto-rows:minmax(3.5rem,1fr);overflow:auto}
+#projects[data-cols="1"]{grid-template-columns:minmax(0,1fr)}
 #projects[data-cols="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
 #projects[data-cols="3"]{grid-template-columns:repeat(3,minmax(0,1fr))}
 #projects[data-cols="4"]{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -51,14 +57,23 @@ footer .fold>:not(summary){bottom:100%;left:0;width:max-content;max-width:min(40
 #projects[data-cols="7"]{grid-template-columns:repeat(7,minmax(0,1fr))}
 #projects[data-cols="8"]{grid-template-columns:repeat(8,minmax(0,1fr))}
 
-.project{display:flex;flex-direction:column;gap:5px;min-width:0;min-height:0;overflow:hidden;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);cursor:pointer;user-select:none;-webkit-user-select:none}
+.project{position:relative;display:flex;flex-direction:column;gap:5px;min-width:0;min-height:0;overflow:hidden;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);cursor:pointer;user-select:none;-webkit-user-select:none}
 .project.selected{outline:2px solid var(--active);outline-offset:-2px}
 .project.moving,.side-steps li.moving{opacity:.5}
 .project.drop{outline:2px dashed var(--active);outline-offset:-2px}
 /* A family name that does not fit beside the project name wraps out of sight. */
-.card-head{display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;gap:1rem 8px;flex:none;height:2rem;min-height:32px;overflow:hidden}
+.card-head{display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;gap:1rem 8px;flex:none;height:2rem;min-height:32px;margin-left:-8px;overflow:hidden}
+.card-head{padding-right:30px}
+.card-more{position:absolute;top:8px;right:4px;min-width:32px;padding:0;border:0;font-size:1rem;font-weight:700;color:var(--mut)}
+.card-more:is(:hover,:focus-visible,[aria-expanded="true"]){color:var(--ink)}
+/* Under the open "…" button, above it where there is no room. An older browser shows it in the middle. */
+.card-more[aria-expanded="true"]{anchor-name:--open-card}
+#card-menu{position:fixed;inset:0;width:max-content;height:max-content;margin:auto;min-width:9rem;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);box-shadow:0 8px 24px rgba(0,0,0,.25)}
+@supports(anchor-name:--open-card){#card-menu{position-anchor:--open-card;inset:auto;top:anchor(bottom);right:anchor(right);margin:4px 0;position-try-fallbacks:flip-block}}
+#card-menu button{display:block;width:100%;padding:0 12px;border:0;text-align:left}
+#card-menu button:is(:hover,:focus-visible){background:color-mix(in srgb,var(--ink) 10%,transparent)}
 .card-head h2{flex:0 1 auto;min-width:0;max-width:100%;font-size:1rem;display:flex}
-.card-head button{min-width:32px;padding:0 8px;margin-left:-8px;border:0;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card-head button{min-width:32px;padding:0 8px;border:0;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card-head button:focus-visible{outline-offset:-2px}
 .card-family{margin-left:auto;flex:none;line-height:32px;white-space:nowrap}
 .card-status{flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -84,6 +99,18 @@ footer .fold>:not(summary){bottom:100%;left:0;width:max-content;max-width:min(40
 .card-next li span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 [data-cut]{visibility:hidden}
 [data-tight] .card-progress{display:none}
+/* Less room, less detail. The sidebar always says the rest. */
+#projects[data-detail="some"] .card-next li:nth-child(n+4){display:none}
+#projects[data-detail="some"] .card-next li span{display:block;white-space:nowrap;text-overflow:ellipsis}
+#projects:is([data-detail="few"],[data-detail="least"]) :is(.card-next,.card-family,.figures .extra){display:none}
+#projects[data-detail="least"] .project{display:grid;grid-template-columns:minmax(0,1fr) auto 28px;grid-template-rows:2rem auto;align-content:center;gap:0 6px;padding:4px 10px}
+#projects[data-detail="least"] :is(.card-progress .meta,.figures>:not(.you),.card-status){display:none}
+#projects[data-detail="least"] .card-progress{grid-column:1/-1;grid-row:2;height:auto}
+#projects[data-detail="least"] .card-head{padding-right:0}
+#projects[data-detail="least"] .card-head button{font-size:.875rem}
+#projects[data-detail="least"] .figures{grid-area:1/2}
+#projects[data-detail="least"] .you span{display:none}
+#projects[data-detail="least"] .card-more{position:static;grid-area:1/3;min-width:28px}
 
 progress{appearance:none;-webkit-appearance:none;display:block;width:100%;height:8px;margin:4px 0;border:1px solid var(--line);--track:color-mix(in srgb,var(--ink) 8%,var(--bg));background:var(--track)}
 progress::-webkit-progress-bar{background:var(--track)}
@@ -129,11 +156,12 @@ nav button{border:0;padding:0 8px;margin:0 -8px;color:var(--active);text-decorat
 
 @media(max-width:700px){
   main{padding:4px 10px;gap:4px}
-  header{flex-wrap:wrap;gap:0 10px}
+  header{flex-wrap:wrap;gap:0 6px}
   h1{flex:1}
   #summary{display:none}
-  #themechoice{flex:1 1 9rem;order:3}
-  #typesize{order:4}
+  #themechoice{flex:1 1 5rem;order:3;width:0;padding-left:8px}
+  #schemechoice{order:4}
+  #typesize{order:5}
   button,select,a{min-height:44px;min-width:44px}
   .fold>summary{min-height:44px;padding:12px 0}
   #questions>:not(summary){right:-1px;width:calc(100vw - 20px);max-height:calc(100dvh - 60px)}
@@ -147,9 +175,15 @@ nav button{border:0;padding:0 8px;margin:0 -8px;color:var(--active);text-decorat
   /* The questions and a failed save show over the details, which cover the page. */
   .fold>:not(summary){z-index:6}
   #notice:not(:empty){position:fixed;inset:auto 10px 10px;z-index:7;padding:10px 14px;background:var(--panel);border:1px solid var(--buggap);border-radius:10px}
-  .project:has(.you) .card-head{max-width:50%}
-  .card-progress{order:3;flex:0 0 56px;height:auto}
-  .card-progress progress{flex:1 0 56px}
+  .project:has(.you) .card-head{max-width:44%}
+  /* A failure and a question together leave no room for the question's words; the failure's may end in dots. */
+  .project:has(.card-status.bad) .you span{display:none}
+  .project:has(.card-status.bad) .figures{flex:none}
+  .card-progress{order:3;flex:0 0 40px;height:auto}
+  .card-head{padding-right:0}
+  .project{padding-right:0;gap:6px}
+  .card-more{position:static;order:4;flex:none}
+  .card-progress progress{flex:1 0 40px}
   .figures,.figures:empty{display:flex;height:44px;gap:0 10px;overflow:hidden;justify-content:flex-end}
   .project .figures{flex:0 1 auto;min-width:0;margin-left:auto}
   .figures>*,.figures .you{min-height:44px;align-items:center}

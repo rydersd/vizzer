@@ -192,7 +192,8 @@ test("themes_text_size_and_the_folded_list_are_remembered", async ({ browser }) 
   const reload = async (page: Page) => { await page.reload(); await page.clock.runFor(50); await page.waitForLoadState("networkidle"); };
   await same(browser, ["#top", "#rail", "#railcollapsed", "#railresize"], [
     ["another theme", pick("#themechoice", "cyber")],
-    ["the computer's theme", pick("#themechoice", "system")],
+    // Today's page has a control of its own for light, dark and the computer's setting.
+    ["the computer's theme", all(pick("#themechoice", "system"), async (page) => { const own = page.locator('#schemechoice [data-scheme="auto"]'); if (await own.count()) { await own.click(); await page.evaluate(() => (document.activeElement as HTMLElement).blur()); } })],
     // Bigger text now changes this bar as well; text-size.spec.ts covers what it does.
     ["bigger text and back", all(click("#sidebartype button", 2), click("#sidebartype button", 0))],
     ["wider list", all((page) => page.locator("#railresize").focus(), key("Shift+ArrowRight"))],
