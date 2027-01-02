@@ -41,6 +41,21 @@ Projects with more than 1,500 stories.
 - `web/tests/forest.spec.ts::nothing_is_drawn_before_the_view_is_opened`
 - `web/tests/constellation-perf.spec.ts::returning_to_a_drawn_forest_within_60ms`
 - `web/tests/forest.spec.ts::a_refused_worker_keeps_the_page_answering`
+- `web/tests/forest.spec.ts::a_large_forest_has_all_its_marks_when_it_rests`
+- `web/tests/forest.spec.ts::the_cluster_map_is_not_painted_behind_another_view`
+- `web/tests/forest.spec.ts::the_cluster_map_comes_back_at_once_as_things_are_now`
+- `web/tests/forest-draw.test.ts::a_quick_drawing_keeps_every_leaf_disc_and_limb_in_place`
+
+Notes from the build, 2027-01-01:
+
+- No worker is used. The land and the trees are made in pieces of 8 ms on the page itself, and the limits hold that way.
+  `a_refused_worker_keeps_the_page_answering` has nothing to test until there is a worker, so it is not written.
+- Turning is measured in WebKit, Safari's engine, which paints with the graphics chip in tests. Chromium has none there.
+- While a forest of more than 500 stories moves, it has one line weight for each kind of line, no bark and no hatching.
+  Small leaves of one tree share a path, and the ground is drawn through every second point. All marks return when it has
+  rested for 140 ms. Every leaf, limb and number stays in its place. Smaller forests move with all their marks.
+- The last forest drawn is kept until the page is closed, so that returning to it does not make it again.
+- The cluster map was painted behind every other view, unseen. It no longer is.
 
 ## Test plan (RC, not automated)
 

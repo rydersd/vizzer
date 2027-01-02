@@ -24,14 +24,14 @@ function painted(sizes: number[], state?: LeafState, size = SIZE, colors = COLOR
   return paintedFrom(finish(plant(forest, { land: "a", trees: "a" }, roughness)), START, size, colors);
 }
 
-function paintedFrom(planted: Planted, angle: Angle, size = SIZE, colors = COLORS, excluded?: ReadonlySet<number>, camera: Camera = fitCamera(planted, size, angle)) {
+function paintedFrom(planted: Planted, angle: Angle, size = SIZE, colors = COLORS, excluded?: ReadonlySet<number>, camera: Camera = fitCamera(planted, size, angle), quick = false) {
   const calls: unknown[][] = [];
   const now: Record<string, unknown> = {};
   const context = new Proxy({}, {
     get: (_, name: string) => (name in now ? now[name] : (...args: unknown[]) => { calls.push([name, ...args, name.startsWith("fill") || name === "stroke" ? now.globalAlpha : null]); }),
     set: (_, name: string, value) => { now[name] = value; calls.push(["=", name, value]); return true; },
   }) as CanvasRenderingContext2D;
-  const discs = drawForest(context, planted, camera, size, 2, { theme: themeOf(colors), labelFont: "sans-serif", excluded });
+  const discs = drawForest(context, planted, camera, size, 2, { theme: themeOf(colors), labelFont: "sans-serif", excluded, quick });
   return { planted, calls, discs };
 }
 
@@ -172,4 +172,31 @@ test("drawing_twice_gives_the_same_calls", () => {
 
 test("an_empty_window_draws_nothing_and_does_not_fail", () => {
   expect(painted([5], undefined, { width: 0, height: 0 }).discs).toEqual([]);
+});
+
+test("a_quick_drawing_keeps_every_leaf_disc_and_limb_in_place", () => {
+  const { planted } = painted([40, 25, 30, 12, 20, 9, 16]), excluded = new Set([1, 2, 3]), near = fitCamera(planted, SIZE, START);
+  // As far away as a forest of 1,500 stories is.
+  const camera = { ...near, scale: near.scale * 0.35 };
+  type Calls = Pick<ReturnType<typeof paintedFrom>, "calls">;
+  const both = (from: Camera) => [false, true].map((quick) => paintedFrom(planted, START, SIZE, COLORS, excluded, from, quick)) as [ReturnType<typeof paintedFrom>, ReturnType<typeof paintedFrom>];
+  const [full, quick] = both(camera);
+  expect(quick.discs).toEqual(full.discs);
+  // Small leaves share a path, in which each starts at its own twig. Each is turned and scaled on its own in the full drawing.
+  const twigs = ({ calls }: Calls) => calls.filter(([name, scale]) => name === "setTransform" && scale !== 2).map(([, , , , , x, y]) => [x as number / 2, y as number / 2] as const);
+  const starts = quick.calls.filter(([name]) => name === "moveTo").map(([, x, y]) => [x as number, y as number] as const);
+  expect(twigs(full)).toHaveLength(152);
+  expect(twigs(quick)).toEqual([]);
+  for (const [x, y] of twigs(full)) expect(Math.min(...starts.map(([a, b]) => Math.hypot(a - x, b - y)))).toBeLessThan(0.5);
+  // Large ones are drawn as they are at rest.
+  const [nearFull, nearQuick] = both({ ...near, scale: near.scale * 3 }), leaves = ({ calls }: Calls) => calls.filter(([name, path]) => name === "fill" && path instanceof TextPath);
+  expect(leaves(nearFull).length).toBeGreaterThan(0);
+  expect(leaves(nearQuick)).toEqual(leaves(nearFull));
+  // Every limb ends where it did.
+  const ends = ({ calls }: Calls) => calls.filter(([name], i) => name === "quadraticCurveTo" && calls[i + 1]?.[0] !== name).map(([, , , x, y]) => [x as number, y as number] as const);
+  const found = ends(quick), missing = ends(full).filter(([x, y]) => !found.some(([a, b]) => Math.hypot(a - x, b - y) < 0.01));
+  expect(found.length).toBeGreaterThan(200);
+  expect(missing.length, "only the hatching on thick limbs is left out").toBeLessThan(ends(full).length * 0.25);
+  const marks = ({ calls }: Calls) => calls.filter(([name]) => name === "stroke" || name === "fill").length;
+  expect(marks(quick)).toBeLessThan(marks(full) * 0.65);
 });
