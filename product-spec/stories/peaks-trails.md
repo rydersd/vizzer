@@ -52,6 +52,11 @@ Ryder, 31 Dec 2026: "there should be hiking trails between them. paths' cutting 
 - Cairns stand a little further apart than before, so that a trail fits between two of them.
 - A single stone, loose or the whole of its cairn, has no trail. The one exception: a peak with nothing but single stones
   has a trail to the one on its summit.
+- The colored way is drawn over the land, as in the mockup, so it can be followed where a hill hides its trail.
+- On the largest lands the ground is made of coarser pieces, so the bed there is less level. Its edges, its ticks and the
+  contours that stop at it are the same.
+- Under a large cairn the top falls away, so a trail begins a little below the outer stones. That is the shape of the peak as it
+  was before, and no trail changes it.
 
 ## Owner check
 
