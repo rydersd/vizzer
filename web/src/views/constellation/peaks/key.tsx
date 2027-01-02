@@ -94,5 +94,5 @@ const picture = (hasSizes: boolean): { rows: KeyRow[]; icon: ReactNode[] } => ({
 export function usePeaksKey(hasSizes: boolean, enabled: boolean) {
   // The colors come from the page, so a theme changes them without a new picture.
   const { rows, icon } = useMemo(() => picture(hasSizes), [hasSizes]);
-  return useLandKey("peaks", rows, icon, `The ${hasSizes ? "" : "size and "}shape of a stone, the place of a peak and the rest of the land have no meaning.`, enabled);
+  return useLandKey("peaks", rows, icon, `The ${hasSizes ? "" : "size and "}shape of a stone, the place of a peak, the mist and the rest of the land have no meaning.`, enabled);
 }

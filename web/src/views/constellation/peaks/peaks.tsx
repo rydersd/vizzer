@@ -8,7 +8,7 @@ import type { Snapshot } from "../model";
 import { peaksOf, type Peak, type Peaks as PeaksModel } from "./model";
 import { usePeaksKey } from "./key";
 import { PeaksMap, type MapControls } from "./peaks-map";
-import { useSeeds } from "./seeds";
+import { useMist, useSeeds } from "./seeds";
 
 /** Reading order is independent of the order in which stones are laid. */
 function storyList(peak: Peak, states: PeaksModel["states"]): { stories: Entry[]; groups?: Group[] } {
@@ -46,6 +46,7 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
   const stones = useMemo(() => new Set(peaks.peaks.flatMap((peak) => peak.cairns.flatMap((cairn) => cairn.stones.map((stone) => stone.index)))), [peaks]);
   const excluded = useExcluded(stones, snapshot.entries);
   const [seeds, renew] = useSeeds(snapshot.storageScope, data.projectId ?? "");
+  const [mist, changeMist] = useMist();
   const map = useRef<MapControls>(null);
   const [chosen, choose] = useState<string | null>(null), inside = peaks.peaks.findIndex(({ id }) => id === chosen), peak = peaks.peaks[inside];
   const [isListed, setListed] = useState(true), [marked, mark] = useState(-1), [aimed, aim] = useState(-1);
@@ -89,7 +90,7 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
           onToggle={() => setListed(!isListed)} selected={selected} excluded={excluded} pointed={pointed.story} onMark={mark} onStory={openNode} />}
       </li>)}
     </ol>
-    <PeaksMap peaks={peaks} seeds={seeds} hidden={snapshot.allFiltered} selected={selected} excluded={excluded} inside={inside} marked={marked} aimed={aimed} onPeak={enter} onAim={aimAt}
+    <PeaksMap peaks={peaks} seeds={seeds} hidden={snapshot.allFiltered} mist={mist} selected={selected} excluded={excluded} inside={inside} marked={marked} aimed={aimed} onPeak={enter} onAim={aimAt}
       onStone={(story, low) => point({ story, low })} onStory={(story, opener) => { if (story < 0) closeNode(); else openNode(story, opener); }} controls={map}>
       {state && <StoryCard key={pointed.story} {...pointed} state={state} size={peaks.sizes.get(pointed.story)} needs={peaks.needs.get(pointed.story) ?? []} snapshot={snapshot} kind="peaks" />}
     </PeaksMap>
@@ -109,6 +110,7 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
         <button type="button" onClick={leave}>Whole range</button>
         <button type="button" onClick={() => renew("land")}>New land</button>
         <button type="button" onClick={() => renew("stones")}>New stones</button>
+        <button type="button" aria-pressed={mist} onClick={changeMist}>Mist</button>
         {key.button}
       </div>
     </div>
