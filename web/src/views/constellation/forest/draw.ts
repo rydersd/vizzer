@@ -240,8 +240,8 @@ function drawFarEdges(scene: Scene, place: (i: number, j: number, outX: number, 
   }
 }
 
-/** A place as one number, to a thousandth, for land up to 8,000 wide. The height is compared apart. */
-const placeKey = (x: number, y: number) => Math.round((x + 4_000) * 1_000) * 8_000_000 + Math.round((y + 4_000) * 1_000);
+/** A place as one number, to a thousandth, different for every place on land up to 32,000 wide. The height is compared apart. */
+const placeKey = (x: number, y: number) => Math.round((x + 16_000) * 1_000) * 32_000_000 + Math.round((y + 16_000) * 1_000);
 /** Joins pieces that touch into lines, whichever way each piece runs. */
 export function joined(pieces: Contour[]): Point3[][] {
   const at = new Map<number, number[]>(), used = new Uint8Array(pieces.length);

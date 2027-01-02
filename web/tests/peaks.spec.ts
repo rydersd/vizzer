@@ -696,12 +696,13 @@ interface PaintLog {
   outlines: string[];
   bodies: { left: number; right: number; rightY: number; top: number; bottom: number; alpha: number }[];
   landDraws: number;
+  /** The colored trails, in the order they were drawn. */ ways: { color: string; dash: number[]; points: [number, number][] }[];
 }
 
 /** Observe the actual pen, separating one curved link from a many-cornered stone. */
 const watchReading = (page: Page) => page.addInitScript(() => {
   const paint = CanvasRenderingContext2D.prototype, { beginPath, clearRect, moveTo, lineTo, quadraticCurveTo, stroke, fill, arc, fillText, fillRect } = paint;
-  const seen: PaintLog = { lines: [], names: [], clear: [], dots: [], arrows: [], rings: [], outlines: [], bodies: [], landDraws: 0 };
+  const seen: PaintLog = { lines: [], names: [], clear: [], dots: [], arrows: [], rings: [], outlines: [], bodies: [], landDraws: 0, ways: [] };
   let plate: { left: number; top: number; right: number; bottom: number } | null = null;
   Object.assign(window, { readingPaint: seen });
   type XY = [number, number];
@@ -710,7 +711,7 @@ const watchReading = (page: Page) => page.addInitScript(() => {
   const base = (context: CanvasRenderingContext2D) => context.canvas.matches(".peaks-map canvas[role=application]");
   paint.beginPath = function () { paths.set(this, { points: [], moves: 0, straight: 0, curves: 0 }); beginPath.call(this); };
   paint.clearRect = function (...args) {
-    if (layer(this)) { seen.lines = []; seen.names = []; seen.clear = []; plate = null; seen.dots = []; seen.arrows = []; seen.rings = []; seen.outlines = []; seen.bodies = []; }
+    if (layer(this)) { seen.lines = []; seen.names = []; seen.clear = []; plate = null; seen.dots = []; seen.arrows = []; seen.rings = []; seen.outlines = []; seen.bodies = []; seen.ways = []; }
     if (base(this)) seen.landDraws += 1;
     clearRect.apply(this, args);
   };
@@ -724,9 +725,11 @@ const watchReading = (page: Page) => page.addInitScript(() => {
   paint.stroke = function (this: CanvasRenderingContext2D, ...args: []) {
     const path = paths.get(this);
     if (layer(this) && path) {
+      const width = Math.round(this.lineWidth * 100) / 100, isWay = !path.curves && !path.ring && (width === 2.4 || width === 3.4);
+      if (isWay && width === 2.4) seen.ways.push({ color: String(this.strokeStyle), dash: this.getLineDash(), points: path.points });
       if (path.ring) seen.rings.push({ at: path.ring, color: String(this.strokeStyle) });
       if (path.moves === 1 && !path.straight && path.curves === 1) seen.clear = [], plate = null, seen.lines.push({ from: path.points[0]!, to: path.points.at(-1)!, color: String(this.strokeStyle), width: Math.round(this.lineWidth * 100) / 100, dash: this.getLineDash() });
-      else if (path.curves > 2 || path.straight > 3) seen.outlines.push(String(this.strokeStyle));
+      else if (!isWay && (path.curves > 2 || path.straight > 3)) seen.outlines.push(String(this.strokeStyle));
     }
     stroke.apply(this, args);
   };
@@ -1239,6 +1242,55 @@ test("the_chosen_peak_has_a_bracket_to_each_peak_it_needs", async ({ page }) => 
   }).toBe(true);
   await button(page, "Whole range").click();
   await expect(bracket).toHaveCount(0);
+});
+
+test("the_way_is_solid_when_finished_and_dashed_when_not", async ({ page }) => {
+  await watchReading(page);
+  await watchPeaks(page);
+  await page.setViewportSize({ width: 1300, height: 900 });
+  await readingFixture(page, ["story:reading-room-00", "story:childrens-corner-00"], [[DONE, CHOSEN], [BY, CHOSEN]], (nodes) => {
+    Object.assign(nodes.find((node) => node.id === BY)!, { g: "ready", st: "ready" });
+  });
+  const { attention } = await themeColors(page), text = page.locator(".peaks-text"), archive = row(page, "Archive");
+  const ways = async () => (await reading(page)).ways.map(({ color, dash }) => ({ color, dash }));
+  // Solid to “Catalogue”, which is finished, and then dashed to “Reservations”, which is not.
+  const both = [{ color: attention, dash: [] }, { color: attention, dash: [7, 4] }];
+  const number = async (name: string) => (await shown(page)).numbers[await row(page, name).locator(".peaks-no").innerText()]!;
+  const to = async (name: string) => { const box = (await canvas(page).boundingBox())!, [x, y] = await number(name); await page.mouse.move(box.x + x, box.y + y); };
+  await expect.poll(ways).toEqual([]);
+
+  // In the list, with the pointer.
+  await archive.hover();
+  await expect.poll(ways).toEqual(both);
+  await expect(archive).toHaveAttribute("data-marked", "true");
+  for (const { points } of (await reading(page)).ways) expect(points.length).toBeGreaterThan(5);
+  // A peak that needs nothing has no way.
+  await row(page, "Catalogue").hover();
+  await expect.poll(ways).toEqual([]);
+  // On the land, at its number.
+  await to("Archive");
+  await expect.poll(ways).toEqual(both);
+  await expect(archive).toHaveAttribute("data-marked", "true");
+  await page.mouse.move(2, 2);
+  await expect.poll(ways).toEqual([]);
+  await expect(page.locator(".peaks-list [data-marked]")).toHaveCount(0);
+  // With the keyboard.
+  await row(page, "Catalogue").focus();
+  const names = await page.locator(".peaks-list .peaks-name").allInnerTexts();
+  const steps = names.indexOf("Archive") - names.indexOf("Catalogue");
+  for (let i = 0; i < Math.abs(steps); i += 1) await page.keyboard.press(steps > 0 ? "Tab" : "Shift+Tab");
+  await expect(archive).toBeFocused();
+  await expect.poll(ways).toEqual(both);
+
+  // The chosen peak keeps its ways, and the text says what they are.
+  await page.keyboard.press("Enter");
+  await expect(text).toContainText("The colored trails lead to what it needs, dashed where that is not finished.");
+  await archive.blur();
+  await expect.poll(ways).toEqual(both);
+  await button(page, "Whole range").click();
+  await page.mouse.move(2, 2);
+  await expect.poll(ways).toEqual([]);
+  await expect(text).not.toContainText("colored");
 });
 
 /* ---- filters and search ---- */

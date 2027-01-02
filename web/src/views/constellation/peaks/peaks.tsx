@@ -31,6 +31,12 @@ function mostLeftText({ mostLeft }: PeaksModel): string {
 
 const peakText = ({ title, done, total }: Peak) => `“${title}”: ${done} of ${total} ${total === 1 ? "story is" : "stories are"} finished.`;
 
+/** What the colored trails of a chosen peak say. */
+function waysText({ needs }: Peak): string {
+  const open = needs.filter(({ done }) => !done).length, one = needs.length === 1;
+  return ` The colored ${one ? "trail leads" : "trails lead"} to what it needs${!open ? "" : open < needs.length ? ", dashed where that is not finished" : one ? ", dashed because that is not finished" : ", dashed because none of it is finished"}.`;
+}
+
 /** A project as mountains: peaks are capabilities, cairns are epics, stones are stories. */
 export function Peaks({ snapshot }: { snapshot: Snapshot }) {
   const { data, selected } = snapshot, { openNode, closeNode } = useViewActions();
@@ -41,10 +47,10 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
   const [seeds, renew] = useSeeds(snapshot.storageScope, data.projectId ?? "");
   const map = useRef<MapControls>(null);
   const [chosen, choose] = useState<string | null>(null), inside = peaks.peaks.findIndex(({ id }) => id === chosen), peak = peaks.peaks[inside];
-  const [isListed, setListed] = useState(true), [marked, mark] = useState(-1);
+  const [isListed, setListed] = useState(true), [marked, mark] = useState(-1), [aimed, aim] = useState(-1);
   const list = useRef<HTMLOListElement>(null), rows = useRows(list, peaks.peaks);
   const entries = useMemo(() => peak ? storyList(peak, peaks.states) : null, [peak, peaks]);
-  const enter = (index: number) => { mark(-1); choose(peaks.peaks[index]!.id); map.current?.enter(index); };
+  const enter = (index: number) => { mark(-1); aim(-1); choose(peaks.peaks[index]!.id); map.current?.enter(index); };
   const leave = () => { mark(-1); choose(null); map.current?.look("whole"); };
   const [pointed, point] = useState({ story: -1, low: false });
   const isInside = inside >= 0;
@@ -68,7 +74,9 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
   return <section className="peaks" aria-label="Peaks">
     <ol ref={list} className="peaks-list" aria-label="Peaks, with finished stories">
       {peaks.peaks.map((peak, index) => <li key={peak.id}>
-        <button type="button" aria-current={index === inside || undefined} onClick={() => enter(index)}>
+        <button type="button" aria-current={index === inside || undefined} data-marked={index === aimed || undefined} onClick={() => enter(index)}
+          onPointerEnter={(event) => { if (event.pointerType !== "touch") aim(index); }} onPointerLeave={() => aim(-1)}
+          onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) aim(index); }} onBlur={() => aim(-1)}>
           <span className="peaks-no">{peak.no}</span>
           <span className="peaks-name">{peak.title}</span>
           <span className="peaks-done">{peak.done} of {peak.total}</span>
@@ -77,7 +85,7 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
           onToggle={() => setListed(!isListed)} selected={selected} excluded={excluded} pointed={pointed.story} onMark={mark} onStory={openNode} />}
       </li>)}
     </ol>
-    <PeaksMap peaks={peaks} seeds={seeds} hidden={snapshot.allFiltered} selected={selected} excluded={excluded} inside={inside} marked={marked} onPeak={enter}
+    <PeaksMap peaks={peaks} seeds={seeds} hidden={snapshot.allFiltered} selected={selected} excluded={excluded} inside={inside} marked={marked} aimed={aimed} onPeak={enter} onAim={aim}
       onStone={(story, low) => point({ story, low })} onStory={(story, opener) => { if (story < 0) closeNode(); else openNode(story, opener); }} controls={map}>
       {state && <StoryCard key={pointed.story} {...pointed} state={state} needs={peaks.needs.get(pointed.story) ?? []} snapshot={snapshot} kind="peaks" />}
     </PeaksMap>
@@ -85,6 +93,7 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
     <div className="peaks-foot">
       <p className="peaks-text" role="status">
         {peak ? peakText(peak) : mostLeftText(peaks)}
+        {peak && peak.needs.length > 0 && waysText(peak)}
         {peak && peak.needsElsewhere.length > 0 && ` It also needs work that has no peak here: ${peak.needsElsewhere.map((title) => `“${title}”`).join(", ")}.`}
         {elsewhere}
         {stoneless.length > 0 && ` Linked to it without a stone: ${stoneless.join("; ")}.`}

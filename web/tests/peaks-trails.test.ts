@@ -3,6 +3,9 @@ import { expect, test } from "vitest";
 
 import { heightAt, type Ground } from "../src/views/constellation/forest/land";
 import { finish, resample, type Point } from "../src/views/constellation/forest/numbers";
+import { project as placeOn } from "../src/views/constellation/forest/camera";
+import { fitPeaks, START } from "../src/views/constellation/peaks/camera";
+import { drawLinks } from "../src/views/constellation/peaks/draw";
 import { buildPeaks } from "../src/views/constellation/peaks/model";
 import { raise } from "../src/views/constellation/peaks/raise";
 import { findTrails, TRAIL, type Stop, type Trails } from "../src/views/constellation/peaks/trails";
@@ -127,5 +130,37 @@ test("a_status_change_moves_no_trail", () => {
     expect(after.trails).toEqual(before.trails);
     expect(after.land).toEqual(before.land);
     expect(finish(raise(project(sizes), { land: "one", stones: "two" })).trails, "nor do other stones").toEqual(before.trails);
+  }
+});
+
+test("the_way_to_what_a_peak_needs_is_drawn_from_cairn_to_cairn", () => {
+  const SIZE = { width: 1000, height: 700 }, peaks = buildPeaks({
+    nodes: [0, 1, 2].flatMap((peak) => Array.from({ length: 9 }, (_, i) => ({ id: `s${peak}-${i}`, t: "", g: peak === 1 ? "shipped" : "ready", c: `p${peak}`, ek: `epic:${peak}`, e: "Epic" }))),
+    // Each needs the other two; only the middle one is finished.
+    edges: [[0, 9], [0, 18], [9, 0], [9, 18], [18, 0], [18, 9]],
+  } as unknown as Parameters<typeof buildPeaks>[0], (id) => id);
+  const raised = finish(raise(peaks, { land: "one", stones: "one" })), camera = fitPeaks(raised, SIZE, START), { x, y } = placeOn(camera, SIZE);
+  const drawnFor = (aimed: number) => {
+    const strokes: { color: string; dash: number[]; points: Point[] }[] = [];
+    let points: Point[] = [], dash: number[] = [];
+    const pen = { strokeStyle: "", beginPath() { points = []; }, moveTo(a: number, b: number) { points.push([a, b]); }, lineTo(a: number, b: number) { points.push([a, b]); },
+      setLineDash(to: number[]) { dash = to; }, stroke() { strokes.push({ color: pen.strokeStyle, dash, points }); } };
+    const context = new Proxy(pen, { get: (target, key) => Reflect.get(target, key) ?? (() => {}) }) as unknown as CanvasRenderingContext2D;
+    drawLinks(context, raised, camera, SIZE, 1, { paper: "#fff", ink: "#000", labelFont: "sans-serif" }, "#c00", peaks, -1, -1, aimed);
+    return strokes;
+  };
+  expect(drawnFor(-1)).toEqual([]);
+  const isAtFoot = (at: Point, peak: number) => raised.cairns.some((cairn) => cairn.peak === peak && away(at, [cairn.x, cairn.y]) < cairn.foot + 1.6);
+  for (const [at, { peak }] of raised.peaks.entries()) {
+    expect(peak.needs).toHaveLength(2);
+    const strokes = drawnFor(at), colored = strokes.filter(({ color }) => color === "#c00"), ordered = [...peak.needs].sort((a, b) => Number(b.done) - Number(a.done));
+    expect(colored.map(({ dash }) => dash)).toEqual(ordered.map(({ done }) => (done ? [] : [7, 4])));
+    // Paper lies under each dashed way, so that a solid one does not show through its gaps.
+    for (const [i, { dash, points }] of strokes.entries()) if (dash.length) expect(strokes[i - 1]).toEqual({ color: "#fff", dash: [], points });
+    for (const [i, { points }] of colored.entries()) {
+      const way = raised.trails.ways.get(`${at} ${ordered[i]!.grove}`)!;
+      expect(isAtFoot(way[0]!, at) && isAtFoot(way.at(-1)!, ordered[i]!.grove), "from a cairn here to a cairn there").toBe(true);
+      expect(points, "on the ground").toEqual(way.map(([a, b]) => [x(a, b), y(a, b, heightAt(raised.land, a, b))]));
+    }
   }
 });

@@ -65,7 +65,10 @@ interface Props {
   excluded: ReadonlySet<number>;
   inside: number;
   marked: number;
+  /** The peak that is pointed at, here or in the list. The trails to what it needs are colored; otherwise those of the chosen peak. */
+  aimed: number;
   onPeak(peak: number): void;
+  onAim(peak: number): void;
   onStone(story: number, low: boolean): void;
   onStory(story: number, opener: HTMLCanvasElement): void;
   children?: ReactNode;
@@ -73,7 +76,7 @@ interface Props {
 }
 
 /** The land with its cairns. The canvas is painted here and never by React. */
-export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, marked, onPeak, onStone, onStory, children, controls }: Props) {
+export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, marked, aimed, onPeak, onAim, onStone, onStory, children, controls }: Props) {
   const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), raised = useRef<Raised | null>(null);
   const over = useRef<HTMLCanvasElement>(null), pointed = useRef(-1), raisedFrom = useRef<Peaks>(null);
   const attention = useRef<string>(null);
@@ -90,8 +93,9 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
   /** Another range or other stones were made, and the chosen peak is not shown on them yet. */
   const isNew = useRef(false);
   view.current ??= createView(fitPeaks, START);
-  const entry = useRef(marked);
+  const entry = useRef(marked), way = useRef(aimed);
   entry.current = marked;
+  way.current = aimed >= 0 ? aimed : inside;
   story.current = selected;
   within.current = inside;
   without.current = excluded;
@@ -133,7 +137,7 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
     const highlight = pointed.current >= 0 ? pointed.current : entry.current === story.current ? -1 : entry.current;
     if (highlight >= 0) land.dataset.faded = "true";
     else delete land.dataset.faded;
-    drawLinks(context, raised.current, camera, frame, ratio, paint, attention, raisedFrom.current, highlight, story.current);
+    drawLinks(context, raised.current, camera, frame, ratio, paint, attention, raisedFrom.current, highlight, story.current, way.current);
     const { x, y } = seen(camera, held(), frame);
     land.dataset.held = `${x} ${y}`;
   };
@@ -143,7 +147,7 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
     onStone(to, y > room().height / 2);
     drawOver();
   };
-  const leave = () => { delete canvas.current!.dataset.number; delete canvas.current!.dataset.stone; point(-1); };
+  const leave = () => { delete canvas.current!.dataset.number; delete canvas.current!.dataset.stone; onAim(-1); point(-1); };
   const pauseBands = () => { clearTimeout(settling.current); cancelAnimationFrame(nextBand.current); settling.current = nextBand.current = 0; };
   /** Paints the drawing that is on the sheet again, band by band, now with all its marks. A new zoom needs new points first. */
   const finish = (part = 0, points = raised.current && last.current && prepareFinish(raised.current, last.current.camera)) => {
@@ -277,13 +281,14 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
       if (!ready.current || view.current!.flying()) { leave(); return; }
       const { disc, stone, y } = pick(event);
       canvas.current!.toggleAttribute("data-number", !!disc);
+      onAim(disc?.peak ?? -1);
       canvas.current!.toggleAttribute("data-stone", stone >= 0);
       point(stone, y);
     },
     leave,
   });
 
-  useLayoutEffect(drawOver, [marked]);
+  useLayoutEffect(drawOver, [marked, aimed, inside]);
 
   // A flight goes about one place; another selected story takes over where it is now.
   useEffect(() => { settle(); view.current!.stop(); leave(); drawOver(); }, [selected]);

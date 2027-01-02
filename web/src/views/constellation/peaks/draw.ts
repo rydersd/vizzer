@@ -185,9 +185,10 @@ function findMarks(scene: Scene, ground: Ground): Marks {
   return marks;
 }
 
-export function drawLinks(context: CanvasRenderingContext2D, raised: Raised, camera: Camera, size: Size, ratio: number, paint: Paint, attention: string, links: StoryLinks, pointed: number, selected: number): void {
+export function drawLinks(context: CanvasRenderingContext2D, raised: Raised, camera: Camera, size: Size, ratio: number, paint: Paint, attention: string, links: StoryLinks, pointed: number, selected: number, aimed = -1): void {
   const scene = setScene(context, raised, camera, size, ratio, paint);
   if (camera.scale <= 0) return;
+  drawWays(scene, aimed, attention);
   const place = (index: number): LinkPlace | null => {
     if (index < 0) return null;
     const found = raised.stones.get(index);
@@ -207,6 +208,31 @@ export function drawLinks(context: CanvasRenderingContext2D, raised: Raised, cam
     };
   };
   drawLandLinks({ context, view: scene.view, size, ratio, ink: paint.ink, paper: paint.paper, attention, labelFont: paint.labelFont, place, groupTitle: (peak) => raised.peaks[peak]!.peak.title }, links, pointed, selected);
+}
+
+const climbs = remembered<Point[], Point3[]>();
+/** The trails from a peak to each one it needs: solid to what is finished, dashed to the rest. */
+function drawWays({ context, view, raised: { land, peaks, trails }, paint }: Scene, from: number, attention: string): void {
+  const needs = peaks[from]?.peak.needs ?? [];
+  // A stretch that leads to both is dashed, so those come last, on paper that covers the solid line.
+  for (const done of [true, false]) for (const need of needs) {
+    const way = need.done === done && trails.ways.get(`${from} ${need.grove}`);
+    if (!way) continue;
+    context.beginPath();
+    trace(context, climbs(way, "", () => way.map(([x, y]) => [x, y, heightAt(land, x, y)])).map(([x, y, z]): Point => [view.x(x, y), view.y(x, y, z)]));
+    context.lineCap = "butt";
+    if (!done) {
+      context.strokeStyle = paint.paper;
+      context.lineWidth = 3.4;
+      context.stroke();
+      context.setLineDash([7, 4]);
+    }
+    context.strokeStyle = attention;
+    context.lineWidth = 2.4;
+    context.stroke();
+    context.setLineDash([]);
+    context.lineCap = "round";
+  }
 }
 
 /* ---- the land ---- */
