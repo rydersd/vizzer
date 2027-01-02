@@ -66,17 +66,29 @@ Turning, tilting, zooming and going into a peak:
 - `web/tests/peaks.spec.ts::without_a_selection_the_view_turns_about_its_own_centre`
 - `web/tests/peaks.spec.ts::escape_closes_the_story_before_it_leaves_the_peak`
 
-The rest, planned:
+Pointing, opening and keeping links in view:
 
 - `web/tests/peaks.spec.ts::pointing_at_a_stone_names_what_it_needs`
+- `web/tests/peaks.spec.ts::pointing_draws_lines_and_moving_away_restores_the_range`
+- `web/tests/peaks.spec.ts::in_a_peak_only_its_own_stones_answer`
 - `web/tests/peaks.spec.ts::clicking_a_stone_opens_the_story_panel_and_does_not_move_the_view`
+- `web/tests/peaks.spec.ts::a_tap_on_a_stone_opens_its_story`
+- `web/tests/peaks.spec.ts::clicking_the_stone_again_or_bare_ground_lets_go`
 - `web/tests/peaks.spec.ts::links_of_the_selected_story_stay_while_turning_and_zooming`
 - `web/tests/peaks.spec.ts::a_link_that_leaves_the_view_names_its_other_end`
 - `web/tests/peaks.spec.ts::another_peak_keeps_the_selected_story_and_its_links`
+- `web/tests/peaks.spec.ts::pointing_elsewhere_keeps_the_links`
+- `web/tests/peaks.spec.ts::selection_is_shared_with_the_other_drawings`
+- `web/tests/peaks.spec.ts::links_to_what_has_no_stone_are_named_below_the_map`
+- `web/tests/peaks-point.test.ts::the_stone_drawn_last_under_the_pointer_is_found`
+- `web/tests/peaks-point.test.ts::its_own_peak_never_hides_a_stone_and_another_one_does`
+- `web/tests/peaks-point.test.ts::the_found_outline_is_the_painted_one`
+
+The rest, planned:
+
 - `web/tests/peaks.spec.ts::escape_lets_go_of_the_story_before_leaving_the_peak`
 - `web/tests/peaks.spec.ts::a_capability_opens_to_epics_and_stories_unfinished_first`
 - `web/tests/peaks.spec.ts::list_entries_and_stones_mark_each_other`
-- `web/tests/peaks.spec.ts::selection_is_shared_with_the_other_drawings`
 - `web/tests/peaks.spec.ts::filters_fade_stones_and_keep_counts`
 - `web/tests/peaks.spec.ts::key_opens_once_for_this_view`
 - `web/tests/peaks.spec.ts::every_story_opens_from_the_keyboard`
@@ -91,5 +103,9 @@ garden shows how it would work.
 2027-01-01: the first part is built: turn, tilt, zoom, go into a peak, and the three buttons. It uses the forest's controls,
 which both views now share. A Story selected in another drawing is what the view turns about. Decided while building, not by
 Ryder: inside a peak the other cairns are faint and only its own number stays on the land, as in the forest; the text below
-says how much of the peak is finished; New land and New stones show the chosen peak whole again from the same angle. Not built
-yet: pointing at stones, opening them, links, the list's Stories, brackets, filters and the key.
+says how much of the peak is finished; New land and New stones show the chosen peak whole again from the same angle.
+
+2027-01-01: the second part is built: pointing at a stone, opening its Story, and its links. The card and the lines are the
+forest's own, in files both views use. Decided while building, not by Ryder: the selected stone is drawn in the attention color
+with a ring, as in the forest; a peak's number comes before a stone beneath it; the part of a stone that still shows behind other
+ground can be pointed at. Not built yet: the list's Stories, brackets, filters and the key.
