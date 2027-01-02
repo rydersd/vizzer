@@ -132,14 +132,20 @@ test("widen_and_narrow_keep_the_place_and_are_remembered", async ({ page }) => {
   await jump(page, "Repeated", 1);
   await reader(page).getByRole("button", { name: "Widen" }).click();
   await expect(reader(page)).toHaveAttribute("aria-modal", "true");
+  // Drawings behind a story that fills the page stand still by this mark.
+  const covers = () => page.evaluate(() => document.documentElement.hasAttribute("data-story-page"));
+  expect(await covers()).toBe(true);
   expect((await reader(page).getByRole("navigation").boundingBox())!.x).toBeLessThan((await body(page).boundingBox())!.x);
   await expect(reader(page).getByRole("navigation").getByRole("button", { name: "Repeated", exact: true }).nth(1)).toHaveAttribute("aria-current", "true");
   await reader(page).getByRole("button", { name: "Narrow" }).click();
   await expect(page.locator("#dossier .storyreader")).toBeVisible();
+  expect(await covers()).toBe(false);
   await reader(page).getByRole("button", { name: "Sections", exact: true }).click();
   await expect(reader(page).getByRole("navigation").getByRole("button", { name: "Repeated", exact: true }).nth(1)).toHaveAttribute("aria-current", "true");
   await reader(page).getByRole("button", { name: "Widen" }).click();
+  expect(await covers()).toBe(true);
   await back(page).click();
+  expect(await covers()).toBe(false);
   await page.reload();
   await page.clock.runFor(50);
   await page.waitForLoadState("networkidle");

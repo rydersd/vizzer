@@ -95,6 +95,7 @@ test("leaf_marks_match_the_status", async ({ page }) => {
 });
 
 test("states_can_be_told_apart_without_color", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await countMarks(page);
   await open(page);
   await drawn(page);
@@ -149,6 +150,7 @@ test("theme_change_keeps_the_land_and_the_open_story", async ({ page }) => {
 });
 
 test("a_theme_may_write_its_colors_in_any_css_way", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page);
   await drawn(page);
   const names = ["bg", "ink", "red", "ready", "shipped", "active", "parked"];
@@ -167,6 +169,7 @@ test("a_theme_may_write_its_colors_in_any_css_way", async ({ page }) => {
 });
 
 test("a_font_that_arrives_does_not_hold_up_a_new_theme", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page, "/constellation.html");
   await drawn(page);
   const before = await pixels(page);
@@ -203,9 +206,10 @@ const dragBy = async (page: Page, across: number, down: number) => {
 /** The leaves as painted in the last drawing: where each starts and how large it is. */
 const watchLeaves = (page: Page) => page.addInitScript(() => {
   const paint = CanvasRenderingContext2D.prototype, { clearRect, fill } = paint, seen = Object.assign(window, { leaves: [] as number[][] });
-  paint.clearRect = function (...box) { if (this.canvas.matches(".forest-map canvas[role]")) seen.leaves = []; clearRect.apply(this, box); };
+  const base = (sheet: HTMLCanvasElement) => sheet.matches(".forest-map canvas[role], .forest-leaves");
+  paint.clearRect = function (...box) { if (base(this.canvas)) seen.leaves = []; clearRect.apply(this, box); };
   paint.fill = function (this: CanvasRenderingContext2D, ...rest: unknown[]) {
-    if (rest[0] instanceof Path2D && this.globalAlpha === 1 && this.canvas.matches("[role]")) { const { e, f } = this.getTransform(); seen.leaves.push([e / devicePixelRatio, f / devicePixelRatio]); }
+    if (rest[0] instanceof Path2D && this.globalAlpha === 1 && this.globalCompositeOperation === "source-over" && base(this.canvas)) { const { e, f } = this.getTransform(); seen.leaves.push([e / devicePixelRatio, f / devicePixelRatio]); }
     return (fill as (...all: unknown[]) => void).apply(this, rest);
   } as typeof fill;
 });
@@ -231,6 +235,7 @@ const openLeaf = (page: Page, which: number) => page.evaluate((nth) => {
 }, which);
 
 test("dragging_turns_and_tilts", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page);
   await drawn(page);
   const first = await pixels(page);
@@ -256,6 +261,7 @@ test("dragging_turns_and_tilts", async ({ page }) => {
 });
 
 test("a_drag_ends_with_the_left_button_even_when_the_right_one_is_held", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page);
   await drawn(page);
   // As a browser reports it: no release, but the next movement no longer names the left button.
@@ -308,7 +314,7 @@ test("every_button_fits_beside_or_below_the_text", async ({ page }) => {
 });
 
 test("one_finger_turns_the_land_and_the_page_stays", async ({ browser }) => {
-  const context = await browser.newContext({ hasTouch: true, viewport: { width: 820, height: 1100 } }), page = await context.newPage();
+  const context = await browser.newContext({ hasTouch: true, reducedMotion: "reduce", viewport: { width: 820, height: 1100 } }), page = await context.newPage();
   await open(page);
   await drawn(page);
   const before = await pixels(page), box = (await canvas(page).boundingBox())!, touch = await context.newCDPSession(page);
@@ -323,9 +329,10 @@ test("one_finger_turns_the_land_and_the_page_stays", async ({ browser }) => {
 });
 
 test("selecting_a_story_and_the_first_turn_do_not_move_it", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page);
   // The links of the story come and go over the land.
-  await page.addStyleTag({ content: ".forest-over{visibility:hidden}" });
+  await page.addStyleTag({ content: ".forest-over,.forest-water{visibility:hidden}" });
   await drawn(page);
   const box = (await canvas(page).boundingBox())!, clip = { x: box.x, y: box.y, width: 560, height: box.height - 60 };
   const before = await page.screenshot({ clip });
@@ -410,6 +417,7 @@ test("without_a_selection_the_land_turns_about_its_centre", async ({ page }) => 
 });
 
 test("keyboard_turns_and_tilts", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page);
   await drawn(page);
   await canvas(page).focus();
@@ -490,9 +498,10 @@ const leafSize = async (page: Page) => {
 };
 const watchSizes = (page: Page) => page.addInitScript(() => {
   const paint = CanvasRenderingContext2D.prototype, { clearRect, fill } = paint, seen = Object.assign(window, { sizes: [] as number[] });
-  paint.clearRect = function (...box) { if (this.canvas.matches(".forest-map canvas[role]")) seen.sizes = []; clearRect.apply(this, box); };
+  const base = (sheet: HTMLCanvasElement) => sheet.matches(".forest-map canvas[role], .forest-leaves");
+  paint.clearRect = function (...box) { if (base(this.canvas)) seen.sizes = []; clearRect.apply(this, box); };
   paint.fill = function (this: CanvasRenderingContext2D, ...rest: unknown[]) {
-    if (rest[0] instanceof Path2D && this.globalAlpha === 1 && this.canvas.matches("[role]")) { const { a, b } = this.getTransform(); seen.sizes.push(Math.hypot(a, b) / devicePixelRatio); }
+    if (rest[0] instanceof Path2D && this.globalAlpha === 1 && this.globalCompositeOperation === "source-over" && base(this.canvas)) { const { a, b } = this.getTransform(); seen.sizes.push(Math.hypot(a, b) / devicePixelRatio); }
     return (fill as (...all: unknown[]) => void).apply(this, rest);
   } as typeof fill;
 });
@@ -508,6 +517,7 @@ const pointAtLeaf = async (page: Page, which: number) => {
 };
 
 test("the_wheel_zooms_at_the_pointer", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await watchSizes(page);
   await open(page);
   await drawn(page);
@@ -525,6 +535,7 @@ test("the_wheel_zooms_at_the_pointer", async ({ page }) => {
 });
 
 test("pinching_on_a_trackpad_zooms_at_the_pointer", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await watchSizes(page);
   await open(page);
   await drawn(page);
@@ -556,7 +567,7 @@ test("pinching_on_a_trackpad_zooms_at_the_pointer", async ({ page }) => {
 
 /** A page with a touch screen, and a way to put fingers on its map. */
 const touchPage = async (browser: Browser) => {
-  const context = await browser.newContext({ hasTouch: true, viewport: { width: 820, height: 1100 } }), page = await context.newPage();
+  const context = await browser.newContext({ hasTouch: true, reducedMotion: "reduce", viewport: { width: 820, height: 1100 } }), page = await context.newPage();
   await watchSizes(page);
   await open(page);
   await drawn(page);
@@ -616,6 +627,7 @@ test("two_fingers_zoom_and_the_page_does_not_scroll", async ({ browser }) => {
 });
 
 test("keyboard_zooms", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await watchSizes(page);
   await open(page);
   await drawn(page);
@@ -657,6 +669,7 @@ test("whole_forest_returns_to_the_start", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page);
   await drawn(page);
+  await page.addStyleTag({ content: ".forest-water{visibility:hidden}" });
   const start = await page.screenshot({ clip: (await canvas(page).boundingBox())! }), whole = page.getByRole("button", { name: "Whole forest" });
   const box = (await canvas(page).boundingBox())!;
   await page.mouse.move(box.x + 300, box.y + 200);
@@ -672,6 +685,8 @@ test("whole_forest_returns_to_the_start", async ({ page }) => {
   await dragBy(page, 200, 90);
   await whole.click();
   await page.waitForTimeout(900);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await held(page);
   expect(await differing(page, await page.screenshot({ clip: box }), start), "after a flight").toBe(0);
 });
 
@@ -727,6 +742,7 @@ const pressNumber = async (page: Page, no: number) => {
 };
 
 test("choosing_a_grove_goes_in_and_escape_comes_out", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await watchGroves(page);
   await open(page);
   await drawn(page);
@@ -832,6 +848,7 @@ test("reduced_motion_jumps_into_a_grove", async ({ page }) => {
 });
 
 test("the_grove_survives_theme_and_window_size", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await watchGroves(page);
   await open(page);
   await drawn(page);
@@ -938,6 +955,7 @@ test("a_need_in_another_grove_is_named_with_its_grove", async ({ page }) => {
 });
 
 test("pointing_draws_lines_to_what_the_story_needs", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await watchLines(page);
   await open(page);
   await drawn(page);
@@ -956,13 +974,15 @@ test("pointing_draws_lines_to_what_the_story_needs", async ({ page }) => {
   expect(apart(onPage(lines[0]!.from), leaf)).toBeLessThan(1);
   expect(apart(onPage(lines[0]!.to), needed)).toBeLessThan(1);
   expect(lines[0]!.dashed, "broken while the needed story is unfinished").toBe(!need[0]!.done);
-  expect(Number(await canvas(page).evaluate((sheet) => getComputedStyle(sheet).opacity)), "the rest fades").toBeLessThan(0.5);
+  expect(Number(await page.locator(".forest-sheets").evaluate((sheet) => getComputedStyle(sheet).opacity)), "the rest fades").toBeLessThan(0.5);
   expect(await pixels(page), "and is not drawn again").toBe(before);
 });
 
 test("moving_away_restores_the_forest", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page);
   await drawn(page);
+  await page.addStyleTag({ content: ".forest-water{visibility:hidden}" });
   const box = (await canvas(page).boundingBox())!, leaf = await leafOf(page, "story:archive-09"), look = async () => { await held(page); return page.screenshot({ clip: box }); };
   await page.mouse.move(box.x + 3, box.y + 3);
   const before = await look(), rows = await page.locator(".forest-map").boundingBox();
@@ -1081,6 +1101,7 @@ const titleOf = (page: Page, id: string) => page.evaluate((wanted) => VizzerTest
 const needed = (lines: Line[]) => lines.filter(({ width }) => width > 1.2), needing = (lines: Line[]) => lines.filter(({ width }) => width <= 1.2);
 
 test("clicking_a_leaf_opens_the_story_panel_and_closing_returns", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await linked(page);
   await open(page);
   await drawn(page);
@@ -1363,6 +1384,7 @@ test("an_arm_is_dashed_when_one_needed_story_is_unfinished", async ({ page }) =>
 });
 
 test("pointing_at_a_grove_marks_it_in_the_list_and_on_the_land", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await watchGroves(page);
   await open(page);
   await drawn(page);
@@ -1470,6 +1492,7 @@ const leavesShown = async (page: Page) => {
 };
 
 test("filters_and_counters_fade_leaves", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await watchGroves(page);
   await withData(page, (data, at) => { for (const id of ["story:archive-09", "story:events-12"]) Object.assign(data.nodes[at(id)]!, { oq: [{ id: `q-${id}`, text: "Which one?" }] }); });
   await open(page);
@@ -1488,6 +1511,7 @@ test("filters_and_counters_fade_leaves", async ({ page }) => {
 });
 
 test("search_fades_leaves_and_keeps_the_counts", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await watchGroves(page);
   await open(page);
   await drawn(page);
@@ -1701,6 +1725,7 @@ test("an_open_list_keeps_the_other_groves_and_their_brackets_near", async ({ pag
 });
 
 test("new_land_is_kept_for_the_project", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const errors = errorsOf(page);
   await open(page);
   await drawn(page);
@@ -1753,6 +1778,7 @@ test("filters_that_leave_nothing_say_so", async ({ page }) => {
 });
 
 test("the_forest_opens_without_browser_storage", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const errors = errorsOf(page);
   await page.addInitScript(() => Object.defineProperty(window, "localStorage", { get() { throw new DOMException("refused", "SecurityError"); } }));
   await open(page);
@@ -1783,6 +1809,7 @@ test("leaving_before_it_is_drawn_stops_the_work", async ({ page }) => {
 });
 
 test("a_newer_choice_replaces_a_drawing_in_progress", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addInitScript(() => {
     const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint, seen = Object.assign(window, { shown: [] as string[] });
     // What a drawing leaves on the sheet is there once the code that made it has ended.
@@ -1891,6 +1918,7 @@ test("the_cluster_map_comes_back_at_once_as_things_are_now", async ({ page }) =>
 });
 
 test("a_large_forest_has_all_its_marks_when_it_rests", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addInitScript(() => {
     const paint = CanvasRenderingContext2D.prototype, { clearRect, stroke, fill } = paint, seen = Object.assign(window, { drawings: [] as { strokes: number; leaves: number }[] });
     const isLand = (context: CanvasRenderingContext2D) => context.canvas.matches(".forest-map canvas[role]");
@@ -1909,9 +1937,15 @@ test("a_large_forest_has_all_its_marks_when_it_rests", async ({ page }) => {
     await page.mouse.down();
     for (let step = 1; step <= 12; step += 1) await page.mouse.move(box.x + 300 + step * 3, box.y + 300);
     const turned = await drawings(), moving = Math.max(...turned.map(({ strokes }) => strokes));
+    await page.waitForTimeout(500);
+    const paused = (await drawings()).at(-1);
+    if (large) {
+      expect(paused!.strokes, "all marks when a drag pauses").toBeGreaterThan(rest.strokes * 0.9);
+      expect(paused!.leaves, "individual leaves while the button stays down").toBe(rest.leaves);
+    }
     await page.mouse.up();
     await page.waitForTimeout(500);
-    const after = (await drawings()).at(-1);
+    const after = (await drawings()).at(-1) ?? paused;
     expect(rest.leaves).toBeGreaterThan(100);
     if (large) {
       expect(moving, "fewer pen changes while it turns").toBeLessThan(rest.strokes * 0.7);
@@ -1936,3 +1970,170 @@ test("a_story_outside_the_forest_says_so", async ({ page }) => {
 });
 
 declare const VizzerTestDriver: { open(index: number): void; data(): { nodes: { role?: string; g?: string; foundation?: boolean }[] } };
+
+// Story: product-spec/stories/forest-water-and-wind.md
+/** Count actual paints, even when a sheet is hidden or has been taken out of the page. */
+const watchMovement = (page: Page) => page.addInitScript(() => {
+  const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint;
+  const movement = Object.assign(window, { forestMovement: { water: 0, leaves: 0 } }).forestMovement;
+  paint.clearRect = function (...box) {
+    if (this.canvas.matches(".forest-water")) movement.water += 1;
+    if (this.canvas.matches(".forest-leaves")) movement.leaves += 1;
+    clearRect.apply(this, box);
+  };
+});
+const movementPaints = (page: Page) => page.evaluate(() => ({ ...(window as unknown as { forestMovement: { water: number; leaves: number } }).forestMovement }));
+const movingPixels = (page: Page, layer: "water" | "leaves") => page.locator(`.forest-${layer}`).evaluate((sheet: HTMLCanvasElement) => sheet.toDataURL());
+
+test("leaves_move_at_rest_and_hold_while_one_is_read", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await watchMovement(page);
+  await open(page);
+  await drawn(page);
+  const leaf = await leafOf(page, "story:archive-09");
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(1_000);
+  const first = await movingPixels(page, "leaves"), wet = await movingPixels(page, "water");
+  await expect.poll(() => movingPixels(page, "leaves")).not.toBe(first);
+  await expect.poll(() => movingPixels(page, "water")).not.toBe(wet);
+  await page.mouse.move(...leaf);
+  await expect(card(page)).toBeVisible();
+  await expect(page.locator(".forest-water")).toHaveAttribute("data-faded", "true");
+  await expect(page.locator(".forest-leaves")).toHaveAttribute("data-faded", "true");
+  await page.waitForTimeout(500);
+  const still = await movingPixels(page, "leaves"), before = await movementPaints(page);
+  await page.waitForTimeout(500);
+  expect(await movingPixels(page, "leaves")).toBe(still);
+  expect((await movementPaints(page)).leaves).toBe(before.leaves);
+  expect((await movementPaints(page)).water).toBeGreaterThan(before.water);
+  await page.mouse.click(...leaf);
+  await expect(page.locator("#dossier")).toHaveClass(/open/);
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(800);
+  const selected = await movementPaints(page);
+  await page.waitForTimeout(500);
+  expect((await movementPaints(page)).leaves).toBe(selected.leaves);
+  expect((await movementPaints(page)).water).toBeGreaterThan(selected.water);
+  await page.locator("#close").click();
+  await expect.poll(async () => (await movementPaints(page)).leaves).toBeGreaterThan(selected.leaves);
+});
+
+test("movement_waits_for_the_drag_to_end", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await watchMovement(page);
+  await open(page, "/constellation.html");
+  await drawn(page);
+  const initial = await movementPaints(page);
+  await expect.poll(async () => (await movementPaints(page)).leaves).toBeGreaterThan(initial.leaves + 2);
+  const box = (await canvas(page).boundingBox())!;
+  await page.mouse.move(box.x + 300, box.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 360, box.y + 320);
+  await page.waitForTimeout(500);
+  const paused = await movementPaints(page);
+  await page.waitForTimeout(500);
+  expect(await movementPaints(page)).toEqual(paused);
+  await page.mouse.up();
+  await page.mouse.move(5, 5);
+  await expect.poll(async () => (await movementPaints(page)).water).toBeGreaterThan(paused.water + 2);
+  await expect.poll(async () => (await movementPaints(page)).leaves).toBeGreaterThan(paused.leaves + 2);
+});
+
+test("nothing_moves_with_reduced_motion_or_in_another_view", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await watchMovement(page);
+  await open(page);
+  await drawn(page);
+  await page.waitForTimeout(400);
+  const first = await movementPaints(page), paper = await pixels(page), wet = await movingPixels(page, "water");
+  await page.waitForTimeout(500);
+  expect(await movementPaints(page)).toEqual(first);
+  expect(await pixels(page)).toBe(paper);
+  expect(await movingPixels(page, "water")).toBe(wet);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect.poll(async () => (await movementPaints(page)).leaves).toBeGreaterThan(first.leaves + 2);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.waitForTimeout(400);
+  const stopped = await movementPaints(page);
+  await page.waitForTimeout(500);
+  expect(await movementPaints(page)).toEqual(stopped);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect.poll(async () => (await movementPaints(page)).water).toBeGreaterThan(stopped.water + 2);
+  await page.evaluate(() => { location.hash = "#dashboard"; });
+  await expect(canvas(page)).toHaveCount(0);
+  const other = await movementPaints(page);
+  await page.waitForTimeout(500);
+  expect(await movementPaints(page)).toEqual(other);
+});
+
+test("movement_stops_while_the_page_is_hidden", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await watchMovement(page);
+  await open(page);
+  await drawn(page);
+  await expect.poll(async () => (await movementPaints(page)).leaves).toBeGreaterThan(3);
+  // Deliver the browser's visibility event without relying on the test runner's window focus.
+  const visibility = (hidden: boolean) => page.evaluate((hidden) => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: hidden ? "hidden" : "visible" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+  await visibility(true);
+  const stopped = await movementPaints(page);
+  await page.waitForTimeout(600);
+  expect(await movementPaints(page)).toEqual(stopped);
+  await visibility(false);
+  await expect.poll(async () => (await movementPaints(page)).water).toBeGreaterThan(stopped.water + 2);
+  await expect.poll(async () => (await movementPaints(page)).leaves).toBeGreaterThan(stopped.leaves + 2);
+  await setStatuses(page, false);
+  await expect(canvas(page)).toBeHidden();
+  const filtered = await movementPaints(page);
+  await page.waitForTimeout(500);
+  expect(await movementPaints(page)).toEqual(filtered);
+  await setStatuses(page, true);
+  await expect.poll(async () => (await movementPaints(page)).water).toBeGreaterThan(filtered.water + 2);
+});
+
+test("movement_stops_behind_a_story_that_fills_the_page", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await watchMovement(page);
+  await open(page);
+  await drawn(page);
+  await page.evaluate(() => VizzerTestDriver.open(0));
+  await expect.poll(async () => (await movementPaints(page)).water).toBeGreaterThan(3);
+  // The mark a story reader sets while it fills the page; its own tests cover that it does.
+  await page.evaluate(() => document.documentElement.toggleAttribute("data-story-page", true));
+  await page.waitForTimeout(100);
+  const covered = await movementPaints(page);
+  await page.waitForTimeout(500);
+  expect(await movementPaints(page)).toEqual(covered);
+  await page.evaluate(() => document.documentElement.removeAttribute("data-story-page"));
+  await expect.poll(async () => (await movementPaints(page)).water).toBeGreaterThan(covered.water + 3);
+});
+
+test("leaves_look_the_same_on_their_own_sheet", async ({ page }) => {
+  // A selected story holds the leaves still, so both drawings can be compared.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await watchMovement(page);
+  await open(page);
+  await page.addStyleTag({ content: ".forest-water{visibility:hidden}" });
+  await drawn(page);
+  const box = (await canvas(page).boundingBox())!, clip = { ...box, width: 760 };
+  for (const inside of [false, true]) {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    if (inside) await page.getByRole("button", { name: /Lending/ }).first().click();
+    await page.evaluate(() => VizzerTestDriver.open(0));
+    await held(page);
+    await page.waitForTimeout(300);
+    const whole = await page.screenshot({ clip });
+    const before = await movementPaints(page);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    // The land is drawn, rests, and its leaves come on their own sheet.
+    await expect.poll(async () => (await movementPaints(page)).water).toBeGreaterThan(before.water + 5);
+    const marks = await page.locator(".forest-leaves").evaluate((sheet: HTMLCanvasElement) => sheet.getContext("2d")!.getImageData(0, 0, sheet.width, sheet.height).data.filter((value, i) => i % 4 === 3 && value > 0).length);
+    expect(marks, "the leaves are on their own sheet").toBeGreaterThan(1_000);
+    const share = await differing(page, await page.screenshot({ clip }), whole) / (clip.width * clip.height);
+    console.log(`leaves on their own sheet${inside ? ", in a grove" : ""}: ${(share * 100).toFixed(3)} % of the picture differs`);
+    expect(share).toBeLessThan(0.002);
+  }
+});
