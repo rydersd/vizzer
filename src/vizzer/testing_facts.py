@@ -22,8 +22,8 @@ FAIL_REASON = "a fail with nothing recorded after it"
 NO_RUN_REASON = "a test exists, and no run is recorded"
 BLIND_ORDER = (FAIL_REASON, *REASONS[:4], NO_RUN_REASON, REASONS[4])
 MACHINE_ORDER = ("not checked", "test missing", "failed", "not run", "out of date", "unknown", "passed")
-_FILE = re.compile(r"(?:test_\w+\.py|\w+_test\.py|.+\.(?:test|spec)\.tsx?|.+\.test\.mjs|.+Tests?\.swift)$")
-_PATH = r"(?:[\w./-]+/)?[\w.-]+\.(?:py|tsx?|mjs|jsx?|swift)"
+_FILE = re.compile(r"(?:test_\w+\.py|\w+_test\.py|.+\.(?:test|spec)\.tsx?|.+\.test\.mjs|.+Tests?\.(?:swift|mm?))$")
+_PATH = r"(?:[\w./-]+/)?[\w.-]+\.(?:py|tsx?|mjs|jsx?|swift|mm?\b)"
 _REFERENCE = re.compile(rf"{_PATH}(?:::[^`\n]+|:[\w]+)?|\b(?:(?:\w+/)?\w+Tests?(?:::|\.|/)\w+|\w+(?:::|\.|/)test\w+|(?:\w+/)?(?!(?:XC|XCUI|Unit|UI)Tests?\b)\w+Tests?)\b")
 _PLAIN_REFERENCE = re.compile(rf"{_PATH}(?:::[^\s,;`]+|:[\w]+)?|\b(?:(?:\w+/)?\w+Tests?(?:::|\.|/)\w+|\w+(?:::|\.|/)test\w+|(?:\w+/)?(?!(?:XC|XCUI|Unit|UI)Tests?\b)\w+Tests?)\b")
 _SECTION = re.compile(r"^(?:named tests?|tests?|testing|test plan\b.*|test cases\b.*|acceptance\b.*|evidence\b.*)$", re.I)
@@ -65,7 +65,7 @@ def is_test_file(path: str) -> bool:
     parts = PurePosixPath(path).parts
     return bool(parts and (_FILE.fullmatch(parts[-1]) or
                 any(TEST_SEGMENT.search(part) for part in parts[:-1])
-                and PurePosixPath(path).suffix in {".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".swift"}))
+                and PurePosixPath(path).suffix in {".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".swift", ".m", ".mm"}))
 
 
 def _python_tests(nodes, scopes=()):
@@ -90,6 +90,25 @@ _SCRIPT = re.compile(
     r"""//[^\n]*|/\*(?:(?!\*/)[\s\S])*(?:\*/)?"""
     r"""|\b(?:test|it)\s*\(\s*(?:"([^"\\\n]*(?:\\.[^"\\\n]*)*)"|'([^'\\\n]*(?:\\.[^'\\\n]*)*)'|`([^`\\]*(?:\\[\s\S][^`\\]*)*)`)\s*[,)]"""
     r"""|"[^"\\\n]*(?:\\.[^"\\\n]*)*"?|'[^'\\\n]*(?:\\.[^'\\\n]*)*'?|`[^`\\]*(?:\\[\s\S][^`\\]*)*`?""")
+
+
+# Comments and strings are consumed first, so a test inside them is none. Interfaces only declare.
+_OBJECTIVE_C = re.compile(
+    r"""//[^\n]*|/\*(?:(?!\*/)[\s\S])*(?:\*/)?|\bR"(\w{0,16})\((?:(?!\)\1")[\s\S])*(?:\)\1")?"""
+    r"""|"[^"\\\n]*(?:\\.[^"\\\n]*)*"?|'[^'\\\n]*(?:\\.[^'\\\n]*)*'?"""
+    r"""|@implementation[ \t]+(?P<type>\w+)|(?P<end>@end)\b"""
+    r"""|^[ \t]*-[ \t]*\([ \t]*void[ \t]*\)[ \t]*(?P<test>test\w*)(?=\s*(?:\{|//|/\*))""", re.M)
+
+
+def _included_class(path: str) -> str:
+    """The class whose body includes this file, by the naming habit "Class+Part.inc.mm"."""
+    match = re.match(r"(\w+)\+.*\.inc\.mm?$", PurePosixPath(path).name)
+    return match[1] if match else ""
+
+
+def test_bundles(texts) -> set[str]:
+    """Names that stories write in front of a class: a bundle of tests, which is no test itself."""
+    return {name for text in texts for name in re.findall(r"(?<![\w/])(\w+Tests?)/\w+/test\w", text or "")}
 
 
 def _declarations(path: str, text: str) -> tuple[list[set[str]], bool]:
@@ -124,6 +143,15 @@ def _declarations(path: str, text: str) -> tuple[list[set[str]], bool]:
             if scope and not function:
                 scopes.append((indent, scope[1]))
         uncertain = bool(re.search(r"@Test\s*\(|#(?:if|define)", text))
+    elif suffix in (".m", ".mm"):
+        included = _included_class(path)
+        scope = included or None
+        for match in _OBJECTIVE_C.finditer(text):
+            if match["type"] or match["end"]:
+                scope = match["type"] or included or None
+            elif match["test"] and scope:
+                names.append({match["test"], scope, f"{scope}::{match['test']}"})
+        uncertain = bool(re.search(r"class_addMethod|testInvocations", text))
     else:
         found = [match[match.lastindex] for match in _SCRIPT.finditer(text) if match.lastindex]
         names = [{name} for name in found if "${" not in name]
@@ -136,10 +164,13 @@ class TestIndex:
 
     def __init__(self, files: dict[str, str | None] | None):
         self.available = files is not None
-        self.texts = files or {}
+        # An included file need not name its class, and is looked up by it.
+        self.texts = {path: f"{text}\n// {_included_class(path)}" if text is not None and _included_class(path) else text
+                      for path, text in (files or {}).items()}
         self.parsed = {}
         self.held = {}
         self.words = None
+        self.bundles = set()
         self.vocabulary = ""
         self.basenames = defaultdict(list)
         for path in self.texts:
@@ -217,7 +248,8 @@ class TestIndex:
                 name = parts[-1]
                 holders = self.holders(name)
                 found = [self.declared(path) for path in holders]
-                count = len({PurePosixPath(path).parent for path, (counts, _) in zip(holders, found) if counts[name]})
+                count = len({PurePosixPath(path).parent for path, (counts, _) in zip(holders, found)
+                             if counts[name] and not _included_class(path)})
             uncertain = any(unsure for _, unsure in found)
             candidates = [path for path, (counts, _) in zip(holders, found) if counts[name]]
         state = "named" if count == 1 else "unknown" if count > 1 or uncertain or "[" in name else "missing"
@@ -229,7 +261,7 @@ class TestIndex:
 
 def result_aliases(path, name):
     parts = name.split("::")
-    if PurePosixPath(path).suffix in (".py", ".swift") and len(parts) > 1:
+    if PurePosixPath(path).suffix in (".py", ".swift", ".m", ".mm") and len(parts) > 1:
         return {name, parts[-1], *parts[:-1], *(f"{scope}::{parts[-1]}" for scope in parts[:-1])}
     return {name, re.split(r" > | › ", name)[-1]}
 
@@ -310,7 +342,8 @@ def machine_state(text: str | None, index: TestIndex, results=None, merges=(), c
     if text is None:
         return "unknown", []
     results = results if isinstance(results, ResultIndex) else ResultIndex(() if results is None else results)
-    return machine_selectors(named_tests(text), index, results, merges, covered, blobs)
+    selectors = [name for name in named_tests(text) if name not in index.bundles or index.match(name) != "missing"]
+    return machine_selectors(selectors, index, results, merges, covered, blobs)
 
 
 def machine_selectors(selectors, index, results, merges=(), covered=None, blobs=None):

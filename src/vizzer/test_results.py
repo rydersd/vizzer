@@ -236,7 +236,7 @@ class Resolver:
         self.tree = tree
         self.names = defaultdict(list)
         self.cache = {}
-        self.swift_declarations = None
+        self.native = None
         for path in tree:
             self.names[PurePosixPath(path).name].append(path)
 
@@ -250,6 +250,22 @@ class Resolver:
         if key not in self.cache:
             self.cache[key] = self._resolve(*key)
         return self.cache[key]
+
+    def _native(self, name):
+        """Files whose Swift or Objective-C class holds the test."""
+        if self.native is None:
+            self.native = defaultdict(list)
+            for path, blob in self.tree.items():
+                if not path.endswith((".swift", ".m", ".mm")):
+                    continue
+                content = _git_bytes(self.root, "cat-file", "blob", blob)
+                if len(content) > 2_000_000:
+                    continue
+                index = TestIndex({path: content.decode("utf-8", errors="replace")})
+                for alias, count in index.declared(path)[0].items():
+                    if "::" in alias:
+                        self.native[alias].extend([path] * count)
+        return self.native[name]
 
     def _resolve(self, source, name):
         if not source or not name or len(source) > 4096 or len(name) > 4096:
@@ -265,22 +281,8 @@ class Resolver:
                 p for p in self.names[PurePosixPath(source).name] if p.endswith("/" + source)]
         elif name.endswith(")") and "/" not in name:
             # Swift identifiers carry the class, even when the file has another name.
-            name = name.split("(", 1)[0]
-            cls = source.split("/")[-1]
-            name = f"{cls}::{name}"
-            if self.swift_declarations is None:
-                self.swift_declarations = defaultdict(list)
-                for path, blob in self.tree.items():
-                    if not path.endswith(".swift"):
-                        continue
-                    content = _git_bytes(self.root, "cat-file", "blob", blob)
-                    if len(content) > 2_000_000:
-                        continue
-                    index = TestIndex({path: content.decode("utf-8", errors="replace")})
-                    for alias, count in index.declared(path)[0].items():
-                        if "::" in alias:
-                            self.swift_declarations[alias].extend([path] * count)
-            candidates = self.swift_declarations[name]
+            name = f"{source.split('/')[-1]}::{name.split('(', 1)[0]}"
+            candidates = self._native(name)
         else:
             parts = source.split(".")
             name = re.sub(r"\[.*\]$", "", name)
@@ -293,6 +295,10 @@ class Resolver:
                     candidates = found
                     name = "::".join([*parts[i:], name])
                     break
+            if not candidates and re.fullmatch(r"test\w*", name):
+                # Objective-C methods come without parentheses.
+                name = f"{re.split(r'[/.]', source)[-1]}::{name}"
+                candidates = self._native(name)
         if len(candidates) == 1 and name and len(name) <= 4096:
             return candidates[0], name
         return None

@@ -7,6 +7,7 @@ import time
 
 from vizzer.config import Config, DEFAULTS
 from vizzer.model import Graph, Group, Item
+from vizzer import testing_facts as facts
 from vizzer.render import testing
 from vizzer.review_service import review_testing_state
 from vizzer.testing_facts import (
@@ -90,11 +91,73 @@ def test_text_in_strings_and_comments_is_no_test():
     assert index.match("tests/test_broken.py::test_line") == "unknown"
 
 
+def test_objective_c_tests_are_found():
+    chamfer = """#import <XCTest/XCTest.h>
+static NSString *kText = @"/* no comment";
+@interface ChamferTests : XCTestCase
+- (void)testOnlyDeclared;
+@end
+@implementation ChamferHelper
+- (void)make { }
+@end
+@implementation ChamferTests
+- (void)setUp { [super setUp]; }
+- (void)testCutsACorner
+{
+}
+- (void)testKeepsTheWidth { [self cut]; }
+// - (void)testInALine { }
+/*
+- (void)testInABlock { }
+*/
+- (void)testTakesAValue:(int)value { }
+static const char *code = R"(
+- (void)testInAString { }
+)";
+@end
+"""
+    index = Index({"tests/claude/ChamferTests.mm": chamfer, "tests/claude/ChamferTests+Round.inc.mm":
+                   "@implementation ChamferTests (Round)\n- (void)testRoundsACorner {\n}\n@end\n",
+                   "tests/PlainTests.m": "@implementation PlainTests\n-(void) testPlain {}\n@end"})
+    for name in ("ChamferTests", "AppTests/ChamferTests", "tests/claude/ChamferTests.mm", "claude/ChamferTests.mm", "PlainTests/testPlain",
+                 "AppTests/ChamferTests/testCutsACorner", "ChamferTests/testKeepsTheWidth", "ChamferTests/testRoundsACorner",
+                 "tests/claude/ChamferTests.mm::testCutsACorner", "tests/PlainTests.m"):
+        assert index.match(name) == "named", name
+    for name in ("testOnlyDeclared", "testInALine", "testInABlock", "testTakesAValue", "testInAString", "testGone"):
+        assert index.match("ChamferTests/" + name) == "missing", name
+    assert named_tests("## Tests\nRun `tests/ChamferTests.mm` and tests/PlainTests.m, as tests/notes.md says.") == [
+        "tests/ChamferTests.mm", "tests/PlainTests.m"]
+
+
+def test_a_file_included_into_a_class_belongs_to_it():
+    index = Index({"tests/ShapeTests.mm": '@implementation ShapeTests\n- (void)testDraws {\n}\n#include "ShapeTests+Cut.inc.mm"\n@end',
+                   "test-support/ShapeTests/ShapeTests+Cut.inc.mm": "- (void)testCuts\n{\n}\n",
+                   "test-support/Loose.inc.mm": "- (void)testLoose\n{\n}\n"})
+    assert index.match("ShapeTests") == index.match("AppTests/ShapeTests/testCuts") == index.match("ShapeTests/testDraws") == "named"
+    assert index.match("ShapeTests/testLoose") == "missing"
+    # A class passes only when the tests in its included files passed too.
+    assert {name for _, name in machine_state("## Tests\n`ShapeTests`", index)[1][0]["classMethods"]} == {
+        "ShapeTests::testDraws", "ShapeTests::testCuts"}
+
+
+def test_a_bundle_of_tests_is_no_test():
+    index = Index({"tests-ui/ToolTests.swift": "class ToolTests {\n    func testOpens() {}\n}"})
+    bundle = "## Tests\nRun in `AppUITests`."
+    assert machine_state(bundle, index)[0] == "test missing"  # nothing says yet that this is a bundle
+    index.bundles = facts.test_bundles([bundle, None, "## Tests\n`AppUITests/ToolTests/testOpens`"])
+    assert index.bundles == {"AppUITests"}
+    assert machine_state(bundle, index) == ("not checked", [])
+    assert [test["name"] for test in machine_state(bundle + " `ToolTests`, `GoneTests`", index)[1]] == ["ToolTests", "GoneTests"]
+
+
 def test_a_hostile_test_file_is_read_in_line_with_its_length():
     started = time.perf_counter()
     for text in ('test("' + "\\" * 200_000, "/*" * 200_000, 'test("' * 100_000, "`" * 200_001, "test(" + " " * 200_000,
                  "test " * 100_000, '"\\' * 100_000):
         Index({"web/tests/a.spec.ts": text}).match("web/tests/a.spec.ts::draws")
+    for text in ("/*" * 200_000, '"\\' * 100_000, 'R"(' * 100_000, "- (void)test" * 50_000, "\n" * 300_000, "-" + " " * 200_000,
+                 "@implementation " * 50_000, "@implementation A\n" * 20_000, "R" * 200_000):
+        Index({"tests/ATests.mm": text}).match("tests/ATests.mm::testDraws")
     assert time.perf_counter() - started < 5
 
 
