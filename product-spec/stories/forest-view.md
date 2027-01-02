@@ -1,6 +1,6 @@
 # Epic: see a project as a forest
 
-> Status: backlog
+> Status: building
 > Deps: [forest-map](forest-map.md), [forest-turn-and-zoom](forest-turn-and-zoom.md), [forest-read-a-story](forest-read-a-story.md), [forest-key](forest-key.md), [forest-themes](forest-themes.md), [forest-water-and-wind](forest-water-and-wind.md), [forest-large-projects](forest-large-projects.md), [story-sizes](story-sizes.md)
 > Release: R2
 > Tags: constellation, forest, dependencies

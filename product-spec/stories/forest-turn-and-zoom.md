@@ -1,6 +1,6 @@
 # Turn, tilt and zoom the forest
 
-> Status: backlog
+> Status: shipped
 > Deps: [forest-turn](forest-turn.md), [forest-zoom](forest-zoom.md), [forest-enter-a-grove](forest-enter-a-grove.md)
 > Release: R2
 > Tags: constellation, forest

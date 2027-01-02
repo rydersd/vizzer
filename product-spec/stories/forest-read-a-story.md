@@ -1,6 +1,6 @@
 # Read a leaf and see what it needs
 
-> Status: backlog
+> Status: shipped
 > Deps: [forest-point-at-a-leaf](forest-point-at-a-leaf.md), [forest-select-a-story](forest-select-a-story.md), [forest-what-a-grove-needs](forest-what-a-grove-needs.md), [forest-filters](forest-filters.md), [forest-list-of-stories](forest-list-of-stories.md)
 > Release: R2
 > Tags: constellation, forest
