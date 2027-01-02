@@ -34,6 +34,7 @@ Mist that means something, and other weather.
   when it was done in one go. It stops when the mist is turned off or nobody sees the page.
 - It is on until someone turns it off, and the choice counts for every project in that browser.
 - A cloud needs two to four minutes to cross the land, always to the right of the view. **New land** brings other clouds.
+- The buttons below the map are a little narrower, so that seven take no more room than six did and the map keeps its height.
 - The numbers of the peaks and every cairn in front of a cloud stay free of mist.
 
 ## Named tests
