@@ -82,7 +82,8 @@ from .question_answers import (
     superseded_to_api, write_answers,
 )
 from .question_aging import overdue_warning_lines, question_ages
-from .review_contract import ReviewContractError
+from .review_contract import ReviewContractError, run_identity
+from .record_identity import tested_commit
 from .review_launch import prune
 from .review_preverify import preverify
 from .review_service import (
@@ -2909,14 +2910,26 @@ def _reviews(root: Path, args: argparse.Namespace) -> int:
         if args.review_action == "prune":
             print(json.dumps(prune(cfg, root, release=args.release), indent=2))
             return 0
+        identity = {field: getattr(args, field) for field in ("build", "commit", "target")
+                    if getattr(args, field, None) is not None}
+        if "commit" in identity:
+            try:
+                identity["commit"] = tested_commit(root, identity["commit"])
+            except ValueError as exc:
+                raise ReviewContractError(str(exc)) from exc
+        identity = run_identity(identity)
         if args.review_action == "preverify":
             recorded = preverify(
                 cfg, root, plan_id=args.plan, row_id=args.row, actor_id=args.agent,
-                guard=lambda: _mutation_guard(root),
+                guard=lambda: _mutation_guard(root), identity=identity,
             )
             print(json.dumps(recorded, indent=2))
             return 0 if recorded["event"]["verdict"] == "pass" else 1
         event = _read_request_file(args.file, "review event")
+        for field, value in identity.items():
+            if field in event and event[field] != value:
+                raise ReviewContractError(f"{field} differs between the event and command")
+            event[field] = value
         actor = event.get("actor")
         if not isinstance(actor, dict) or actor.get("kind") != "agent":
             raise ReviewServiceError(
@@ -3689,6 +3702,10 @@ def _parser() -> argparse.ArgumentParser:
     review_preverify.add_argument("--row", required=True)
     review_preverify.add_argument("--agent", default="preverify", help="agent name to record")
     review_preverify.set_defaults(handler=lambda args: _reviews(Path(args.root), args))
+    for command in (review_record, review_preverify):
+        command.add_argument("--build", type=int)
+        command.add_argument("--commit")
+        command.add_argument("--target")
     review_prune = review_subparsers.add_parser(
         "prune", help="remove staged review copies that nothing is using"
     )

@@ -20,6 +20,7 @@ from pathlib import Path, PurePosixPath
 
 from .images import image_dimensions, image_media_type
 from .story_sidebar import canonical_story_sections
+from .record_identity import OID, target_name
 
 try:
     import fcntl
@@ -29,6 +30,10 @@ except ImportError:  # pragma: no cover - Windows fallback
 
 class ReviewContractError(ValueError):
     """Raised when a review plan, run, or ledger violates the contract."""
+
+
+class StaleRevision(ReviewContractError):
+    """Somebody else wrote to the ledger after it was read."""
 
 
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
@@ -194,8 +199,11 @@ def _json_value(value: object, subject: str, *, maximum_bytes: int = 16_384) -> 
     return copy.deepcopy(value)
 
 
-def _source(value: object, subject: str) -> dict:
+def _source(value: object, subject: str, *, pinned: bool = True) -> dict:
     source = _object(value, subject)
+    if not pinned:
+        _exact_fields(source, subject, {"itemId"})
+        return {"itemId": _text(source["itemId"], f"{subject} itemId", 200)}
     _exact_fields(source, subject, {"itemId", "path", "fingerprint"}, {"adapter"})
     result = {
         "itemId": _text(source["itemId"], f"{subject} itemId", 200),
@@ -272,12 +280,12 @@ def _evidence_requirement(value: object, subject: str,
     return result
 
 
-def _row(value: object, subject: str) -> dict:
+def _row(value: object, subject: str, *, pinned: bool = True) -> dict:
     row = _object(value, subject)
     _exact_fields(
         row, subject,
         {"id", "title", "source", "definitionOfDone", "steps", "evidenceRequirements"},
-        {"setup", "description"},
+        {"setup", "description", "tests", "machineCheck", "minutes"},
     )
     dod = row["definitionOfDone"]
     if not isinstance(dod, list) or not 1 <= len(dod) <= 48:
@@ -315,7 +323,7 @@ def _row(value: object, subject: str) -> dict:
     result = {
         "id": _id(row["id"], f"{subject} id"),
         "title": _text(row["title"], f"{subject} title", 200),
-        "source": _source(row["source"], f"{subject} source"),
+        "source": _source(row["source"], f"{subject} source", pinned=pinned),
         "definitionOfDone": normalized_dod,
         "steps": normalized_steps,
         "evidenceRequirements": normalized_requirements,
@@ -323,19 +331,37 @@ def _row(value: object, subject: str) -> dict:
     for field in ("setup", "description"):
         if field in row:
             result[field] = _text(row[field], f"{subject} {field}", 2000)
+    if "tests" in row:
+        tests = row["tests"]
+        if not isinstance(tests, list) or len(tests) > 100:
+            raise ReviewContractError(f"{subject} tests must be a list of at most 100 names")
+        result["tests"] = [_text(test, f"{subject} test", 500) for test in tests]
+    if "machineCheck" in row:
+        result["machineCheck"] = _text(row["machineCheck"], f"{subject} reason no machine can check it", 2000)
+        if result.get("tests"):
+            raise ReviewContractError(f"{subject} cannot name tests and say no machine can check it")
+    if "tests" in row and not result["tests"] and "machineCheck" not in result:
+        raise ReviewContractError(f"{subject} must name a test or explain why no machine can check it")
+    if "minutes" in row:
+        minutes = row["minutes"]
+        if isinstance(minutes, bool) or not isinstance(minutes, int) or minutes <= 0:
+            raise ReviewContractError(f"{subject} minutes must be a positive whole number")
+        result["minutes"] = minutes
     return result
 
 
 def parse_plan(value: object, subject: str = "review plan") -> dict:
     """Validate and normalize one authored review plan."""
     plan = _object(value, subject)
-    _exact_fields(plan, subject, {"schema", "id", "title", "rows"}, {"description"})
+    _exact_fields(plan, subject, {"schema", "id", "title", "rows"}, {"description", "mainJobs"})
     if plan["schema"] != 1:
         raise ReviewContractError(f"{subject} schema must be 1")
     rows = plan["rows"]
     if not isinstance(rows, list) or not 1 <= len(rows) <= 100:
         raise ReviewContractError(f"{subject} rows must contain 1 to 100 entries")
-    normalized_rows = [_row(row, f"{subject} row #{index}")
+    # The owner agreed to the main jobs themselves, so they stay valid when a story that they touch is edited.
+    pinned = plan.get("mainJobs") is not True
+    normalized_rows = [_row(row, f"{subject} row #{index}", pinned=pinned)
                        for index, row in enumerate(rows, 1)]
     row_ids = [row["id"] for row in normalized_rows]
     if len(set(row_ids)) != len(row_ids):
@@ -348,6 +374,12 @@ def parse_plan(value: object, subject: str = "review plan") -> dict:
     }
     if "description" in plan:
         result["description"] = _text(plan["description"], f"{subject} description", 2000)
+    if "mainJobs" in plan:
+        if not isinstance(plan["mainJobs"], bool):
+            raise ReviewContractError(f"{subject} mainJobs must be true or false")
+        result["mainJobs"] = plan["mainJobs"]
+        if result["mainJobs"] and any(not row.get("tests") and not row.get("machineCheck") for row in normalized_rows):
+            raise ReviewContractError(f"{subject} main job rows must name tests or explain why no machine can check them")
     return result
 
 
@@ -363,6 +395,8 @@ def plan_fingerprint(plan: dict) -> str:
 def verify_plan_sources(root: Path, plan: dict) -> dict:
     """Verify every row still cites the exact non-symlinked source bytes."""
     normalized = parse_plan(plan)
+    if normalized.get("mainJobs"):
+        return normalized
     project_root = root.resolve()
     for row in normalized["rows"]:
         source = row["source"]
@@ -498,19 +532,45 @@ def _evidence(value: object, subject: str, requirement_ids: set[str]) -> dict:
     return result
 
 
+RUN_IDENTITY_FIELDS = ("build", "commit", "target")
+
+
+def run_identity(event: dict) -> dict:
+    result = {}
+    if "build" in event:
+        build = event["build"]
+        if isinstance(build, bool) or not isinstance(build, int) or build < 0:
+            raise ReviewContractError("build must be a non-negative whole number")
+        result["build"] = build
+    if "commit" in event:
+        commit = event["commit"]
+        if not isinstance(commit, str) or not OID.fullmatch(commit):
+            raise ReviewContractError("commit must be a full 40-character lowercase Git commit hash")
+        result["commit"] = commit
+    if "target" in event:
+        try:
+            result["target"] = target_name(event["target"])
+        except ValueError as exc:
+            raise ReviewContractError(str(exc)) from exc
+    return result
+
+
 def parse_run_event(value: object, plan: dict, *, allow_owner: bool = False) -> dict:
     """Validate a complete independent agent or owner execution event."""
-    normalized_plan = parse_plan(plan)
+    normalized = parse_plan(plan)
+    return _parse_run_event(value, normalized, plan_fingerprint(normalized), allow_owner=allow_owner)
+
+
+def _parse_run_event(value, normalized_plan, fingerprint, *, allow_owner):
     event = _object(value, "review run")
     _exact_fields(
         event, "review run",
         {"eventId", "recordedAt", "actor", "planId", "rowId", "planFingerprint",
          "stepResults", "evidence", "verdict"},
-        {"note", "basedOnAgentEventId"},
+        {"note", "basedOnAgentEventId", *RUN_IDENTITY_FIELDS},
     )
     if event["planId"] != normalized_plan["id"]:
         raise ReviewContractError("review run planId does not match the plan")
-    fingerprint = plan_fingerprint(normalized_plan)
     if event["planFingerprint"] != fingerprint:
         raise ReviewContractError("review run planFingerprint is stale")
     row_id = _id(event["rowId"], "review run rowId")
@@ -607,26 +667,28 @@ def parse_run_event(value: object, plan: dict, *, allow_owner: bool = False) -> 
         normalized_event["basedOnAgentEventId"] = based_on_agent
     if "note" in event:
         normalized_event["note"] = _text(event["note"], "review run note", 2000)
+    normalized_event.update(run_identity(event))
     return normalized_event
 
 
-def _verify_owner_lineage(event: dict, prior_events: list[dict]) -> None:
-    """Bind an owner verdict to the latest preceding agent run for its row."""
+def _verify_owner_lineage(event: dict, latest_agents: dict, agents_by_id: dict, *, inherit=False) -> None:
+    """Bind a verdict to the latest preceding agent run for its row and target."""
     if event["actor"]["kind"] != "owner":
         return
-    latest_agent = next((
-        prior for prior in reversed(prior_events)
-        if prior["rowId"] == event["rowId"]
-        and prior["actor"]["kind"] == "agent"
-    ), None)
-    if latest_agent is None:
-        raise ReviewContractError(
-            "owner validation requires a preceding agent run for the same row"
-        )
-    if event["basedOnAgentEventId"] != latest_agent["eventId"]:
-        raise ReviewContractError(
-            "owner validation must cite the latest agent run for the same row"
-        )
+    agent = agents_by_id.get(event["basedOnAgentEventId"])
+    if agent is None and not any(key[0] == event["rowId"] for key in latest_agents):
+        raise ReviewContractError("owner validation requires a preceding agent run for the same row")
+    if agent is None or agent["rowId"] != event["rowId"] or latest_agents.get(_agent_key(agent)) != agent:
+        raise ReviewContractError("owner validation must cite the latest agent run for the same row and target")
+    identity = run_identity(agent)
+    if inherit:
+        event.update(identity)
+    elif run_identity(event) != identity:
+        raise ReviewContractError("owner build and target must match the agent run")
+
+
+def _agent_key(event):
+    return event["rowId"], event.get("target", "")
 
 
 def validate_run_ledger(value: object, plan: dict | None = None) -> dict:
@@ -646,6 +708,11 @@ def validate_run_ledger(value: object, plan: dict | None = None) -> dict:
         )
     normalized_events = []
     seen_ids = set()
+    latest_agents = {}
+    agents_by_id = {}
+    if plan is not None:
+        plan = parse_plan(plan)
+        fingerprint = plan_fingerprint(plan)
     for expected_revision, raw in enumerate(events, 1):
         event = _object(raw, f"review run ledger event #{expected_revision}")
         if event.get("revision") != expected_revision:
@@ -653,11 +720,14 @@ def validate_run_ledger(value: object, plan: dict | None = None) -> dict:
         if plan is not None:
             event_without_revision = dict(event)
             event_without_revision.pop("revision", None)
-            normalized_event = parse_run_event(
-                event_without_revision, plan, allow_owner=True
+            normalized_event = _parse_run_event(
+                event_without_revision, plan, fingerprint, allow_owner=True
             )
             event = dict(normalized_event, revision=expected_revision)
-            _verify_owner_lineage(event, normalized_events)
+            _verify_owner_lineage(event, latest_agents, agents_by_id)
+            if event["actor"]["kind"] == "agent":
+                latest_agents[_agent_key(event)] = event
+                agents_by_id[event["eventId"]] = event
         event_id = _id(event.get("eventId"), "review run ledger eventId")
         if event_id in seen_ids:
             raise ReviewContractError("review run ledger event ids must be unique")
@@ -756,6 +826,8 @@ def append_run(path: Path, plan: dict, event: dict, *, project_root: Path,
     if isinstance(expected_revision, bool) or not isinstance(expected_revision, int) \
             or expected_revision < 0:
         raise ReviewContractError("expectedRevision must be a non-negative integer")
+    if isinstance(event, dict) and isinstance(event.get("actor"), dict) and event["actor"].get("kind") == "owner" and any(field in event for field in RUN_IDENTITY_FIELDS):
+        raise ReviewContractError("owner runs take build, commit and target from the agent run")
     normalized_plan = verify_plan_sources(project_root, plan)
     normalized_event = parse_run_event(
         event, normalized_plan, allow_owner=allow_owner
@@ -795,14 +867,18 @@ def append_run(path: Path, plan: dict, event: dict, *, project_root: Path,
         else:
             current = empty_run_ledger()
         if current["revision"] != expected_revision:
-            raise ReviewContractError(
+            raise StaleRevision(
                 f"expectedRevision {expected_revision} is stale; current revision is "
                 f"{current['revision']}"
             )
         if any(item["eventId"] == normalized_event["eventId"] for item in current["events"]):
             raise ReviewContractError("review run eventId already exists")
-        _verify_owner_lineage(normalized_event, current["events"])
+        agents = [event for event in current["events"] if event["actor"]["kind"] == "agent"]
+        _verify_owner_lineage(normalized_event, {_agent_key(event): event for event in agents},
+                              {event["eventId"]: event for event in agents}, inherit=True)
         revision = current["revision"] + 1
+        if revision > _MAX_LEDGER_EVENTS:  # One more would make all of them unreadable.
+            raise ReviewContractError(f"review run ledger is full with {_MAX_LEDGER_EVENTS} events")
         appended = dict(normalized_event, revision=revision)
         updated = {"schema": 1, "revision": revision,
                    "events": [*current["events"], appended]}

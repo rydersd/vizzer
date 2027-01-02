@@ -1,6 +1,6 @@
 # A key that folds into its button
 
-> Status: backlog
+> Status: shipped
 > Deps: [forest-map](forest-map.md)
 > Release: R2
 > Tags: constellation, forest
@@ -47,7 +47,7 @@ A help page for the forest.
 
 ## State
 
-2027-01-01: built, not yet merged. Decided while building, not by Ryder: the key lies over the lower right corner of the land,
+2027-01-02: shipped (#186). Decided while building, not by Ryder: the key lies over the lower right corner of the land,
 near its button, because in the line below the land it would change the height of the map. It opens by itself once in a
 browser, not once for each project, and counts as seen from the first moment it can be seen. The words about sizes follow
 [the forest epic](forest-view.md), which asked for them before leaves had sizes.

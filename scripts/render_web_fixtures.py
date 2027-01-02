@@ -26,6 +26,9 @@ from vizzer.render.radar import render as render_radar, render_legacy as render_
 from vizzer.render.release_guide import render as render_release_guide  # noqa: E402
 from vizzer.render.testing import render as render_testing
 from vizzer.test_results import RECORD as TEST_RECORD
+from vizzer import process_render_id
+from vizzer.review_contract import plan_fingerprint
+from vizzer.review_service import append_review_event, review_state
 from vizzer.velocity import Merge  # noqa: E402
 from vizzer.render.type_scale import scale_page  # noqa: E402
 from vizzer.render.release_guide import render_legacy as render_release_guide_legacy  # noqa: E402
@@ -74,7 +77,7 @@ def fixture_config() -> Config:
     return Config(data=data)
 
 
-def testing_fixture(root: Path) -> tuple[str, str]:
+def testing_fixture(root: Path) -> tuple[str, str, str, str, dict]:
     """A large finished project, with one area large enough to stress expansion."""
     root.mkdir()
     subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
@@ -104,6 +107,8 @@ def testing_fixture(root: Path) -> tuple[str, str]:
                 records.append({"file": relative, "name": f"test_line_{j}", "target": "mac",
                                 "result": "passed", "blob": blob, "at": "2026-12-30T12:00:00+00:00",
                                 "seconds": 0.25})
+        if i == 14:
+            text += "\n## Definition of Done\nA line is drawn.\n"
         (root / path).write_text(text, encoding="utf-8")
         items.append(Item(id=f"story:draw-{i:04}", title=f"Draw {i:04}", status="shipped",
                           group="capability:drawing", source={"path": path}))
@@ -119,11 +124,34 @@ def testing_fixture(root: Path) -> tuple[str, str]:
                          capture_output=True, text=True).stdout.strip()
     graph = Graph(items=items, groups=[Group("capability:drawing", "capability", "Drawing")])
     graph._velocity_staged_merges = ([Merge(1, datetime(2026, 12, 1, tzinfo=timezone.utc), False)], "HEAD")
+    row = {"id": "line", "title": "Review a line",
+           "source": {"itemId": "story:draw-0014"},
+           "definitionOfDone": ["A line is drawn."],
+           "steps": [{"id": "draw", "instruction": "Draw a line.", "expected": "A line is visible.", "mode": "manual"}],
+           "evidenceRequirements": [], "tests": ["tests/test_draw_0014.py::test_line_0"], "minutes": 3}
+    plan = {"schema": 1, "id": "jobs", "title": "Main jobs", "mainJobs": True,
+            "rows": [{**row, "id": "earlier", "title": "An earlier row"}, row]}
+    (root / data["reviews"]["plans_dir"] / "jobs.json").write_text(json.dumps(plan), encoding="utf-8")
+    fingerprint = plan_fingerprint(plan)
+    for revision, (target, build) in enumerate([("mac", 42), ("linux", 99)]):
+        append_review_event(cfg, root, "jobs", {
+            "eventId": f"agent-{target}", "recordedAt": "2026-12-30T13:00:00Z",
+            "actor": {"kind": "agent", "id": "fixture"}, "planId": "jobs",
+            "rowId": "line", "planFingerprint": fingerprint, "stepResults": [{"stepId": "draw", "outcome": "pass"}],
+            "evidence": [], "verdict": "pass", "target": target, "build": build, "commit": sha,
+        }, expected_revision=revision, allow_owner=False)
+    context = {**review_state(cfg, root), "renderId": process_render_id(), "csrfToken": "fixture"}
     empty = render_testing(graph, cfg, root)["testing.html"]
     record = root / TEST_RECORD
     record.parent.mkdir(parents=True, exist_ok=True)
     record.write_text(json.dumps({"schema": 1, "results": [{**entry, "commit": sha} for entry in records]}))
-    return render_testing(graph, cfg, root)["testing.html"], empty
+    recorded = render_testing(graph, cfg, root)["testing.html"]
+    disabled_data = copy.deepcopy(data)
+    disabled_data["reviews"]["enabled"] = False
+    disabled = render_testing(graph, Config(data=disabled_data), root)["testing.html"]
+    (root / data["reviews"]["runs_dir"] / "jobs" / f"{fingerprint}.json").write_text("{broken", encoding="utf-8")
+    unreadable = render_testing(graph, cfg, root)["testing.html"]
+    return recorded, empty, unreadable, disabled, context
 
 
 # The map page before any of it moved to React (story: react-migration-constellation).
@@ -385,7 +413,7 @@ def main() -> int:
         })
         release_legacy = render_release_guide_legacy(release_graph, release_cfg, root)["release-guide.html"]
         release_migrated = render_release_guide(release_graph, release_cfg, root)["release-guide.html"]
-        testing_page, testing_empty = testing_fixture(root / "testing-fixture")
+        testing_page, testing_empty, testing_unreadable, testing_disabled, testing_context = testing_fixture(root / "testing-fixture")
 
         ledger = root / "ops" / "lanes.jsonl"
         ledger.parent.mkdir()
@@ -441,6 +469,9 @@ def main() -> int:
     (output_dir / "release-guide.html").write_text(scale_page(release_migrated), encoding="utf-8")
     (output_dir / "testing.html").write_text(scale_page(testing_page), encoding="utf-8")
     (output_dir / "testing-empty.html").write_text(scale_page(testing_empty), encoding="utf-8")
+    (output_dir / "testing-unreadable.html").write_text(scale_page(testing_unreadable), encoding="utf-8")
+    (output_dir / "testing-disabled.html").write_text(scale_page(testing_disabled), encoding="utf-8")
+    (output_dir / "testing-reviews.json").write_text(json.dumps(testing_context), encoding="utf-8")
     (legacy_dir / "agent-ops.html").write_text(agent_ops_legacy, encoding="utf-8")
     (output_dir / "agent-ops.html").write_text(agent_ops, encoding="utf-8")
     (legacy_dir / "agent-ops-empty.html").write_text(agent_ops_empty_legacy, encoding="utf-8")

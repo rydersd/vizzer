@@ -2,9 +2,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 import { expect, test, type Page } from "@playwright/test";
-import { skipForestKey } from "./forest-key-setup";
+import { skipKeys } from "./land-key-setup";
 
-test.beforeEach(async ({ page }) => { await skipForestKey(page); });
+test.beforeEach(async ({ page }) => { await skipKeys(page); });
 
 // Story: product-spec/stories/constellation-submenu.md
 test.use({ viewport: { width: 1440, height: 900 }, actionTimeout: 4_000 });

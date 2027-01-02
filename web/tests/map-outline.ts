@@ -9,7 +9,8 @@ export const outline = (page: Page, selector = "#viewpanel") => page.locator(sel
   const lines: string[] = [];
   const walk = (node: Element, depth: number) => {
     // New on purpose (story-sizes): the key says whether sizes are recorded, and the size buttons announce which one is on.
-    if (node.matches(".filters-reset, .size-key")) return;
+    // Testing page next for you adds build and target lines to both the run and the verdict form.
+    if (node.matches(".filters-reset, .size-key, .reviewbuild")) return;
     const unannounced = node.matches("#chips > .chip:not([data-group])");
     const attributes = node.getAttributeNames().filter((name) => !["style", "selected"].includes(name) && !(unannounced && name === "aria-pressed") && (name !== "class" || node.className !== "")
         && (name !== "value" || !(node instanceof HTMLInputElement))).sort()

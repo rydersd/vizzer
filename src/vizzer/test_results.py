@@ -17,6 +17,7 @@ from .ask import _project_root
 from .checks import _git, github_repo
 from .file_lock import exclusive_file_lock
 from .testing_facts import TestIndex, is_test_file
+from .record_identity import TARGET, OID, target_name, tested_commit
 from .velocity import parse_stamp
 
 RECORD = Path(".vizzer/runtime/test-results.json")
@@ -24,8 +25,6 @@ MAX_BYTES = 64 * 1024 * 1024
 MAX_DEPTH = 64
 MAX_ENTRIES = 50_000
 MAX_CASES = 200_000
-TARGET = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,39}")
-OID = re.compile(r"[0-9a-f]{40}")
 CASE_ORDER = {"passed": 0, "skipped": 1, "failed": 2}
 FILE_ORDER = {"skipped": 0, "passed": 1, "failed": 2}
 
@@ -403,12 +402,9 @@ def _gone(entries, joined, resolver):
 
 
 def add(root, files, commit, target, project=None):
-    if not isinstance(target, str) or not TARGET.fullmatch(target):
-        raise ValueError("target must be a short name (letters, numbers, dots, underscores or hyphens)")
+    target = target_name(target)
     root = _project_root(Path(root))
-    commit = _git(root, "rev-parse", "--verify", "--end-of-options", f"{commit}^{{commit}}")
-    if not OID.fullmatch(commit):
-        raise ValueError("project does not have the tested commit")
+    commit = tested_commit(root, commit)
     destination = record_root(root, project)
     resolver = Resolver(root, _tree(root, commit))
     now = datetime.now(timezone.utc)
@@ -459,13 +455,29 @@ def add(root, files, commit, target, project=None):
     return counts, unmatched
 
 
+def _offer(args):
+    """The results stand on their own: what goes wrong here is said, and changes nothing about them."""
+    from .review_offer import offer
+    try:
+        root = _project_root(Path(args.root))
+        offered = offer(record_root(root, args.project), args.commit, args.target)
+    except (OSError, ValueError, TypeError, AttributeError, RuntimeError) as error:
+        print(f"results: recorded, but not every review row could be offered: {error}")
+        return
+    if offered:
+        print(f"{offered} review {'row is' if offered == 1 else 'rows are'} ready for the owner on this build.")
+
+
 def command(args):
     try:
+        # Named once: a commit made meanwhile must not change what the offer is about.
+        args.commit = tested_commit(_project_root(Path(args.root)), args.commit)
         counts, unmatched = add(args.root, args.files, args.commit, args.target, args.project)
     except (OSError, ValueError, TypeError, AttributeError, OverflowError, RuntimeError) as error:
         print(f"results: {error}")
         return 2
     print(summary(counts, unmatched))
+    _offer(args)
     return 0
 
 

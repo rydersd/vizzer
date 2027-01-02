@@ -251,6 +251,17 @@ def test_owner_run_requires_and_preserves_agent_lineage():
         parse_run_event(agent, plan())
 
 
+def test_a_full_ledger_takes_no_more_and_stays_readable(tmp_path: Path, monkeypatch):
+    review_plan = materialized_plan(tmp_path)
+    ledger_path = tmp_path / "review" / "runs.json"
+    monkeypatch.setattr("vizzer.review_contract._MAX_LEDGER_EVENTS", 1)
+    append_run(ledger_path, review_plan, run_event(review_plan=review_plan), project_root=tmp_path, expected_revision=0)
+    with pytest.raises(ReviewContractError, match="full"):
+        append_run(ledger_path, review_plan, dict(run_event(review_plan=review_plan), eventId="agent-run-2"),
+                   project_root=tmp_path, expected_revision=1)
+    assert json.loads(ledger_path.read_text())["revision"] == 1
+
+
 def test_append_is_cas_and_preserves_agent_and_owner_runs(tmp_path: Path):
     review_plan = materialized_plan(tmp_path)
     ledger_path = tmp_path / "review" / "runs.json"
@@ -398,3 +409,43 @@ def test_screenshot_pixel_budget_blocks_small_decode_bombs(tmp_path: Path):
     }
     with pytest.raises(ReviewContractError, match="pixel decode budget"):
         verify_evidence_file(tmp_path, reference, kind="screenshot")
+
+
+def test_a_run_names_its_build_and_old_runs_stay_valid():
+    candidate = plan()
+    old = run_event(review_plan=candidate)
+    assert parse_run_event(old, candidate) == old
+    for fields in ({"build": 412}, {"commit": "a" * 40},
+                   {"build": 412, "commit": "b" * 40, "target": "mac"}, {"target": "ipad"}):
+        assert parse_run_event({**old, **fields}, candidate) == {**old, **fields}
+    for field, invalid in (("build", True), ("build", -1), ("build", "latest"),
+                           ("commit", "HEAD"), ("commit", "z" * 40), ("target", "../mac"),
+                           ("target", "mac os"), ("target", None)):
+        with pytest.raises(ReviewContractError, match=field):
+            parse_run_event({**old, field: invalid}, candidate)
+
+
+def test_new_plan_fields_keep_old_fingerprints():
+    candidate = plan()
+    # Captured from this fixture before the optional fields were introduced.
+    original = "5ec2738733c9eb2796145484626407f4f568086c5fc25dbecf26f89c655f83c9"
+    assert plan_fingerprint(candidate) == original
+    assert plan_fingerprint(parse_plan(candidate)) == original
+    candidate["mainJobs"] = True
+    with pytest.raises(ReviewContractError, match="unknown fields: .*fingerprint"):
+        parse_plan(candidate)
+    candidate["rows"][0]["source"] = {"itemId": candidate["rows"][0]["source"]["itemId"]}
+    with pytest.raises(ReviewContractError, match="name tests"):
+        parse_plan(candidate)
+    row = candidate["rows"][0]
+    row.update(tests=["tests/test_settings.py::test_size"], minutes=3)
+    assert plan_fingerprint(candidate) != original
+    assert parse_plan(candidate)["rows"][0]["minutes"] == 3
+    row["tests"] = []
+    with pytest.raises(ReviewContractError, match="explain why"):
+        parse_plan(candidate)
+    row["machineCheck"] = "Only a person can judge how easy the words are to read."
+    assert parse_plan(candidate)["rows"][0]["machineCheck"] == row["machineCheck"]
+    row["minutes"] = 0
+    with pytest.raises(ReviewContractError, match="minutes"):
+        parse_plan(candidate)

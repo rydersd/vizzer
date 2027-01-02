@@ -93,10 +93,10 @@ def _staged(repo):
     return sorted((repo / "vizzer/reviews/staging").glob("*--*"))
 
 
-def _preverify(repo, capsys):
+def _preverify(repo, capsys, *identity):
     capsys.readouterr()
     code = main(["review", "preverify", "--root", str(repo), "--plan", "status-review",
-                 "--row", "desktop-status"])
+                 "--row", "desktop-status", *identity])
     return code, capsys.readouterr().out
 
 
@@ -282,15 +282,29 @@ def test_served_launch_needs_csrf_and_the_current_plan(tmp_path, make_repo):
         server.server_close()
 
 
+@pytest.mark.parametrize("built, typed, refused", [
+    ("99", ["--build", "42"], True), ("42", ["--build", "42"], False), ("c" * 40, ["--commit", "HEAD"], True),
+    ("nightly", ["--build", "42"], False)])
+def test_preverify_refuses_a_build_that_is_not_the_one_it_checks(tmp_path, make_repo, capsys, built, typed, refused):
+    repo, _, _, _ = _project(tmp_path, make_repo, action="check", extra="build_identity = " + json.dumps(
+        [sys.executable, "-c", "print(open('build.json').read())"]))
+    (repo / "build.json").write_text(json.dumps({"id": built, "branch": "main"}))
+    (repo / "answer.json").write_text(json.dumps({"schema": 1, "outcome": "fail", "observation": "Wrong state"}))
+    _, out = _preverify(repo, capsys, *typed)
+    assert ("not the build you named" in out) is refused
+    assert bool(list((repo / "vizzer/reviews/runs").rglob("*.json"))) is not refused
+
+
 def test_preverify_records_an_agent_pass_with_its_evidence(tmp_path, make_repo, capsys):
     repo, _, document, _ = _project(tmp_path, make_repo, action="check")
     (repo / "answer.json").write_text(json.dumps({
         "schema": 1, "outcome": "pass", "observation": f"Read {repo.resolve()}/x",
         "evidence": SHOT, "shoot": True,
     }))
-    code, out = _preverify(repo, capsys)
+    code, out = _preverify(repo, capsys, "--build", "42", "--commit", "HEAD", "--target", "desktop")
     event = json.loads(out)["event"]
     assert code == 0 and event["actor"] == {"kind": "agent", "id": "preverify"}
+    assert event["build"] == 42 and event["target"] == "desktop" and len(event["commit"]) == 40
     assert event["stepResults"][0]["observation"] == "Read ./x"
     assert (repo / event["evidence"][0]["path"]).read_bytes() == PNG_1PX
     assert document.read_bytes() == b"original" and _staged(repo) == []

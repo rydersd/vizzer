@@ -24,6 +24,7 @@ const land = (seed: string, sites = SITES, posts = POSTS) => finish(makeLand(124
 const between = (a: Point3, b: Point3, t: number) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] as const;
 
 test("no_tree_stands_in_water_and_rivers_run_downhill", () => {
+  let sides = 0;
   for (const seed of ["a", "b", "c", "d"]) {
     const made = land(seed);
     expect(made.rivers.length, seed).toBeGreaterThan(0);
@@ -31,10 +32,12 @@ test("no_tree_stands_in_water_and_rivers_run_downhill", () => {
     for (const { points, joins } of made.rivers) {
       points.forEach((point, i) => { if (i) expect(point.z, `${seed} ${i}`).toBeLessThanOrEqual(points[i - 1]!.z + 1e-9); });
       if (!joins) continue;
+      sides += 1;
       const end = points.at(-1)!, meets = made.rivers[joins.river]!.points[joins.point]!;
       expect(Math.hypot(end.x - meets.x, end.y - meets.y), seed).toBeLessThan(0.01);
     }
   }
+  expect(sides, "side rivers that were looked at").toBeGreaterThan(0);
 });
 
 test("contours_and_grove_edges_stop_at_the_banks", () => {

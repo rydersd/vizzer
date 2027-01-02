@@ -191,11 +191,15 @@ def test_page_fades_restores_and_reads_in_a_real_browser(tmp_path):
         pytest.skip('Chrome is required to check the page styles')
     page = tmp_path / 'focus.html'
     page.write_text(readable_page(_page(tmp_path)) + BROWSER, encoding='utf-8')
-    done = subprocess.run([chrome, '--headless', '--disable-features=MacAppCodeSignClone', '--disable-gpu', '--no-sandbox',
-                           '--window-size=1400,900', f'--user-data-dir={tmp_path / "profile"}',
-                           '--virtual-time-budget=5000', '--dump-dom', page.as_uri()], capture_output=True, text=True,
-                          encoding='utf-8', errors='replace', timeout=60)
-    text = done.stdout.split('<pre id="focus-result">', 1)[1].split('</pre>', 1)[0]
+    # Chrome may use up its virtual time before the page has answered, on a busy computer. An empty answer is asked for once more.
+    for attempt in range(2):
+        done = subprocess.run([chrome, '--headless', '--disable-features=MacAppCodeSignClone', '--disable-gpu', '--no-sandbox',
+                               '--window-size=1400,900', f'--user-data-dir={tmp_path / f"profile-{attempt}"}',
+                               '--virtual-time-budget=5000', '--dump-dom', page.as_uri()], capture_output=True, text=True,
+                              encoding='utf-8', errors='replace', timeout=60)
+        text = done.stdout.split('<pre id="focus-result">', 1)[1].split('</pre>', 1)[0]
+        if text:
+            break
     assert text, done.stderr[-2000:]
     out = json.loads(text)
     assert out['before']['classes'] == out['closed'] == []

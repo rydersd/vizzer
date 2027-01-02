@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import secrets
 from contextlib import nullcontext
 from datetime import datetime, timezone
@@ -18,7 +19,7 @@ from .config import Config
 from .images import image_media_type
 from .review_contract import (
     ReviewContractError, _contained_descriptor, _relative_path, plan_fingerprint,
-    verify_evidence_file,
+    verify_evidence_file, run_identity,
 )
 from .review_launch import (
     find_row, launch_folder, operation_values, other_inputs, prune, stage_fixture, write_brief,
@@ -123,7 +124,15 @@ def _check_step(cfg: Config, root: Path, row: dict, step: dict, declared: dict, 
     return answer["outcome"], answer.get("observation", ""), evidence
 
 
-def _check_row(cfg: Config, root: Path, plan: dict, row: dict) -> tuple[list, dict]:
+def _same_build(identity: dict, built: str) -> None:
+    """The project's own answer wins over what was typed, as far as the two can be compared."""
+    number, commit = identity.get("build"), identity.get("commit")
+    if (number is not None and built.isdigit() and int(built) != number
+            or commit is not None and re.fullmatch(r"[0-9a-f]{40}", built) and built != commit):
+        raise ReviewOperationError(f"the check would run on build {built}, which is not the build you named")
+
+
+def _check_row(cfg: Config, root: Path, plan: dict, row: dict, identity: dict) -> tuple[list, dict]:
     """Run the row in authored order, stopping at the first step that is not a pass."""
     checks = {}
     for step in row["steps"]:
@@ -135,6 +144,9 @@ def _check_row(cfg: Config, root: Path, plan: dict, row: dict) -> tuple[list, di
     prune(cfg, root)
     builds = {step_id: build_identity(cfg, root, declared, enforce=False)
               for step_id, declared in checks.items()}
+    for built in builds.values():
+        if built is not None:
+            _same_build(identity, built["id"])
     results: list[dict] = []
     collected: dict[str, tuple[dict, bytes]] = {}
     with launch_folder(cfg, root, plan, row, "checking") as (folder, record):
@@ -217,17 +229,18 @@ def _keep_evidence(cfg: Config, root: Path, plan: dict, event_id: str, collected
 
 
 def preverify(cfg: Config, root: Path, *, plan_id: str, row_id: str,
-              actor_id: str = "preverify", guard=nullcontext) -> dict:
+              actor_id: str = "preverify", guard=nullcontext, identity=None) -> dict:
     """Check one row and append the agent run; return its revision and event."""
+    identity = run_identity(identity or {})
     if cfg.get("reviews.run_operations", False) is not True:
         raise ReviewOperationError("reviews.run_operations is off in vizzer.toml")
     plan = load_review_plan(cfg, root, plan_id)
     row = find_row(plan, row_id)
     revision = _load_ledger(_ledger_path(review_paths(cfg, root), plan), plan)["revision"]
-    results, collected = _check_row(cfg, root, plan, row)
+    results, collected = _check_row(cfg, root, plan, row, identity)
     event_id = f"agent-{datetime.now(timezone.utc):%Y%m%dt%H%M%Sz}-{secrets.token_hex(4)}"
     event = {
-        "eventId": event_id, "recordedAt": _now(), "actor": {"kind": "agent", "id": actor_id},
+        **identity, "eventId": event_id, "recordedAt": _now(), "actor": {"kind": "agent", "id": actor_id},
         "planId": plan["id"], "rowId": row["id"], "planFingerprint": plan_fingerprint(plan),
         "stepResults": results,
         "verdict": next((result["outcome"] for result in results

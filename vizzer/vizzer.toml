@@ -63,3 +63,6 @@ path = "vizzer/active-work.json"
 
 [questions]
 answers_path = "vizzer/question-answers.json"
+
+[reviews]
+enabled = true
