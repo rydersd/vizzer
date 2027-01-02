@@ -90,7 +90,11 @@ function bareSheet(): HTMLCanvasElement {
   const sheet = { width: 0, height: 0, style: {}, getContext: () => context, hasAttribute: (name: string) => shown.has(name), toggleAttribute: (name: string, on: boolean) => { if (on) shown.add(name); else shown.delete(name); } };
   return sheet as unknown as HTMLCanvasElement;
 }
+/** Long enough that work which should have stopped would show. */
 const settled = () => new Promise((done) => setTimeout(done, 120));
+/** Waits for something to come true, however busy the computer is. */
+const until = (check: () => void) => vi.waitFor(check, { timeout: 4_000 });
+const shows = (sheet: HTMLCanvasElement) => until(() => expect(sheet.hasAttribute("data-shown")).toBe(true));
 /** Land at rest, which counts how often its outlines are asked for and how far they are read. */
 function restingLand(pieces: number, fail = () => false, each: (piece: number) => void = () => undefined) {
   const read = { begun: 0, pieces: 0 };
@@ -120,13 +124,11 @@ test("mist_that_failed_once_gathers_when_it_is_wanted_again", async () => {
   let broken = true;
   const { resting } = restingLand(5, () => broken), sheet = bareSheet(), mist = new MistSheet(sheet, () => state);
   mist.rest(resting);
-  await settled();
-  expect(errors).toHaveBeenCalledTimes(1);
+  await until(() => expect(errors).toHaveBeenCalledTimes(1));
   expect(sheet.hasAttribute("data-shown")).toBe(false);
   broken = false;
   for (const wanted of [false, true]) { state.wanted = wanted; mist.update(); }
-  await settled();
-  expect(sheet.hasAttribute("data-shown")).toBe(true);
+  await shows(sheet);
   mist.lift();
 });
 
@@ -135,11 +137,12 @@ test.each(["wanted", "away"] as const)("gathering_stops_at_once_when_nobody_sees
   const change = () => { state[which] = !state[which]; mist.update(); };
   const { read, resting } = restingLand(60, undefined, (piece) => { if (piece === 20) change(); });
   mist.rest(resting);
+  await until(() => expect(read.pieces).toBeGreaterThanOrEqual(20));
   await settled();
   expect(read.pieces).toBe(20);
   expect(sheet.hasAttribute("data-shown")).toBe(false);
   change();
-  await vi.waitFor(() => expect(sheet.hasAttribute("data-shown")).toBe(true));
+  await shows(sheet);
   expect(read).toEqual({ begun: 2, pieces: 80 });
   mist.lift();
 });
@@ -148,12 +151,12 @@ test("mist_of_another_land_never_shows", async () => {
   const state = { wanted: true, away: false, still: true }, next = restingLand(5), sheet = bareSheet(), mist = new MistSheet(sheet, () => state);
   const old = restingLand(60, undefined, (piece) => { if (piece === 20) mist.land(next.resting); });
   mist.rest(old.resting);
+  await until(() => expect(old.read.pieces).toBeGreaterThanOrEqual(20));
   await settled();
   expect(old.read.pieces).toBe(20);
   expect(sheet.hasAttribute("data-shown")).toBe(false);
   mist.rest(next.resting);
-  await settled();
-  expect(sheet.hasAttribute("data-shown")).toBe(true);
+  await shows(sheet);
   mist.land(old.resting);
   expect(sheet.hasAttribute("data-shown")).toBe(false);
 });
