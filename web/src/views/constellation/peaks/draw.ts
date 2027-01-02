@@ -8,12 +8,12 @@ import { stoneMiddle, type Raised, type StandingCairn } from "./raise";
 
 /** Paints the peaks as line art, from far to near. Paper hides what stands behind a hill; stones only quiet it. */
 
-export interface Paint { paper: string; ink: string; labelFont: string; inside?: number }
+export interface Paint { paper: string; ink: string; labelFont: string; inside?: number; excluded?: ReadonlySet<number> }
 export interface Disc { peak: number; x: number; y: number; radius: number }
 export interface Drawing { discs: Disc[]; stones: StoneMark[]; covers: GroundCover[] }
 
 /** The same quieting of the other peaks and ground as the forest. */
-const FAINT = { behind: 0.14, before: 0.09, lines: 0.6 };
+const FAINT = { behind: 0.14, before: 0.09, lines: 0.6, excluded: 0.16 };
 /** How much a stone hides of what is behind it. */
 export const VEIL = { done: 0.62, open: 0.4 } as const;
 
@@ -283,7 +283,7 @@ function drawCairn(scene: Scene, cairn: StandingCairn): void {
   const depth = ({ at }: LaidStone) => view.far(at[0], at[1]) * view.tilt.cos - at[2] * view.tilt.sin;
   const inside = scene.raised.peaks[scene.paint.inside ?? -1];
   const presence = !inside || scene.raised.peaks[cairn.peak] === inside ? 1 : view.far(cairn.x, cairn.y) < view.far(inside.x, inside.y) ? FAINT.before : FAINT.behind;
-  for (const laid of [...cairn.stones].sort((a, b) => depth(b) - depth(a))) drawStone(scene, cairn, laid, away, presence);
+  for (const laid of [...cairn.stones].sort((a, b) => depth(b) - depth(a))) drawStone(scene, cairn, laid, away, presence * (scene.paint.excluded?.has(laid.stone.index) ? FAINT.excluded : 1));
   scene.context.globalAlpha = 1;
 }
 

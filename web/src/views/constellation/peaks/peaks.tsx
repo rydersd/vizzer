@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { Stories, type Entry, type Group } from "../land-list";
+import { Stories, useExcluded, type Entry, type Group } from "../land-list";
 import { Bracket, useRows } from "../land-brackets";
 import { StoryCard, unplacedLinks } from "../land-story";
 import { useViewActions } from "../parts";
@@ -37,6 +37,7 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
   // Built from every story, whatever the filters show. A status only changes with a new page.
   const peaks = useMemo(() => buildPeaks(data, snapshot.groveName), [data]);
   const stones = useMemo(() => new Set(peaks.peaks.flatMap((peak) => peak.cairns.flatMap((cairn) => cairn.stones.map((stone) => stone.index)))), [peaks]);
+  const excluded = useExcluded(stones, snapshot.entries);
   const [seeds, renew] = useSeeds(snapshot.storageScope, data.projectId ?? "");
   const map = useRef<MapControls>(null);
   const [chosen, choose] = useState<string | null>(null), inside = peaks.peaks.findIndex(({ id }) => id === chosen), peak = peaks.peaks[inside];
@@ -73,10 +74,10 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
           <span className="peaks-done">{peak.done} of {peak.total}</span>
         </button>
         {index === inside && entries && <Stories kind="peaks" title={peak.title} {...entries} isOpen={isListed}
-          onToggle={() => setListed(!isListed)} selected={selected} pointed={pointed.story} onMark={mark} onStory={openNode} />}
+          onToggle={() => setListed(!isListed)} selected={selected} excluded={excluded} pointed={pointed.story} onMark={mark} onStory={openNode} />}
       </li>)}
     </ol>
-    <PeaksMap peaks={peaks} seeds={seeds} hidden={!snapshot.entries.length} selected={selected} inside={inside} marked={marked} onPeak={enter}
+    <PeaksMap peaks={peaks} seeds={seeds} hidden={snapshot.allFiltered} selected={selected} excluded={excluded} inside={inside} marked={marked} onPeak={enter}
       onStone={(story, low) => point({ story, low })} onStory={(story, opener) => { if (story < 0) closeNode(); else openNode(story, opener); }} controls={map}>
       {state && <StoryCard key={pointed.story} {...pointed} state={state} needs={peaks.needs.get(pointed.story) ?? []} snapshot={snapshot} kind="peaks" />}
     </PeaksMap>

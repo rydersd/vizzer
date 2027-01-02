@@ -1,4 +1,4 @@
-/** Keeping and changing how the peaks are seen. Story: product-spec/stories/peaks-read.md */
+/** Keeping and changing how the peaks are seen. Story: product-spec/stories/peaks-turn-and-zoom.md */
 import { expect, test } from "vitest";
 
 import { project, type Camera } from "../src/views/constellation/forest/camera";

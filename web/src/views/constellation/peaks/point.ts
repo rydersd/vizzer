@@ -47,11 +47,11 @@ function nearestShown(polygon: Point[], x: number, y: number, reach: number, isH
 }
 
 /** Only ground painted after a stone can hide it. Within an outline, the last stone on the sheet wins. */
-export function stoneAt({ stones, covers }: { stones: readonly StoneMark[]; covers: readonly GroundCover[] }, x: number, y: number, { inside = -1, reach = 8 }: { inside?: number; reach?: number } = {}): number {
+export function stoneAt({ stones, covers }: { stones: readonly StoneMark[]; covers: readonly GroundCover[] }, x: number, y: number, { inside = -1, reach = 8, excluded }: { inside?: number; reach?: number; excluded?: ReadonlySet<number> } = {}): number {
   let found = -1, closest = Infinity;
   for (let i = stones.length - 1; i >= 0; i -= 1) {
     const stone = stones[i]!;
-    if ((inside >= 0 && stone.peak !== inside) || !within(stone.bounds, x, y, reach)) continue;
+    if (excluded?.has(stone.index) || (inside >= 0 && stone.peak !== inside) || !within(stone.bounds, x, y, reach)) continue;
     const { at: [px, py], distance } = nearest(stone.polygon, x, y);
     if (distance > reach || distance >= closest) continue;
     const later = covers.slice(stone.after), isHidden = (px: number, py: number) => later.some((cover) => within(cover.bounds, px, py) && contains(cover.polygon, px, py));
