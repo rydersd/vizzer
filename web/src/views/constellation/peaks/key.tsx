@@ -37,6 +37,8 @@ class PathPen {
   clearRect() { /* A new picture is empty. */ }
   fill() { this.paths.push(<path key={this.paths.length} d={this.path} fill={this.fillStyle} fillOpacity={this.globalAlpha} />); }
   stroke() {
+    // A smooth stone has no lines on it.
+    if (!this.path) return;
     this.paths.push(<path key={this.paths.length} d={this.path} fill="none" stroke={this.strokeStyle} strokeOpacity={this.globalAlpha} strokeWidth={this.lineWidth}
       strokeDasharray={this.dash || undefined} strokeLinecap={this.lineCap} strokeLinejoin={this.lineJoin} />);
   }
@@ -66,15 +68,16 @@ const disc = <svg key="disc" viewBox="0 0 32 30" aria-hidden="true">
   <text x="16" y="19.2" fill="var(--bg)" fontSize="12" fontWeight="700" textAnchor="middle">1</text>
 </svg>;
 
+// The names choose the stones: a block, a cobble and a slab in both rows, so that only their outlines differ.
 const picture = (): { rows: KeyRow[]; icon: ReactNode[] } => ({
   rows: [
-    { name: "Finished", text: "a thick outline", slot: 0, marks: ["a", "b", "c"].map((id) => cairn(`done ${id}`, true)) },
-    { name: "Unfinished", text: "a dotted outline, waiting or not", slot: 1, marks: ["a", "b", "c"].map((id) => cairn(`open ${id}`, false)) },
-    { name: "Cairn", text: "an epic, built from its stories. A loose stone has no epic.", slot: 2, marks: [cairn("cairn", true, true, false), cairn("loose", true)] },
+    { name: "Finished", text: "a thick outline", slot: 0, marks: ["m", "h", "a"].map((id) => cairn(`done ${id}`, true)) },
+    { name: "Unfinished", text: "a dotted outline, waiting or not", slot: 1, marks: ["e", "h", "b"].map((id) => cairn(`open ${id}`, false)) },
+    { name: "Cairn", text: "an epic, built from its stories. A loose stone has no epic.", slot: 2, marks: [cairn("cairn 2", true, true, false), cairn("loose g", true)] },
     { name: "Peak", text: "a capability. A higher one has more stories.", marks: [disc] },
     { name: "Trail", text: "joins neighbours, no more. A colored one leads to what a peak needs, dashed where that is not finished.", marks: [trail("plain"), trail("solid", "solid"), trail("dashed", "dashed")] },
   ],
-  icon: [cairn("icon done", true), cairn("icon open", false), cairn("icon cairn", true, true, false)].map((mark, slot) => <span key={slot}>{mark}</span>),
+  icon: [cairn("icon done 1", true), cairn("icon open 5", false), cairn("cairn 2", true, true, false)].map((mark, slot) => <span key={slot}>{mark}</span>),
 });
 
 export function usePeaksKey(enabled: boolean) {

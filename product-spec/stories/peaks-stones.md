@@ -52,6 +52,7 @@ Built with the sorts:
 - `web/tests/peaks-stones.test.ts::each_sort_has_its_own_shape`
 - `web/tests/peaks-stones.test.ts::unfinished_stones_are_outline_only_for_every_sort`
 - `web/tests/peaks-stones.test.ts::no_sort_costs_more_than_a_block_while_the_land_turns`
+- `web/tests/peaks-stones.test.ts::lines_and_pores_stay_inside_the_outline`
 - `web/tests/peaks-land.test.ts::every_stone_rests_and_cairns_stand_clear`
 
 Planned with sizes and snow:
@@ -68,7 +69,7 @@ Planned with sizes and snow:
   little smaller than in the mockup.
 - A sort belongs to a place in the cairn. When a Story is finished it may move to a lower place, as before, and is then the
   stone that lies there. The stones themselves do not change.
-- No sort has more corners than a block. Notches and bumps are worked out only for stones more than a few pixels wide, and
+- No sort has more corners than a block. Notches and bumps show on stones more than about 28 pixels wide, and
   pores, lines and uneven outlines wait on a large range until it rests.
 - A stone rests on the highest one under it. At the average height, a thin slate cut through a tall neighbor.
 
