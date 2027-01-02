@@ -11,7 +11,7 @@
 .forest{--bracket:34px;position:relative;display:grid;grid-template-columns:calc(max(236px,var(--rail-width)) + var(--bracket)) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;height:100%;background:var(--bg);color:var(--ink)}
 .forest-list{grid-row:1/3;overflow-y:auto;margin:8px var(--bracket) 0 12px;padding:0 0 20px;border-top:4px solid var(--ink);list-style:none;scrollbar-width:thin}
 .forest-list>li{background-image:radial-gradient(circle,var(--line) .8px,transparent 1.1px);background-position:0 100%;background-size:5px 2px;background-repeat:repeat-x}
-.forest-list>li>button{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:baseline;width:100%;padding:7px 0 8px;border:0;background:none;color:inherit;font-family:inherit;text-align:left;cursor:pointer}
+.forest-list>li>button{display:grid;grid-template-columns:28px minmax(0,1fr) minmax(56px,auto);align-items:baseline;width:100%;padding:7px 0 8px;border:0;background:none;color:inherit;font-family:inherit;text-align:left;cursor:pointer}
 .forest-list>li>button:is(:hover,[data-marked]) .forest-name{text-decoration:underline;text-underline-offset:3px}
 .forest-list button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 /* The grove you are in has the black disc it has on the land. */
@@ -38,8 +38,12 @@
 .peaks-stories ul{padding:0;list-style:none}
 .peaks-stories h3{margin:6px 0 2px;color:var(--mut);font-size:12px;font-weight:600;line-height:1.25}
 .forest-no{font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
-.forest-name{padding-right:10px;font-size:14px;line-height:1.25;overflow-wrap:anywhere}
+.forest-list>li>button>.forest-no{grid-area:1/1}
+.forest-name{grid-area:1/2/3;padding-right:10px;font-size:14px;line-height:1.25;overflow-wrap:anywhere}
 .forest-done{color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* Under the finished count, so that a search leaves the names as wide as they were. */
+.forest-list .forest-done{grid-area:1/3;text-align:right}
+.land-matches{grid-area:2/3;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 .forest-map{position:relative;min-width:0;min-height:0;overflow:hidden;background:var(--bg)}
 .forest-map canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
 .forest-map canvas[data-number]{cursor:pointer}
