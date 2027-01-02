@@ -30,7 +30,7 @@ export function StoryCard({ story, low, state, size, needs, snapshot: { data, gr
   return <div className={`${kind}-card`} ref={card} data-top={low || undefined}>
     <strong>{node.t}</strong>
     <p>{STATE[state]}. {[groveName(node.c ?? ""), ...(node.e ? [node.e] : [])].join(", ")}.{size !== undefined && (size ? ` Size ${size} of 5.` : " Size not recorded.")}{node.st && ` Status: ${node.st}.`}</p>
-    {first.length > 0 && <p className={`${kind}-needs`}>Needs first: {first.slice(0, room).map((need, place) => <span key={place}>{place > 0 && "; "}{need}</span>)}
+    {first.length > 0 && <p className={`${kind}-needs`}>{state === "done" ? "It needs, still unfinished: " : "Needs first: "}{first.slice(0, room).map((need, place) => <span key={place}>{place > 0 && "; "}{need}</span>)}
       {first.length > room && `; and ${first.length - room} more`}</p>}
   </div>;
 }

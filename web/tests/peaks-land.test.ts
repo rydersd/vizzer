@@ -40,7 +40,7 @@ const world = ({ at, cut }: LaidStone) => cut.corners.map(([x, y, z]) => [at[0] 
 test("every_stone_rests_and_cairns_stand_clear", () => {
   for (let count = 1; count <= 220; count += count < 30 ? 1 : 19) {
     for (const salt of ["a", "b", "c"]) {
-      const cairn: Cairn = { id: `cairn ${count}`, title: "", stones: Array.from({ length: count }, (_, index) => ({ index, id: `${index}`, title: "", done: false })) };
+      const cairn: Cairn = { isEpic: true, id: `cairn ${count}`, title: "", stones: Array.from({ length: count }, (_, index) => ({ index, id: `${index}`, title: "", done: false })) };
       const made = stack(cairn, salt), room = roomFor(count);
       expect(made.stones).toHaveLength(count);
       const solid = made.stones.map((laid) => {

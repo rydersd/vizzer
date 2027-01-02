@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { StoryCard, unplacedLinks } from "../land-story";
 import type { Snapshot } from "../model";
 import { useViewActions } from "../parts";
-import { Bracket, measureRows, type Rows } from "./brackets";
+import { Bracket, measureRows, useRows } from "../land-brackets";
 import type { Disc } from "./draw";
 import { ForestMap, type MapControls } from "./forest-map";
 import { forestOf, type Forest as ForestModel, type Grove } from "./model";
@@ -35,17 +35,8 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
   const [chosen, choose] = useState<string | null>(null), inside = forest.groves.findIndex(({ id }) => id === chosen), grove = forest.groves[inside];
   /** Whether the chosen grove shows its stories in the list. It stays so from grove to grove. */
   const [isListed, setListed] = useState(false);
-  const list = useRef<HTMLOListElement>(null), [rows, setRows] = useState<Rows | null>(null);
+  const list = useRef<HTMLOListElement>(null), rows = useRows(list, forest.groves);
   const [marked, mark] = useState(-1), join = useRef<SVGSVGElement>(null), discs = useRef<readonly Disc[]>([]);
-  useEffect(() => {
-    const box = list.current;
-    if (!box) return;
-    const measure = () => setRows(measureRows(box)), sizes = new ResizeObserver(measure);
-    sizes.observe(box);
-    for (const row of box.children) sizes.observe(row);
-    box.addEventListener("scroll", measure, { passive: true });
-    return () => { sizes.disconnect(); box.removeEventListener("scroll", measure); };
-  }, [forest]);
   /** Draws the line from the marked grove in the list to its number on the land. Not through React: it follows every frame. */
   const drawJoin = () => {
     const sheet = join.current, land = sheet?.parentElement?.querySelector<HTMLElement>(".forest-map"), row = list.current?.children[Number(sheet?.dataset.grove)];
@@ -103,7 +94,7 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
     <ForestMap forest={forest} seeds={seeds} hidden={snapshot.allFiltered} selected={selected} excluded={excluded} inside={inside} onGrove={enter} onNumber={mark} onDrawn={(drawn) => { discs.current = drawn; drawJoin(); }} onLeaf={(story, low) => point({ story, low })} onStory={(story) => openNode(story)} controls={map}>
       {leaf && <StoryCard key={pointed.story} {...pointed} state={leaf.state} size={leaf.size} needs={forest.needs.get(pointed.story) ?? []} snapshot={snapshot} kind="forest" />}
     </ForestMap>
-    {grove && rows && grove.needs.length > 0 && <Bracket forest={forest} inside={inside} rows={rows} />}
+    {grove && rows && grove.needs.length > 0 && <Bracket kind="forest" items={forest.groves} inside={inside} rows={rows} />}
     {marked >= 0 && !snapshot.allFiltered && <svg className="forest-join" ref={join} data-grove={marked} aria-hidden="true"><path /><circle /><text /></svg>}
     <div className="forest-foot">
       <p className="forest-text" role="status">
