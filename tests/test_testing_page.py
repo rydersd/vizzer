@@ -71,7 +71,7 @@ def test_a_missing_and_an_ambiguous_test_are_told_apart():
     assert index.match("tests/test_generated.py::test_case[1]") == "unknown"
     assert machine_state("## Tests\n`tests/test_draw.py::test_missing`", index)[0] == "test missing"
     assert machine_state("## Tests\n`tests/test_draw.py::test_line`", index)[0] == "unknown"
-    assert machine_state("## Tests\n`tests/test_draw.py::First::test_line`", index)[0] == "named, no results yet"
+    assert machine_state("## Tests\n`tests/test_draw.py::First::test_line`", index)[0] == "not run"
     assert machine_state("## Tests\nNo names", index)[0] == "not checked"
 
 
@@ -123,6 +123,7 @@ def test_planned_names_are_not_tests():
     assert named_tests(text) == ["tests/test_draw.py::test_save"]
     assert named_tests("## Tests\n- (planned) `tests/test_draw.py`") == []
     assert named_tests("## Tests\n- `tests/test_draw.py` (already planned last week)") == ["tests/test_draw.py"]
+    assert named_tests("## Tests\nXCTest and the UnitTests run `BrushTests`, latest first.") == ["BrushTests"]
 
 
 def test_each_owner_state_and_its_near_miss():
@@ -149,7 +150,7 @@ def test_each_blind_spot_and_its_near_miss():
     infra = Merge(2, CHANGE, False)
     ready = [row(agent=True)]
     key = ready[0]["key"]
-    def reasons(machine="named, no results yet", owner="held", rows=(), merges=(), dates=None):
+    def reasons(machine="not run", owner="held", rows=(), merges=(), dates=None):
         return blind_spots(machine, owner, rows, merges, VERDICT_AT, dates or {}, TODAY)
     assert reasons(machine="not checked") == [REASONS[0]]
     assert reasons(machine="unknown") == []
@@ -276,7 +277,7 @@ def test_reviews_switched_off_leaves_the_machine_half(tmp_path, make_repo):
     assert entry is None and not props["reviews"]
     assert list(props["stories"]) == [item.id]
     assert props["stories"][item.id]["owner"] is None
-    assert props["areas"][0]["machines"] == {"named, no results yet": 1}
+    assert props["areas"][0]["machines"] == {"not run": 1}
     assert props["areas"][0]["you"] == {}
     assert testing._test_index(repo).match("tests/test_untracked.py::test_line") == "named"  # written, not yet added
     (repo / "tests/test_draw.py").unlink()

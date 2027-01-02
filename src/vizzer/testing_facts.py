@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import ast
 from collections import Counter, defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import PurePosixPath
 import re
 import warnings
@@ -18,10 +18,14 @@ REASONS = (
     "checked, then changed",
     "ready for you for more than 14 days",
 )
+FAIL_REASON = "a fail with nothing recorded after it"
+NO_RUN_REASON = "a test exists, and no run is recorded"
+BLIND_ORDER = (FAIL_REASON, *REASONS[:4], NO_RUN_REASON, REASONS[4])
+MACHINE_ORDER = ("not checked", "test missing", "failed", "not run", "out of date", "unknown", "passed")
 _FILE = re.compile(r"(?:test_\w+\.py|\w+_test\.py|.+\.(?:test|spec)\.tsx?|.+\.test\.mjs|.+Tests?\.swift)$")
 _PATH = r"(?:[\w./-]+/)?[\w.-]+\.(?:py|tsx?|mjs|jsx?|swift)"
-_REFERENCE = re.compile(rf"{_PATH}(?:::[^`\n]+|:[\w]+)?|\b(?:\w+Tests?(?:::|\.|/)\w+|\w+(?:::|\.|/)test\w+)\b")
-_PLAIN_REFERENCE = re.compile(rf"{_PATH}(?:::[^\s,;`]+|:[\w]+)?|\b(?:\w+Tests?(?:::|\.|/)\w+|\w+(?:::|\.|/)test\w+)\b")
+_REFERENCE = re.compile(rf"{_PATH}(?:::[^`\n]+|:[\w]+)?|\b(?:(?:\w+/)?\w+Tests?(?:::|\.|/)\w+|\w+(?:::|\.|/)test\w+|(?:\w+/)?(?!(?:XC|XCUI|Unit|UI)Tests?\b)\w+Tests?)\b")
+_PLAIN_REFERENCE = re.compile(rf"{_PATH}(?:::[^\s,;`]+|:[\w]+)?|\b(?:(?:\w+/)?\w+Tests?(?:::|\.|/)\w+|\w+(?:::|\.|/)test\w+|(?:\w+/)?(?!(?:XC|XCUI|Unit|UI)Tests?\b)\w+Tests?)\b")
 _SECTION = re.compile(r"^(?:named tests?|tests?|testing|test plan\b.*|test cases\b.*|acceptance\b.*|evidence\b.*)$", re.I)
 
 
@@ -158,50 +162,142 @@ class TestIndex:
             self.held[words] = [path for path in paths if self.texts[path] is None or words[-1] in self.texts[path]]
         return self.held[words]
 
-    def match(self, selector: str) -> str:
+    def selection(self, selector: str):
+        """Return the declaration state, candidate files and name for result matching."""
         if not self.available:
-            return "unknown"
+            return "unknown", [], ""
         path, _, name = selector.partition("::")
         if not name and ":" in path:
             path, _, name = path.partition(":")
         if name.isdigit():
-            name = ""  # a line number
+            name = ""
         if re.fullmatch(_PATH, path):
             path = PurePosixPath(path).as_posix()
             candidates = [path] if path in self.texts else [
                 known for known in self.basenames.get(PurePosixPath(path).name, []) if known.endswith("/" + path)]
             if not candidates:
-                return "missing"
+                return "missing", [], name
             if len(candidates) != 1:
-                return "unknown"
+                return "unknown", [], name
             counts, uncertain = self.declared(candidates[0])
             if not name:
-                return "named" if counts else "unknown"
+                return ("named" if counts else "unknown"), candidates, name
             count = counts[name]
         else:
-            # Swift test plans write target/class/test or target/class; the target is no part of the source.
+            # Swift plans may prefix a class/test selector with the target.
             parts = re.split(r"::|[./]", selector)
-            found = [self.declared(path) for path in self.holders(*parts[-2:])]
-            count = sum(counts["::".join(parts[-2:])] for counts, _ in found)
-            if not count and re.search(r"Tests?$", parts[-1]):
-                holders = self.holders(parts[-1])
+            name = "::".join(parts[-2:])
+            holders = self.holders(*parts[-2:])
+            found = [self.declared(path) for path in holders]
+            count = sum(counts[name] for counts, _ in found)
+            if (not count or len(parts) == 1) and re.search(r"Tests?$", parts[-1]):
+                name = parts[-1]
+                holders = self.holders(name)
                 found = [self.declared(path) for path in holders]
-                # Swift extensions may spread one class over the files of a folder.
-                count = len({PurePosixPath(path).parent for path, (counts, _) in zip(holders, found) if counts[parts[-1]]})
+                count = len({PurePosixPath(path).parent for path, (counts, _) in zip(holders, found) if counts[name]})
             uncertain = any(unsure for _, unsure in found)
-        if count == 1:
-            return "named"
-        return "unknown" if count > 1 or uncertain or "[" in name else "missing"
+            candidates = [path for path, (counts, _) in zip(holders, found) if counts[name]]
+        state = "named" if count == 1 else "unknown" if count > 1 or uncertain or "[" in name else "missing"
+        return state, candidates, name
+
+    def match(self, selector: str) -> str:
+        return self.selection(selector)[0]
 
 
-def machine_state(text: str | None, index: TestIndex) -> tuple[str, list[dict]]:
+def result_aliases(path, name):
+    parts = name.split("::")
+    if PurePosixPath(path).suffix in (".py", ".swift") and len(parts) > 1:
+        return {name, parts[-1], *parts[:-1], *(f"{scope}::{parts[-1]}" for scope in parts[:-1])}
+    return {name, re.split(r" > | › ", name)[-1]}
+
+
+class ResultIndex:
+    """Index recorded tests by file and selector alias once per refresh."""
+
+    def __init__(self, results=()):
+        self.available = results is not None
+        self.by_name = defaultdict(list)
+        self.targets = set()
+        self.paths = defaultdict(set)
+        for result in results or ():
+            self.targets.add(result["target"])
+            self.paths[PurePosixPath(result["file"]).name].add(result["file"])
+            for name in result_aliases(result["file"], result["name"]) | {""}:
+                self.by_name[result["file"], name].append(result)
+
+    def matching(self, files, name):
+        return [entry for path in files for entry in self.by_name.get((path, name), ())]
+
+
+def _target_state(tests, target, merges, covered, blobs, available):
+    states = {test["state"] for test in tests}
+    entries = [[entry for entry in test["results"] if entry["target"] == target] for test in tests]
+    if "missing" in states:
+        return "test missing", ""
+    if any(entry["result"] == "failed" for group in entries for entry in group):
+        return "failed", ""
+    if not available:
+        return "unknown", "test result record is unreadable"
+    for test, group in zip(tests, entries):
+        if test["state"] != "named":
+            continue
+        actual = {(entry["file"], entry["name"]) for entry in group}
+        expected = {(entry["file"], entry["name"]) for entry in test["results"]}
+        actual_aliases = {(entry["file"], alias) for entry in group
+                          for alias in result_aliases(entry["file"], entry["name"])} if test["classMethods"] else set()
+        if (not group or actual != expected or any(entry["result"] == "skipped" for entry in group)
+                or not set(test["classMethods"]).issubset(actual_aliases)):
+            return "not run", ""
+    if "unknown" in states:
+        return "unknown", "a named test cannot be identified"
+    detail = ""
+    stale = False
+    for group in entries:
+        for entry in group:
+            coverage = covered.get(entry["commit"], "tested commit unavailable")
+            blob = blobs.get(entry["file"])
+            if isinstance(coverage, str):
+                detail = coverage
+            elif any(merge.number not in coverage for merge in merges):
+                stale = True
+            if blob is None:
+                detail = detail or "test file cannot be read"
+            elif blob != entry["blob"]:
+                stale = True
+    if detail:
+        return "unknown", detail
+    return ("out of date" if stale else "passed"), ""
+
+
+def machine_state(text: str | None, index: TestIndex, results=None, merges=(), covered=None, blobs=None):
+    """Return an overall state and selectors with their recorded results."""
     if text is None:
         return "unknown", []
-    tests = [{"name": name, "state": index.match(name)} for name in named_tests(text)]
-    states = {test["state"] for test in tests}
-    state = ("not checked" if not tests else "test missing" if "missing" in states else
-             "unknown" if "unknown" in states else "named, no results yet")
-    return state, tests
+    results = results if isinstance(results, ResultIndex) else ResultIndex(() if results is None else results)
+    tests = []
+    for selector in named_tests(text):
+        state, files, name = index.selection(selector)
+        if state == "missing" and not files:
+            path = selector.split(":", 1)[0]
+            candidates = [known for known in results.paths.get(PurePosixPath(path).name, ())
+                          if known == path or known.endswith("/" + path)]
+            if len(candidates) == 1:
+                files = candidates
+        entries = results.matching(files, name) if state != "unknown" else []
+        methods = [(path, alias) for path in files if path in index.texts and name and "::" not in name
+                   for alias in index.declared(path)[0] if alias.startswith(name + "::")]
+        tests.append({"name": selector, "state": state, "results": entries, "classMethods": methods})
+    if not tests:
+        return "not checked", tests
+    targets = {entry["target"] for test in tests for entry in test["results"]}
+    states = [_target_state(tests, target, merges, covered or {}, blobs or {}, results.available)[0]
+              for target in targets or {None}]
+    return min(states, key=MACHINE_ORDER.index), tests
+
+
+def machine_targets(tests, merges, covered, blobs, available):
+    return {target: dict(zip(("state", "detail"), _target_state(tests, target, merges, covered, blobs, available)))
+            for target in sorted({entry["target"] for test in tests for entry in test["results"]})}
 
 
 def review_rows(state: dict | None) -> dict[str, list[dict]]:
@@ -270,7 +366,7 @@ def blind_spots(machine: str, owner: str | None, rows: list[dict], merges: list[
         reasons.append(REASONS[1])
     if owner == "nothing to judge" and any(merge.visible and (verdict_at is None or merge.at > verdict_at) for merge in merges):
         reasons.append(REASONS[2])
-    if owner == "out of date" or owner == "failed" and any(merge.at > verdict_at for merge in merges):
+    if machine == "out of date" or owner == "out of date" or owner == "failed" and any(merge.at > verdict_at for merge in merges):
         reasons.append(REASONS[3])
     if owner == "ready" and any((today - date.fromisoformat(dates[row["key"]])).days > 14
                                 for row in rows if ready_row(row) and row["key"] in dates):
@@ -278,8 +374,18 @@ def blind_spots(machine: str, owner: str | None, rows: list[dict], merges: list[
     return reasons
 
 
-def area_totals(stories: list[dict]) -> dict:
+def area_totals(stories: list[dict], targets=()) -> dict:
+    baseline = Counter(story["machineWithoutResult"] for story in stories)
+    per_target = {target: baseline.copy() for target in targets}
+    for story in stories:
+        for target, value in story["machineTargets"].items():
+            if target in per_target:
+                counts = per_target[target]
+                counts[story["machineWithoutResult"]] -= 1
+                counts[value["state"]] += 1
+    per_target = {target: dict(+counts) for target, counts in per_target.items()}
     return {"machines": dict(Counter(story["machine"] for story in stories)),
+            "machineTargets": per_target,
             "you": dict(Counter(story["owner"] for story in stories if story["owner"] is not None)),
             "blindSpots": sum(bool(story["reasons"]) for story in stories),
             "unknownBlindSpots": sum(not story["reasons"] and bool(story["uncertainReasons"]) for story in stories)}
@@ -288,8 +394,10 @@ def area_totals(stories: list[dict]) -> dict:
 def story_facts(item, text: str | None, index: TestIndex, rows: list[dict],
                 merges: list[Merge], oldest: datetime | None, reviews: bool,
                 reviews_known: bool, dates: dict, today: date, unknown_since=(),
-                product_known: bool = True, recorded=()) -> dict:
-    machine, tests = machine_state(text, index)
+                product_known: bool = True, recorded=(), results=None, covered=None, blobs=None) -> dict:
+    results = results if isinstance(results, ResultIndex) else ResultIndex(() if results is None else results)
+    machine, tests = machine_state(text, index, results, merges, covered, blobs)
+    targets = machine_targets(tests, merges, covered or {}, blobs or {}, results.available)
     owner = None
     detail = ""
     at = None
@@ -314,10 +422,33 @@ def story_facts(item, text: str | None, index: TestIndex, rows: list[dict],
                 detail += "; earlier readiness unknown"
     reasons = blind_spots(machine, owner, rows, merges, at, dates, today)
     uncertain_reasons = []
+    if any(target["state"] == "out of date" for target in targets.values()) and REASONS[3] not in reasons:
+        reasons.append(REASONS[3])
+    if results.targets:
+        events = [row["latest"]["owner"] for row in rows if row["latest"].get("owner")
+                  and row["latest"]["owner"]["actor"]["kind"] == "owner"]
+        newest = max(events, key=lambda event: parse_stamp(event["recordedAt"]) or datetime.min.replace(tzinfo=timezone.utc), default=None)
+        owner_fail = (owner == "failed" and newest and not newest.get("note", "").strip()
+                      and at is not None and oldest is not None and oldest <= at
+                      and not any(merge.at > at for merge in merges))
+        if owner_fail or any(entry["result"] == "failed" for test in tests for entry in test["results"]):
+            reasons.append(FAIL_REASON)
+        elif owner == "unknown" or (owner == "failed" and newest and not newest.get("note", "").strip()
+                                   and (oldest is None or oldest > at) and not any(merge.at > at for merge in merges)):
+            uncertain_reasons.append(FAIL_REASON)
+        if any(test["state"] == "named" and not test["results"] for test in tests):
+            reasons.append(NO_RUN_REASON)
+        elif any(test["state"] == "unknown" for test in tests):
+            uncertain_reasons.append(NO_RUN_REASON)
+    elif not results.available:
+        uncertain_reasons.extend((FAIL_REASON, NO_RUN_REASON))
+    reasons.sort(key=BLIND_ORDER.index)
     if text is None:
         uncertain_reasons.append(REASONS[0])
-    if machine == "unknown":
+    if text is None or any(test["state"] == "unknown" for test in tests):
         uncertain_reasons.append(REASONS[1])
+    if any(target["state"] == "unknown" for target in targets.values()) and REASONS[3] not in reasons:
+        uncertain_reasons.append(REASONS[3])
     if owner == "unknown":
         uncertain_reasons.extend(REASONS[2:])
     if owner == "failed" and (oldest is None or oldest > at) and REASONS[3] not in reasons:
@@ -327,6 +458,14 @@ def story_facts(item, text: str | None, index: TestIndex, rows: list[dict],
     if owner == "ready" and REASONS[4] not in reasons and any(
             ready_row(row) and (row["key"] not in dates or row["key"] in unknown_since) for row in rows):
         uncertain_reasons.append(REASONS[4])
-    return {"id": item.id, "title": item.title, "machine": machine, "tests": tests,
+    without_result = ("unknown" if text is None else "not checked" if not tests else
+                      "test missing" if any(test["state"] == "missing" for test in tests) else
+                      "not run" if any(test["state"] == "named" for test in tests) else "unknown")
+    if not results.available and without_result == "not run":
+        without_result = "unknown"
+    for test in tests:
+        del test["classMethods"]
+    return {"id": item.id, "title": item.title, "machine": machine, "machineTargets": targets,
+            "machineWithoutResult": without_result, "tests": tests,
             "owner": owner, "ownerDetail": detail, "verdicts": verdicts, "checked": checked,
             "reasons": reasons, "uncertainReasons": uncertain_reasons}

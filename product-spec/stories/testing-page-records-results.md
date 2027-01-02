@@ -73,19 +73,19 @@ from the page, and results from another computer except by adding the files ther
 
 ## Named tests
 
-- (planned) `tests/test_results_record.py::test_real_files_of_each_runner_are_read`
-- (planned) `tests/test_results_record.py::test_cases_and_files_of_one_run_are_joined`
-- (planned) `tests/test_results_record.py::test_newest_result_stays_for_each_test_and_target`
-- (planned) `tests/test_results_record.py::test_what_cannot_be_trusted_is_refused_and_changes_nothing`
-- (planned) `tests/test_results_record.py::test_a_worktree_records_where_the_hub_reads`
-- (planned) `tests/test_results_record.py::test_two_runs_at_once_lose_nothing`
-- (planned) `tests/test_testing_results.py::test_each_machine_state_and_its_near_miss`
-- (planned) `tests/test_testing_results.py::test_a_check_just_before_the_merge_stays_current`
-- (planned) `tests/test_testing_results.py::test_targets_are_never_mixed`
-- (planned) `tests/test_testing_results.py::test_what_git_cannot_tell_is_unknown`
-- (planned) `tests/test_testing_results.py::test_a_fail_and_a_missing_run_are_blind_spots`
-- (planned) `tests/test_testing_results.py::test_before_the_first_results_one_line_says_so`
-- (planned) `tests/test_testing_results.py::test_a_new_record_starts_a_refresh`
-- (planned) `tests/test_ci_local_results.py::test_results_are_recorded_and_never_decide_the_check`
+- `tests/test_results_record.py::test_real_files_of_each_runner_are_read`
+- `tests/test_results_record.py::test_cases_and_files_of_one_run_are_joined`
+- `tests/test_results_record.py::test_newest_result_stays_for_each_test_and_target`
+- `tests/test_results_record.py::test_what_cannot_be_trusted_is_refused_and_changes_nothing`
+- `tests/test_results_record.py::test_a_worktree_records_where_the_hub_reads`
+- `tests/test_results_record.py::test_two_runs_at_once_lose_nothing`
+- `tests/test_testing_results.py::test_each_machine_state_and_its_near_miss`
+- `tests/test_testing_results.py::test_a_check_just_before_the_merge_stays_current`
+- `tests/test_testing_results.py::test_targets_are_never_mixed`
+- `tests/test_testing_results.py::test_what_git_cannot_tell_is_unknown`
+- `tests/test_testing_results.py::test_a_fail_and_a_missing_run_are_blind_spots`
+- `tests/test_testing_results.py::test_before_the_first_results_one_line_says_so`
+- `tests/test_testing_results.py::test_a_new_record_starts_a_refresh`
+- `tests/test_ci_local_results.py::test_results_are_recorded_and_never_decide_the_check`
 - `tests/test_web_bundles.py::test_every_browser_test_file_is_on_one_list`
-- (planned) `web/tests/testing-page.spec.ts::results_show_where_when_and_on_which_commit`
+- `web/tests/testing-page.spec.ts::results_show_where_when_and_on_which_commit`

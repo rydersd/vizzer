@@ -29,6 +29,12 @@ test("an_area_opens_to_its_stories_and_their_reasons", async ({ page }) => {
 
 test("opens_within_60_ms_with_1300_stories", async ({ page }) => {
   await page.goto("/testing.html");
+  const size = await page.evaluate(() => {
+    const data = JSON.parse(document.getElementById("vizzer-props")!.textContent!);
+    const groups = Object.values(data.resultGroups) as unknown[][];
+    return { stories: Object.keys(data.stories).length, results: groups.reduce((n, group) => n + group.length, 0) };
+  });
+  expect(size).toEqual({ stories: 1300, results: 20000 });
   const elapsed = await page.evaluate(() => {
     const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming;
     return navigation.domContentLoadedEventEnd - navigation.responseEnd;
@@ -53,8 +59,33 @@ test("opens_within_60_ms_with_1300_stories", async ({ page }) => {
   await expect(areas.getByText("51–100 of 1300")).toBeVisible();
   await react(areas.locator(".testing-story-toggle").first());
   await expect(areas.getByRole("link", { name: "Open story in map" })).toBeVisible();
-  await react(areas.getByRole("button", { name: /named, no results yet/ }).first());
+  await react(areas.getByRole("button", { name: /1286 passed/ }).first());
   await expect(areas.locator(".testing-story")).toHaveCount(50);
   await react(page.getByRole("button", { name: "Show 3 more" }));
   await react(page.getByRole("button", { name: /no recorded check by you/ }));
+});
+
+test("results_show_where_when_and_on_which_commit", async ({ page }) => {
+  await page.goto("/testing.html");
+  const areas = page.getByRole("table");
+  const linux = areas.locator(".testing-target").filter({ hasText: "linux" });
+  const mac = areas.locator(".testing-target").filter({ hasText: "mac" });
+  await expect(mac.getByRole("button", { name: "1286 passed" })).toBeVisible();
+  await expect(linux.getByRole("button", { name: "1 failed" })).toBeVisible();
+  await expect(linux.getByRole("button", { name: /passed/ })).toHaveCount(0);
+  await linux.getByRole("button", { name: "1 failed" }).click();
+  await expect(areas.locator(".testing-story")).toHaveCount(1);
+  await areas.getByRole("button", { name: /Draw 0014/ }).click();
+  await expect(areas.getByText("linux: failed", { exact: true })).toBeVisible();
+  await expect(areas.getByText("mac: passed", { exact: true })).toBeVisible();
+  await expect(areas.getByText(/test_line_0 · failed on linux, 2026-12-30 12:00 UTC · commit [0-9a-f]{7} · 0.25 s/)).toBeVisible();
+  await expect(areas.getByText(/test_line_0 · passed on mac, 2026-12-30 12:00 UTC · commit [0-9a-f]{7} · 0.25 s/)).toBeVisible();
+  await expect(areas.getByText(/test_line_1 · failed on linux/)).toHaveCount(0);
+  await expect(page.getByText(/No results are recorded yet/)).toHaveCount(0);
+  await mac.getByRole("button", { name: "1286 passed" }).click();
+  await expect(areas.locator(".testing-story")).toHaveCount(50);
+  await page.goto("/testing-empty.html");
+  await expect(page.getByText(/No results are recorded yet/)).toHaveCount(1);
+  await expect(areas.getByRole("button", { name: /passed/ })).toHaveCount(0);
+  await expect(areas.getByRole("button", { name: "1286 not run" })).toBeVisible();
 });
