@@ -179,7 +179,7 @@ class TestIndex:
                 return "named" if counts else "unknown"
             count = counts[name]
         else:
-            # Xcode writes target/class/test or target/class; the target is no part of the source.
+            # Swift test plans write target/class/test or target/class; the target is no part of the source.
             parts = re.split(r"::|[./]", selector)
             found = [self.declared(path) for path in self.holders(*parts[-2:])]
             count = sum(counts["::".join(parts[-2:])] for counts, _ in found)
