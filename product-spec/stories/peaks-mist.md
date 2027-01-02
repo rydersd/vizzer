@@ -1,6 +1,6 @@
 # Mist between the peaks
 
-> Status: backlog
+> Status: building
 > Deps: [peaks-map](peaks-map.md)
 > Release: R3
 > Tags: constellation, peaks, motion
@@ -25,11 +25,25 @@ Ryder, 31 Dec 2026: "one more thing for the carns, have misty clouds floating th
 
 Mist that means something, and other weather.
 
-## Named tests (planned)
+## Chosen while building
+
+- While the land moves, the mist lifts within a sixth of a second. It gathers again once the land rests. Turning a project with
+  1,500 Stories already uses all the time there is for a picture, and mist left behind would lie in front of the wrong peaks.
+- The mist lies on a sheet of its own. When the land rests, the outlines of five layers of ground and stones are cut out once;
+  after that only the clouds move.
+- It is on until someone turns it off, and the choice counts for every project in that browser.
+- A cloud needs two to four minutes to cross the land, always to the right of the view. **New land** brings other clouds.
+- The numbers of the peaks and every cairn in front of a cloud stay free of mist.
+
+## Named tests
 
 - `web/tests/peaks-mist.test.ts::mist_thins_over_cairns_behind_it`
+- `web/tests/peaks-mist.test.ts::mist_drifts_to_the_right_and_comes_back_after_fading_out`
+- `web/tests/peaks-mist.test.ts::each_bank_lies_on_the_edge_between_two_layers`
+- `web/tests/peaks-mist.test.ts::no_bank_is_before_the_open_peak_or_over_its_top`
 - `web/tests/peaks.spec.ts::no_mist_before_the_open_peak_or_from_above`
 - `web/tests/peaks.spec.ts::mist_button_choice_is_kept`
+- `web/tests/peaks.spec.ts::mist_drifts_while_the_land_is_not_drawn_again`
 - `web/tests/peaks.spec.ts::mist_stands_still_with_reduced_motion_and_in_another_view`
 - `web/tests/constellation-perf.spec.ts::peaks_mist_uses_a_sixth_of_the_time_at_most`
 

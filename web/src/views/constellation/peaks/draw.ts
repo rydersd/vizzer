@@ -17,7 +17,9 @@ export interface Band { part: number; of: number }
 export interface Disc { peak: number; x: number; y: number; radius: number }
 interface Marks { stones: StoneMark[]; covers: GroundCover[] }
 /** The stones and the ground are outlined for the finder when it first asks: a range that turns never needs them. */
-export interface Drawing extends Readonly<Marks> { discs: Disc[] }
+export interface Drawing extends Readonly<Marks> { discs: Disc[]; /** Everything that hides what is behind it, in the order it was painted. */ outlines(): Generator<Outline, void> }
+/** A piece of ground, or a stone of a cairn, in the strip it was painted with. Strips count from far to near. */
+export interface Outline { strip: number; strips: number; polygon: Point[]; cairn?: StandingCairn; laid?: LaidStone }
 
 /** The same quieting of the other peaks and ground as the forest. */
 const FAINT = { behind: 0.14, before: 0.09, lines: 0.6, excluded: 0.16 };
@@ -153,14 +155,14 @@ export function drawSample(context: CanvasRenderingContext2D, cairn: StandingCai
 
 export function drawPeaks(context: CanvasRenderingContext2D, raised: Raised, camera: Camera, size: Size, ratio: number, paint: Paint): Drawing {
   const scene = setScene(context, raised, camera, size, ratio, paint);
-  if (camera.scale <= 0) return { discs: [], stones: [], covers: [] };
+  if (camera.scale <= 0) return { discs: [], stones: [], covers: [], *outlines() { /* Nothing was painted. */ } };
   const ground = layGround(scene);
   drawGround(scene, ground);
   drawSlab(scene);
   const discs = drawDiscs(scene);
   let marks: Marks | null = null;
   const found = () => (marks ??= findMarks(scene, ground));
-  return { discs, get stones() { return found().stones; }, get covers() { return found().covers; } };
+  return { discs, get stones() { return found().stones; }, get covers() { return found().covers; }, outlines: () => outlines(scene, ground) };
 }
 
 /** Paints one band of the same picture over what is there, and leaves the rest of the sheet alone. */
@@ -173,18 +175,21 @@ export function drawBand(context: CanvasRenderingContext2D, raised: Raised, came
   context.restore();
 }
 
+function* outlines(scene: Scene, { order, faces, standing }: Ground): Generator<Outline, void> {
+  const strips = order.length;
+  for (let strip = 0; strip < strips; strip += 1) {
+    for (const polygon of faces(order[strip]!)) yield { strip, strips, polygon };
+    for (const cairn of standing[order[strip]!]!) for (const laid of fromBehind(scene, cairn)) yield { strip, strips, polygon: smooth(shapeOf(scene, cairn, laid)), cairn, laid };
+  }
+}
+
 /** The outlines of all ground and stones, in the order they were painted. */
 function findMarks(scene: Scene, ground: Ground): Marks {
   const marks: Marks = { stones: [], covers: [] }, { stones, covers } = marks;
   const cover = (polygon: Point[]) => covers.push({ polygon, bounds: bounds(polygon) });
-  for (const strip of ground.order) {
-    ground.faces(strip).forEach(cover);
-    for (const cairn of ground.standing[strip]!) {
-      for (const laid of fromBehind(scene, cairn)) {
-        const polygon = smooth(shapeOf(scene, cairn, laid));
-        stones.push({ index: laid.stone.index, peak: cairn.peak, polygon, bounds: bounds(polygon), after: covers.length });
-      }
-    }
+  for (const { polygon, cairn, laid } of outlines(scene, ground)) {
+    if (cairn && laid) stones.push({ index: laid.stone.index, peak: cairn.peak, polygon, bounds: bounds(polygon), after: covers.length });
+    else cover(polygon);
   }
   // From straight above, the cut sides have no surface.
   for (const { polygon } of slabSides(scene)) if (polygon) cover(polygon);
@@ -284,9 +289,14 @@ const stopsAlong = (land: Range, byRow: boolean, strip: number, reach: number) =
 
 /** Whether the strips, from far to near, are the land's rows or its columns. */
 const runsByRow = (turn: number) => Math.abs(Math.cos(turn)) >= Math.abs(Math.sin(turn));
+/** The same, and whether the last of them is the farthest. */
+export function facing(turn: number): { byRow: boolean; down: boolean } {
+  const byRow = runsByRow(turn);
+  return { byRow, down: (byRow ? Math.cos(turn) : Math.sin(turn)) > 0 };
+}
 
 function layGround({ raised: { land, cairns, peaks }, view, camera }: Scene): Ground {
-  const { sin, cos } = view.turn, byRow = runsByRow(camera.turn), down = (byRow ? cos : sin) > 0;
+  const { byRow, down } = facing(camera.turn);
   const strips = byRow ? land.rows : land.columns, across = byRow ? land.columns : land.rows;
   const sx = cellX(land), sy = cellY(land), line = land.columns + 1, places = Array<Point | undefined>(line * (land.rows + 1));
   const place = (i: number, j: number): Point => {

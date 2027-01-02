@@ -31,3 +31,15 @@ export function useSeeds(scope: string, project: string): [Seeds, (which: keyof 
   };
   return [seeds, renew];
 }
+
+const MIST = "vizzer:peaks-mist";
+
+/** Whether there is mist, for every project in this browser. It is there until someone turns it off. */
+export function useMist(): [boolean, () => void] {
+  const [isOn, setOn] = useState(() => { try { return localStorage.getItem(MIST) !== "off"; } catch { return true; } });
+  const change = () => {
+    setOn(!isOn);
+    try { localStorage.setItem(MIST, isOn ? "off" : "on"); } catch { /* It lasts for this visit. */ }
+  };
+  return [isOn, change];
+}

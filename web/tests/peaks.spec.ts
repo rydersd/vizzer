@@ -547,6 +547,116 @@ test("angle_zoom_and_peak_survive_theme_window_and_new_land", async ({ page }) =
   }
 });
 
+// Story: product-spec/stories/peaks-mist.md
+const mist = (page: Page) => page.locator(".peaks-mist");
+/** How much mist is on its sheet, and how much on the line from a place down to the lower edge. */
+const mistSeen = (page: Page, from?: { x: number; y: number }) => mist(page).evaluate((sheet: HTMLCanvasElement, from) => {
+  const { width, height } = sheet, { data } = sheet.getContext("2d")!.getImageData(0, 0, width, height);
+  let all = 0, below = 0;
+  for (let i = 3; i < data.length; i += 4) all += data[i]!;
+  if (from) for (let y = Math.max(0, Math.round(from.y)); y < height; y += 1) below += data[(y * width + Math.round(from.x)) * 4 + 3]!;
+  return { all, below, width, height };
+}, from);
+const mistPicture = (page: Page) => mist(page).evaluate((sheet: HTMLCanvasElement) => sheet.toDataURL());
+
+test("no_mist_before_the_open_peak_or_from_above", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await drawn(page);
+  await expect(mist(page)).toHaveAttribute("data-shown", "");
+  const whole = await mistSeen(page);
+  expect(whole.all / 255 / (whole.width * whole.height)).toBeGreaterThan(0.01);
+  for (const at of [0, 3, 6]) {
+    await page.locator(".peaks-list>li>button").nth(at).click();
+    // It lifts with the first picture of the moving land and comes back once the land rests.
+    await expect(mist(page)).not.toHaveAttribute("data-shown", "");
+    await expect(mist(page)).toHaveAttribute("data-shown", "");
+    const [x, y] = (await canvas(page).getAttribute("data-held"))!.split(" ").map(Number) as [number, number];
+    expect((await mistSeen(page, { x, y })).below).toBe(0);
+  }
+  await button(page, "From above").click();
+  await expect(mist(page)).not.toHaveAttribute("data-shown", "");
+  await expect(mist(page)).toHaveAttribute("data-shown", "");
+  expect((await mistSeen(page)).all).toBe(0);
+});
+
+test("mist_button_choice_is_kept", async ({ page }) => {
+  await open(page);
+  await drawn(page);
+  const errors = errorsOf(page), choice = button(page, "Mist");
+  await expect(choice).toHaveAttribute("aria-pressed", "true");
+  await expect(mist(page)).toHaveAttribute("data-shown", "");
+  await choice.click();
+  await expect(choice).toHaveAttribute("aria-pressed", "false");
+  await expect(mist(page)).toBeHidden();
+  await page.reload();
+  await drawn(page);
+  await expect(choice).toHaveAttribute("aria-pressed", "false");
+  await page.waitForTimeout(500);
+  await expect(mist(page)).not.toHaveAttribute("data-shown", "");
+  await choice.click();
+  await expect(mist(page)).toHaveAttribute("data-shown", "");
+  expect((await mistSeen(page)).all).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});
+
+test("mist_drifts_while_the_land_is_not_drawn_again", async ({ page }) => {
+  await page.addInitScript(() => {
+    const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint, painted = Object.assign(window, { painted: { land: 0, mist: 0 } }).painted;
+    paint.clearRect = function (...box) {
+      if (this.canvas.matches(".peaks-map canvas[role=application]")) painted.land += 1;
+      if (this.canvas.matches(".peaks-mist")) painted.mist += 1;
+      clearRect.apply(this, box);
+    };
+  });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await open(page);
+  await drawn(page);
+  await expect(mist(page)).toHaveAttribute("data-shown", "");
+  const painted = () => page.evaluate(() => ({ ...(window as unknown as { painted: { land: number; mist: number } }).painted })), before = await painted(), picture = await mistPicture(page);
+  await page.waitForTimeout(1_000);
+  const after = await painted();
+  expect(after.land).toBe(before.land);
+  expect(after.mist).toBeGreaterThan(before.mist + 2);
+  expect(await mistPicture(page)).not.toBe(picture);
+  // A hand on the land comes first.
+  const box = (await canvas(page).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 4 });
+  await expect(mist(page)).not.toHaveAttribute("data-shown", "");
+  await page.mouse.up();
+  await expect(mist(page)).toHaveAttribute("data-shown", "");
+});
+
+test("mist_stands_still_with_reduced_motion_and_in_another_view", async ({ page }) => {
+  const stands = async () => { const picture = await mistPicture(page); await page.waitForTimeout(500); expect(await mistPicture(page)).toBe(picture); };
+  const drifts = async () => { const picture = await mistPicture(page); await expect.poll(() => mistPicture(page)).not.toBe(picture); };
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await drawn(page);
+  await expect(mist(page)).toHaveAttribute("data-shown", "");
+  await stands();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await drifts();
+  // A story's own page lies over the map.
+  await page.evaluate(() => document.documentElement.toggleAttribute("data-story-page", true));
+  await page.waitForTimeout(100);
+  await stands();
+  await page.evaluate(() => document.documentElement.removeAttribute("data-story-page"));
+  await drifts();
+  // In another view there is no sheet and nothing is painted on it.
+  await page.evaluate(() => {
+    const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint, late = Object.assign(window, { late: { mist: 0 } }).late;
+    paint.clearRect = function (...box) { if (this.canvas.matches(".peaks-mist")) late.mist += 1; clearRect.apply(this, box); };
+  });
+  await page.evaluate(() => { location.hash = "#constellation"; });
+  await expect(page.locator(".peaks")).toHaveCount(0);
+  const late = () => page.evaluate(() => (window as unknown as { late: { mist: number } }).late.mist), painted = await late();
+  await page.waitForTimeout(400);
+  expect(await late()).toBe(painted);
+});
+
 test("every_button_fits_beside_or_below_the_text", async ({ page }) => {
   await open(page);
   for (const width of [390, 820, 1440]) {
@@ -555,7 +665,7 @@ test("every_button_fits_beside_or_below_the_text", async ({ page }) => {
       const { left, right, top, bottom, height } = part.getBoundingClientRect();
       return { left, right, top, bottom, height, name: part.textContent };
     }));
-    expect(buttons.map(({ name }) => name)).toEqual(["From above", "From the side", "Whole range", "New land", "New stones", "Show key"]);
+    expect(buttons.map(({ name }) => name)).toEqual(["From above", "From the side", "Whole range", "New land", "New stones", "Mist", "Show key"]);
     for (const part of buttons) {
       expect(part.left).toBeGreaterThanOrEqual(0);
       expect(part.right).toBeLessThanOrEqual(width);
@@ -1694,7 +1804,7 @@ test.describe("peaks key", () => {
     await open(page);
     for (const text of ["Finished a thick outline", "Unfinished a dotted outline, waiting or not", "Cairn an epic, built from its stories. A loose stone has no epic.",
       "Peak a capability. A higher one has more stories.", "Trail joins neighbours, no more. A colored one leads to what a peak needs, dashed where that is not finished.",
-      "The size and shape of a stone, the place of a peak and the rest of the land have no meaning."]) await expect(key(page)).toContainText(text);
+      "The size and shape of a stone, the place of a peak, the mist and the rest of the land have no meaning."]) await expect(key(page)).toContainText(text);
     const marks = (name: string) => key(page).locator(".land-key-row").filter({ has: page.locator("strong", { hasText: new RegExp(`^${name}$`) }) }).locator("svg");
     const dotted = 'path[stroke-dasharray^="0.10 "]';
     await expect(marks("Finished")).toHaveCount(3);
