@@ -1,6 +1,6 @@
 # The peaks are quick on a large project
 
-> Status: backlog
+> Status: building
 > Deps: [peaks-map](peaks-map.md), [peaks-read](peaks-read.md), [peaks-trails](peaks-trails.md), [peaks-stones](peaks-stones.md), [peaks-mist](peaks-mist.md), [forest-large-projects](forest-large-projects.md)
 > Release: R3
 > Tags: constellation, peaks, performance
@@ -26,13 +26,34 @@ Measured on the 1,500-story test project, as the forest is:
 - Going back to a range already drawn in this visit shows it within 60 ms.
 - Projects that never open the peaks pay nothing for them: no work before the view is opened.
 
-## Named tests (planned)
+## Named tests
 
 - `web/tests/constellation-perf.spec.ts::peaks_interactions_within_60ms`
 - `web/tests/constellation-perf.spec.ts::peaks_block_the_page_for_at_most_60ms`
 - `web/tests/constellation-perf.spec.ts::peaks_turn_smoothly_with_1500_stories`
+- `web/tests/constellation-perf.spec.ts::returning_to_drawn_peaks_within_60ms`
 - `web/tests/peaks.spec.ts::a_newer_choice_replaces_a_range_in_progress`
 - `web/tests/peaks.spec.ts::nothing_is_drawn_before_the_view_is_opened`
+- `web/tests/peaks.spec.ts::a_large_range_has_all_its_marks_when_it_rests`
+- `web/tests/peaks.spec.ts::coming_back_shows_the_range_as_it_was_made_last`
+- `web/tests/peaks.spec.ts::a_click_opens_the_stone_that_is_painted_while_a_filter_is_on_its_way`
+- `web/tests/peaks-point.test.ts::a_quick_drawing_keeps_every_stone_and_number_in_place`
+- `web/tests/peaks-point.test.ts::the_bands_of_a_drawing_show_all_of_it_once`
+
+## Notes from the build, 2027-01-01
+
+- This is the first part: the range as it is now, without trails, more kinds of stone or mist. Each of those adds work, so
+  the same four speed tests have to pass again with each of them, and the Story stays open until then.
+- The range is made in short pieces, and a newer choice stops an older one.
+- While a range of more than 500 Stories moves, finished stones have an even outline without inner lines, and the ground has
+  two kinds of height line. Every stone, number and edge of the ground stays in its place. Smaller ranges move with all their marks.
+- When it has rested for 140 ms, the same picture is painted over it with all its marks, in four bands from top to bottom,
+  one in each frame. Painted at once, it kept the page busy for too long where there is no graphics chip.
+- Lines and ground are drawn with the points that show at the current zoom. A point that would move a line by less than about
+  an eighth of a pixel, or the ground by less than a quarter, is left out. While the range moves, a height line may run up to
+  0.6 pixels beside its place.
+- The last range made is kept until the page is closed, so that returning to it does not make it again.
+- The pointer finds what is painted, also while a new filter is on its way to the sheet.
 
 ## Owner check
 
