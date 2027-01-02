@@ -93,9 +93,17 @@ The list:
 - `web/tests/peaks.spec.ts::the_chosen_peak_has_a_bracket_to_each_peak_it_needs`
 - `web/tests/peaks-model.test.ts::an_epic_and_linked_stories_without_an_epic_are_told_apart`
 
+Filters:
+
+- `web/tests/peaks.spec.ts::filters_and_counters_fade_stones_and_keep_counts`
+- `web/tests/peaks.spec.ts::search_fades_stones_and_without_a_match_all_are_faint`
+- `web/tests/peaks.spec.ts::an_excluded_stone_cannot_be_pointed_at`
+- `web/tests/peaks.spec.ts::a_filter_keeps_the_selected_story_and_its_links`
+- `web/tests/peaks.spec.ts::excluded_stories_stay_in_the_list_and_say_so`
+- `web/tests/peaks-point.test.ts::an_excluded_stone_does_not_hide_the_one_behind_it`
+
 The rest, planned:
 
-- `web/tests/peaks.spec.ts::filters_fade_stones_and_keep_counts`
 - `web/tests/peaks.spec.ts::key_opens_once_for_this_view`
 
 ## Owner check

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { StoryCard, unplacedLinks } from "../land-story";
+import { useExcluded } from "../land-list";
 import type { Snapshot } from "../model";
 import { useViewActions } from "../parts";
 import { Bracket, measureRows, useRows } from "../land-brackets";
@@ -27,9 +28,7 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
   // Built from every story, whatever the filters show. A status only changes with a new page.
   const forest = useMemo(() => buildForest(data, snapshot.groveName), [data]);
   const leaves = useMemo(() => new Set(forest.groves.flatMap((grove) => grove.trees.flatMap((tree) => tree.leaves.map((leaf) => leaf.index)))), [forest]);
-  // A new set only for other stories, because each one draws the land again.
-  const shown = new Set(snapshot.entries.map(({ index }) => index)), key = [...leaves].filter((index) => !shown.has(index)).join(" ");
-  const excluded = useMemo(() => new Set(key ? key.split(" ").map(Number) : []), [key]);
+  const excluded = useExcluded(leaves, snapshot.entries);
   const map = useRef<MapControls>(null);
   const [seeds, renew] = useSeeds(snapshot.storageScope, data.projectId ?? "");
   const [chosen, choose] = useState<string | null>(null), inside = forest.groves.findIndex(({ id }) => id === chosen), grove = forest.groves[inside];

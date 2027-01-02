@@ -78,3 +78,11 @@ test("the_found_outline_is_the_painted_one", () => {
     expect(bounds(outline).left).toBeCloseTo(bounds(body).left, 0);
   }
 });
+
+test("an_excluded_stone_does_not_hide_the_one_behind_it", () => {
+  const behind = mark(5, 0, rectangle(0, 0, 40, 40)), front = mark(2, 0, rectangle(10, 10, 30, 30));
+  const sheet = { stones: [behind, front], covers: [] };
+  expect(stoneAt(sheet, 20, 20)).toBe(2);
+  expect(stoneAt(sheet, 20, 20, { excluded: new Set([2]) })).toBe(5);
+  expect(stoneAt(sheet, 20, 20, { excluded: new Set([2, 5]) })).toBe(-1);
+});
