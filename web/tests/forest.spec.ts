@@ -1555,6 +1555,9 @@ test("a_search_rings_the_matches_and_counts_them_in_the_list", async ({ page }) 
   const before = await places();
   await page.locator("#searchinput").fill("lending");
   await expect.poll(() => ringsShown(page)).toBe(7);
+  // Seen, not only drawn: seven rings of at least 8 pixels radius leave well over 200 dark points on their sheet.
+  const ringed = () => page.locator(".forest-over").evaluate((sheet: HTMLCanvasElement) => sheet.getContext("2d")!.getImageData(0, 0, sheet.width, sheet.height).data.filter((value, i) => i % 4 === 3 && value > 100).length);
+  expect(await ringed()).toBeGreaterThan(200);
   const listed = await matchesListed(page);
   expect(listed.reduce((sum, count) => sum + count, 0)).toBe(7);
   expect(listed.every((count) => count > 0), "a grove without a match says nothing").toBe(true);

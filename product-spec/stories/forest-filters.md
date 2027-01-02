@@ -35,6 +35,7 @@ The owner uses the header's filters in the forest as on the map.
 - `web/tests/forest.spec.ts::more_than_fifty_matches_are_counted_but_not_ringed`
 - `web/tests/forest-draw.test.ts::a_match_is_ringed_in_ink_and_the_selected_one_only_in_the_attention_color`
 - `web/tests/forest-draw.test.ts::in_a_grove_only_its_own_matches_are_ringed`
+- `web/tests/forest-draw.test.ts::a_match_behind_the_number_of_a_grove_is_ringed_around_it`
 
 ## State
 
@@ -49,7 +50,7 @@ two lines and into the field, in every view.
 
 2027-01-02: rings and match counts built. Decided while building, not by Ryder: the count stands under the finished count, so
 that the names keep their width; the rings step back with the land while a leaf is pointed at; a ring leaves the number of a
-grove free. In a large forest a search now answers in the list first, and the land follows. Before, the whole land was drawn
+grove free, and a match hidden behind a number is ringed around it. In a large forest a search now answers in the list first, and the land follows. Before, the whole land was drawn
 before the page answered.
 
 ## Test plan (RC, not automated)

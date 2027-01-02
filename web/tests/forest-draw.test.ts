@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 
 import { fitCamera, project, START, type Angle, type Camera, type Size } from "../src/views/constellation/forest/camera";
 import { drawLeaves, LeafRecording } from "../src/views/constellation/forest/wind";
-import { drawForest, drawLinks, joined, TINT } from "../src/views/constellation/forest/draw";
+import { drawForest, drawLinks, joined, TINT, type Disc } from "../src/views/constellation/forest/draw";
 import type { LeafState } from "../src/views/constellation/forest/model";
 import { finish } from "../src/views/constellation/forest/numbers";
 import { plant, type Planted } from "../src/views/constellation/forest/plant";
@@ -292,18 +292,19 @@ function numberedForest() {
   return forest;
 }
 /** The rings on the sheet over the land: their colour, and how strong they are. */
-function ringsOn(found: number[], { inside = -1, pointed = -1, selected = -1 } = {}) {
+function ringsOn(found: number[], { inside = -1, pointed = -1, selected = -1 } = {}, discs: Disc[] = []) {
   const forest = numberedForest(), planted = finish(plant(forest, { land: "a", trees: "a" }, 0.5)), { context, calls } = recordingContext(), theme = themeOf(COLORS);
-  drawLinks(context, planted, fitCamera(planted, SIZE, START), SIZE, 2, { theme, labelFont: "sans-serif", inside, found: new Set(found) }, forest, pointed, selected);
-  const rings: { color: unknown; strength: unknown }[] = [];
-  let color: unknown, radius = 0;
+  drawLinks(context, planted, fitCamera(planted, SIZE, START), SIZE, 2, { theme, labelFont: "sans-serif", inside, found: new Set(found) }, forest, pointed, selected, discs);
+  const rings: { color: unknown; strength: unknown }[] = [], circles: { x: number; y: number; radius: number; cut: boolean }[] = [];
+  let color: unknown, radius = 0, at = [0, 0];
   for (const [name, ...rest] of calls) {
     if (name === "=" && rest[0] === "strokeStyle") color = rest[1];
     if (name === "beginPath") radius = 0;
-    if (name === "arc") radius = rest[2] as number;
+    if (name === "arc") [at, radius] = [[rest[0], rest[1]] as number[], rest[2] as number];
+    if ((name === "stroke" || name === "fill") && radius >= 8) circles.push({ x: at[0]!, y: at[1]!, radius, cut: name === "fill" });
     if (name === "stroke" && radius >= 8) rings.push({ color, strength: rest[0] });
   }
-  return { rings, ink: css(theme.ink), attention: css(theme.attention) };
+  return { rings, circles, ink: css(theme.ink), attention: css(theme.attention) };
 }
 const leavesOf = (grove: number) => numberedForest().groves[grove]!.trees.flatMap((tree) => tree.leaves.map(({ index }) => index));
 
@@ -320,4 +321,15 @@ test("in_a_grove_only_its_own_matches_are_ringed", () => {
   const found = [...leavesOf(0).slice(0, 4), ...leavesOf(1).slice(0, 3)];
   expect(ringsOn(found).rings).toHaveLength(7);
   expect(ringsOn(found, { inside: 1 }).rings).toHaveLength(3);
+});
+
+test("a_match_behind_the_number_of_a_grove_is_ringed_around_it", () => {
+  const [story] = leavesOf(0) as [number], [own] = ringsOn([story]).circles as [{ x: number; y: number; radius: number }];
+  const disc = { grove: 0, x: own.x + 1, y: own.y, radius: 11, drawn: true }, [ring, cut] = ringsOn([story], {}, [disc]).circles;
+  expect(cut).toMatchObject({ x: disc.x, y: disc.y, cut: true });
+  expect(cut!.radius, "with the paper around the number").toBeGreaterThan(disc.radius + 3);
+  expect(ring).toMatchObject({ x: disc.x, y: disc.y, cut: false });
+  expect(ring!.radius, "outside the cut, so that it can be seen").toBeGreaterThan(cut!.radius);
+  // Beside the number it stays at its leaf.
+  expect(ringsOn([story], {}, [{ ...disc, x: own.x + 20 }]).circles[0]).toMatchObject({ x: own.x, y: own.y });
 });

@@ -29,6 +29,8 @@ export interface Paint {
 /** Where the number of a grove is. While one grove is looked at, only its own and those it needs are drawn. */
 export interface Disc { grove: number; x: number; y: number; radius: number; drawn: boolean }
 
+/** The paper left free around the number of a grove. */
+const CLEAR = 3.5;
 /** How strongly the blade of a finished leaf is filled: in its colour, or in ink where the theme has no colour for it. */
 export const TINT = { color: 0.5, ink: 0.14 };
 /** What is left of the others while one grove is looked at. What stands before it is weaker still. */
@@ -382,23 +384,25 @@ function drawRings({ context, view, camera, planted, inside, ink, paint: { found
   context.lineWidth = 1.2;
   // While a leaf is pointed at, the rings step back with the land.
   context.globalAlpha = pointed < 0 ? 1 : 0.38;
+  const numbers = discs.filter(({ drawn }) => drawn);
   for (const tree of planted.trees) {
     if (inside && planted.groves[tree.grove] !== inside) continue;
     for (const { leaf, at, size } of tree.grown.leaves) {
       if (leaf.index === selected || !found!.has(leaf.index)) continue;
-      const x = tree.x + at[0], y = tree.y + at[1];
+      const px = tree.x + at[0], py = tree.y + at[1], x = view.x(px, py), y = view.y(px, py, tree.z + at[2]), radius = Math.max(8, size * camera.scale * 0.75);
+      // Behind a number nothing of the ring would be left, so it goes around the number.
+      const over = numbers.find((disc) => Math.hypot(disc.x - x, disc.y - y) + radius < disc.radius + CLEAR + 2);
       context.beginPath();
-      context.arc(view.x(x, y), view.y(x, y, tree.z + at[2]), Math.max(8, size * camera.scale * 0.75), 0, TAU);
+      context.arc(over?.x ?? x, over?.y ?? y, over ? over.radius + CLEAR + 2 : radius, 0, TAU);
       context.stroke();
     }
   }
   context.globalAlpha = 1;
   // The numbers of the groves stay readable.
   context.globalCompositeOperation = "destination-out";
-  for (const { x, y, radius, drawn } of discs) {
-    if (!drawn) continue;
+  for (const { x, y, radius } of numbers) {
     context.beginPath();
-    context.arc(x, y, radius, 0, TAU);
+    context.arc(x, y, radius + CLEAR, 0, TAU);
     context.fill();
   }
   context.globalCompositeOperation = "source-over";
@@ -776,8 +780,8 @@ function drawDiscs({ context, planted, view, camera, paint, paper, ink, inside }
     }
     discs.push({ grove: index, x, y, radius, drawn });
     if (!drawn) return;
-    paint.record?.disc(x, y, radius + 3.5);
-    for (const [reach, color] of [[radius + 3.5, paper], [radius, isNeeded ? paper : ink]] as const) {
+    paint.record?.disc(x, y, radius + CLEAR);
+    for (const [reach, color] of [[radius + CLEAR, paper], [radius, isNeeded ? paper : ink]] as const) {
       context.beginPath();
       context.arc(x, y, reach, 0, TAU);
       context.fillStyle = color;
