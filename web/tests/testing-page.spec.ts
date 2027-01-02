@@ -17,7 +17,7 @@ test("an_area_opens_to_its_stories_and_their_reasons", async ({ page }) => {
   await expect(areas.getByText("tests/test_draw.py::test_missing")).toBeVisible();
   await expect(areas.getByText("the named test does not exist", { exact: true })).toBeVisible();
   await expect(areas.getByRole("link", { name: "Open story in map" })).toHaveAttribute("href", "constellation.html#constellation?story=story%3Adraw-0000");
-  await expect(page.getByRole("link", { name: "Start testing" })).toHaveAttribute("href", "constellation.html#reviews");
+  await expect(page.getByRole("link", { name: "Start testing" })).toHaveAttribute("href", "constellation.html#reviews?plan=jobs&row=line&target=mac");
   await expect(page.getByRole("button", { name: "Show 3 more" })).toBeVisible();
   await page.getByRole("button", { name: "Show 3 more" }).click();
   await expect(page.getByRole("button", { name: /Draw 0013/ }).first()).toBeVisible();
@@ -88,4 +88,51 @@ test("results_show_where_when_and_on_which_commit", async ({ page }) => {
   await expect(page.getByText(/No results are recorded yet/)).toHaveCount(1);
   await expect(areas.getByRole("button", { name: /passed/ })).toHaveCount(0);
   await expect(areas.getByRole("button", { name: "1286 not run" })).toBeVisible();
+});
+
+
+test("the_next_list_opens_the_review_at_its_row", async ({ page }) => {
+  await page.goto("/testing.html");
+  const next = page.getByRole("region", { name: "Next for you" });
+  const mac = next.getByRole("region", { name: "mac" });
+  const linux = next.getByRole("region", { name: "linux" });
+  await expect(mac.getByText(/newest recorded build is build 42/)).toBeVisible();
+  await expect(linux.getByText("There is nothing ready for you to test.")).toBeVisible();
+  await expect(linux.getByText(/A named test failed on this target/)).toBeVisible();
+  await expect(page.getByRole("table").getByText(/A named test failed on this target/)).toBeVisible();
+  const link = mac.getByRole("link", { name: "Review a line" });
+  await expect(link).toHaveAttribute("href", "constellation.html#reviews?plan=jobs&row=line&target=mac");
+  const response = await page.request.get("/testing-reviews.json");
+  const context = await response.json();
+  await page.route("**/api/**", route => route.fulfill({ status: 404, body: "" }));
+  await page.route("**/api/reviews", route => route.fulfill({ json: context }));
+  // The fixture uses a different filename for the same constellation page.
+  await page.route("**/constellation.html", async route => {
+    const map = await route.fetch({ url: new URL("map-full.html", route.request().url()).href });
+    await route.fulfill({ response: map });
+  });
+  await link.click();
+  await expect(page).toHaveURL(/#reviews\?plan=jobs&row=line&target=mac$/);
+  const row = page.locator('details.reviewrow[data-review-plan="jobs"][data-review-row="line"]');
+  await expect(row).toBeVisible();
+  await expect(row.locator("summary")).toBeInViewport();
+  await expect(row.getByLabel("Target")).toHaveValue("mac");
+  await expect(row.getByText(/You are judging build 42, commit [a-f0-9]{40} on mac/)).toBeVisible();
+  await expect(row.getByRole("button", { name: "Record owner validation" })).toBeVisible();
+  // Selection cannot quietly substitute the globally latest agent on another target.
+  await row.getByLabel("Target").selectOption("linux");
+  await expect(row.getByText(/You are judging build 99, commit [a-f0-9]{40} on linux/)).toBeVisible();
+});
+
+test("nothing_to_test_and_no_records_say_different_things", async ({ page }) => {
+  const next = page.getByRole("region", { name: "Next for you" });
+  await page.goto("/testing-empty.html");
+  await expect(next.getByText("There is nothing ready for you to test.")).toHaveCount(2);
+  await expect(next.getByRole("link", { name: "Start testing" })).toHaveCount(0);
+  await page.goto("/testing-unreadable.html");
+  await expect(next.getByText("Review records cannot be read.")).toBeVisible();
+  await expect(next.getByText("There is nothing ready for you to test.")).toHaveCount(0);
+  await page.goto("/testing-disabled.html");
+  await expect(next.getByText("Reviews are switched off.")).toBeVisible();
+  await expect(next.getByRole("link", { name: "Start testing" })).toHaveCount(0);
 });

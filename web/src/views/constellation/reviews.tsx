@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useRef, useSyncExternalStore } from "react";
+import { type FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { Empty, Head } from "./parts";
 import {
@@ -26,6 +26,11 @@ function reviewStatus(event: ReviewEvent | undefined) {
   return event ? `${event.verdict} · ${event.actor.kind} · ${event.recordedAt}` : "not run";
 }
 
+function reviewBuild(event: ReviewEvent) {
+  const build = [event.build === undefined ? "" : `build ${event.build}`, event.commit ? `commit ${event.commit}` : ""].filter(Boolean).join(", ");
+  return `${build || "build not recorded"}${event.target ? ` on ${event.target}` : ", with no recorded target"}`;
+}
+
 function ReviewEvidence({ event }: { event: ReviewEvent }) {
   if (!event.evidence?.length) return <p className="reviewempty">No evidence attached.</p>;
   return <div className="reviewevidence">{event.evidence.map((item, index) => {
@@ -42,6 +47,7 @@ function ReviewEvidence({ event }: { event: ReviewEvent }) {
 function ReviewRun({ event, label }: { event: ReviewEvent | undefined; label: string }) {
   if (!event) return <section className="reviewrun empty"><h4>{label}</h4><p>Not recorded.</p></section>;
   return <section className={`reviewrun ${event.verdict}`}><h4>{label} <span>{reviewStatus(event)}</span></h4>
+    <p className="reviewbuild">This run is for {reviewBuild(event)}.</p>
     <ol>{event.stepResults.map((result, index) => <li key={index}><b>{result.outcome}</b>
       {result.observation ? ` · ${result.observation}` : null}</li>)}</ol>
     <ReviewEvidence event={event} />{event.note ? <p className="reviewnote">{event.note}</p> : null}
@@ -88,7 +94,7 @@ function ReviewLaunch({ context, plan, row, stepId }: {
 
 function ReviewOwnerForm({ context, plan, row }: { context: ReviewContext; plan: ReviewPlan; row: ReviewRow }) {
   const state = useSyncExternalStore(subscribeReviewStore, reviewState, reviewState);
-  const key = reviewKey(plan.id, row.id);
+  const key = reviewKey(plan.id, row.id, row.latest.agent?.target);
   const { draft, withdrawn } = reviewDraft(plan, row);
   const sending = state.sending.has(key);
   const saved = state.receipts.get(key);
@@ -134,6 +140,7 @@ function ReviewOwnerForm({ context, plan, row }: { context: ReviewContext; plan:
   return <form className="reviewowner" data-review-plan={plan.id} data-review-row={row.id} onSubmit={submit}>
     <h4>Your independent validation</h4>
     <p>Repeat the authored steps. This records a separate owner event; it does not edit or replace the agent run.</p>
+    <p className="reviewbuild">You are judging {reviewBuild(row.latest.agent!)}.</p>
     <div className="reviewsteps">{row.steps.map((step, index) => <label className="reviewstep" key={step.id}><span><b>{index + 1}. {step.instruction}</b>
       <small>Expected · {step.expected}</small></span><select disabled={sending} data-review-step={step.id} aria-label={`Outcome for step ${index + 1}`}
       value={draft.outcomes[step.id] || ""} onChange={(event) => saveReviewDraft(key, {
@@ -146,15 +153,22 @@ function ReviewOwnerForm({ context, plan, row }: { context: ReviewContext; plan:
   </form>;
 }
 
-function ReviewRow({ context, plan, row }: { context: ReviewContext; plan: ReviewPlan; row: ReviewRow }) {
+function ReviewRow({ context, plan, row: original, requestedTarget }: { context: ReviewContext; plan: ReviewPlan; row: ReviewRow; requestedTarget?: string }) {
+  const [chosen, setChosen] = useState<string | undefined>(requestedTarget);
+  const target = chosen ?? original.latest.agent?.target ?? original.latest.owner?.target ?? "";
+  const runs = original.latestByTarget;
+  const row = runs ? { ...original, latest: runs[target] ?? {}, latestByTarget: undefined } : original;
   const agent = row.latest.agent;
   const owner = row.latest.owner;
   const ownerCurrent = owner && !reviewAwaitsOwner(row);
-  const summary = ownerCurrent ? `owner ${owner.verdict}` : agent ? `awaiting owner · agent ${agent.verdict}` : "awaiting agent";
+  const before = agent?.actor.id !== "test-run" ? `agent ${agent?.verdict}` : row.machineCheck ? "no machine check" : "its tests passed";
+  const summary = ownerCurrent ? `owner ${owner.verdict}` : agent ? `awaiting owner · ${before}` : "awaiting agent";
   const verdict = ownerCurrent ? owner.verdict : agent?.verdict || "pending";
   return <details className="reviewrow" data-review-plan={plan.id} data-review-row={row.id} open><summary><span><b>{row.title}</b>
     <small>{row.source.itemId} · {row.runCount} recorded run{row.runCount === 1 ? "" : "s"}</small></span><span className={`reviewverdict ${verdict}`}>{summary}</span></summary>
+    {runs && Object.keys(runs).length > 1 && <label>Target <select value={target} onChange={event => setChosen(event.currentTarget.value)}>{Object.keys(runs).sort().map(name => <option key={name} value={name}>{name || "Build not recorded"}</option>)}</select></label>}
     {row.description ? <p>{row.description}</p> : null}{row.setup ? <p><b>Setup ·</b> {row.setup}</p> : null}
+    {row.machineCheck && <p>No machine check. {row.machineCheck}</p>}
     <section className="reviewdod"><h4>Definition of Done</h4><ul>{row.definitionOfDone.map((value, index) => <li key={index}>{value}</li>)}</ul></section>
     <section className="reviewinstructions"><h4>Repeatable steps</h4><ol>{row.steps.map((step) => <li key={step.id}><b>{step.instruction}</b>
       <small>Expected · {step.expected}</small><em>{step.mode}</em>{context && row.launchSteps?.includes(step.id)
@@ -169,7 +183,7 @@ function reviewAddress() {
   const params = new URLSearchParams(location.hash.split("?").slice(1).join("?"));
   const plan = params.get("plan") || "";
   const row = params.get("row") || "";
-  return plan && row ? { plan, row, key: `${plan}/${row}` } : null;
+  return plan && row ? { plan, row, target: params.has("target") ? params.get("target")! : undefined, key: `${plan}/${row}/${params.get("target") ?? ""}` } : null;
 }
 
 export function Reviews({ served }: { served: boolean }) {
@@ -185,7 +199,7 @@ export function Reviews({ served }: { served: boolean }) {
     if (!requested) return;
     opened.current = address.key;
     requested.open = true;
-    requested.scrollIntoView({ block: "center" });
+    requested.scrollIntoView({ block: "start" });
   }, [address?.key, state.context]);
 
   const intro = <Head title="Reviews" copy="Agents show their work; owners repeat the same Definition-of-Done-derived steps and record an independent verdict. Agent pass is evidence, not approval." />;
@@ -197,5 +211,8 @@ export function Reviews({ served }: { served: boolean }) {
   if (!state.context.plans?.length) return <>{intro}{warnings}<Empty>No valid review plans are configured yet.</Empty></>;
   return <>{intro}{warnings}{state.context.plans.map((plan) => <section className="reviewplan" key={plan.id}><header><div>
     <h2>{plan.title}</h2>{plan.description ? <p>{plan.description}</p> : null}</div><small>r{plan.revision} · {plan.id}</small></header>
-    {plan.rows.map((row) => <ReviewRow context={state.context!} plan={plan} row={row} key={row.id} />)}</section>)}</>;
+    {plan.rows.map((row) => {
+      const target = address?.plan === plan.id && address.row === row.id ? address.target : undefined;
+      return <ReviewRow context={state.context!} plan={plan} row={row} key={`${row.id}/${target ?? "default"}`} requestedTarget={target} />;
+    })}</section>)}</>;
 }

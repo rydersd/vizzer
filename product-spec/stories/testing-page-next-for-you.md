@@ -49,6 +49,17 @@ verdict does not say which build it was about, so an old pass looks like a new o
 - A story with `Visible: no` in its header never enters the list as a product change.
 - The page still opens and reacts within 60 ms with 1,300 stories and 20,000 results.
 
+## Decisions taken while building (reversible)
+
+- Recording test results also offers the rows: for every row whose own tests passed, or that no machine can check, `vizzer results add`
+  writes an agent's run with the tested commit and target. It says "skipped", never "pass", because nobody did the steps. Rows that
+  need evidence still wait for an agent.
+- The main jobs are the owner's own list. They name their story, but carry no fingerprint of it: every answer of the owner adds a note to
+  a story file, and would otherwise make the whole list invalid. A changed list starts again with the next recorded run.
+- A main job is offered even if its story still waits for another story or an open question: the owner named the job, and its tests passed
+  on that build. Product changes wait for both, as the design says.
+- A row is held when an agent's run on the newest build failed or was blocked.
+
 ## What could surprise
 
 - A new field could change a plan's fingerprint and so drop all earlier verdicts. Sign: existing plans show "only earlier review records
@@ -61,13 +72,14 @@ The count on the hub, projects with their own copy of the engine, the main jobs 
 
 ## Named tests
 
-- `tests/test_review_contract.py::test_a_run_names_its_build_and_old_runs_stay_valid` (planned)
-- `tests/test_review_contract.py::test_new_plan_fields_keep_old_fingerprints` (planned)
-- `tests/test_review_service.py::test_a_verdict_takes_build_and_target_from_the_run_it_answers` (planned)
-- `tests/test_testing_next.py::test_main_jobs_come_before_changes_and_ten_rows_at_most` (planned)
-- `tests/test_testing_next.py::test_each_held_reason_and_its_near_miss` (planned)
-- `tests/test_testing_next.py::test_targets_have_their_own_verdicts_and_lists` (planned)
-- `tests/test_testing_next.py::test_two_main_job_plans_are_said_and_not_used` (planned)
-- `tests/test_testing_next.py::test_vizzers_own_main_jobs_plan_is_valid` (planned)
-- `web/tests/testing-page.spec.ts::the_next_list_opens_the_review_at_its_row` (planned)
-- `web/tests/testing-page.spec.ts::nothing_to_test_and_no_records_say_different_things` (planned)
+- `tests/test_review_contract.py::test_a_run_names_its_build_and_old_runs_stay_valid`
+- `tests/test_review_contract.py::test_new_plan_fields_keep_old_fingerprints`
+- `tests/test_review_service.py::test_a_verdict_takes_build_and_target_from_the_run_it_answers`
+- `tests/test_testing_next.py::test_main_jobs_come_before_changes_and_ten_rows_at_most`
+- `tests/test_testing_next.py::test_each_held_reason_and_its_near_miss`
+- `tests/test_testing_next.py::test_targets_have_their_own_verdicts_and_lists`
+- `tests/test_testing_next.py::test_two_main_job_plans_are_said_and_not_used`
+- `tests/test_testing_next.py::test_vizzers_own_main_jobs_plan_is_valid`
+- `tests/test_testing_next.py::test_recorded_results_offer_the_rows_and_a_story_edit_changes_nothing`
+- `web/tests/testing-page.spec.ts::the_next_list_opens_the_review_at_its_row`
+- `web/tests/testing-page.spec.ts::nothing_to_test_and_no_records_say_different_things`

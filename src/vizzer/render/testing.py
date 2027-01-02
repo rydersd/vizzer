@@ -14,6 +14,7 @@ import time
 from urllib.parse import urlencode
 
 from .. import testing_facts as facts
+from .. import testing_next as next_facts
 from ..review_service import review_testing_state
 from ..review_contract import ReviewContractError
 from .perspective_common import capability_for
@@ -196,12 +197,15 @@ def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None
             pass
     known = state is not None and not state.get("warnings")
     rows = facts.review_rows(state)
+    builds = next_facts.build_facts(state, result_index)
+    owner_targets = [build["target"] for build in builds] if reviews and any(build["target"] for build in builds) else []
+    items = {item.id: item for item in graph.items}
     history = _ready_history(root) if reviews else None
     dates = history["rows"] if history else {}
     unknown_since = set(history["unknownSince"]) if history else set()
     recorded = set(history["recorded"]) if history else set()
     entry = None
-    if refresh and reviews and known:
+    if refresh and reviews and known and not owner_targets:
         dates = facts.ready_dates(rows, dates, today)
         unknown_since = unknown_since.intersection(dates) if history else set(dates)
         recorded = facts.recorded_rows(rows, recorded)
@@ -218,6 +222,8 @@ def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None
         for story_id in merge.stories:
             by_story[story_id].append(merge)
     done = cfg.done_statuses()
+    behind = next_facts.unfinished_dependencies(items, done, graph.owner_questions)
+    newest_by_target = {build["target"]: build["newest"] for build in builds}
     groups = {group.id: group for group in graph.groups}
     configured_areas = cfg.areas()
     if not configured_areas:
@@ -228,6 +234,7 @@ def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None
         if values:
             configured_areas = [{"facet": facet, "values": values}]
     stories = {}
+    target_ready = {}
     result_groups = {}
     areas = {}
     for item in sorted(graph.items, key=lambda item: (item.title.casefold(), item.id)):
@@ -238,6 +245,51 @@ def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None
         story = facts.story_facts(item, text, index, rows.get(item.id, []), by_story[item.id],
                                   oldest, reviews, known, dates, today, unknown_since, product_known, recorded,
                                   result_index, covered, blobs)
+        story["ownerTargets"] = {}
+        if reviews and story["visible"] and owner_targets:
+            row_group = rows.get(item.id, [])
+            verdicts = []
+            # The legacy aggregate can have seen readiness on a different target.
+            story["reasons"] = [reason for reason in story["reasons"] if reason != facts.REASONS[4]]
+            story["uncertainReasons"] = [reason for reason in story["uncertainReasons"] if reason != facts.REASONS[4]]
+            for target in owner_targets:
+                target_rows = facts.rows_on_target(row_group, target)
+                owner, detail, at, target_verdicts = facts.owner_state(target_rows, by_story[item.id], oldest, known)
+                if text is None or not known or any(row["key"] in recorded and not row["latest"] for row in target_rows):
+                    owner, detail = "unknown", "Review records are unavailable."
+                if owner in {"ready", "held"} and at is None:
+                    newest = newest_by_target[target]
+                    reasons = [next_facts.held_reason(row, story, item, target, newest, done,
+                               next_facts.NOTHING_BEHIND if row["mainJob"] else behind, index, result_index, by_story[item.id], covered, blobs) for row in target_rows]
+                    if reasons and all(reasons):
+                        owner, detail = "held", reasons[0]
+                    elif reasons:
+                        owner, detail = "ready", "This row is ready for you."
+                        ready = [row for row, reason in zip(target_rows, reasons) if not reason and facts.ready_row(row)]
+                        for row in ready:
+                            key = row["key"]
+                            if refresh:
+                                target_ready[key] = min(dates.get(key, today.isoformat()), today.isoformat())
+                            if key not in dates or key in unknown_since:
+                                if facts.REASONS[4] not in story["uncertainReasons"]:
+                                    story["uncertainReasons"].append(facts.REASONS[4])
+                        ready_days = [dates[row["key"]] for row in ready if row["key"] in dates]
+                        if ready_days:
+                            detail += f" First seen ready on {min(ready_days)}."
+                        target_rows = ready
+                story["ownerTargets"][target] = {"state": owner, "detail": detail}
+                verdicts.extend(target_verdicts)
+                for reason in facts.blind_spots(story["machine"], owner, target_rows, by_story[item.id], at, dates, today):
+                    if reason not in story["reasons"]:
+                        story["reasons"].append(reason)
+                if owner == "unknown":
+                    story["uncertainReasons"] = sorted(set(story["uncertainReasons"]) | set(facts.REASONS[2:]))
+                if owner == "failed" and oldest is not None and oldest <= at and not any(merge.at > at for merge in by_story[item.id]):
+                    newest_owner = max((row["latest"]["owner"] for row in target_rows if "owner" in row["latest"]), key=next_facts.event_time)
+                    if not newest_owner.get("note", "").strip() and facts.FAIL_REASON not in story["reasons"]:
+                        story["reasons"].append(facts.FAIL_REASON)
+            story["verdicts"] = verdicts
+            story["reasons"].sort(key=facts.BLIND_ORDER.index)
         # Stories often name the same file. Embed its results only once.
         for test in story["tests"]:
             entries = test.pop("results")
@@ -249,11 +301,32 @@ def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None
         for area_id, title in _area_ids(item, configured_areas, groups):
             area = areas.setdefault(area_id, {"id": area_id, "title": title, "stories": []})
             area["stories"].append(item.id)
+    if refresh and reviews and known and owner_targets:
+        scoped_rows = {item_id: [row for target in owner_targets for row in facts.rows_on_target(group, target)]
+                       for item_id, group in rows.items()}
+        recorded = facts.recorded_rows(scoped_rows, recorded)
+        unknown_since = unknown_since.intersection(target_ready) if history else set(target_ready)
+        entry = (root / READY_PATH, json.dumps({"schema": 1, "rows": target_ready, "recorded": sorted(recorded),
+                 "unknownSince": sorted(unknown_since)}, sort_keys=True) + "\n")
+    next_review = next_facts.next_lists(state, reviews, known, builds, stories, items, done, by_story, index,
+                                        result_index, covered, blobs, behind)
+    held = next_review.pop("held")
+    for item_id, targets_held in held.items():
+        item = items.get(item_id)
+        area_ids = _area_ids(item, configured_areas, groups) if item else [("unassigned", "Unassigned")]
+        for area_id, title in area_ids:
+            area = areas.setdefault(area_id, {"id": area_id, "title": title, "stories": []})
+            for target, reasons in targets_held.items():
+                area.setdefault("held", {}).setdefault(target, Counter()).update(reasons)
     titles = Counter(area["title"] for area in areas.values())
     for area in areas.values():
         if titles[area["title"]] > 1:  # the same name in two parts of the product
             area["title"] += f" ({area['id'].split(':', 1)[-1].split('/')[0]})"
         area.update(facts.area_totals([stories[item_id] for item_id in area["stories"]], sorted(result_index.targets)))
+        area["ownerTargets"] = {target: dict(Counter(stories[item_id]["ownerTargets"][target]["state"]
+                                      for item_id in area["stories"] if target in stories[item_id]["ownerTargets"]))
+                                for target in owner_targets}
+        area.setdefault("held", {})
     reasons = list(facts.BLIND_ORDER if reviews else
                    (facts.FAIL_REASON, *facts.REASONS[:2], facts.REASONS[3], facts.NO_RUN_REASON))
     if records == []:
@@ -272,7 +345,7 @@ def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None
     for group in blind_groups:
         group["also"] = also[group["reason"]]
     unchecked = [story["id"] for story in stories.values() if story["checked"] is False]
-    return {"projectName": cfg.get("project.name", "Project"), "reviews": reviews,
+    return {"nextReview": next_review, "ownerTargets": owner_targets, "projectName": cfg.get("project.name", "Project"), "reviews": reviews,
             "stories": stories, "resultGroups": result_groups, "resultStatus": "unknown" if records is None else "recorded" if records else "empty",
             "targets": sorted(result_index.targets), "areas": sorted(areas.values(), key=lambda area: area["title"].casefold()),
             "blindGroups": blind_groups, "unchecked": unchecked if reviews and known else None,

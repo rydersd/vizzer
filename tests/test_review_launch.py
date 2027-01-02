@@ -93,10 +93,10 @@ def _staged(repo):
     return sorted((repo / "vizzer/reviews/staging").glob("*--*"))
 
 
-def _preverify(repo, capsys):
+def _preverify(repo, capsys, *identity):
     capsys.readouterr()
     code = main(["review", "preverify", "--root", str(repo), "--plan", "status-review",
-                 "--row", "desktop-status"])
+                 "--row", "desktop-status", *identity])
     return code, capsys.readouterr().out
 
 
@@ -288,9 +288,10 @@ def test_preverify_records_an_agent_pass_with_its_evidence(tmp_path, make_repo, 
         "schema": 1, "outcome": "pass", "observation": f"Read {repo.resolve()}/x",
         "evidence": SHOT, "shoot": True,
     }))
-    code, out = _preverify(repo, capsys)
+    code, out = _preverify(repo, capsys, "--build", "42", "--commit", "HEAD", "--target", "desktop")
     event = json.loads(out)["event"]
     assert code == 0 and event["actor"] == {"kind": "agent", "id": "preverify"}
+    assert event["build"] == 42 and event["target"] == "desktop" and len(event["commit"]) == 40
     assert event["stepResults"][0]["observation"] == "Read ./x"
     assert (repo / event["evidence"][0]["path"]).read_bytes() == PNG_1PX
     assert document.read_bytes() == b"original" and _staged(repo) == []

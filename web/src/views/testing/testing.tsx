@@ -11,6 +11,21 @@ interface Result {
   seconds: number | null;
 }
 
+interface Build { build?: number; commit?: string }
+interface Verdict extends Build { verdict: string; at: string; target?: string }
+interface NextList {
+  target: string;
+  newest: Build;
+  lastTested: Build;
+  rows: Array<{ title: string; href: string; minutes: number | null; machineCheck: string | null }>;
+  waiting: number;
+  minutes: number | null;
+  held: Record<string, number>;
+}
+
+const targetLabel = (target: string) => target || "Build not recorded";
+const buildLabel = (build: Build) => [build.build === undefined ? "" : `build ${build.build}`, build.commit ? `commit ${build.commit}` : ""].filter(Boolean).join(", ") || "build not recorded";
+
 interface Story {
   id: string;
   title: string;
@@ -21,7 +36,8 @@ interface Story {
   owner: string | null;
   ownerDetail: string;
   tests: Array<{ name: string; state: string }>;
-  verdicts: Array<{ verdict: string; at: string }>;
+  verdicts: Verdict[];
+  ownerTargets?: Record<string, { state: string; detail: string }>;
   reasons: string[];
   uncertainReasons: string[];
 }
@@ -33,6 +49,8 @@ interface Area {
   machines: Record<string, number>;
   machineTargets: Record<string, Record<string, number>>;
   you: Record<string, number>;
+  ownerTargets?: Record<string, Record<string, number>>;
+  held?: Record<string, Record<string, number>>;
   blindSpots: number;
   unknownBlindSpots: number;
 }
@@ -40,6 +58,8 @@ interface Area {
 export interface TestingProps {
   projectName: string;
   targets: string[];
+  ownerTargets?: string[];
+  nextReview?: { message: string; lists: NextList[] };
   resultGroups: Record<string, Result[]>;
   resultStatus: "empty" | "recorded" | "unknown";
   reviews: boolean;
@@ -81,16 +101,20 @@ function ResultList({ results }: { results: Result[] }) {
 function StoryRow({ story, reviews, under, resultGroups }: { story: Story; reviews: boolean; under?: string; resultGroups: TestingProps["resultGroups"] }) {
   const [open, setOpen] = useState(false);
   const reasons = story.reasons.filter(reason => reason !== under);
+  const targetVerdicts = Object.entries(story.ownerTargets ?? {});
+  const you = targetVerdicts.length ? targetVerdicts.map(([target, value]) => `${targetLabel(target)}: ${value.state}`).join(", ") : story.owner;
   return <li className="testing-story">
     <button className="testing-story-toggle" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
       <span>{open ? "▾" : "▸"} {story.title}</span>
       {reasons.length > 0 ? <span className="testing-muted">{under && "also: "}<span>{reasons.join("; ")}</span></span>
-        : !under && <span className="testing-muted">{story.machine}{reviews && story.owner ? ` · you: ${story.owner}` : ""}</span>}
+        : !under && <span className="testing-muted">{story.machine}{reviews && you ? ` · you: ${you}` : ""}</span>}
     </button>
     {open && <div className="testing-story-detail">
-      <p>Machines: {story.machine}{reviews && story.owner && <><br />You: {story.owner}{story.ownerDetail && `, ${story.ownerDetail}`}</>}</p>
+      <p>Machines: {story.machine}{reviews && story.owner && !Object.keys(story.ownerTargets ?? {}).length && <><br />You: {story.owner}{story.ownerDetail && `, ${story.ownerDetail}`}</>}</p>
       {Object.entries(story.machineTargets).map(([target, value]) =>
         <p key={target}>{target}: {value.state}{value.detail && ` · ${value.detail}`}</p>)}
+      {reviews && Object.entries(story.ownerTargets ?? {}).map(([target, value]) =>
+        <p key={target}>You on {targetLabel(target)}: {value.state}. {value.detail}</p>)}
       {story.tests.length > 0 && <ul>{story.tests.map(test => {
         const results = resultGroups[test.name] ?? [];
         const label = test.state === "named" && story.machineWithoutResult === "unknown" ? "unknown" : testLabels[test.state];
@@ -99,7 +123,7 @@ function StoryRow({ story, reviews, under, resultGroups }: { story: Story; revie
           {results.length > 0 && <ResultList results={results} />}
         </li>;
       })}</ul>}
-      {reviews && story.verdicts.length > 0 && <ul>{story.verdicts.map((verdict, index) => <li key={index}>{verdict.verdict} on {verdict.at.slice(0, 10)}</li>)}</ul>}
+      {reviews && story.verdicts.length > 0 && <ul>{story.verdicts.map((verdict, index) => <li key={index}>{sentence(verdict.verdict)} on {verdict.at.slice(0, 10)}, {buildLabel(verdict)}{verdict.target ? ` on ${verdict.target}` : ", target not recorded"}.</li>)}</ul>}
       {story.uncertainReasons.length > 0 && <p>Cannot tell whether: {story.uncertainReasons.join("; ")}</p>}
       <a href={story.href}>Open story in map</a>
     </div>}
@@ -128,7 +152,7 @@ function BlindGroup({ group, stories, reviews, resultGroups }: { group: TestingP
   </section>;
 }
 
-function AreaRow({ area, stories, reviews, targets, resultGroups }: { area: Area; stories: TestingProps["stories"]; reviews: boolean; targets: string[]; resultGroups: TestingProps["resultGroups"] }) {
+function AreaRow({ area, stories, reviews, targets, ownerTargets, resultGroups }: { area: Area; stories: TestingProps["stories"]; reviews: boolean; targets: string[]; ownerTargets: string[]; resultGroups: TestingProps["resultGroups"] }) {
   const [filter, setFilter] = useState<{ column: "all" | "machine" | "owner" | "blind" | "unknown"; state?: string; target?: string } | null>(null);
   const toggle = (column: NonNullable<typeof filter>["column"], state?: string, target?: string) =>
     setFilter(filter?.column === column && filter.state === state && filter.target === target ? null : { column, state, target });
@@ -145,6 +169,7 @@ function AreaRow({ area, stories, reviews, targets, resultGroups }: { area: Area
       const state = story.machineTargets[filter.target]?.state ?? story.machineWithoutResult;
       return state === filter.state;
     }
+    if (filter.column === "owner" && filter.target !== undefined) return story.ownerTargets?.[filter.target]?.state === filter.state;
     return story[filter.column] === filter.state;
   }) : [];
   return <Fragment>
@@ -154,12 +179,34 @@ function AreaRow({ area, stories, reviews, targets, resultGroups }: { area: Area
         {targets.length > 1 && <span className="testing-muted">{target}</span>}
         {figures(area.machineTargets[target] ?? {}, "machine", target)}
       </div>) : figures(area.machines, "machine")}</td>
-      {reviews && <td>{Object.keys(area.you).length ? figures(area.you, "owner") : "—"}</td>}
+      {reviews && <td>{ownerTargets.length ? ownerTargets.map(target => <div className="testing-target" key={target}>
+        <span className="testing-muted">{targetLabel(target)}</span>
+        {figures(area.ownerTargets?.[target] ?? {}, "owner", target)}
+      </div>) : Object.keys(area.you).length ? figures(area.you, "owner") : "—"}
+      {Object.entries(area.held ?? {}).map(([target, reasons]) => <div className="testing-target" key={target}>
+        {Object.entries(reasons).map(([reason, count]) => <p key={reason}>{count} {count === 1 ? "row is" : "rows are"} held{target ? ` on ${target}` : ownerTargets.length ? " without a recorded target" : ""}. {reason}</p>)}
+      </div>)}</td>}
       <td>{(area.blindSpots > 0 || !area.unknownBlindSpots) && <button type="button" aria-expanded={filter?.column === "blind"} onClick={() => toggle("blind")}>{area.blindSpots}</button>}
         {area.unknownBlindSpots > 0 && <button type="button" aria-expanded={filter?.column === "unknown"} onClick={() => toggle("unknown")}>{area.unknownBlindSpots} unknown</button>}</td>
     </tr>
     {filter && <tr><td colSpan={reviews ? 4 : 3}><StoryList key={`${filter.column}:${filter.state}:${filter.target}`} ids={ids} stories={stories} reviews={reviews} resultGroups={resultGroups} /></td></tr>}
   </Fragment>;
+}
+
+function NextForYou({ next }: { next: NonNullable<TestingProps["nextReview"]> }) {
+  return <section aria-label="Next for you">
+    <Heading level={2}>Next for you</Heading>
+    {next.message && <p>{next.message}</p>}
+    {next.lists.map(list => <section key={list.target} aria-label={targetLabel(list.target)}>
+      {(list.target || next.lists.length > 1) && <h3>{targetLabel(list.target)}</h3>}
+      <p>The last build you tested is {buildLabel(list.lastTested)}. The newest recorded build is {buildLabel(list.newest)}.</p>
+      {list.rows.length === 0 ? <p>There is nothing ready for you to test.</p> : <>
+        <p>{list.rows.length} {list.rows.length === 1 ? "row is" : "rows are"} ready for you{list.minutes !== null ? `, about ${list.minutes} minutes` : ""}. {list.waiting > 0 && `${list.waiting} more wait behind them.`} <a href={list.rows[0].href}>Start testing</a></p>
+        <ol>{list.rows.map(row => <li key={row.href}><a href={row.href}>{row.title}</a>{list.minutes !== null && ` (${row.minutes} min)`}{row.machineCheck && <p>No machine check. {row.machineCheck}</p>}</li>)}</ol>
+      </>}
+      {Object.entries(list.held).map(([reason, count]) => <p key={reason}>{count} {count === 1 ? "row is" : "rows are"} held. {reason}</p>)}
+    </section>)}
+  </section>;
 }
 
 export function TestingView(props: TestingProps) {
@@ -176,8 +223,9 @@ export function TestingView(props: TestingProps) {
     {!reviews ? <p>{finished(all.length, "is", "are")} listed, {blind} with a blind spot. This project keeps no record of what you tested.</p>
       : <p>{props.unchecked === null ? "The records of your tests cannot be read, so it is unknown which stories nobody has checked." :
         <><button type="button" aria-expanded={unchecked} onClick={() => setUnchecked(!unchecked)}>{unchecked ? "▾" : "▸"} {finished(props.unchecked.length, "has", "have")} no recorded check by you</button>{props.unknownChecks > 0 && <span> {props.unknownChecks} more cannot be told.</span>}</>}
-        {" "}<a href={props.start}>Start testing</a></p>}
+        {!props.nextReview && <> {" "}<a href={props.start}>Start testing</a></>}</p>}
     {unchecked && props.unchecked && <StoryList ids={props.unchecked} stories={stories} reviews={reviews} resultGroups={resultGroups} />}
+    {props.nextReview && <NextForYou next={props.nextReview} />}
     <Heading level={2}>Blind spots</Heading>
     {props.resultStatus === "empty" && <p className="testing-muted">No results are recorded yet, so unaddressed fails and tests without a run are not listed.</p>}
     {props.resultStatus === "unknown" && <p className="testing-muted">Test results cannot be read.</p>}
@@ -190,7 +238,7 @@ export function TestingView(props: TestingProps) {
     <Heading level={2}>Areas</Heading>
     <table className="testing-areas">
       <thead><tr><th scope="col">Area</th><th scope="col">Machines</th>{reviews && <th scope="col">You</th>}<th scope="col">Blind spots</th></tr></thead>
-      <tbody>{props.areas.map(area => <AreaRow key={area.id} area={area} stories={stories} reviews={reviews} targets={props.targets} resultGroups={resultGroups} />)}</tbody>
+      <tbody>{props.areas.map(area => <AreaRow key={area.id} area={area} stories={stories} reviews={reviews} targets={props.targets} ownerTargets={props.ownerTargets ?? []} resultGroups={resultGroups} />)}</tbody>
     </table>
   </main>;
 }

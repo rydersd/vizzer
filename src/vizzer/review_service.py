@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from .config import Config
+from .record_identity import tested_commit
+from .velocity import parse_stamp
 from .review_adapters import load_adapter_registry, validate_plan_adapters
 from .review_operations import declared_operation
 from .review_contract import (
@@ -27,6 +29,8 @@ from .review_contract import (
     read_evidence_file,
     verify_evidence_file,
     verify_plan_sources,
+    RUN_IDENTITY_FIELDS,
+    run_identity,
 )
 
 
@@ -179,12 +183,21 @@ def _ledger_path(paths: ReviewPaths, plan: dict) -> Path:
     return paths.runs / plan["id"] / f"{plan_fingerprint(plan)}.json"
 
 
-def _latest_by_actor(events: list[dict], row_id: str) -> dict[str, dict]:
-    latest: dict[str, dict] = {}
+def _index_runs(events):
+    """Index current runs once, keeping both the legacy view and each target."""
+    latest = {}
+    targets = {}
+    counts = {}
+    checked = set()
     for event in events:
-        if event["rowId"] == row_id:
-            latest[event["actor"]["kind"]] = event
-    return latest
+        row, actor = event["rowId"], event["actor"]["kind"]
+        target = event.get("target", "")
+        latest.setdefault(row, {})[actor] = event
+        targets.setdefault(row, {}).setdefault(target, {})[actor] = event
+        counts[row] = counts.get(row, 0) + 1
+        if actor == "owner" and event["verdict"] in {"pass", "fail"}:
+            checked.add(row)
+    return latest, targets, counts, checked
 
 
 def _event_to_api(plan_id: str, event: dict, requirement_kinds: dict[str, str],
@@ -193,6 +206,7 @@ def _event_to_api(plan_id: str, event: dict, requirement_kinds: dict[str, str],
         "revision", "eventId", "recordedAt", "actor", "rowId",
         "stepResults", "verdict",
     )}
+    result.update({field: event[field] for field in RUN_IDENTITY_FIELDS if field in event})
     if "basedOnAgentEventId" in event:
         result["basedOnAgentEventId"] = event["basedOnAgentEventId"]
     if "note" in event:
@@ -287,11 +301,16 @@ def review_state(cfg: Config, root: Path) -> dict:
         ledger_bytes += ledger_size
         projected_rows += len(plan["rows"])
         rows = []
+        latest, targets, counts, _ = _index_runs(ledger["events"])
         for row in plan["rows"]:
             requirements = {
                 item["id"]: item["kind"] for item in row["evidenceRequirements"]
             }
-            latest = _latest_by_actor(ledger["events"], row["id"])
+            row_latest = latest.get(row["id"], {})
+            row_targets = targets.get(row["id"], {})
+            projected_events = {event["eventId"]: _event_to_api(
+                plan["id"], event, requirements, root, paths, verification_budget
+            ) for events in row_targets.values() for event in events.values()}
             launchable = []
             for step in row["steps"]:
                 declared = declared_operation(cfg, step)
@@ -300,22 +319,18 @@ def review_state(cfg: Config, root: Path) -> dict:
             rows.append({
                 **row,
                 **({"launchSteps": launchable} if launchable else {}),
-                "latest": {
-                    kind: _event_to_api(
-                        plan["id"], event, requirements, root, paths,
-                        verification_budget,
-                    )
-                    for kind, event in latest.items()
-                },
-                "runCount": sum(
-                    event["rowId"] == row["id"] for event in ledger["events"]
-                ),
+                "latest": {kind: projected_events[event["eventId"]] for kind, event in row_latest.items()},
+                "latestByTarget": {target: {kind: projected_events[event["eventId"]]
+                                            for kind, event in events.items()}
+                                   for target, events in row_targets.items()},
+                "runCount": counts.get(row["id"], 0),
             })
         projected.append({
             "schema": 1,
             "id": plan["id"],
             "title": plan["title"],
             "description": plan.get("description", ""),
+            **({"mainJobs": plan["mainJobs"]} if "mainJobs" in plan else {}),
             "fingerprint": plan_fingerprint(plan),
             "revision": ledger["revision"],
             "rows": rows,
@@ -331,6 +346,7 @@ def review_testing_state(cfg: Config, root: Path) -> dict:
     warnings = []
     ledger_bytes = 0
     row_count = 0
+    build_runs = {}
     if not paths.plans.is_dir():
         # None written yet means nothing to judge; records without their plans mean that the plans are gone.
         gone = paths.runs.is_dir() and any(paths.runs.glob("*/*.json"))
@@ -339,7 +355,8 @@ def review_testing_state(cfg: Config, root: Path) -> dict:
         try:
             plan = _load_plan_file(path, registry, root)
             ledger_path = _ledger_path(paths, plan)
-            if not ledger_path.exists() and any(ledger_path.parent.glob("*.json")):
+            # A changed list of main jobs simply starts again with the next recorded run.
+            if not plan.get("mainJobs") and not ledger_path.exists() and any(ledger_path.parent.glob("*.json")):
                 raise ReviewServiceError("only earlier review records exist for this plan")
             size = ledger_path.stat().st_size if ledger_path.exists() else 0
             if ledger_bytes + size > _MAX_STATE_LEDGER_BYTES or row_count + len(plan["rows"]) > _MAX_STATE_ROWS:
@@ -350,16 +367,19 @@ def review_testing_state(cfg: Config, root: Path) -> dict:
             continue
         ledger_bytes += size
         row_count += len(plan["rows"])
-        latest = {}
-        checked = set()
+        latest, targets, _, checked = _index_runs(ledger["events"])
         for event in ledger["events"]:
-            latest.setdefault(event["rowId"], {})[event["actor"]["kind"]] = event
-            if event["actor"]["kind"] == "owner" and event["verdict"] in {"pass", "fail"}:
-                checked.add(event["rowId"])
+            runs = build_runs.setdefault(event.get("target", ""), {})
+            actor = event["actor"]["kind"]
+            previous = runs.get(actor)
+            if previous is None or parse_stamp(event["recordedAt"]) >= parse_stamp(previous["recordedAt"]):
+                runs[actor] = event
         projected.append({"id": plan["id"], "fingerprint": plan_fingerprint(plan),
+                          "mainJobs": plan.get("mainJobs", False),
                           "rows": [{**row, "latest": latest.get(row["id"], {}),
+                                    "latestByTarget": targets.get(row["id"], {}),
                                     "ownerChecked": row["id"] in checked} for row in plan["rows"]]})
-    return {"plans": projected, "warnings": warnings}
+    return {"plans": projected, "warnings": warnings, **({"buildRuns": build_runs} if build_runs else {})}
 
 
 def append_review_event(cfg: Config, root: Path, plan_id: str, event: dict,
@@ -368,6 +388,12 @@ def append_review_event(cfg: Config, root: Path, plan_id: str, event: dict,
     plan = load_review_plan(cfg, root, plan_id)
     if not isinstance(event, dict) or event.get("planId") != plan_id:
         raise ReviewServiceError("review event planId must match the selected plan")
+    if isinstance(event.get("actor"), dict) and event["actor"].get("kind") == "agent" and "commit" in event:
+        run_identity(event)
+        try:
+            tested_commit(root, event["commit"])
+        except ValueError as exc:
+            raise ReviewServiceError(str(exc)) from exc
     paths = review_paths(cfg, root)
     evidence_prefix = paths.evidence_relative.parts
     for item in event.get("evidence", []):

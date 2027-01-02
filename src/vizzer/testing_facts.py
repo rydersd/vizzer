@@ -218,9 +218,16 @@ class ResultIndex:
         self.available = results is not None
         self.by_name = defaultdict(list)
         self.targets = set()
+        self.newest = {}
         self.paths = defaultdict(set)
+        newest_times = {}
         for result in results or ():
-            self.targets.add(result["target"])
+            target = result["target"]
+            self.targets.add(target)
+            at = parse_stamp(result["at"])
+            if target not in newest_times or at >= newest_times[target]:
+                newest_times[target] = at
+                self.newest[target] = result
             self.paths[PurePosixPath(result["file"]).name].add(result["file"])
             for name in result_aliases(result["file"], result["name"]) | {""}:
                 self.by_name[result["file"], name].append(result)
@@ -230,6 +237,8 @@ class ResultIndex:
 
 
 def _target_state(tests, target, merges, covered, blobs, available):
+    if not tests:
+        return "not checked", ""
     states = {test["state"] for test in tests}
     entries = [[entry for entry in test["results"] if entry["target"] == target] for test in tests]
     if "missing" in states:
@@ -274,8 +283,12 @@ def machine_state(text: str | None, index: TestIndex, results=None, merges=(), c
     if text is None:
         return "unknown", []
     results = results if isinstance(results, ResultIndex) else ResultIndex(() if results is None else results)
+    return machine_selectors(named_tests(text), index, results, merges, covered, blobs)
+
+
+def machine_selectors(selectors, index, results, merges=(), covered=None, blobs=None):
     tests = []
-    for selector in named_tests(text):
+    for selector in selectors:
         state, files, name = index.selection(selector)
         if state == "missing" and not files:
             path = selector.split(":", 1)[0]
@@ -295,18 +308,39 @@ def machine_state(text: str | None, index: TestIndex, results=None, merges=(), c
     return min(states, key=MACHINE_ORDER.index), tests
 
 
-def machine_targets(tests, merges, covered, blobs, available):
+def passed_on(tests, target, commit):
+    """Every test passed on this very commit, so what changed since does not matter to who judges that build."""
+    found = [[entry for entry in test["results"] if entry["target"] == target] for test in tests]
+    return bool(commit and found) and all(entries and all(
+        entry["commit"] == commit and entry["result"] == "passed" for entry in entries) for entries in found)
+
+
+def machine_targets(tests, merges, covered, blobs, available, targets=None):
     return {target: dict(zip(("state", "detail"), _target_state(tests, target, merges, covered, blobs, available)))
-            for target in sorted({entry["target"] for test in tests for entry in test["results"]})}
+            for target in (targets if targets is not None else sorted({entry["target"] for test in tests for entry in test["results"]}))}
 
 
 def review_rows(state: dict | None) -> dict[str, list[dict]]:
     rows = defaultdict(list)
     for plan in (state or {}).get("plans", []):
         for row in plan["rows"]:
-            rows[row["source"]["itemId"]].append({**row, "plan": plan["id"],
+            rows[row["source"]["itemId"]].append({**row, "plan": plan["id"], "mainJob": bool(plan.get("mainJobs")),
                 "key": f"{plan['id']}/{plan['fingerprint']}/{row['id']}"})
     return rows
+
+
+def target_runs(row):
+    if "latestByTarget" in row:
+        return row["latestByTarget"]
+    targets = {}
+    for kind, event in row["latest"].items():
+        targets.setdefault(event.get("target", ""), {})[kind] = event
+    return targets
+
+
+def rows_on_target(rows, target):
+    return [{**row, "key": f"{row['key']}/{target}" if target else row["key"],
+             "latest": target_runs(row).get(target, {})} for row in rows]
 
 
 def ready_row(row: dict) -> bool:
@@ -329,7 +363,8 @@ def owner_state(rows: list[dict], merges: list[Merge], oldest: datetime | None,
                 available: bool) -> tuple[str, str, datetime | None, list[dict]]:
     events = [row["latest"]["owner"] for row in rows if row["latest"].get("owner")
               and row["latest"]["owner"]["actor"]["kind"] == "owner"]
-    verdicts = [{"verdict": event["verdict"], "at": event["recordedAt"]} for event in events]
+    verdicts = [{"verdict": event["verdict"], "at": event["recordedAt"],
+                 **{field: event[field] for field in ("build", "commit", "target") if field in event}} for event in events]
     if not available:
         return "unknown", "review records unavailable", None, verdicts
     if not rows:
@@ -465,7 +500,7 @@ def story_facts(item, text: str | None, index: TestIndex, rows: list[dict],
         without_result = "unknown"
     for test in tests:
         del test["classMethods"]
-    return {"id": item.id, "title": item.title, "machine": machine, "machineTargets": targets,
+    return {"id": item.id, "title": item.title, "visible": visible, "machine": machine, "machineTargets": targets,
             "machineWithoutResult": without_result, "tests": tests,
             "owner": owner, "ownerDetail": detail, "verdicts": verdicts, "checked": checked,
             "reasons": reasons, "uncertainReasons": uncertain_reasons}

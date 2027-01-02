@@ -146,3 +146,6 @@ html.question-answering form.questioncard fieldset:disabled .questionoption{opac
 html.question-answering .questionblocker span{font-size:14px}
 @media (prefers-reduced-motion:reduce){html.question-focus *{transition:none!important}}
 @media (forced-colors:active){html{--question-fade:1}html.question-answering #dbody>*{opacity:1!important}}
+
+.reviewrow>label select{padding:6px 8px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;font:inherit}
+.reviewbuild{overflow-wrap:anywhere}

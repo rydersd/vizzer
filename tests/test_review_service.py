@@ -368,3 +368,78 @@ def test_review_boundaries_reject_http_agents_cli_owners_and_outside_evidence(
         "--file", str(escaped_file), "--expected-revision", "0",
     ]) == 2
     assert "evidence_dir" in capsys.readouterr().out
+
+
+def test_a_verdict_takes_build_and_target_from_the_run_it_answers(tmp_path, make_repo, capsys):
+    from conftest import run_git
+    from vizzer.config import Config
+    from vizzer.review_service import append_review_event, review_testing_state
+    from vizzer.testing_facts import ResultIndex
+    from vizzer.testing_next import build_facts
+
+    repo, plan = _prepare(tmp_path, make_repo)
+    commit = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    event_file = repo / "agent-event.json"
+    event_file.write_text(json.dumps(_event(plan)), encoding="utf-8")
+    command = ["review", "record", "--root", str(repo), "--plan", plan["id"],
+               "--file", str(event_file), "--expected-revision", "0"]
+    assert main(command + ["--build", "-2", "--target", "mac"]) == 2
+    assert main(command + ["--commit", "missing-commit"]) == 2
+    assert main(command + ["--target", "../mac"]) == 2
+    event_file.write_text(json.dumps({**_event(plan), "commit": "1" * 40}), encoding="utf-8")
+    assert main(command) == 2
+    assert not list((repo / "vizzer/reviews/runs").glob("*/*.json"))
+    event_file.write_text(json.dumps(_event(plan)), encoding="utf-8")
+    assert main(command + ["--build", "412", "--commit", "HEAD", "--target", "mac"]) == 0
+    capsys.readouterr()
+    event_file.write_text(json.dumps(_event(plan, event_id="agent-ipad")), encoding="utf-8")
+    command[-1] = "1"
+    assert main(command + ["--build", "99", "--target", "ipad"]) == 0
+    graph = _read_graph(repo)
+    server = _make_serve_server(repo, graph, repo / "vizzer/views", 0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    connection = http.client.HTTPConnection(*server.server_address[:2], timeout=20)
+    try:
+        response, raw = _request(connection, "GET", "/api/reviews")
+        assert response.status == 200
+        context = json.loads(raw)
+        headers = {"Origin": f"http://{connection.host}:{connection.port}",
+                   "X-Vizzer-CSRF": context["csrfToken"]}
+        owner = _event(plan, actor="owner", event_id="owner-mac")
+        for field, value in (("build", 412), ("commit", commit), ("target", "mac")):
+            response, raw = _request(connection, "POST", "/api/reviews/runs", {
+                "expectedRevision": 2, "event": {**owner, field: value}}, headers)
+            assert response.status == 400, raw
+        response, raw = _request(connection, "POST", "/api/reviews/runs", {
+            "expectedRevision": 2, "event": owner}, headers)
+        assert response.status == 200, raw
+        event = json.loads(raw)["event"]
+        assert (event["build"], event["commit"], event["target"]) == (412, commit, "mac")
+        current = review_testing_state(Config.load(repo), repo)["plans"][0]["rows"][0]
+        assert current["latestByTarget"]["mac"]["owner"]["build"] == 412
+        assert "owner" not in current["latestByTarget"]["ipad"]
+        cfg = Config.load(repo)
+        older = {**_event(plan, event_id="older-mac"), "recordedAt": "2026-08-22T20:00:00Z",
+                 "target": "mac", "build": 1000}
+        append_review_event(cfg, repo, plan["id"], older, expected_revision=3, allow_owner=False)
+        state = review_testing_state(cfg, repo)
+        builds = {build["target"]: build for build in build_facts(state, ResultIndex())}
+        assert builds["mac"]["newest"] == {"build": 412, "commit": commit}
+        assert builds["mac"]["lastTested"] == {"build": 412, "commit": commit}
+        legacy = _event(plan, event_id="legacy-agent")
+        append_review_event(cfg, repo, plan["id"], legacy, expected_revision=4, allow_owner=False)
+        legacy_owner = {**_event(plan, actor="owner", event_id="legacy-owner"),
+                        "basedOnAgentEventId": "legacy-agent"}
+        response, raw = _request(connection, "POST", "/api/reviews/runs", {
+            "expectedRevision": 5, "event": legacy_owner}, headers)
+        assert response.status == 200, raw
+        assert all(field not in json.loads(raw)["event"] for field in ("build", "commit", "target"))
+        current = review_testing_state(cfg, repo)["plans"][0]["rows"][0]["latestByTarget"]
+        assert current[""]["owner"]["eventId"] == "legacy-owner"
+        assert current["mac"]["owner"]["eventId"] == "owner-mac"
+    finally:
+        connection.close()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

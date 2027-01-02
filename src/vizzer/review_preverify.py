@@ -18,7 +18,7 @@ from .config import Config
 from .images import image_media_type
 from .review_contract import (
     ReviewContractError, _contained_descriptor, _relative_path, plan_fingerprint,
-    verify_evidence_file,
+    verify_evidence_file, run_identity,
 )
 from .review_launch import (
     find_row, launch_folder, operation_values, other_inputs, prune, stage_fixture, write_brief,
@@ -217,8 +217,9 @@ def _keep_evidence(cfg: Config, root: Path, plan: dict, event_id: str, collected
 
 
 def preverify(cfg: Config, root: Path, *, plan_id: str, row_id: str,
-              actor_id: str = "preverify", guard=nullcontext) -> dict:
+              actor_id: str = "preverify", guard=nullcontext, identity=None) -> dict:
     """Check one row and append the agent run; return its revision and event."""
+    identity = run_identity(identity or {})
     if cfg.get("reviews.run_operations", False) is not True:
         raise ReviewOperationError("reviews.run_operations is off in vizzer.toml")
     plan = load_review_plan(cfg, root, plan_id)
@@ -227,7 +228,7 @@ def preverify(cfg: Config, root: Path, *, plan_id: str, row_id: str,
     results, collected = _check_row(cfg, root, plan, row)
     event_id = f"agent-{datetime.now(timezone.utc):%Y%m%dt%H%M%Sz}-{secrets.token_hex(4)}"
     event = {
-        "eventId": event_id, "recordedAt": _now(), "actor": {"kind": "agent", "id": actor_id},
+        **identity, "eventId": event_id, "recordedAt": _now(), "actor": {"kind": "agent", "id": actor_id},
         "planId": plan["id"], "rowId": row["id"], "planFingerprint": plan_fingerprint(plan),
         "stepResults": results,
         "verdict": next((result["outcome"] for result in results

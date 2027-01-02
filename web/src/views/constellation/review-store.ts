@@ -7,6 +7,9 @@ export interface ReviewEvent {
   actor: { kind: string; id: string };
   recordedAt: string;
   note?: string;
+  build?: number;
+  commit?: string;
+  target?: string;
   stepResults: Array<{ stepId: string; outcome: string; observation?: string }>;
   evidence?: ReviewEvidence[];
 }
@@ -30,15 +33,17 @@ export interface ReviewRow {
   runCount: number;
   description?: string;
   setup?: string;
+  machineCheck?: string;
   definitionOfDone: string[];
   steps: Array<{ id: string; instruction: string; expected: string; mode: string }>;
   launchSteps?: string[];
   latest: { agent?: ReviewEvent; owner?: ReviewEvent };
+  latestByTarget?: Record<string, { agent?: ReviewEvent; owner?: ReviewEvent }>;
 }
 
 export function reviewAwaitsOwner(row: ReviewRow) {
-  const { agent, owner } = row.latest;
-  return Boolean(agent && !(owner && owner.revision > agent.revision));
+  return (row.latestByTarget ? Object.values(row.latestByTarget) : [row.latest]).some(({ agent, owner }) =>
+    Boolean(agent && !(owner && owner.revision > agent.revision)));
 }
 
 export interface ReviewPlan {
@@ -46,6 +51,7 @@ export interface ReviewPlan {
   title: string;
   description?: string;
   revision: number;
+  mainJobs?: boolean;
   fingerprint: string;
   rows: ReviewRow[];
 }
@@ -91,8 +97,8 @@ function publish(next: ReviewState) {
   for (const listener of listeners) listener();
 }
 
-export function reviewKey(planId: string, rowId: string) {
-  return `${planId}/${rowId}`;
+export function reviewKey(planId: string, rowId: string, target?: string) {
+  return `${planId}/${rowId}${target ? `/${target}` : ""}`;
 }
 
 export function reviewState() {
@@ -111,7 +117,7 @@ export function subscribeReviewStore(listener: Listener) {
  */
 export function reviewDraft(plan: ReviewPlan, row: ReviewRow): { draft: ReviewDraft; withdrawn: boolean } {
   const basis = `${plan.fingerprint}/${row.latest.agent?.eventId || ""}`;
-  const saved = state.drafts.get(reviewKey(plan.id, row.id));
+  const saved = state.drafts.get(reviewKey(plan.id, row.id, row.latest.agent?.target));
   if (!saved) return { draft: { basis, outcomes: {}, note: "" }, withdrawn: false };
   if (saved.basis === basis) return { draft: saved, withdrawn: false };
   return {
