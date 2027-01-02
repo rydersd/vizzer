@@ -11,7 +11,7 @@ const waitFor=async(fn,label,timeout=10000)=>{const deadline=Date.now()+timeout;
   throw new Error(`timed out waiting for ${label}`);};
 let browser,socket;
 try{
-  browser=spawn(chrome,['--headless=new','--no-first-run','--no-default-browser-check',
+  browser=spawn(chrome,['--headless=new','--disable-features=MacAppCodeSignClone','--no-first-run','--no-default-browser-check',
     '--disable-background-networking','--remote-debugging-port=0',`--user-data-dir=${profile}`,url],{stdio:'ignore'});
   const activeFile=path.join(profile,'DevToolsActivePort');
   const port=await waitFor(()=>fs.existsSync(activeFile)&&fs.readFileSync(activeFile,'utf8').split('\n')[0],'DevTools port');

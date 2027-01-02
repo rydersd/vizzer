@@ -79,3 +79,11 @@ export function buildPeaks(data: ConstellationData, peakName: (cluster: string) 
   for (const peak of peaks) if (peak.total - peak.done > (mostLeft ? mostLeft.total - mostLeft.done : 0)) mostLeft = peak;
   return { peaks, mostLeft, needs, neededBy, states };
 }
+
+const built = new WeakMap<ConstellationData, Peaks>();
+/** The same peaks each time the view is opened in one visit, so that their drawing can be kept. */
+export function peaksOf(data: ConstellationData, peakName: (cluster: string) => string): Peaks {
+  const peaks = built.get(data) ?? buildPeaks(data, peakName);
+  built.set(data, peaks);
+  return peaks;
+}

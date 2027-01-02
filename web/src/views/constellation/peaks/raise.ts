@@ -9,7 +9,7 @@ import type { Peak, Peaks } from "./model";
 export interface Seeds { land: string; stones: string }
 export interface StandingCairn extends StackedCairn { /** The peak's place in the list. */ peak: number; x: number; y: number; z: number }
 export interface RaisedPeak { peak: Peak; x: number; y: number; z: number; /** How far its top reaches. */ top: number; height: number }
-export interface Raised { land: Range; peaks: RaisedPeak[]; cairns: StandingCairn[] }
+export interface Raised { land: Range; peaks: RaisedPeak[]; cairns: StandingCairn[]; /** Each story's stone, by the story's place in the page's list. */ stones: ReadonlyMap<number, { cairn: StandingCairn; laid: LaidStone }> }
 
 /** The land is this much wider than deep. */
 const SHAPE = 1.2;
@@ -68,7 +68,7 @@ function* placePeaks(sites: Site[], next: Random): Generator<void, { width: numb
         site.y = clamp(site.y, -y, y);
       }
       if (fits) return { width, depth };
-      if (round % 50 === 49) yield;
+      if (round % 10 === 9) yield;
     }
   }
 }
@@ -85,15 +85,16 @@ export function* raise({ peaks }: Peaks, seeds: Seeds): Generator<void, Raised> 
   }
   const { width, depth } = yield* placePeaks(sites, random(hash(`sites${seeds.land}`)));
   const land = yield* makeRange(width, depth, seeds.land, sites.map(({ x, y, top, reach, peak }) => ({ x, y, top, reach, height: heightFor(peak.total) })));
+  const cairns = sites.flatMap((site, peak) => site.cairns.map(({ stacked, x: dx, y: dy }): StandingCairn => {
+    const x = site.x + dx, y = site.y + dy, middle = heightAt(land, x, y);
+    // On a slope the foot sinks in a little on the high side, so that it does not hang on the low one.
+    const lowest = Math.min(middle, ...Array.from({ length: 8 }, (_, i) => heightAt(land, x + Math.cos((i * TAU) / 8) * stacked.foot * 0.7, y + Math.sin((i * TAU) / 8) * stacked.foot * 0.7)));
+    return { ...stacked, peak, x, y, z: middle * 0.65 + lowest * 0.35 };
+  }));
   return {
-    land,
+    land, cairns,
+    stones: new Map(cairns.flatMap((cairn) => cairn.stones.map((laid) => [laid.stone.index, { cairn, laid }] as const))),
     peaks: sites.map(({ peak, x, y, top }) => ({ peak, x, y, top, z: heightAt(land, x, y), height: heightFor(peak.total) })),
-    cairns: sites.flatMap((site, peak) => site.cairns.map(({ stacked, x: dx, y: dy }) => {
-      const x = site.x + dx, y = site.y + dy, middle = heightAt(land, x, y);
-      // On a slope the foot sinks in a little on the high side, so that it does not hang on the low one.
-      const lowest = Math.min(middle, ...Array.from({ length: 8 }, (_, i) => heightAt(land, x + Math.cos((i * TAU) / 8) * stacked.foot * 0.7, y + Math.sin((i * TAU) / 8) * stacked.foot * 0.7)));
-      return { ...stacked, peak, x, y, z: middle * 0.65 + lowest * 0.35 };
-    })),
   };
 }
 
@@ -101,11 +102,7 @@ export function* raise({ peaks }: Peaks, seeds: Seeds): Generator<void, Raised> 
 export const stoneMiddle = (cairn: StandingCairn, laid: LaidStone): Point3 => add([cairn.x, cairn.y, cairn.z], laid.at);
 
 /** Where a story lies on the land, if it has a stone. */
-export function stonePlace({ cairns }: Raised, story: number): Point3 | null {
-  if (story < 0) return null;
-  for (const cairn of cairns) {
-    const laid = cairn.stones.find(({ stone }) => stone.index === story);
-    if (laid) return stoneMiddle(cairn, laid);
-  }
-  return null;
+export function stonePlace({ stones }: Raised, story: number): Point3 | null {
+  const found = stones.get(story);
+  return found ? stoneMiddle(found.cairn, found.laid) : null;
 }

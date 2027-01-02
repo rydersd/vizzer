@@ -1356,3 +1356,206 @@ test("excluded_stories_stay_in_the_list_and_say_so", async ({ page }) => {
   await expect(out).toHaveAttribute("aria-current", "true");
   await expect(out).toContainText("filtered out");
 });
+
+/* ---- large projects. Story: product-spec/stories/peaks-large-projects.md ---- */
+
+const LARGE = "/constellation.html";
+const waiting = (page: Page) => page.locator(".peaks-wait");
+
+test("a_newer_choice_replaces_a_range_in_progress", async ({ page }) => {
+  await page.addInitScript(() => {
+    const paint = CanvasRenderingContext2D.prototype, { clearRect, clip } = paint, seen = Object.assign(window, { shown: [] as string[], whole: [] as string[] });
+    let isBand = false;
+    paint.clip = function (this: CanvasRenderingContext2D, ...rest: []) { isBand ||= this.canvas.matches(".peaks-map canvas[role]"); clip.apply(this, rest); } as typeof clip;
+    // What a drawing leaves on the sheet is there once the code that made it has ended.
+    paint.clearRect = function (...box) {
+      if (this.canvas.matches(".peaks-map canvas[role]")) {
+        const pictures = isBand ? [seen.shown] : [seen.shown, seen.whole];
+        isBand = false;
+        queueMicrotask(() => { const picture = this.canvas.toDataURL(); for (const all of pictures) all.push(picture); });
+      }
+      clearRect.apply(this, box);
+    };
+  });
+  await open(page, LARGE);
+  await drawn(page);
+  await page.waitForTimeout(400);
+  const first = await pixels(page);
+  await page.evaluate(async () => {
+    const { shown, whole } = window as unknown as Record<"shown" | "whole", string[]>;
+    shown.length = whole.length = 0;
+    const press = (name: string) => [...document.querySelectorAll<HTMLButtonElement>(".peaks-buttons button")].find((one) => one.textContent === name)!.click();
+    press("New land");
+    // The work begins after the frame that says "Drawing the peaks". The second choice comes in the middle of it.
+    while (!document.querySelector(".peaks-wait")) await new Promise(requestAnimationFrame);
+    for (let frame = 0; frame < 2; frame += 1) await new Promise(requestAnimationFrame);
+    if (document.querySelector(".peaks-map canvas[data-ready]")) throw new Error("the first range was already done");
+    press("New stones");
+  });
+  await expect(waiting(page)).toHaveCount(0, { timeout: 15_000 });
+  await page.waitForTimeout(500);
+  // A new range is drawn quickly at first. Once it rests, bands with all its marks go over that one drawing.
+  const last = await pixels(page), { shown, whole } = await page.evaluate(() => { const { shown, whole } = window as unknown as Record<"shown" | "whole", string[]>; return { shown, whole }; });
+  expect(last).not.toBe(first);
+  expect(shown.at(-1)).toBe(last);
+  expect(new Set(whole.filter((picture) => picture !== first)).size, "the older one never appears").toBe(1);
+  await page.reload();
+  await drawn(page);
+  await page.waitForTimeout(400);
+  expect(await pixels(page), "the land and the stones of both choices").toBe(last);
+});
+
+test("nothing_is_drawn_before_the_view_is_opened", async ({ page }) => {
+  await page.addInitScript(() => {
+    // Long work runs in pieces that are started by a message.
+    const seen = Object.assign(window, { started: { channels: 0 } }).started;
+    window.MessageChannel = class extends MessageChannel { constructor() { super(); seen.channels += 1; } };
+  });
+  await page.goto(`${LARGE}#constellation`);
+  const channels = () => page.evaluate(() => (window as unknown as { started: { channels: number } }).started.channels);
+  await expect(page.locator("#cv")).toBeVisible();
+  await page.waitForTimeout(1_500);
+  const before = await channels();
+  expect(before, "only the one React has").toBeLessThanOrEqual(1);
+  await expect(canvas(page)).toHaveCount(0);
+  await page.evaluate(() => { location.hash = "#peaks"; });
+  await drawn(page);
+  expect(await channels(), "the work for the peaks is counted").toBeGreaterThan(before);
+});
+
+test("a_large_range_has_all_its_marks_when_it_rests", async ({ page }) => {
+  interface Drawn { strokes: number; fills: number; bodies: number; isBand: boolean }
+  await page.addInitScript(() => {
+    const paint = CanvasRenderingContext2D.prototype, { clearRect, stroke, fill, clip } = paint, seen = Object.assign(window, { drawings: [] as Drawn[] });
+    const isLand = (context: CanvasRenderingContext2D) => context.canvas.matches(".peaks-map canvas[role]");
+    let isBand = false;
+    paint.clip = function (this: CanvasRenderingContext2D, ...rest: []) { if (isLand(this)) isBand = true; clip.apply(this, rest); } as typeof clip;
+    paint.clearRect = function (...box) { if (isLand(this)) { seen.drawings.push({ strokes: 0, fills: 0, bodies: 0, isBand }); isBand = false; } clearRect.apply(this, box); };
+    paint.stroke = function (this: CanvasRenderingContext2D, ...rest: []) { if (isLand(this)) seen.drawings.at(-1)!.strokes += 1; stroke.apply(this, rest); };
+    paint.fill = function (this: CanvasRenderingContext2D, ...rest: unknown[]) {
+      if (isLand(this)) seen.drawings.at(-1)![this.globalAlpha < 1 ? "bodies" : "fills"] += 1;
+      return (fill as (...all: unknown[]) => void).apply(this, rest);
+    } as typeof fill;
+  });
+  const drawings = () => page.evaluate(() => (window as unknown as { drawings: Drawn[] }).drawings.splice(0));
+  /** What is on the sheet at last: a whole drawing, and over it a large range's bands with all its marks. */
+  const atRest = (all: Drawn[]) => {
+    const whole = all.findLastIndex(({ isBand }) => !isBand), bands = all.slice(whole + 1);
+    const sum = (of: "strokes" | "fills" | "bodies") => (bands.length ? bands : [all[whole]!]).reduce((so, one) => so + one[of], 0);
+    return { bands: bands.length, strokes: sum("strokes"), fills: sum("fills"), bodies: sum("bodies"), stones: all[whole]!.bodies };
+  };
+  for (const [path, stones] of [[LARGE, 1_500], ["/map-forest.html", 77]] as const) {
+    await open(page, path);
+    await drawn(page);
+    // Close enough that finished stones have their uneven outline, at both sizes of project.
+    await canvas(page).focus();
+    for (let step = 0; step < 2; step += 1) await page.keyboard.press("+");
+    await page.waitForTimeout(500);
+    const rest = atRest(await drawings()), box = (await canvas(page).boundingBox())!;
+    await page.mouse.move(box.x + 300, box.y + 300);
+    await page.mouse.down();
+    for (let step = 1; step <= 12; step += 1) await page.mouse.move(box.x + 300 + step * 3, box.y + 300);
+    const turned = await drawings();
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+    const after = atRest([...turned, ...await drawings()]);
+    await page.waitForTimeout(400);
+    expect(await drawings(), "nothing is drawn while it rests").toEqual([]);
+    expect(rest.stones).toBeGreaterThan(stones * 0.5);
+    expect([rest.bands, after.bands], "a large range is finished in bands, a small one at once").toEqual(stones > 500 ? [4, 4] : [0, 0]);
+    // A stone on the edge of a band is painted in both.
+    expect(after.bodies, "every stone is there when it is finished").toBeGreaterThanOrEqual(after.stones);
+    for (const { bodies } of turned.filter(({ isBand }) => !isBand)) expect(Math.abs(bodies - rest.stones), "every stone on the map is there while it turns").toBeLessThan(stones * 0.1);
+    if (stones > 500) {
+      expect(Math.max(...turned.map(({ strokes }) => strokes)), "fewer changes of the pen while it turns").toBeLessThan(rest.strokes * 0.9);
+      expect(after.strokes, "all marks once it rests").toBeGreaterThan(Math.max(rest.strokes * 0.8, ...turned.map(({ strokes }) => strokes)));
+      expect(after.fills, "and each outline uneven again").toBeGreaterThan(Math.max(...turned.map(({ fills }) => fills)));
+    } else for (const { strokes } of turned) expect(strokes, "a small range turns with all its marks").toBeGreaterThan(rest.strokes * 0.9);
+  }
+});
+
+test("a_large_range_is_finished_after_an_interruption", async ({ page }) => {
+  await page.addInitScript(() => {
+    const paint = CanvasRenderingContext2D.prototype, { clip } = paint, seen = Object.assign(window, { bands: [] as number[], interrupt: false });
+    paint.clip = function (this: CanvasRenderingContext2D, ...rest: []) {
+      if (this.canvas.matches(".peaks-map canvas[role]")) {
+        seen.bands.push(Number(document.timeline.currentTime));
+        if (seen.interrupt) {
+          // Too low for a picture, in the middle of the work, and then as it was.
+          seen.interrupt = false;
+          const map = this.canvas.parentElement!;
+          map.style.flex = "none";
+          map.style.height = map.style.minHeight = "20px";
+          setTimeout(() => map.removeAttribute("style"), 200);
+        }
+      }
+      clip.apply(this, rest);
+    } as typeof clip;
+  });
+  const bands = () => page.evaluate(() => (window as unknown as { bands: number[] }).bands.splice(0));
+  await open(page, LARGE);
+  await drawn(page);
+  await page.waitForTimeout(600);
+  const frames = await bands(), finished = await pixels(page);
+  expect(frames).toHaveLength(4);
+  expect(new Set(frames).size, "one band in each frame").toBe(4);
+  await page.evaluate(() => { (window as unknown as { interrupt: boolean }).interrupt = true; });
+  await canvas(page).focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowLeft");
+  await page.waitForTimeout(1_200);
+  expect((await bands()).length, "it began again").toBeGreaterThan(4);
+  expect(await pixels(page), "all marks are there").toBe(finished);
+});
+
+test("coming_back_shows_the_range_as_it_was_made_last", async ({ page }) => {
+  await open(page, LARGE);
+  await drawn(page);
+  await button(page, "New stones").click();
+  await expect(waiting(page)).toBeVisible();
+  await expect(waiting(page)).toHaveCount(0, { timeout: 15_000 });
+  await page.waitForTimeout(400);
+  const before = await pixels(page);
+  await page.evaluate(() => {
+    const seen = Object.assign(window, { waited: 0 });
+    new MutationObserver(() => { if (document.querySelector(".peaks-wait")) seen.waited += 1; }).observe(document.body, { childList: true, subtree: true });
+    location.hash = "#constellation";
+  });
+  await expect(canvas(page)).toHaveCount(0);
+  await page.evaluate(() => { location.hash = "#peaks"; });
+  await drawn(page);
+  await page.waitForTimeout(400);
+  expect(await pixels(page)).toBe(before);
+  expect(await page.evaluate(() => (window as unknown as { waited: number }).waited), "it is not made again").toBe(0);
+  // It can be used like one that was just made.
+  await row(page, (await page.locator(".peaks-list .peaks-name").first().innerText())).click();
+  await page.waitForTimeout(900);
+  expect(await pixels(page)).not.toBe(before);
+  await button(page, "New stones").click();
+  await expect(waiting(page)).toBeVisible();
+  await expect(waiting(page)).toHaveCount(0, { timeout: 15_000 });
+});
+
+test("a_click_opens_the_stone_that_is_painted_while_a_filter_is_on_its_way", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  // With more than 500 stories the page answers a search first, and the land follows.
+  await readingFixture(page, [], [], (nodes) => {
+    for (let i = 0; i < 600; i += 1) nodes.push({ ...nodes.find((node) => node.id === BY)!, id: `story:many-${i}`, t: `Many ${i}`, c: "cap:many" });
+  });
+  const at = await stoneOf(page, CHOSEN);
+  const opened = await page.evaluate(async ([x, y]) => {
+    const search = document.querySelector<HTMLInputElement>("#searchinput")!, sheet = document.querySelector<HTMLCanvasElement>(".peaks-map canvas[role]")!;
+    const press = (type: string) => sheet.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerId: 73, pointerType: "mouse", button: 0, buttons: type === "pointerdown" ? 1 : 0 }));
+    let draws = 0;
+    const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint;
+    paint.clearRect = function (...box) { if (this.canvas === sheet) draws += 1; clearRect.apply(this, box); };
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "no such story");
+    search.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    await new Promise((done) => setTimeout(done));
+    const before = draws;
+    press("pointerdown");
+    press("pointerup");
+    return { before, selected: VizzerTestDriver.data().nodes[VizzerTestDriver.scope.sel]?.id };
+  }, at);
+  expect(opened).toEqual({ before: 0, selected: CHOSEN });
+});

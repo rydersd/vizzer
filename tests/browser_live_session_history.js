@@ -15,7 +15,7 @@ const waitFor=async(fn,label,timeout=12000)=>{const deadline=Date.now()+timeout;
 };
 let browser,socket;
 try{
-  browser=spawn(chrome,['--headless=new','--no-first-run','--no-default-browser-check',
+  browser=spawn(chrome,['--headless=new','--disable-features=MacAppCodeSignClone','--no-first-run','--no-default-browser-check',
     '--disable-background-networking','--remote-debugging-port=0',`--user-data-dir=${profile}`,url],
     {stdio:'ignore',detached:useProcessGroup});
   const active=path.join(profile,'DevToolsActivePort');

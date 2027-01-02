@@ -58,7 +58,7 @@ let browser;
 try{
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
   const url=`http://127.0.0.1:${server.address().port}/constellation.html`;
-  browser=spawn(chrome,['--headless=new','--no-first-run','--no-default-browser-check',
+  browser=spawn(chrome,['--headless=new','--disable-features=MacAppCodeSignClone','--no-first-run','--no-default-browser-check',
     '--disable-background-networking','--remote-debugging-port=0',`--user-data-dir=${profile}`,url],
     {stdio:'ignore',detached:useProcessGroup});
   const active=path.join(profile,'DevToolsActivePort');

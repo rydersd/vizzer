@@ -17,7 +17,7 @@ import time
 from typing import Callable
 
 from .activity import _repair_question_fields, _unlisted_question
-from .config import Config, DEFAULTS, deep_merge, parse_toml_subset
+from .config import Config, ConfigError, DEFAULTS, deep_merge, parse_toml_subset
 from .model import owner_question_fingerprint, owner_question_from_dict
 from .question_answers import _operative_answers, _validate_ledger
 from .story_aliases import load_story_aliases
@@ -135,7 +135,10 @@ class QuestionReader:
 
         def make(data: bytes) -> Config:
             # Hub reading is intentionally tolerant of fields from newer/forked engines.
-            return Config(deep_merge(DEFAULTS, parse_toml_subset(data.decode("utf-8"))), path)
+            try:
+                return Config(deep_merge(DEFAULTS, parse_toml_subset(data.decode("utf-8"))), path)
+            except ConfigError as exc:
+                raise ValueError(f"vizzer/vizzer.toml could not be read: {exc}") from exc
 
         return self._from_file(path, "config", make)
 

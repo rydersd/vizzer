@@ -1,6 +1,6 @@
 # Projects share the hub's Vizzer
 
-> Status: building
+> Status: shipped
 > Deps: [project-hub](project-hub.md), [local-themes-and-fonts](local-themes-and-fonts.md)
 > Release: R1
 > Tags: hub, distribution, engine
@@ -70,3 +70,7 @@ that project's copy.
 Switch a real project on a Mac with private themes. Check the themes appear, answer a
 question, refresh with the project's own copy and watch the page return to the shared
 version, update Vizzer and restart the hub, then switch back to `own`.
+
+## Closed 2027-01-01
+
+Every named test ran and passed on 2027-01-01, none skipped. Nine registered projects run on the shared Vizzer that day.

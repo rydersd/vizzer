@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type PlaywrightWorkerArgs } from "@playwright/test";
 import { skipForestKey } from "./forest-key-setup";
 
+// The opening is measured with the key, as on a first visit.
 test.beforeEach(async ({ page }, info) => { if (info.title !== "forest_opens_with_list_and_counts_within_60ms") await skipForestKey(page); });
 
 type ConstellationDriver = {
@@ -363,27 +364,32 @@ async function expectQuickOpening(page: Page, drawing: "constellation" | "forest
 // Story: product-spec/stories/forest-map.md
 test("forest_opens_with_list_and_counts_within_60ms", async ({ page }) => { await expectQuickOpening(page, "forest"); });
 
-/** Opens the forest of 1,500 stories and gives the page two helpers. */
-async function openLargeForest(page: Page) {
-  await page.goto("/constellation.html#forest");
-  await expect(page.locator(".forest-map canvas[role]")).toHaveAttribute("data-ready", "true", { timeout: 20_000 });
+type Land = "forest" | "peaks";
+/** Opens a land of 1,500 stories. */
+async function openLargeLand(page: Page, land: Land) {
+  await page.goto(`/constellation.html#${land}`);
+  await expect(page.locator(`.${land}-map canvas[role]`)).toHaveAttribute("data-ready", "true", { timeout: 20_000 });
   await page.waitForTimeout(300);
 }
-const LARGE_FOREST_ACTIONS = ["grove", "leaf", "story", "New land", "New trees", "theme", "search"] as const;
+const LAND_ACTIONS = {
+  forest: ["group", "point", "story", "New land", "New trees", "theme", "search"],
+  peaks: ["group", "point", "story", "entry", "listed story", "search", "New land", "New stones", "theme"],
+} as const;
 
-/** Does one thing in the forest. Gives the time until the page shows a result or that it is at work, and the longest pause until all is drawn. */
-async function forestSample(page: Page, action: (typeof LARGE_FOREST_ACTIONS)[number], round: number) {
-  return page.evaluate(async ([kind, at]) => {
+/** Does one thing in a land. Gives the time until the page shows a result or that it is at work, and the longest pause until all is drawn. */
+async function landSample(page: Page, land: Land, action: (typeof LAND_ACTIONS)[Land][number], round: number) {
+  return page.evaluate(async ([land, kind, at]) => {
     const painted = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
     const until = async (name: string, holds: () => boolean) => {
       for (const started = performance.now(); !holds(); await painted()) if (performance.now() - started > 10_000) throw new Error(`${kind}: ${name} never came`);
     };
-    const sheet = document.querySelector<HTMLCanvasElement>(".forest-map canvas[role]")!, rows = [...document.querySelectorAll<HTMLButtonElement>(".forest-list > li > button")];
-    const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>(".forest-buttons button")].find((one) => one.textContent === name)!;
+    const sheet = document.querySelector<HTMLCanvasElement>(`.${land}-map canvas[role]`)!, rows = [...document.querySelectorAll<HTMLButtonElement>(`.${land}-list > li > button`)];
+    const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>(`.${land}-buttons button`)].find((one) => one.textContent === name)!;
+    const pause = async (ms: number) => { for (const from = performance.now(); performance.now() - from < ms;) await painted(); };
     const point = (type: string, x: number, y: number) => sheet.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerId: 71, pointerType: "mouse", button: type === "pointermove" ? -1 : 0, buttons: type === "pointerdown" ? 1 : 0 }));
-    const card = () => document.querySelector(".forest-card"), panel = () => document.querySelector("#dossier")!.classList.contains("open");
-    /** Looks for a leaf under the pointer, each round in another part of the map. */
-    const findLeaf = async () => {
+    const card = () => document.querySelector(`.${land}-card`), panel = () => document.querySelector("#dossier")!.classList.contains("open");
+    /** Looks for a story under the pointer, each round in another part of the map. */
+    const findStory = async () => {
       const { left, top, width, height } = sheet.getBoundingClientRect();
       for (let step = 0; step < 400; step += 1) {
         const x = left + width * (0.25 + ((step * 37 + at * 101) % 500) / 1000), y = top + height * (0.3 + ((step * 53 + at * 67) % 400) / 1000);
@@ -391,38 +397,49 @@ async function forestSample(page: Page, action: (typeof LARGE_FOREST_ACTIONS)[nu
         await painted();
         if (card()) return [x, y] as const;
       }
-      throw new Error("no leaf was found");
+      throw new Error("no story was found");
     };
-    const paper = () => getComputedStyle(document.querySelector(".forest")!).backgroundColor;
+    const paper = () => getComputedStyle(document.querySelector(`.${land}`)!).backgroundColor;
+    const search = document.querySelector<HTMLInputElement>("#searchinput")!, setWords = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    const type = (words: string) => { setWords.call(search, words); search.dispatchEvent(new InputEvent("input", { bubbles: true })); };
     let act: () => void, shows: () => boolean;
-    if (kind === "grove") {
+    if (kind === "group") {
       const row = rows[(at * 7 + 3) % rows.length]!;
       act = () => row.click();
       shows = () => row.getAttribute("aria-current") === "true";
-    } else if (kind === "leaf" || kind === "story") {
-      const [x, y] = await findLeaf();
-      if (kind === "leaf") {
+    } else if (kind === "entry" || kind === "listed story") {
+      rows[(at * 7 + 3) % rows.length]!.click();
+      await pause(800);
+      const list = [...document.querySelectorAll<HTMLButtonElement>(`.${land}-stories li button`)], entry = list[(at * 3) % list.length]!;
+      act = () => { if (kind === "entry") entry.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerId: 71, pointerType: "mouse" })); else entry.click(); };
+      shows = kind === "entry" ? () => sheet.dataset.faded === "true" : panel;
+    } else if (kind === "search") {
+      // The count under the field and the matches in the list answer. The land follows, and may not block the page either.
+      if (!document.querySelector("#searchcount")) throw new Error("there is no count of a search");
+      const count = () => [...document.querySelectorAll("#searchcount, .land-matches")].map((one) => one.textContent).join(), before = count();
+      act = () => type(["1", "24", "7", "150", "3"][at % 5]!);
+      shows = () => count() !== before;
+    } else if (kind === "point" || kind === "story") {
+      const [x, y] = await findStory();
+      if (kind === "point") {
         sheet.dispatchEvent(new PointerEvent("pointerout", { bubbles: true, pointerId: 71, pointerType: "mouse", relatedTarget: document.body }));
         await until("an empty map", () => !card());
+        // A new drawing, as after a turn: nothing that an earlier search for a story worked out is left.
+        document.fonts.dispatchEvent(new Event("loadingdone"));
+        await pause(300);
         act = () => point("pointermove", x, y);
         shows = () => !!card();
       } else {
         act = () => { point("pointerdown", x, y); point("pointerup", x, y); };
         shows = panel;
       }
-    } else if (kind === "search") {
-      // Each round another number. The count under the field and the matches in the list answer.
-      const field = document.querySelector<HTMLInputElement>("#searchinput")!, count = () => document.querySelector("#searchcount")!.textContent + [...document.querySelectorAll(".land-matches")].map((one) => one.textContent).join(), before = count();
-      const type = (text: string) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, text); field.dispatchEvent(new Event("input", { bubbles: true })); };
-      act = () => type(String(40 + at));
-      shows = () => count() !== before;
     } else if (kind === "theme") {
       const before = paper();
       act = () => { document.documentElement.dataset.theme = ["cyber", "light", "orange", "dark", "slate"][at % 5]!; };
       shows = () => paper() !== before;
     } else {
       act = () => button(kind).click();
-      shows = () => !!document.querySelector(".forest-wait");
+      shows = () => !!document.querySelector(`.${land}-wait`);
     }
     await painted();
     await painted();
@@ -434,52 +451,55 @@ async function forestSample(page: Page, action: (typeof LARGE_FOREST_ACTIONS)[nu
     while (!shows()) { if (performance.now() - started > 3_000) throw new Error(`${kind} did nothing`); await painted(); }
     const shownMs = performance.now() - started;
     // Long enough for a flight, and for a theme to ask for other lines.
-    for (const from = performance.now(); performance.now() - from < 800;) await painted();
-    await until("the drawing", () => sheet.dataset.ready === "true" && !document.querySelector(".forest-wait"));
-    await painted();
+    await pause(800);
+    await until("the drawing", () => sheet.dataset.ready === "true" && !document.querySelector(`.${land}-wait`));
+    // A large land is drawn in full once it has rested for a moment.
+    await pause(250);
     pauses.push(...watcher.takeRecords().map((entry) => entry.duration));
     watcher.disconnect();
     if (panel()) document.querySelector<HTMLElement>("#close")!.click();
-    if (kind === "grove") button("Whole forest").click();
-    for (const from = performance.now(); performance.now() - from < 700;) await painted();
+    if (kind === "search") type("");
+    if (kind === "entry") sheet.ownerDocument.querySelector(`.${land}-stories li button`)!.dispatchEvent(new PointerEvent("pointerout", { bubbles: true, pointerId: 71, pointerType: "mouse", relatedTarget: document.body }));
+    if (["group", "entry", "listed story"].includes(kind)) button(land === "forest" ? "Whole forest" : "Whole range").click();
+    await pause(700);
     return { shownMs, longestMs: Math.max(0, ...pauses) };
-  }, [action, round] as const);
+  }, [land, action, round] as const);
 }
 
 // Story: product-spec/stories/forest-large-projects.md — each limit holds for every sample.
-test("forest_interactions_within_60ms", async ({ page }) => {
+async function expectQuickAnswers(page: Page, land: Land) {
   test.setTimeout(120_000);
-  await openLargeForest(page);
-  for (const action of LARGE_FOREST_ACTIONS) {
+  await openLargeLand(page, land);
+  for (const action of LAND_ACTIONS[land]) {
     const samples: number[] = [];
-    for (let round = 0; round < 5; round += 1) samples.push((await forestSample(page, action, round)).shownMs);
-    console.log(`forest ${action}: ${samples.map((ms) => ms.toFixed(0)).join(", ")} ms`);
+    for (let round = 0; round < 5; round += 1) samples.push((await landSample(page, land, action, round)).shownMs);
+    console.log(`${land} ${action}: ${samples.map((ms) => ms.toFixed(0)).join(", ")} ms`);
     expect.soft(Math.max(...samples), action).toBeLessThanOrEqual(60);
   }
-});
+}
 
-test("forest_blocks_the_page_for_at_most_60ms", async ({ page }) => {
+async function expectShortPauses(page: Page, land: Land) {
   test.setTimeout(120_000);
   const openings: number[] = [];
-  for (let sample = 0; sample < 5; sample += 1) openings.push((await openingSample(page, "forest")).longestTaskMs);
-  console.log(`forest opening, longest pause: ${openings.map((ms) => ms.toFixed(0)).join(", ")} ms`);
+  for (let sample = 0; sample < 5; sample += 1) openings.push((await openingSample(page, land)).longestTaskMs);
+  console.log(`${land} opening, longest pause: ${openings.map((ms) => ms.toFixed(0)).join(", ")} ms`);
   expect.soft(Math.max(...openings), "opening").toBeLessThanOrEqual(60);
-  for (const action of LARGE_FOREST_ACTIONS) {
+  for (const action of LAND_ACTIONS[land]) {
     const pauses: number[] = [];
-    for (let round = 0; round < 5; round += 1) pauses.push((await forestSample(page, action, round)).longestMs);
-    console.log(`forest ${action}, longest pause: ${pauses.map((ms) => ms.toFixed(0)).join(", ")} ms`);
+    for (let round = 0; round < 5; round += 1) pauses.push((await landSample(page, land, action, round)).longestMs);
+    console.log(`${land} ${action}, longest pause: ${pauses.map((ms) => ms.toFixed(0)).join(", ")} ms`);
     expect.soft(Math.max(...pauses), action).toBeLessThanOrEqual(60);
   }
-});
+}
 
 // In WebKit, as in Safari: it paints with the graphics chip here. Chromium has none in tests, so its frames say nothing about a real screen.
-test("forest_turns_smoothly_with_1500_stories", async ({ playwright, baseURL }) => {
-  test.skip(!existsSync(playwright.webkit.executablePath()), "WebKit is not installed: npx playwright install webkit");
-  const browser = await playwright.webkit.launch(), page = await browser.newPage({ baseURL, viewport: { width: 1440, height: 900 } });
+async function expectSmoothTurning({ webkit }: Pick<PlaywrightWorkerArgs["playwright"], "webkit">, baseURL: string | undefined, land: Land) {
+  test.skip(!existsSync(webkit.executablePath()), "WebKit is not installed: npx playwright install webkit");
+  const browser = await webkit.launch(), page = await browser.newPage({ baseURL, viewport: { width: 1440, height: 900 } });
   await skipForestKey(page);
-  await openLargeForest(page);
-  const turn = () => page.evaluate(async () => {
-    const sheet = document.querySelector<HTMLCanvasElement>(".forest-map canvas[role]")!, { left, top, width, height } = sheet.getBoundingClientRect();
+  await openLargeLand(page, land);
+  const turn = () => page.evaluate(async (land) => {
+    const sheet = document.querySelector<HTMLCanvasElement>(`.${land}-map canvas[role]`)!, { left, top, width, height } = sheet.getBoundingClientRect();
     const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint;
     let drawings = 0;
     paint.clearRect = function (...box) { if (this.canvas === sheet) drawings += 1; clearRect.apply(this, box); };
@@ -499,27 +519,27 @@ test("forest_turns_smoothly_with_1500_stories", async ({ playwright, baseURL }) 
     send("pointerup", x);
     paint.clearRect = clearRect;
     return { frames: frames.sort((a, b) => a - b), drawings };
-  });
+  }, land);
   // Other programs on this computer can only make a turn slower, so one of three that keeps the limits shows that the page can.
   let middle = Infinity, slow = Infinity;
   for (let round = 0; round < 3 && !(middle <= 17 && slow < 34); round += 1) {
     const { frames, drawings } = await turn();
     expect(drawings, "every frame shows the land from another side").toBeGreaterThanOrEqual(100);
     [middle, slow] = [frames[50]!, frames[94]!];
-    console.log(`forest turning ${round + 1}: middle ${middle.toFixed(1)} ms, 95th ${slow.toFixed(1)} ms, longest ${frames[99]!.toFixed(1)} ms`);
+    console.log(`${land} turning ${round + 1}: middle ${middle.toFixed(1)} ms, 95th ${slow.toFixed(1)} ms, longest ${frames[99]!.toFixed(1)} ms`);
     await page.waitForTimeout(500);
   }
   await browser.close();
   // WebKit tells the time in whole milliseconds, so a frame of 16.7 ms is 16 or 17.
   expect.soft(middle, "the middle frame").toBeLessThanOrEqual(17);
   expect.soft(slow, "95 of 100 frames").toBeLessThan(34);
-});
+}
 
-test("returning_to_a_drawn_forest_within_60ms", async ({ page }) => {
-  await openLargeForest(page);
+async function expectQuickReturn(page: Page, land: Land) {
+  await openLargeLand(page, land);
   const samples: number[] = [];
   for (let round = 0; round < 5; round += 1) {
-    samples.push(await page.evaluate(async () => {
+    samples.push(await page.evaluate(async (land) => {
       const painted = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
       const go = async (name: string) => {
         document.querySelector<HTMLDetailsElement>("#viewmenu")!.open = true;
@@ -530,17 +550,28 @@ test("returning_to_a_drawn_forest_within_60ms", async ({ page }) => {
         return started;
       };
       await go("constellation");
-      while (document.querySelector(".forest-map")) await painted();
+      while (document.querySelector(`.${land}-map`)) await painted();
       await new Promise((done) => setTimeout(done, 400));
-      const started = await go("forest");
+      const started = await go(land);
       await painted();
-      while (!document.querySelector(".forest-map canvas[data-ready]") || document.querySelector(".forest-wait")) await painted();
+      while (!document.querySelector(`.${land}-map canvas[data-ready]`) || document.querySelector(`.${land}-wait`)) await painted();
       return performance.now() - started;
-    }));
+    }, land));
   }
-  console.log(`returning to the forest: ${samples.map((ms) => ms.toFixed(0)).join(", ")} ms`);
+  console.log(`returning to the ${land}: ${samples.map((ms) => ms.toFixed(0)).join(", ")} ms`);
   expect(Math.max(...samples)).toBeLessThanOrEqual(60);
-});
+}
+
+test("forest_interactions_within_60ms", async ({ page }) => { await expectQuickAnswers(page, "forest"); });
+test("forest_blocks_the_page_for_at_most_60ms", async ({ page }) => { await expectShortPauses(page, "forest"); });
+test("forest_turns_smoothly_with_1500_stories", async ({ playwright, baseURL }) => { await expectSmoothTurning(playwright, baseURL, "forest"); });
+test("returning_to_a_drawn_forest_within_60ms", async ({ page }) => { await expectQuickReturn(page, "forest"); });
+
+// Story: product-spec/stories/peaks-large-projects.md
+test("peaks_interactions_within_60ms", async ({ page }) => { await expectQuickAnswers(page, "peaks"); });
+test("peaks_block_the_page_for_at_most_60ms", async ({ page }) => { await expectShortPauses(page, "peaks"); });
+test("peaks_turn_smoothly_with_1500_stories", async ({ playwright, baseURL }) => { await expectSmoothTurning(playwright, baseURL, "peaks"); });
+test("returning_to_drawn_peaks_within_60ms", async ({ page }) => { await expectQuickReturn(page, "peaks"); });
 
 // Story: product-spec/stories/forest-themes.md
 test("another_theme_answers_within_60ms_and_the_forest_follows", async ({ page }) => {

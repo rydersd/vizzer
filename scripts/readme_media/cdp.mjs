@@ -23,7 +23,7 @@ export async function launch({width, height}) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'vizzer-readme-chrome-'));
   const port = 9300 + Math.floor(Math.random() * 500);
   const proc = spawn(chrome, [
-    '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
+    '--headless=new','--disable-features=MacAppCodeSignClone', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
     `--window-size=${width},${height}`, '--hide-scrollbars', '--force-device-scale-factor=1',
     '--no-first-run', '--no-default-browser-check', '--use-angle=swiftshader', 'about:blank',
   ], {stdio: 'ignore'});

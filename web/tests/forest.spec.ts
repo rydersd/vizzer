@@ -2347,7 +2347,10 @@ test.describe("forest key", () => {
     const before = await evidence();
     expect(before.drawings).toBeGreaterThan(0);
     expect(before.held).toBeTruthy();
-    await press(page);
+    // A real press: the open key may not lie over its own button, or over any other.
+    const map = (await page.locator(".forest-map").boundingBox())!, box = (await key(page).boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(map.y + map.height + 0.5);
+    await button(page).click();
     await expect(key(page)).toBeHidden();
     await page.evaluate(() => new Promise(requestAnimationFrame));
     expect(await evidence()).toEqual(before);

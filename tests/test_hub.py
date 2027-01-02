@@ -985,6 +985,9 @@ def test_a_malformed_project_leaves_the_others_correct(tmp_path, served):
     assert rows["Bad files"]["shippedRecently"] is None
     assert [rows["Bad files"][k] for k in ("shipped", "inProgress")] == [1, 1]
     assert rows["Bad config"]["blocked"] is None and rows["Bad config"]["inProgress"] == 1
+    # Settings that cannot be read hide the questions, so the card has to say why.
+    assert rows["Bad config"]["openQuestions"] is None
+    assert "vizzer.toml" in rows["Bad config"]["questionError"]
     assert good.is_dir() and odd.is_dir()
 
 
@@ -1047,6 +1050,132 @@ setTimeout(() => {
                      "2 of 3 projects have old or no data"):
         assert expected in text, expected
     assert [2, 3, "All items: 2 of 3 shipped, 66%"] in drawn["bars"]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_page_shows_gathered_and_off_computers_as_read_only_text(tmp_path, served):
+    from vizzer import hub_computers
+
+    made, port = served
+    figures_project(tmp_path, "Local", work("building", "shipped"))
+    rows_of(made)
+    payload = made.payload()
+    local = payload["projects"][0]
+    local["computer"] = "main"
+    evil = "<img src=x onerror=alert(1)>"
+    question = {"id": "question:one", "storyId": "story:one", "prompt": evil,
+                "options": [{"id": "a", "label": "Option A", "tradeoff": "Read this"}],
+                "recommendation": {"optionId": "a", "rationale": "A reason"}, "default": "Wait"}
+    remote = {**hub_computers.wire_row(local), "id": "remote:one", "name": evil,
+              "remote": True, "computer": "north", "off": False,
+              "asOf": "2027-01-01T12:00:00Z", "openQuestions": 1,
+              "questions": [question], "todos": [{"id": question["id"], "prompt": evil}]}
+    off = {**remote, "id": "remote:two", "name": "Sleeping project", "computer": "south", "off": True}
+    payload["projects"] += [remote, off]
+    payload["summary"] = hub.hub_facts.summary(payload["projects"])
+    payload["computers"] = [{"name": "south", "reason": "computer is off or did not answer"}]
+    page = ask(port, "/")[1]
+    script = page.rsplit("<script", 1)[1].split(">", 1)[1].split("</script>")[0]
+    fake = FAKE_DOM.replace("addEventListener() {}, querySelector()", "addEventListener(name, fn) { (this.listeners ||= {})[name] = fn; }, querySelector()")
+    program = tmp_path / "gathered.js"
+    program.write_text(fake + "\ndocument.querySelector = () => null;\n" + script + """
+setTimeout(() => {
+  const all = node => typeof node === "string" ? [] : [node, ...node.children.flatMap(all)];
+  const cards = byId.projects.children;
+  const north = cards.find(card => card.dataset.id === "remote:one");
+  const south = cards.find(card => card.dataset.id === "remote:two");
+  north.listeners.click({target: {closest: () => null}});
+  const detail = byId.side, questions = byId["question-groups"];
+  const nodes = [...all(north), ...all(south), ...all(detail), ...all(questions)];
+  console.log(JSON.stringify({north: north.textContent, south: south.textContent,
+    off: south.className, details: detail.textContent, questions: questions.textContent,
+    summary: byId.summary.textContent, tags: nodes.map(n => n.tag),
+    controls: all(detail).filter(n => ["a", "button", "select"].includes(n.tag)).map(n => n.textContent),
+    answers: all(questions).filter(n => ["a", "button"].includes(n.tag)).map(n => n.textContent)}));
+}, 20);
+""")
+    drawn = json.loads(subprocess.run(["node", str(program), json.dumps(payload)], check=True,
+                                      capture_output=True, text=True, timeout=30).stdout)
+    assert evil in drawn["north"] and evil in drawn["questions"] and "img" not in drawn["tags"]
+    assert "open it on north" in drawn["north"] and "open it on north" in drawn["details"]
+    assert "south is off, as of 2027-01-01T12:00:00Z" in drawn["south"]
+    assert "off" in drawn["off"].split()
+    assert "1 of 3 projects are on computers that are off, not counted" in drawn["summary"]
+    assert "Option A: Read this" in drawn["questions"]
+    assert "Open project" not in drawn["controls"] and "Sort next steps" not in drawn["controls"]
+    assert "Hide" in drawn["controls"] and "Earlier" in drawn["controls"]
+    assert not drawn["answers"] and "select" not in drawn["tags"]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_page_forgets_cards_and_sort_choices_when_projects_disappear(tmp_path, served):
+    made, port = served
+    figures_project(tmp_path, "Local", work("building"))
+    rows_of(made)
+    payload = made.payload()
+    script = ask(port, "/")[1].rsplit("<script", 1)[1].split(">", 1)[1].split("</script>")[0]
+    program = tmp_path / "forget.js"
+    program.write_text(FAKE_DOM + """
+const initial = JSON.parse(process.argv[2]), id = initial.projects[0].id;
+let current = initial, poll;
+const key = "vizzer-hub-sort:" + id, storage = new Map([[key, "name"]]);
+Object.defineProperty(globalThis, "localStorage", {value: {
+  getItem: key => storage.get(key) || null,
+  setItem: (key, value) => storage.set(key, value),
+  removeItem: key => storage.delete(key)
+}});
+global.fetch = async () => ({ok: true, json: async () => JSON.parse(JSON.stringify(current))});
+global.setInterval = fn => { poll = fn; return 0; };
+""" + script + """
+setTimeout(async () => {
+  const first = byId.projects.children[0];
+  current = {...initial, projects: []};
+  await poll();
+  const forgotten = !storage.has(key);
+  current = initial;
+  await poll();
+  console.log(JSON.stringify({forgotten, newCard: first !== byId.projects.children[0]}));
+}, 20);
+""")
+    drawn = json.loads(subprocess.run(["node", str(program), json.dumps(payload)], check=True,
+                                      capture_output=True, text=True, timeout=30).stdout)
+    assert drawn == {"forgotten": True, "newCard": True}
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_offline_questions_are_dated_and_excluded_from_all_page_counts(tmp_path, served):
+    from vizzer import hub_computers
+
+    made, port = served
+    figures_project(tmp_path, "Local", work("building"))
+    rows_of(made)
+    payload = made.payload()
+    local = hub_computers.wire_row(payload["projects"][0])
+    question = {"id": "question:one", "storyId": "story:0", "prompt": "Choose?",
+                "options": [], "recommendation": {}, "default": "Wait"}
+    for name, off, hidden in (("Online", False, False), ("Offline", True, False),
+                              ("Hidden online", False, True), ("Hidden offline", True, True)):
+        payload["projects"].append({**local, "remote": True, "id": "id-" + name, "name": name,
+                                    "computer": "north", "off": off, "hidden": hidden,
+                                    "asOf": "2027-01-01T12:00:00Z", "openQuestions": 1,
+                                    "questions": [question], "todos": [question]})
+    payload["summary"] = hub.hub_facts.summary([row for row in payload["projects"] if not row["hidden"]])
+    script = ask(port, "/")[1].rsplit("<script", 1)[1].split(">", 1)[1].split("</script>")[0]
+    program = tmp_path / "counts.js"
+    program.write_text(FAKE_DOM + script + """
+setTimeout(() => console.log(JSON.stringify({
+  headline: byId.summary.textContent, questions: byId["question-summary"].textContent,
+  groups: byId["question-groups"].textContent, hidden: byId.hidden.children[0].textContent,
+  hiddenRows: byId.hidden.textContent
+})), 20);
+""")
+    drawn = json.loads(subprocess.run(["node", str(program), json.dumps(payload)], check=True,
+                                      capture_output=True, text=True, timeout=30).stdout)
+    assert drawn["headline"].startswith("1 open question ·")
+    assert drawn["questions"].startswith("1 open question ·")
+    assert "Offline · 1 question" in drawn["groups"] and "as of 2027-01-01T12:00:00Z" in drawn["groups"]
+    assert drawn["hidden"] == "2 hidden projects · 1 open question"
+    assert "as of 2027-01-01T12:00:00Z" in drawn["hiddenRows"]
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")

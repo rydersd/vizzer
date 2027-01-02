@@ -1,6 +1,6 @@
 # Preserve crossing trails while orbiting and clarify chronological fade
 
-> Status: building
+> Status: shipped
 > Deps: []
 > Release: R1
 > Tags: constellation, progress-pathing, regression
@@ -28,3 +28,13 @@ not a completed visual orbit walkthrough in the screenshot's source project.
 That project has been requested from the owner before updating its installation.
 
 Focused validation: 59 passed, 1 physical-browser selector deselected.
+
+## Named tests
+
+- `tests/test_trail_visibility.py::test_trails_clip_offscreen_points_without_bridging_filters`
+
+## Closed 2027-01-01
+
+The named test ran and passed on 2027-01-01 in all four cases: every endpoint inside, one
+outside, all outside, and a filtered checkpoint. It also checks the 12–88% fade and the
+arrowheads. How the trails look while orbiting has not been checked by eye.

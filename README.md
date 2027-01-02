@@ -139,6 +139,8 @@ python3 vizzer/engine plan analyze --promote story:some-id
 python3 vizzer/engine plan apply --promote story:some-id --expected-revision 0 --rationale "why"
 python3 vizzer/engine workstreams show
 python3 vizzer/engine sessions show
+python3 vizzer/engine agent-time collect --all
+python3 vizzer/engine agent-time show --json
 python3 vizzer/engine review show
 python3 vizzer/engine review record --plan example --file agent-run.json --expected-revision 0
 ```
@@ -289,6 +291,8 @@ The one file you edit. Keys and defaults:
 | Key | Default | Meaning |
 |---|---|---|
 | `project.name` | `"project"` | Used in view titles. |
+| `agent_time.enabled` | `true` | Collect local agent work in the hub's private store. Set to `false` to exclude this project. |
+| `agent_time.test_log` | `"~/.claude/test-run-log.jsonl"` | Optional local JSONL test-run log. Relative paths are resolved from the project root. |
 | `project.id` | `""` | Stable unique browser-storage scope. Set when enabling per-project background persistence or rail expansion memory. |
 | `ci.github` | `true` | `[ci] github = false` disables read-only GitHub checks in served projects. Local check reports still appear. |
 | `server.port` | `0` | Default loopback port for `serve`; set a distinct nonzero value per project for a bookmarkable URL. `--port` overrides it. |
@@ -997,7 +1001,8 @@ them. Autosync does not restart `serve`; restart it after an engine update.
 
 ### One page for every project
 
-The hub lists the projects on this computer and opens each one's own views.
+The hub lists the projects on this computer and opens each one's own views. It
+can also gather read-only lists from the owner's other Tailscale computers.
 Register a folder once, then run the hub:
 
 ```bash
@@ -1008,6 +1013,34 @@ python3 vizzer/engine ask --example               # complete question JSON
 python3 vizzer/engine ask question.json            # file it in registered main
 python3 vizzer/engine ask --check                  # expose anything a graph hid
 ```
+
+On a computer with projects, name the one computer allowed to gather its list.
+On the main computer, name each computer to gather from. For example:
+
+```bash
+# On the computer named studio:
+python3 vizzer/engine hub share main
+# On the computer named main:
+python3 vizzer/engine hub gather studio
+python3 vizzer/engine hub list
+```
+
+Both computers must run their hubs and belong to the same owner's Tailscale
+network. Tagged and shared-in computers are excluded. Short or full Tailscale
+names work. The commands remember the computer's stable node ID, so its name
+or addresses may change without changing which computer is trusted. Rerun the
+commands if you configured sharing or gathering in the earlier name-only
+version. Sharing publishes only the local project list on Tailscale Serve port
+8471 while the hub runs. Publication is confirmed through Serve status. Run `hub
+share --off` to stop sharing, or `hub gather studio --off` on the main computer
+to remove that computer using its configured name. Changes take effect during
+the next background round.
+Gathered cards can be hidden or moved locally. Their project pages and answers
+are accessed on the computer named on the card. When a computer cannot answer,
+its last known figures and questions remain readable, dated and excluded from
+the totals. Lists are limited to 1 MiB, 200 projects and 500 questions per
+project. `hub list` reports the sharing and gathering state, including limits
+that prevent sharing and failures to save the last gathered list.
 
 The page starts with every unanswered owner question, grouped by project, including
 malformed, historical and side-checkout-only questions with the reason a project's

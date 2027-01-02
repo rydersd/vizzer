@@ -1,6 +1,6 @@
 # Paint faded clusters while another cluster is focused
 
-> Status: building
+> Status: shipped
 > Deps: []
 > Release: R1
 > Tags: constellation, cluster-focus, regression
@@ -27,3 +27,7 @@ project.
   (fails with the TypeError without the fix).
 - RC pass: focus a cluster in a real browser in both themes and check that
   background clusters read as faded, not missing.
+
+## Closed 2027-01-01
+
+The named test ran and passed on 2027-01-01.

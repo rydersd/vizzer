@@ -191,7 +191,7 @@ def test_page_fades_restores_and_reads_in_a_real_browser(tmp_path):
         pytest.skip('Chrome is required to check the page styles')
     page = tmp_path / 'focus.html'
     page.write_text(readable_page(_page(tmp_path)) + BROWSER, encoding='utf-8')
-    done = subprocess.run([chrome, '--headless', '--disable-gpu', '--no-sandbox',
+    done = subprocess.run([chrome, '--headless', '--disable-features=MacAppCodeSignClone', '--disable-gpu', '--no-sandbox',
                            '--window-size=1400,900', f'--user-data-dir={tmp_path / "profile"}',
                            '--virtual-time-budget=5000', '--dump-dom', page.as_uri()], capture_output=True, text=True,
                           encoding='utf-8', errors='replace', timeout=60)

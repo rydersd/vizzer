@@ -18,7 +18,7 @@ const STATES = [
 function sample(theme: ForestTheme, kind: Kind, state: LeafState, size = 8.6, broken = false) {
   const art = leafArt(kind, size, state, random(hash(`key:${kind}`)), theme.roughness, broken);
   const color = theme.leaves[kind][0];
-  return <svg key={`${kind}:${size}:${broken}`} viewBox="-1 -13 27 26" aria-hidden="true">
+  return <svg key={`${kind}:${size}:${broken}`} viewBox="-1 -10 21.5 20" aria-hidden="true">
     {art.fill && <path d={art.fill} fill={css(color)} fillOpacity={color === theme.ink ? TINT.ink : TINT.color} />}
     <path d={art.line} fill="var(--ink)" />
   </svg>;
@@ -33,7 +33,7 @@ export function useForestKey(hasSizes: boolean, enabled: boolean) {
     }));
     rows.push(hasSizes ? {
       name: "Size", text: "A bigger leaf is a bigger story. A broken outline has no size yet.",
-      marks: [sample(theme, KINDS[0]!, "open", 4), sample(theme, KINDS[0]!, "open", 11), sample(theme, KINDS[0]!, "open", 8.6, true)],
+      marks: [sample(theme, KINDS[0]!, "open", 4), sample(theme, KINDS[0]!, "open"), sample(theme, KINDS[0]!, "open", 8.6, true)],
     } : { name: "", text: "Sizes not recorded.", marks: [] });
     return { rows, icon: STATES.map(([state]) => <span key={state}>{sample(theme, KINDS[0]!, state)}</span>) };
   }, [theme, hasSizes]);
