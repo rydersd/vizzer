@@ -453,8 +453,10 @@ async function landSample(page: Page, land: Land, action: (typeof LAND_ACTIONS)[
     // Long enough for a flight, and for a theme to ask for other lines.
     await pause(800);
     await until("the drawing", () => sheet.dataset.ready === "true" && !document.querySelector(`.${land}-wait`));
-    // A large land is drawn in full once it has rested for a moment.
+    // A large land is drawn in full once it has rested for a moment, and then mist gathers over the peaks.
     await pause(250);
+    const mist = document.querySelector(`.${land}-mist`);
+    if (mist) await until("the mist", () => mist.hasAttribute("data-shown"));
     pauses.push(...watcher.takeRecords().map((entry) => entry.duration));
     watcher.disconnect();
     if (panel()) document.querySelector<HTMLElement>("#close")!.click();
@@ -648,6 +650,43 @@ test("forest_movement_uses_a_sixth_of_the_time_at_most", async ({ page }) => {
   expect(result.water).toBeGreaterThan(10);
   expect(result.water).toBeLessThanOrEqual(result.elapsed / (1000 / 30) + 1);
   expect(result.ms / result.elapsed).toBeLessThanOrEqual(1 / 6);
+});
+
+// Story: product-spec/stories/peaks-mist.md
+test("peaks_mist_uses_a_sixth_of_the_time_at_most", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.addInitScript(() => {
+    const request = window.requestAnimationFrame.bind(window);
+    const measured = Object.assign(window, { mistFrames: { count: 0, ms: 0, longest: 0, mist: 0, land: 0 } }).mistFrames;
+    window.requestAnimationFrame = (callback) => request((now) => {
+      const started = performance.now();
+      try { callback(now); }
+      finally { const ms = performance.now() - started; measured.count += 1; measured.ms += ms; measured.longest = Math.max(measured.longest, ms); }
+    });
+    const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint;
+    paint.clearRect = function (...box) {
+      if (this.canvas.matches(".peaks-mist")) measured.mist += 1;
+      if (this.canvas.matches(".peaks-map canvas[role]")) measured.land += 1;
+      clearRect.apply(this, box);
+    };
+  });
+  await openLargeLand(page, "peaks");
+  await expect(page.locator(".peaks-mist")).toHaveAttribute("data-shown", "", { timeout: 10_000 });
+  const result = await page.evaluate(async () => {
+    const frames = (window as unknown as { mistFrames: { count: number; ms: number; longest: number; mist: number; land: number } }).mistFrames;
+    Object.assign(frames, { count: 0, ms: 0, longest: 0, mist: 0, land: 0 });
+    const start = performance.now();
+    await new Promise((done) => setTimeout(done, 5_000));
+    return { ...frames, elapsed: performance.now() - start };
+  });
+  console.log(`peaks mist: ${result.mist} pictures, ${result.ms.toFixed(1)} ms in ${result.count} callbacks over ${result.elapsed.toFixed(0)} ms, longest ${result.longest.toFixed(1)} ms`);
+  expect(result.mist).toBeGreaterThan(10);
+  expect(result.land).toBe(0);
+  expect(result.ms / result.elapsed).toBeLessThanOrEqual(1 / 6);
+  expect(result.longest).toBeLessThanOrEqual(60);
+  const { shownMs } = await landSample(page, "peaks", "group", 0);
+  console.log(`click during mist: ${shownMs.toFixed(1)} ms`);
+  expect(shownMs).toBeLessThanOrEqual(60);
 });
 
 test("a_click_during_movement_answers_within_60ms", async ({ page }) => {

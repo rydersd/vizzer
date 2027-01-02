@@ -5,6 +5,7 @@ history; downstream changes enter here only after comparison.
 
 | Integrated change | Commit or PR | Contract / evidence |
 | --- | --- | --- |
+| Peaks: mist drifts between the peaks, with a button to turn it off | [PR #198](https://github.com/rydersd/vizzer/pull/198) | [Mist](stories/peaks-mist.md) |
 | Peaks: each stone is as big as its Story | [PR #194](https://github.com/rydersd/vizzer/pull/194) | [Stones](stories/peaks-stones.md) |
 | Peaks: eight sorts of stone, from thin slate to lava with pores | [PR #191](https://github.com/rydersd/vizzer/pull/191) | [Stones](stories/peaks-stones.md) |
 | Peaks: a key that opens once, explains the marks, and folds into its button | [PR #190](https://github.com/rydersd/vizzer/pull/190) | [Key](stories/peaks-key.md) |

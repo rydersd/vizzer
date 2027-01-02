@@ -11,6 +11,7 @@ import { ABOVE } from "../land-movement";
 import { createView, type Frame, type View } from "../land-view";
 import { fitPeak, fitPeaks, START } from "./camera";
 import { drawBand, drawPeaks, drawLinks, prepareFinish, prepareLines, type Disc, type Drawing, type Paint } from "./draw";
+import { MistSheet } from "./mist-sheet";
 import { stoneAt } from "./point";
 import type { Peaks } from "./model";
 import { raise, stonePlace, type Raised, type Seeds } from "./raise";
@@ -45,6 +46,8 @@ const keptFor = (peaks: Peaks, seeds: Seeds): Raised | null => (kept?.peaks === 
 const FROM_THE_SIDE = 0.16;
 const ENTER = { least: 0.2, most: 0.75 };
 const PRESS = { mouse: 14, touch: 24 };
+/** The page is in the background, or a story fills it. */
+const isAway = () => document.hidden || document.documentElement.hasAttribute("data-story-page");
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function seen(camera: Camera, [x, y, z]: Point3, size: Size): Point {
@@ -61,6 +64,8 @@ interface Props {
   peaks: Peaks;
   seeds: Seeds;
   hidden: boolean;
+  /** Whether mist drifts between the peaks. */
+  mist: boolean;
   selected: number;
   excluded: ReadonlySet<number>;
   inside: number;
@@ -76,7 +81,7 @@ interface Props {
 }
 
 /** The land with its cairns. The canvas is painted here and never by React. */
-export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, marked, aimed, onPeak, onAim, onStone, onStory, children, controls }: Props) {
+export function PeaksMap({ peaks, seeds, hidden, mist, selected, excluded, inside, marked, aimed, onPeak, onAim, onStone, onStory, children, controls }: Props) {
   const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), raised = useRef<Raised | null>(null);
   const over = useRef<HTMLCanvasElement>(null), pointed = useRef(-1), raisedFrom = useRef<Peaks>(null);
   const attention = useRef<string>(null);
@@ -90,6 +95,10 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
   const drawnWithout = useRef<ReadonlySet<number>>(null);
   /** The timer that gives a large range all its marks once it rests, and the frame of the band that is next. */
   const settling = useRef(0), nextBand = useRef(0);
+  const mistCanvas = useRef<HTMLCanvasElement>(null), mistSheet = useRef<MistSheet | null>(null), wantsMist = useRef(mist);
+  /** The seed of the land on the sheet. */
+  const weather = useRef(seeds.land);
+  wantsMist.current = mist && !hidden;
   /** Another range or other stones were made, and the chosen peak is not shown on them yet. */
   const isNew = useRef(false);
   view.current ??= createView(fitPeaks, START);
@@ -149,6 +158,13 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
     drawOver();
   };
   const leave = () => { delete canvas.current!.dataset.number; delete canvas.current!.dataset.stone; onAim(-1); point(-1); };
+  /** What mist needs to know of the land on the sheet. */
+  const place = () => {
+    const { camera, frame: { width, height }, paint: { inside = -1, paper, ink } } = last.current!;
+    return { raised: raised.current!, camera, size: { width, height }, inside, seed: weather.current, paper, ink };
+  };
+  /** The land has come to rest, with all its marks. */
+  const gatherMist = () => { if (last.current && drawing.current && !nextFrame.current) mistSheet.current?.rest({ ...place(), drawing: drawing.current }); };
   const pauseBands = () => { clearTimeout(settling.current); cancelAnimationFrame(nextBand.current); settling.current = nextBand.current = 0; };
   /** Paints the drawing that is on the sheet again, band by band, now with all its marks. A new zoom needs new points first. */
   const finish = (part = 0, points = raised.current && last.current && prepareFinish(raised.current, last.current.camera)) => {
@@ -162,6 +178,7 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
     while (!points.next().done) if (performance.now() > until) { next(part); return; }
     drawBand(context, raised.current, drawn.camera, drawn.frame, drawn.ratio, { ...drawn.paint, quick: false }, { part, of: BANDS });
     if (part + 1 < BANDS) next(part + 1);
+    else gatherMist();
   };
   const draw = () => {
     cancelAnimationFrame(nextFrame.current);
@@ -189,7 +206,8 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
       setState("drawn");
     }
     pauseBands();
-    if (paint.quick) settling.current = window.setTimeout(() => { nextBand.current = requestAnimationFrame(() => finish()); }, SETTLED);
+    mistSheet.current?.land(place());
+    settling.current = window.setTimeout(() => { if (paint.quick) nextBand.current = requestAnimationFrame(() => finish()); else gatherMist(); }, SETTLED);
     if (view.current!.flying()) drawSoon();
   };
   /** However many events come in, the land is drawn once for each frame of the screen. */
@@ -291,6 +309,17 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
 
   useLayoutEffect(drawOver, [marked, aimed, inside]);
 
+  // Before the land is first drawn, so that it finds its mist.
+  useLayoutEffect(() => {
+    const sheet = mistSheet.current = new MistSheet(mistCanvas.current!, () => ({ wanted: wantsMist.current, away: isAway(), still: still() }));
+    const motion = matchMedia("(prefers-reduced-motion: reduce)"), changed = () => sheet.update(), pages = new MutationObserver(changed);
+    motion.addEventListener("change", changed);
+    document.addEventListener("visibilitychange", changed);
+    pages.observe(document.documentElement, { attributes: true, attributeFilter: ["data-story-page"] });
+    return () => { motion.removeEventListener("change", changed); document.removeEventListener("visibilitychange", changed); pages.disconnect(); sheet.lift(); mistSheet.current = null; };
+  }, []);
+  useEffect(() => mistSheet.current?.update(), [mist, hidden]);
+
   // A flight goes about one place; another selected story takes over where it is now.
   useEffect(() => { settle(); view.current!.stop(); leave(); drawOver(); }, [selected]);
   useEffect(() => { if (excluded.has(pointed.current)) leave(); if (drawnWithout.current && drawnWithout.current !== excluded) follow(); }, [excluded]);
@@ -300,6 +329,7 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
     const show = (land: Raised) => {
       raised.current = land;
       raisedFrom.current = peaks;
+      weather.current = seeds.land;
       kept = { peaks, seeds, raised: land };
       last.current = null;
       drawing.current = null;
@@ -349,6 +379,7 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
     <canvas ref={canvas} role="application" tabIndex={0}
       aria-label={`Map of ${count} ${count === 1 ? "peak" : "peaks"} with cairns. Left and right arrows turn it, up and down arrows tilt it, plus and minus zoom.`}
       {...landControls} />
+    <canvas ref={mistCanvas} className="peaks-mist" aria-hidden="true" />
     <canvas ref={over} className="peaks-over" aria-hidden="true" />
     {children}
     {state === "drawing" && <p className="peaks-wait">Drawing the peaks…</p>}
