@@ -1326,6 +1326,8 @@ function frame(now=performance.now()){
   cc.x += (ct.x-cc.x)*e; cc.y += (ct.y-cc.y)*e; cc.z += (ct.z-cc.z)*e;
   stepClusterSpread();stepNodeFlight(now);
   if(!cv.hidden){project(); if(pointerActive&&!orbiting)updatePointerAt(pointerX,pointerY); draw();}
+  // Another story, or none, ends the list of related stories there too.
+  else if(linkList&&linkList.of!==sel)linkList=null;
   requestAnimationFrame(frame); }
 // ---- input ----
 // Turn the map about the selected story, or about the map's own centre when nothing is

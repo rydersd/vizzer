@@ -190,6 +190,8 @@ export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, o
   const goTo = (grove: number, tilt: number, turned = view.current!.angle().turn, still = isStill()) => {
     const land = planted.current!, { x, y, z } = land.groves[grove]!;
     point(-1);
+    // The map may have another size than in the last drawing.
+    view.current!.at(room(), performance.now());
     view.current!.look({ turn: turned, tilt }, null, [x, y, z], performance.now(), still, (size, angle) => fitGrove(land, grove, size, angle));
     follow();
   };

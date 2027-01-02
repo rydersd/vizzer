@@ -45,6 +45,7 @@ Projects with more than 1,500 stories.
 - `web/tests/forest.spec.ts::the_cluster_map_is_not_painted_behind_another_view`
 - `web/tests/forest.spec.ts::the_cluster_map_comes_back_at_once_as_things_are_now`
 - `web/tests/map-rail.spec.ts::choosing_a_story_paints_no_map_behind_another_view`
+- `web/tests/selected-links.spec.ts::another_story_ends_the_list_behind_another_view_too`
 - `web/tests/forest-draw.test.ts::pieces_of_ground_lines_join_only_where_they_touch`
 - `web/tests/forest-draw.test.ts::a_quick_drawing_keeps_every_leaf_disc_and_limb_in_place`
 
