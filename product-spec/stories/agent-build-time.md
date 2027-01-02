@@ -109,6 +109,7 @@ Cost in tokens or money, comparing people, and human hours.
 - `tests/test_agent_time.py::test_a_running_command_counts_across_other_entries`
 - `tests/test_agent_time.py::test_a_run_that_names_another_project_is_not_counted_here`
 - `tests/test_agent_time.py::test_a_cut_list_of_pull_requests_is_asked_for_again`
+- `tests/test_agent_time.py::test_an_unchanged_branch_is_compared_once`
 - `tests/test_agent_time.py::test_an_open_story_shows_its_waiting_so_far`
 - `tests/test_agent_time.py::test_a_path_or_address_is_no_model_name`
 - `tests/test_agent_time.py::test_a_pipe_in_place_of_a_record_does_not_block`

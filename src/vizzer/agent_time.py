@@ -175,7 +175,7 @@ def store(folder, *, write=False):
                     merged REAL, closed REAL, stories TEXT, commits TEXT, files TEXT,
                     complete INTEGER NOT NULL, PRIMARY KEY (project, number));
                 CREATE TABLE branches (project TEXT, branch TEXT, stories TEXT,
-                    is_main INTEGER, PRIMARY KEY (project, branch));
+                    is_main INTEGER, head TEXT DEFAULT '', PRIMARY KEY (project, branch));
                 CREATE TABLE sizes (project TEXT, story TEXT, kept REAL, snapshot TEXT,
                     PRIMARY KEY (project, story));
                 CREATE TABLE runs (project TEXT, event TEXT, date REAL, commit_id TEXT,
@@ -475,7 +475,7 @@ class Project:
             branch = ref.removeprefix("refs/heads/").removeprefix("refs/remotes/origin/")
             if _branch(branch):
                 self.branch_names.add(branch)
-                self.db.execute("INSERT OR IGNORE INTO branches VALUES (?,?,?,0)", (self.id, branch, "[]"))
+                self.db.execute("INSERT OR IGNORE INTO branches VALUES (?,?,?,0,'')", (self.id, branch, "[]"))
 
     def hash(self, value):
         return _digest(self.salt, value)
@@ -1319,15 +1319,24 @@ def _refresh_branches(db, project, last_work, stop):
     pr_ends = defaultdict(list)
     for branch, ended in db.execute("SELECT branch,coalesce(merged,closed) FROM prs WHERE project=?", (project.id,)):
         pr_ends[branch].append(ended)
+    live = {branch for _, branch, _ in project.live.values()}
+    listed = project.git(project.root, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/remotes/origin")
+    heads = {ref: commit for commit, _, ref in (line.partition(" ") for line in (listed or "").splitlines())}
+    known = dict(db.execute("SELECT branch,head FROM branches WHERE project=?", (project.id,)))
     for branch in branches - project.main - {""}:
         if stop.is_set():
             return
         ends = pr_ends[branch]
         if ends and (None in ends or last_work.get(branch, 0) <= max(ends)):
             continue
+        # Without a checkout a branch changes only when its commit does.
+        head_id = heads.get("refs/heads/" + branch, "") or heads.get("refs/remotes/origin/" + branch, "")
+        if branch not in live and head_id and known.get(branch) == head_id:
+            continue
         found = False
+        gone = heads and not head_id and branch not in live
         roots = dict.fromkeys([project.root] + [tree for tree, current, _ in project.live.values() if current == branch])
-        for root in roots:
+        for root in () if gone else roots:
             for main in sorted(project.main - {""}):
                 for head in ("refs/heads/" + branch, "refs/remotes/origin/" + branch):
                     fork = project.git(root, "merge-base", "refs/heads/" + main, head)
@@ -1340,7 +1349,8 @@ def _refresh_branches(db, project, last_work, stop):
                                     dirty = project.git(tree, "diff", "--name-only", fork, "--") or ""
                                     untracked = project.git(tree, "ls-files", "--others", "--exclude-standard") or ""
                                     stories = sorted(set(stories) | set(project.stories(dirty.splitlines() + untracked.splitlines())))
-                            db.execute("INSERT OR REPLACE INTO branches VALUES (?,?,?,0)", (project.id, branch, json.dumps(stories)))
+                            db.execute("INSERT OR REPLACE INTO branches VALUES (?,?,?,0,?)",
+                                       (project.id, branch, json.dumps(stories), head_id))
                             found = True
                         break
                 if found:
@@ -1352,7 +1362,7 @@ def _refresh_branches(db, project, last_work, stop):
             db.execute("DELETE FROM branches WHERE project=? AND branch=?", (project.id, branch))
     # Save the configured main branch(s) as empty mappings, including custom names.
     for branch in project.main - {""}:
-        db.execute("INSERT OR REPLACE INTO branches VALUES (?,?,?,1)", (project.id, branch, "[]"))
+        db.execute("INSERT OR REPLACE INTO branches VALUES (?,?,?,1,'')", (project.id, branch, "[]"))
 
 
 def _place_branches(db, projects):

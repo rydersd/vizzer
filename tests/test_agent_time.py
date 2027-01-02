@@ -1846,6 +1846,30 @@ def test_a_cut_list_of_pull_requests_is_asked_for_again(tmp_path):
         assert db.execute("SELECT count(*) FROM prs").fetchone()[0] == 300
 
 
+def test_an_unchanged_branch_is_compared_once(tmp_path):
+    f = Fixture(tmp_path)
+    f.prs, f.trees[f.root] = [], "main"
+    f.branch_files = {"refs/heads/feature": "product-spec/stories/one.md"}
+    heads = {"feature": "b" * 40}
+    compared, plain = [], f.git
+    def git(root, *args):
+        if args[:2] == ("for-each-ref", "--format=%(objectname) %(refname)"):
+            return "\n".join(f"{commit} refs/heads/{branch}" for branch, commit in heads.items())
+        if args[0] in ("merge-base", "diff"):
+            compared.append(args)
+        return plain(root, *args)
+    f.git = git
+    f.claude("a.jsonl", f.event(0), f.event(5), f.event(6, branch="deleted"), f.event(9, branch="deleted"))
+    f.collect()
+    assert f.story()["agent_minutes"] >= 5 and len(compared) == 2  # the deleted branch is not looked for
+    f.collect()
+    assert len(compared) == 2
+    heads["feature"] = "c" * 40
+    f.branch_files = {"refs/heads/feature": "product-spec/stories/two.md"}
+    f.collect()
+    assert len(compared) == 4 and f.story("two")["agent_minutes"] >= 5
+
+
 def test_an_open_story_shows_its_waiting_so_far(tmp_path):
     f = Fixture(tmp_path)
     f.claude("a.jsonl", f.event(0), f.event(5), f.event(35), f.event(40))
