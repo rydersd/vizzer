@@ -12,6 +12,14 @@ export function useExcluded(stories: ReadonlySet<number>, entries: readonly { in
   return useMemo(() => new Set(key ? key.split(" ").map(Number) : []), [key]);
 }
 
+const NONE: ReadonlySet<number> = new Set();
+/** The stories that a filter or search leaves, or none while nothing is left out. */
+export const foundOf = (stories: ReadonlySet<number>, excluded: ReadonlySet<number>): ReadonlySet<number> =>
+  (excluded.size ? new Set([...stories].filter((index) => !excluded.has(index))) : NONE);
+
+/** How many stories of a row match, beside its name. Nothing without a match. */
+export const Matches = ({ count }: { count: number }) => (count > 0 ? <span className="land-matches">{count} match</span> : null);
+
 interface Props {
   kind: "forest" | "peaks";
   title: string;

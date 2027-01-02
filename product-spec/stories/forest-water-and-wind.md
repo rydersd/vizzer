@@ -1,6 +1,6 @@
 # Rivers that flow and leaves that stir
 
-> Status: backlog
+> Status: shipped
 > Deps: [forest-map](forest-map.md), [forest-turn-and-zoom](forest-turn-and-zoom.md)
 > Release: R2
 > Tags: constellation, forest

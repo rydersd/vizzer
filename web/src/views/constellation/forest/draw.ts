@@ -19,6 +19,8 @@ export interface Paint {
   needed?: readonly number[];
   /** Stories the filters exclude. Their leaves stay, faintly: a missing one would look like a story that does not exist. */
   excluded?: ReadonlySet<number>;
+  /** Stories a filter or search leaves. Each gets a ring, unless there are too many. */
+  found?: ReadonlySet<number>;
   /** While a large forest moves: every mark is in its place, with fewer changes of the pen. Bark and hatching wait until it stops. */
   quick?: boolean;
   /** At rest, blades go on the moving sheet in their original painter order. */
@@ -369,10 +371,44 @@ function drawSlab(scene: Scene): void {
 
 /* ---- what a leaf needs, and what needs it ---- */
 
+/** With more matches than this the rings would fill the land. */
+const MOST_RINGS = 50;
+export const ringsFor = (found?: ReadonlySet<number>) => !!found && found.size > 0 && found.size <= MOST_RINGS;
+
+/** Rings the matches of a filter or search. The selected story has its own ring. */
+function drawRings({ context, view, camera, planted, inside, ink, paint: { found } }: Scene, pointed: number, selected: number, discs: readonly Disc[]): void {
+  if (!ringsFor(found)) return;
+  context.strokeStyle = ink;
+  context.lineWidth = 1.2;
+  // While a leaf is pointed at, the rings step back with the land.
+  context.globalAlpha = pointed < 0 ? 1 : 0.38;
+  for (const tree of planted.trees) {
+    if (inside && planted.groves[tree.grove] !== inside) continue;
+    for (const { leaf, at, size } of tree.grown.leaves) {
+      if (leaf.index === selected || !found!.has(leaf.index)) continue;
+      const x = tree.x + at[0], y = tree.y + at[1];
+      context.beginPath();
+      context.arc(view.x(x, y), view.y(x, y, tree.z + at[2]), Math.max(8, size * camera.scale * 0.75), 0, TAU);
+      context.stroke();
+    }
+  }
+  context.globalAlpha = 1;
+  // The numbers of the groves stay readable.
+  context.globalCompositeOperation = "destination-out";
+  for (const { x, y, radius, drawn } of discs) {
+    if (!drawn) continue;
+    context.beginPath();
+    context.arc(x, y, radius, 0, TAU);
+    context.fill();
+  }
+  context.globalCompositeOperation = "source-over";
+}
+
 /** Draws the links on the separate sheet, with the forest's own leaves and ring. */
-export function drawLinks(context: CanvasRenderingContext2D, planted: Planted, camera: Camera, size: Size, ratio: number, paint: Paint, forest: Forest, pointed: number, selected: number): void {
+export function drawLinks(context: CanvasRenderingContext2D, planted: Planted, camera: Camera, size: Size, ratio: number, paint: Paint, forest: Forest, pointed: number, selected: number, discs: readonly Disc[] = []): void {
   const scene = setScene(context, planted, camera, size, ratio, paint);
   if (camera.scale <= 0) return;
+  drawRings(scene, pointed, selected, discs);
   const { view, ink, paper } = scene, { theme, labelFont } = paint, attention = css(theme.attention);
   const place = (index: number): LinkPlace | null => {
     const leaf = leafOf(planted, index);

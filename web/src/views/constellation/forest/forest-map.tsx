@@ -4,7 +4,7 @@ import { useLandControls, type Point } from "../land-controls";
 import { ABOVE } from "../land-movement";
 import { createView, type Frame, type View } from "../land-view";
 import { fitCamera, fitGrove, project, START, type Camera, type Size } from "./camera";
-import { drawForest, drawLinks, prepareLines, type Disc, type Paint } from "./draw";
+import { drawForest, drawLinks, prepareLines, type Disc, type Paint, ringsFor } from "./draw";
 import { heightAt } from "./land";
 import type { Forest } from "./model";
 import { clamp, type Point3 } from "./numbers";
@@ -67,6 +67,8 @@ interface Props {
   selected: number;
   /** The stories the filters exclude. The same set as long as its stories are the same. */
   excluded: ReadonlySet<number>;
+  /** The stories they leave, or none while nothing is excluded. */
+  found: ReadonlySet<number>;
   /** The grove the owner is in, by its place in the list, or -1. */
   inside: number;
   /** The owner pressed the number of a grove. */
@@ -85,7 +87,7 @@ interface Props {
 }
 
 /** The land with its trees. The canvas is painted here and never by React. */
-export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, onGrove, onNumber, onDrawn, onLeaf, onStory, children, controls }: Props) {
+export function ForestMap({ forest, seeds, hidden, selected, excluded, found, inside, onGrove, onNumber, onDrawn, onLeaf, onStory, children, controls }: Props) {
   const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), planted = useRef<Planted | null>(null);
   const waterSheet = useRef<HTMLCanvasElement>(null), leavesSheet = useRef<HTMLCanvasElement>(null);
   /** A sheet over the land, for the links of the selected story and of what is pointed at: the land itself is not drawn again. */
@@ -94,7 +96,7 @@ export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, o
   theme.current ??= readTheme();
   const [roughness, setRoughness] = useState(theme.current.roughness);
   const [state, setState] = useState<"drawing" | "drawn" | "failed">(() => (keptFor(forest, seeds, roughness) ? "drawn" : "drawing"));
-  const view = useRef<View<Planted>>(null), story = useRef(selected), within = useRef(inside), without = useRef(excluded), discs = useRef<Disc[]>([]), nextFrame = useRef(0);
+  const view = useRef<View<Planted>>(null), story = useRef(selected), within = useRef(inside), without = useRef(excluded), ringed = useRef(found), discs = useRef<Disc[]>([]), nextFrame = useRef(0);
   /** The excluded stories in the last drawing. */
   const drawnWithout = useRef<ReadonlySet<number>>(null);
   /** When the land next rests, and whether it is currently moving or being made. */
@@ -106,17 +108,18 @@ export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, o
   story.current = selected;
   within.current = inside;
   without.current = excluded;
+  ringed.current = found;
 
   /** Where the map is on the page now. */
   const room = (): Frame => {
     const { left, top } = box.current!.getBoundingClientRect();
     return { left, top, width: box.current!.clientWidth, height: box.current!.clientHeight, window: { width: window.innerWidth, height: window.innerHeight } };
   };
-  const paint = (): Paint => ({ theme: theme.current!, labelFont: getComputedStyle(box.current!).fontFamily, inside: within.current, needed: plantedFrom.current?.groves[within.current]?.needs.map(({ grove }) => grove), excluded: without.current, quick: quick.current });
+  const paint = (): Paint => ({ theme: theme.current!, labelFont: getComputedStyle(box.current!).fontFamily, inside: within.current, needed: plantedFrom.current?.groves[within.current]?.needs.map(({ grove }) => grove), excluded: without.current, found: ringed.current, quick: quick.current });
   /** Draws what lies over the land, on a sheet of the land's size. */
   const drawOver = () => {
     const sheet = over.current, land = canvas.current, context = sheet?.getContext("2d");
-    const empty = pointed.current < 0 && story.current < 0;
+    const empty = pointed.current < 0 && story.current < 0 && !ringsFor(ringed.current);
     if (!sheet || !land || !context || !planted.current || (empty && isBlank.current)) return;
     isBlank.current = empty;
     const frame = room(), camera = view.current!.at(frame, performance.now());
@@ -125,7 +128,7 @@ export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, o
     if (sheet.height !== land.height) sheet.height = land.height;
     sheet.style.width = land.style.width;
     sheet.style.height = land.style.height;
-    drawLinks(context, planted.current, camera, frame, window.devicePixelRatio || 1, paint(), plantedFrom.current!, pointed.current, story.current);
+    drawLinks(context, planted.current, camera, frame, window.devicePixelRatio || 1, paint(), plantedFrom.current!, pointed.current, story.current, discs.current);
   };
   /** Points at the leaf of a story, or at none. */
   const point = (to: number, y = 0) => {
@@ -306,7 +309,7 @@ export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, o
 
   // A flight goes about one place. With another story there is another place, so it ends where it is.
   useEffect(() => { view.current!.stop(); point(-1); drawOver(); }, [selected]);
-  useEffect(() => { if (excluded.has(pointed.current)) point(-1); if (drawnWithout.current !== excluded) drawSoon(); }, [excluded]);
+  useEffect(() => { if (excluded.has(pointed.current)) point(-1); if (drawnWithout.current !== excluded) follow(); }, [excluded]);
 
   useLayoutEffect(() => {
     const work = new AbortController(), again = keptFor(forest, seeds, roughness);

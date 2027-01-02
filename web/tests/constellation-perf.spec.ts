@@ -366,7 +366,7 @@ async function openLargeForest(page: Page) {
   await expect(page.locator(".forest-map canvas[role]")).toHaveAttribute("data-ready", "true", { timeout: 20_000 });
   await page.waitForTimeout(300);
 }
-const LARGE_FOREST_ACTIONS = ["grove", "leaf", "story", "New land", "New trees", "theme"] as const;
+const LARGE_FOREST_ACTIONS = ["grove", "leaf", "story", "New land", "New trees", "theme", "search"] as const;
 
 /** Does one thing in the forest. Gives the time until the page shows a result or that it is at work, and the longest pause until all is drawn. */
 async function forestSample(page: Page, action: (typeof LARGE_FOREST_ACTIONS)[number], round: number) {
@@ -407,6 +407,12 @@ async function forestSample(page: Page, action: (typeof LARGE_FOREST_ACTIONS)[nu
         act = () => { point("pointerdown", x, y); point("pointerup", x, y); };
         shows = panel;
       }
+    } else if (kind === "search") {
+      // Each round another number. The count under the field and the matches in the list answer.
+      const field = document.querySelector<HTMLInputElement>("#searchinput")!, count = () => document.querySelector("#searchcount")!.textContent + [...document.querySelectorAll(".land-matches")].map((one) => one.textContent).join(), before = count();
+      const type = (text: string) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, text); field.dispatchEvent(new Event("input", { bubbles: true })); };
+      act = () => type(String(40 + at));
+      shows = () => count() !== before;
     } else if (kind === "theme") {
       const before = paper();
       act = () => { document.documentElement.dataset.theme = ["cyber", "light", "orange", "dark", "slate"][at % 5]!; };

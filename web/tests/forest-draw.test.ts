@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 
 import { fitCamera, project, START, type Angle, type Camera, type Size } from "../src/views/constellation/forest/camera";
 import { drawLeaves, LeafRecording } from "../src/views/constellation/forest/wind";
-import { drawForest, joined, TINT } from "../src/views/constellation/forest/draw";
+import { drawForest, drawLinks, joined, TINT } from "../src/views/constellation/forest/draw";
 import type { LeafState } from "../src/views/constellation/forest/model";
 import { finish } from "../src/views/constellation/forest/numbers";
 import { plant, type Planted } from "../src/views/constellation/forest/plant";
@@ -282,4 +282,42 @@ test("recorded_leaves_have_their_covers_in_paint_order", () => {
   ordered.cover(sheet, 1);
   ordered.leaf(group.tree, mark);
   expect(ordered.operations.map((op) => op.type === "cover" ? op.alpha : op.type)).toEqual(["leaves", 0.4, 1, "leaves"]);
+});
+
+/** A forest in which every story has its own number, as in a project. */
+function numberedForest() {
+  const forest = sampleForest([30, 12, 5]);
+  let next = 0;
+  for (const grove of forest.groves) for (const tree of grove.trees) for (const leaf of tree.leaves) leaf.index = next++;
+  return forest;
+}
+/** The rings on the sheet over the land: their colour, and how strong they are. */
+function ringsOn(found: number[], { inside = -1, pointed = -1, selected = -1 } = {}) {
+  const forest = numberedForest(), planted = finish(plant(forest, { land: "a", trees: "a" }, 0.5)), { context, calls } = recordingContext(), theme = themeOf(COLORS);
+  drawLinks(context, planted, fitCamera(planted, SIZE, START), SIZE, 2, { theme, labelFont: "sans-serif", inside, found: new Set(found) }, forest, pointed, selected);
+  const rings: { color: unknown; strength: unknown }[] = [];
+  let color: unknown, radius = 0;
+  for (const [name, ...rest] of calls) {
+    if (name === "=" && rest[0] === "strokeStyle") color = rest[1];
+    if (name === "beginPath") radius = 0;
+    if (name === "arc") radius = rest[2] as number;
+    if (name === "stroke" && radius >= 8) rings.push({ color, strength: rest[0] });
+  }
+  return { rings, ink: css(theme.ink), attention: css(theme.attention) };
+}
+const leavesOf = (grove: number) => numberedForest().groves[grove]!.trees.flatMap((tree) => tree.leaves.map(({ index }) => index));
+
+test("a_match_is_ringed_in_ink_and_the_selected_one_only_in_the_attention_color", () => {
+  const [first, second, third] = leavesOf(0) as [number, number, number], { rings, ink, attention } = ringsOn([first, second, third]);
+  expect(rings).toEqual([ink, ink, ink].map((color) => ({ color, strength: 1 })));
+  const chosen = ringsOn([first, second, third], { selected: second }).rings.map(({ color }) => color);
+  expect(chosen.filter((color) => color === ink)).toHaveLength(2);
+  expect(chosen.filter((color) => color === attention)).toHaveLength(1);
+  expect(ringsOn([first, second, third], { pointed: first }).rings.every(({ strength }) => (strength as number) < 0.5), "they step back with the land").toBe(true);
+});
+
+test("in_a_grove_only_its_own_matches_are_ringed", () => {
+  const found = [...leavesOf(0).slice(0, 4), ...leavesOf(1).slice(0, 3)];
+  expect(ringsOn(found).rings).toHaveLength(7);
+  expect(ringsOn(found, { inside: 1 }).rings).toHaveLength(3);
 });
