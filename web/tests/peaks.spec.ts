@@ -1109,6 +1109,11 @@ test("list_entries_and_stones_mark_each_other", async ({ page }) => {
   await expect(canvas(page)).toHaveAttribute("data-faded", "true");
   await expect(card(page)).toHaveCount(0);
   expect((await reading(page)).lines).toEqual(marked.lines);
+  // The mouse comes first while it is on an entry. Without it the entry with the keyboard counts again.
+  await entry(page, "Archive story 16, open").hover();
+  expect((await reading(page)).lines).toHaveLength(0);
+  await page.mouse.move(...await ground(page));
+  expect((await reading(page)).lines).toEqual(marked.lines);
   await canvas(page).focus();
   await expect(canvas(page)).not.toHaveAttribute("data-faded", "true");
   await storyBox(page).evaluate((box) => { box.scrollTop = 0; });

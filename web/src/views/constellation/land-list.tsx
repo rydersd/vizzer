@@ -23,6 +23,12 @@ interface Props {
 /** A folding list with its own scrolling box, so the other rows stay near. */
 export function Stories({ kind, title, stories, groups, isOpen, onToggle, selected, excluded, onStory, pointed, onMark }: Props) {
   const box = useRef<HTMLDivElement>(null), heading = useId();
+  /** The entries under the mouse and with the keyboard's focus. Either can end without the other, and the mouse comes first. */
+  const at = useRef({ mouse: -1, keys: -1 });
+  const mark = (change: Partial<typeof at.current>) => {
+    Object.assign(at.current, change);
+    onMark?.(at.current.mouse >= 0 ? at.current.mouse : at.current.keys);
+  };
   useLayoutEffect(() => {
     const scroll = box.current, entry = scroll?.querySelector<HTMLElement>("[data-marked]");
     if (!scroll || !entry) return;
@@ -36,8 +42,8 @@ export function Stories({ kind, title, stories, groups, isOpen, onToggle, select
     return <li key={id}>
       <button type="button" data-state={state} data-out={isOut || undefined} aria-current={index === selected || undefined}
         data-marked={index === pointed || undefined} aria-label={`${title}, ${WORD[state]}${isOut ? ", filtered out" : ""}`}
-        onPointerEnter={onMark && ((event) => { if (event.pointerType !== "touch") onMark(index); })}
-        onPointerLeave={onMark && (() => onMark(-1))} onFocus={onMark && ((event) => { if (event.currentTarget.matches(":focus-visible")) onMark(index); })} onBlur={onMark && (() => onMark(-1))}
+        onPointerEnter={onMark && ((event) => { if (event.pointerType !== "touch") mark({ mouse: index }); })}
+        onPointerLeave={onMark && (() => mark({ mouse: -1 }))} onFocus={onMark && ((event) => { if (event.currentTarget.matches(":focus-visible")) mark({ keys: index }); })} onBlur={onMark && (() => mark({ keys: -1 }))}
         onClick={(event) => onStory(index, event.currentTarget)}>
         {title}
         {isOut && <small> filtered out</small>}
@@ -45,7 +51,7 @@ export function Stories({ kind, title, stories, groups, isOpen, onToggle, select
     </li>;
   });
   return <div className={`${kind}-stories`}>
-    <button type="button" aria-expanded={isOpen} onClick={onToggle}>Stories</button>
+    <button type="button" aria-expanded={isOpen} onClick={() => { mark({ mouse: -1, keys: -1 }); onToggle(); }}>Stories</button>
     {isOpen && (kind === "forest" ? <ul aria-label={`Stories of “${title}”`}>{entries(stories)}</ul> :
       <div className="peaks-story-box" ref={box} aria-label={`Stories of “${title}”`} role="group">
         {groups ? groups.map((group, index) => <div key={group.id} role="group" aria-labelledby={`${heading}-${index}`}>

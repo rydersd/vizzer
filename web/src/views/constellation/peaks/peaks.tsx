@@ -73,7 +73,7 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
           <span className="peaks-done">{peak.done} of {peak.total}</span>
         </button>
         {index === inside && entries && <Stories kind="peaks" title={peak.title} {...entries} isOpen={isListed}
-          onToggle={() => { mark(-1); setListed(!isListed); }} selected={selected} pointed={pointed.story} onMark={mark} onStory={openNode} />}
+          onToggle={() => setListed(!isListed)} selected={selected} pointed={pointed.story} onMark={mark} onStory={openNode} />}
       </li>)}
     </ol>
     <PeaksMap peaks={peaks} seeds={seeds} hidden={!snapshot.entries.length} selected={selected} inside={inside} marked={marked} onPeak={enter}
