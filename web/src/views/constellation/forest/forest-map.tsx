@@ -10,31 +10,8 @@ import type { Forest } from "./model";
 import { clamp, type Point3 } from "./numbers";
 import { inPieces, leafPlace, plant, type Planted, type Seeds } from "./plant";
 import { leafAt } from "./point";
-import { blend, forestTheme, sixDigits, type ForestTheme, type ReadColor, type Rgb } from "./theme";
-
-/** Reads a colour in any way CSS can write it, by painting one pixel with it. */
-function colorReader(): ReadColor {
-  let pixel: CanvasRenderingContext2D | null = null;
-  return (written, behind) => {
-    const known = sixDigits(written);
-    if (known || !CSS.supports("color", written)) return known;
-    pixel ??= Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
-    if (!pixel) return null;
-    pixel.clearRect(0, 0, 1, 1);
-    // A word that only means something on the page leaves it see-through.
-    pixel.fillStyle = "transparent";
-    pixel.fillStyle = written;
-    pixel.fillRect(0, 0, 1, 1);
-    const [red, green, blue, cover] = pixel.getImageData(0, 0, 1, 1).data;
-    return cover ? blend(behind, [red!, green!, blue!], cover / 255).map(Math.round) as Rgb : null;
-  };
-}
-
-/** The page's theme as it is now. */
-function readTheme(): ForestTheme {
-  const page = getComputedStyle(document.documentElement);
-  return forestTheme((name) => page.getPropertyValue(name), colorReader());
-}
+import type { ForestTheme } from "./theme";
+import { readTheme } from "../land-theme";
 
 /** Calls back when the page's colours change, by its own choice or the computer's. */
 function onColorChange(changed: () => void): () => void {
