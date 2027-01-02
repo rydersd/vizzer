@@ -116,11 +116,11 @@ def held_reason(row, story, item, target, newest, done, behind, index, results, 
         return MACHINE_HELD[machine]
     agent = target_runs(row).get(target, {}).get("agent")
     if not agent:
-        return "An agent has not recorded this row on this target."
+        return "No agent has tried it on this target yet."
     if newest and not same_build(newest, identity(agent)):
-        return "An agent has not recorded this row on the newest build."
+        return "No agent has tried it on the newest build yet."
     if agent["verdict"] in {"fail", "blocked"}:
-        return "An agent could not complete this row."
+        return "An agent could not complete it."
     return ""
 
 

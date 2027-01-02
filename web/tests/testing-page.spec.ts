@@ -96,9 +96,9 @@ test("the_next_list_opens_the_review_at_its_row", async ({ page }) => {
   const next = page.getByRole("region", { name: "Next for you" });
   const mac = next.getByRole("region", { name: "mac" });
   const linux = next.getByRole("region", { name: "linux" });
-  await expect(mac.getByText(/newest recorded build is build 42/)).toBeVisible();
+  await expect(mac.getByText(/^The newest build is build 42, commit [a-f0-9]{7}\. You have not tested a recorded build yet\.$/)).toBeVisible();
   await expect(linux.getByText("There is nothing ready for you to test.")).toBeVisible();
-  await expect(linux.getByText(/A named test failed on this target/)).toBeVisible();
+  await expect(linux.getByText("2 checks wait. A named test failed on this target.")).toBeVisible();
   await expect(page.getByRole("table").getByText(/A named test failed on this target/)).toBeVisible();
   const link = mac.getByRole("link", { name: "Review a line" });
   await expect(link).toHaveAttribute("href", "constellation.html#reviews?plan=jobs&row=line&target=mac");

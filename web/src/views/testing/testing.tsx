@@ -24,7 +24,9 @@ interface NextList {
 }
 
 const targetLabel = (target: string) => target || "Build not recorded";
-const buildLabel = (build: Build) => [build.build === undefined ? "" : `build ${build.build}`, build.commit ? `commit ${build.commit}` : ""].filter(Boolean).join(", ") || "build not recorded";
+const buildLabel = (build: Build) => [build.build === undefined ? "" : `build ${build.build}`, build.commit ? `commit ${build.commit.slice(0, 7)}` : ""].filter(Boolean).join(", ") || "build not recorded";
+const isNamed = (build: Build) => build.build !== undefined || Boolean(build.commit);
+const checks = (count: number, one: string, many: string) => `${count} ${count === 1 ? `check ${one}` : `checks ${many}`}`;
 
 interface Story {
   id: string;
@@ -184,7 +186,7 @@ function AreaRow({ area, stories, reviews, targets, ownerTargets, resultGroups }
         {figures(area.ownerTargets?.[target] ?? {}, "owner", target)}
       </div>) : Object.keys(area.you).length ? figures(area.you, "owner") : "—"}
       {Object.entries(area.held ?? {}).map(([target, reasons]) => <div className="testing-target" key={target}>
-        {Object.entries(reasons).map(([reason, count]) => <p key={reason}>{count} {count === 1 ? "row is" : "rows are"} held{target ? ` on ${target}` : ownerTargets.length ? " without a recorded target" : ""}. {reason}</p>)}
+        {Object.entries(reasons).map(([reason, count]) => <p key={reason}>{checks(count, "waits", "wait")}{target ? ` on ${target}` : ownerTargets.length ? " without a recorded target" : ""}. {reason}</p>)}
       </div>)}</td>}
       <td>{(area.blindSpots > 0 || !area.unknownBlindSpots) && <button type="button" aria-expanded={filter?.column === "blind"} onClick={() => toggle("blind")}>{area.blindSpots}</button>}
         {area.unknownBlindSpots > 0 && <button type="button" aria-expanded={filter?.column === "unknown"} onClick={() => toggle("unknown")}>{area.unknownBlindSpots} unknown</button>}</td>
@@ -199,12 +201,12 @@ function NextForYou({ next }: { next: NonNullable<TestingProps["nextReview"]> })
     {next.message && <p>{next.message}</p>}
     {next.lists.map(list => <section key={list.target} aria-label={targetLabel(list.target)}>
       {(list.target || next.lists.length > 1) && <h3>{targetLabel(list.target)}</h3>}
-      <p>The last build you tested is {buildLabel(list.lastTested)}. The newest recorded build is {buildLabel(list.newest)}.</p>
+      <p>{isNamed(list.newest) ? `The newest build is ${buildLabel(list.newest)}.` : "No build is recorded yet."} {isNamed(list.lastTested) ? `You last tested ${buildLabel(list.lastTested)}.` : "You have not tested a recorded build yet."}</p>
       {list.rows.length === 0 ? <p>There is nothing ready for you to test.</p> : <>
-        <p>{list.rows.length} {list.rows.length === 1 ? "row is" : "rows are"} ready for you{list.minutes !== null ? `, about ${list.minutes} minutes` : ""}. {list.waiting > 0 && `${list.waiting} more wait behind them.`} <a href={list.rows[0].href}>Start testing</a></p>
+        <p>{checks(list.rows.length, "is", "are")} ready for you{list.minutes !== null ? `, about ${list.minutes} ${list.minutes === 1 ? "minute" : "minutes"}` : ""}. {list.waiting > 0 && `${list.waiting} more wait behind them.`} <a href={list.rows[0].href}>Start testing</a></p>
         <ol>{list.rows.map(row => <li key={row.href}><a href={row.href}>{row.title}</a>{list.minutes !== null && ` (${row.minutes} min)`}{row.machineCheck && <p>No machine check. {row.machineCheck}</p>}</li>)}</ol>
       </>}
-      {Object.entries(list.held).map(([reason, count]) => <p key={reason}>{count} {count === 1 ? "row is" : "rows are"} held. {reason}</p>)}
+      {Object.entries(list.held).map(([reason, count]) => <p key={reason}>{checks(count, "waits", "wait")}. {reason}</p>)}
     </section>)}
   </section>;
 }

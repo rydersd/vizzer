@@ -101,12 +101,12 @@ def test_each_held_reason_and_its_near_miss():
     check(passing, "A named test has not passed on this target.", entries=[result(outcome="skipped")])
     check(passing, "The tests passed before a recorded change.", entries=recorded, blobs={FILE: "c" * 40})
     check(passing, "The test results cannot be established.", entries=recorded, covered={})
-    check(row("draw", runs={"mac": {}}), "An agent has not recorded this row on this target.", entries=recorded)
+    check(row("draw", runs={"mac": {}}), "No agent has tried it on this target yet.", entries=recorded)
     older = row("draw", runs={"mac": {"agent": event(build=999, at=OLD)}})
     newer = row("new", runs={"mac": {"agent": event(build=1)}})
     result_list = queue([plan("jobs", [older, newer], main=True)])["lists"][0]
     assert result_list["newest"] == {"build": 1}
-    assert result_list["held"] == {"An agent has not recorded this row on the newest build.": 1}
+    assert result_list["held"] == {"No agent has tried it on the newest build yet.": 1}
     assert [r["title"] for r in result_list["rows"]] == ["new"]
     item = Item(id="story:draw", title="Draw", status="ready")
     check(passing, "The story is not finished.", entries=recorded, items={item.id: item})
