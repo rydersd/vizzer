@@ -56,6 +56,7 @@ def render_page(csrf_token: str) -> str:
 <select id="themechoice" aria-label="Theme" title="Theme">{options}</select>
 <div id="typesize" role="group" aria-label="Text size"></div></header>
 <p id="notice" class="error" role="status"></p>
+<p id="computer-status" class="meta" hidden></p>
 <div id="stage"><ul id="projects" aria-label="Projects"></ul><aside id="side" aria-label="Project details" hidden></aside></div>
 <footer id="foot"><details id="hidden" class="fold" hidden></details><details id="watch" class="fold" hidden></details></footer>
 <div id="card-menu" role="menu" popover="auto"></div>

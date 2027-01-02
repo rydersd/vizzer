@@ -235,6 +235,11 @@ function Reader({ model, actions }: { model: StoryReaderModel; actions: StoryRea
     if (chosenQuote) { setQuote(previous => ({ text: chosenQuote, revision: (previous?.revision || 0) + 1 })); window.getSelection()?.removeAllRanges(); }
     setOffer(null); prepare();
   };
+  // A story that fills the page covers the drawings, which then need not move.
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute("data-story-page", !pane);
+    return () => document.documentElement.removeAttribute("data-story-page");
+  }, [pane]);
   const closeDiscussion = () => {
     if (!discuss) return;
     restoredFocus.current = true; setDiscuss(false);
