@@ -1,4 +1,4 @@
-import { clamp, type Point } from "../forest/numbers";
+import { clamp, lerp, type Point } from "../forest/numbers";
 
 interface Bounds { left: number; right: number; top: number; bottom: number }
 export interface GroundCover { polygon: Point[]; bounds: Bounds }
@@ -33,6 +33,19 @@ function nearest(polygon: Point[], x: number, y: number): { at: Point; distance:
   return { at, distance };
 }
 
+/** The nearest place of a stone's outline that still shows, looked for in steps of two pixels. */
+function nearestShown(polygon: Point[], x: number, y: number, reach: number, isHidden: (x: number, y: number) => boolean): number {
+  let closest = Infinity;
+  polygon.forEach(([ax, ay], i) => {
+    const [bx, by] = polygon[(i + 1) % polygon.length]!, steps = Math.ceil(Math.hypot(bx - ax, by - ay) / 2);
+    for (let step = 0; step < steps; step += 1) {
+      const px = lerp(ax, bx, step / steps), py = lerp(ay, by, step / steps), away = Math.hypot(x - px, y - py);
+      if (away <= reach && away < closest && !isHidden(px, py)) closest = away;
+    }
+  });
+  return closest;
+}
+
 /** Only ground painted after a stone can hide it. Within an outline, the last stone on the sheet wins. */
 export function stoneAt({ stones, covers }: { stones: readonly StoneMark[]; covers: readonly GroundCover[] }, x: number, y: number, { inside = -1, reach = 8 }: { inside?: number; reach?: number } = {}): number {
   let found = -1, closest = Infinity;
@@ -41,10 +54,12 @@ export function stoneAt({ stones, covers }: { stones: readonly StoneMark[]; cove
     if ((inside >= 0 && stone.peak !== inside) || !within(stone.bounds, x, y, reach)) continue;
     const { at: [px, py], distance } = nearest(stone.polygon, x, y);
     if (distance > reach || distance >= closest) continue;
-    if (covers.slice(stone.after).some((cover) => within(cover.bounds, px, py) && contains(cover.polygon, px, py))) continue;
-    if (distance === 0) return stone.index;
+    const later = covers.slice(stone.after), isHidden = (px: number, py: number) => later.some((cover) => within(cover.bounds, px, py) && contains(cover.polygon, px, py));
+    const shown = isHidden(px, py) ? nearestShown(stone.polygon, x, y, reach, isHidden) : distance;
+    if (shown === 0) return stone.index;
+    if (shown >= closest) continue;
     found = stone.index;
-    closest = distance;
+    closest = shown;
   }
   return found;
 }

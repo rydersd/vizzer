@@ -35,6 +35,10 @@ test("its_own_peak_never_hides_a_stone_and_another_one_does", () => {
   expect(stoneAt(sheet, 10, 10, { inside: 0 })).toBe(1);
   // The same rule applies to a near miss: the hidden outline must not answer to a finger.
   expect(stoneAt({ ...sheet, stones: [behind] }, 22, 10, { reach: 20 })).toBe(-1);
+  // What still shows of a stone answers, even where its hidden side is nearer.
+  const half = rectangle(0, 0, 20, 10), sheets = { stones: [behind], covers: [{ polygon: half, bounds: bounds(half) }] };
+  expect(stoneAt(sheets, 10, 1, { reach: 12 })).toBe(2);
+  expect(stoneAt(sheets, 10, 1, { reach: 8 })).toBe(-1);
 });
 
 test("the_found_outline_is_the_painted_one", () => {

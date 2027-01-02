@@ -453,6 +453,9 @@ test("escape_closes_the_story_before_it_leaves_the_peak", async ({ page }) => {
 
 test("whole_range_returns_to_the_start", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
+  // The machine-load bar comes with an answer from the server and makes the map lower. The start is the view after that.
+  await page.goto("/map-forest.html");
+  await expect(page.getByText("LocalCluster isn't running")).toBeVisible();
   await open(page);
   await drawn(page);
   const start = await view(page), picture = await pixels(page);
@@ -673,6 +676,8 @@ const readingFixture = async (page: Page, extra: string[] = [], edges: [string, 
     }) });
   });
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+  // The same address again would only follow the part after #, and keep the old page.
+  await page.goto("about:blank");
   await open(page);
   await drawn(page);
   await button(page, "From above").click();
@@ -713,7 +718,7 @@ const watchReading = (page: Page) => page.addInitScript(() => {
   paint.stroke = function (this: CanvasRenderingContext2D, ...args: []) {
     const path = paths.get(this);
     if (layer(this) && path) {
-      if (path.moves === 1 && !path.straight && path.curves === 1) seen.lines.push({ from: path.points[0]!, to: path.points.at(-1)!, color: String(this.strokeStyle), width: this.lineWidth, dash: this.getLineDash() });
+      if (path.moves === 1 && !path.straight && path.curves === 1) seen.lines.push({ from: path.points[0]!, to: path.points.at(-1)!, color: String(this.strokeStyle), width: Math.round(this.lineWidth * 100) / 100, dash: this.getLineDash() });
       else if (path.curves > 2 || path.straight > 3) seen.outlines.push(String(this.strokeStyle));
     }
     stroke.apply(this, args);
