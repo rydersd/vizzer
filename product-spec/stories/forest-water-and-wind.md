@@ -50,7 +50,7 @@ Weather, seasons and sound. Water or wind that means something.
 - `web/tests/constellation-perf.spec.ts::a_click_during_movement_answers_within_60ms`
 
 Also: `web/tests/forest-water.test.ts::dots_go_with_the_river_when_the_land_turns`,
-`web/tests/forest-wind.test.ts::groves_stir_one_after_another_willow_more_than_valley_oak_and_nothing_at_zero_wind` `web/tests/forest-draw.test.ts::recorded_leaves_have_their_covers_in_paint_order`,
+`web/tests/forest-wind.test.ts::groves_stir_one_after_another_willow_more_than_valley_oak_and_nothing_at_zero_wind`, `web/tests/forest-draw.test.ts::recorded_leaves_have_their_covers_in_paint_order`,
 `web/tests/forest-water.test.ts::zooming_out_leaves_no_water_empty` and `dots_are_still_spread_after_twenty_minutes`,
 `web/tests/forest.spec.ts::leaves_look_the_same_on_their_own_sheet` and `movement_stops_behind_a_story_that_fills_the_page`. `side_rivers_end_on_the_river_they_join` is part of
 `no_tree_stands_in_water_and_rivers_run_downhill`.
