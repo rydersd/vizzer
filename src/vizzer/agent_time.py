@@ -16,6 +16,7 @@ from pathlib import Path, PurePosixPath
 import re
 import shlex
 import sqlite3
+import stat
 import subprocess
 import threading
 import time
@@ -31,11 +32,13 @@ READ_BATCH = 32 * 1024 * 1024
 REPLAY_DAYS = 90
 MAX_LINE = 64 * 1024 * 1024
 NAME = re.compile(r"[A-Za-z0-9_./@+:-]{1,512}\Z")
+MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}(?:\[\w{1,8}\])?\Z")
 SHA = re.compile(r"[0-9a-fA-F]{7,64}\Z")
 PATCH = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", re.M)
 CLAUDE_PLACE, CODEX_PLACE, CREATED_PLACE, LIVE_PLACE = range(1, 5)
 BIRTH_PLACE = 5
 BEFORE_RECORDS = -1e30
+TAIL = 512
 
 
 def _delegates(command):
@@ -205,6 +208,27 @@ def _paths(home):
         for path in sorted(path for pattern in patterns for path in folder.glob(pattern)):
             if not path.is_symlink() and path.is_file():
                 yield provider, path
+
+
+def _open_record(path):
+    """Open a regular file. Anything else, such as a pipe put in its place, would wait for a writer."""
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        return None
+    return os.fdopen(fd, "rb")
+
+
+def _tail(stream, offset):
+    """What stands right before a cursor; a file rewritten in place has something else there."""
+    position = stream.tell()
+    stream.seek(max(0, offset - TAIL))
+    found = hashlib.blake2b(stream.read(min(offset, TAIL)), digest_size=8).hexdigest()
+    stream.seek(position)
+    return found
 
 
 def _lines(stream, offset, stop, limit):
@@ -714,7 +738,7 @@ def _prune_locations(db):
     for saved, in db.execute("SELECT state FROM cursors"):
         state = json.loads(saved)
         active.update((state["cwd"], state["cwd_place"], state["place"]))
-        for _, evidence in state["commands"].values():
+        for _, evidence, _ in state["commands"].values():
             if evidence is not None:
                 active.update(evidence[:2])
     db.execute("CREATE TEMP TABLE active_locations (place INTEGER PRIMARY KEY)")
@@ -942,6 +966,8 @@ def _codex(row, state, at):
         elif action == "message" and payload.get("role") == "user":
             person = True
     finished = kind == "event_msg" and payload.get("type") in ("task_complete", "turn_aborted")
+    if state["finished"] and not person and (kind != "response_item" and payload.get("type") not in ("task_started", "turn_started")):
+        finished = True  # bookkeeping after the end of a turn starts no new one
     return payload.get("cwd"), None, None, paths, starts, ends, person, finished
 
 
@@ -1062,7 +1088,7 @@ def _event(db, locations, agent, provider, row, state, day):
                 state["_weak"] = weak
         else:
             state.pop("_weak", None)
-    if name(model):
+    if isinstance(model, str) and MODEL.fullmatch(model):
         state["model"] = model
 
     edits = [locations.folder(Path(path).parent, state) for path in paths if isinstance(path, str) and path]
@@ -1076,12 +1102,12 @@ def _event(db, locations, agent, provider, row, state, day):
             place = _command_place(locations, command, workdir, state)
             opening.append(_evidence(state, place))
         if isinstance(call, str) and (running or place is not None):
-            opened[locations.hash(call)] = (running, _evidence(state, place) if place is not None else None)
+            opened[locations.hash(call)] = (running, _evidence(state, place) if place is not None else None, at)
 
     # An edit wins over a command in the same entry. A result without its own
     # place inherits the command's destination, including subsequent thinking.
-    finishing = [tuple(evidence) for _, evidence in matched if evidence is not None]
-    working = [tuple(evidence) for _, evidence in commands.values() if evidence is not None]
+    finishing = [tuple(evidence) for _, evidence, _ in matched if evidence is not None]
+    working = [tuple(evidence) for _, evidence, _ in commands.values() if evidence is not None]
     changed_cwd = prior[1] != state["cwd"]
     command_places = finishing or opening or ([] if changed_cwd else working)
     if edits:
@@ -1101,14 +1127,23 @@ def _event(db, locations, agent, provider, row, state, day):
 
     uuid = row.get("uuid") if provider == "claude" else None
     fresh = True
-    if (previous is not None or edits or opening) and evidence[0] and isinstance(uuid, str) and uuid:
+    waiting = prior_finished and (provider == "codex" or person)
+    counts = not waiting and previous is not None and evidence[0] and at > previous
+    # Only a copy whose time was counted stands in for the others.
+    if counts and isinstance(uuid, str) and uuid:
         identity = int.from_bytes(hashlib.blake2b(uuid.encode("utf-8", errors="surrogatepass"),
                                                  key=locations.salt, digest_size=8).digest(), "big", signed=True)
         fresh = db.execute("INSERT OR IGNORE INTO seen VALUES (?,?)", (identity, day)).rowcount
-    waiting = prior_finished and (provider == "codex" or person)
-    if fresh and not waiting and previous is not None and evidence[0] and at > previous:
-        limit = COMMAND_LIMIT if any(running for running, _ in matched) else PAUSE
-        _buffer_work(db, agent, state, evidence, prior_model or state["model"], previous, min(at, previous + limit), day)
+    if fresh and counts:
+        # A result proves that its command ran from the start, also across other entries.
+        began = [start for running, _, start in matched if running]
+        end = min(at, max([previous + PAUSE] + [start + COMMAND_LIMIT for start in began]))
+        used = prior_model or state["model"]
+        if began and min(began) < previous:
+            _flush_work(db, agent, state)
+            for start in began:
+                _add_work(db, agent, *evidence, used, start, min(previous, start + COMMAND_LIMIT), day)
+        _buffer_work(db, agent, state, evidence, used, previous, end, day)
     commands = {} if person or finished else {key: value for key, value in commands.items() if key not in ended}
     commands.update(opened)
     state["commands"] = dict(sorted(commands.items())[:256])
@@ -1116,9 +1151,8 @@ def _event(db, locations, agent, provider, row, state, day):
 
 
 def _read_session(db, locations, path, provider, stop, day, throttle, keep_sizes):
-    try:
-        stream = path.open("rb")
-    except FileNotFoundError:
+    stream = _open_record(path)
+    if stream is None:
         return
     with stream:
         stat = os.fstat(stream.fileno())
@@ -1147,6 +1181,8 @@ def _read_session(db, locations, path, provider, stop, day, throttle, keep_sizes
             row = db.execute("SELECT * FROM cursors WHERE file=?", (agent,)).fetchone()
         same = row and (row["device"], row["inode"]) == (stat.st_dev, stat.st_ino) and stat.st_size >= row["size"]
         offset, state = (row["offset"], json.loads(row["state"])) if same else (0, _fresh_state())
+        if same and state.get("tail") != _tail(stream, offset):
+            same, offset, state = False, 0, _fresh_state()
         if same and (offset == stat.st_size or stat.st_size == row["size"] and state.get("partial")):
             if row["path"] != path_key:
                 with db:
@@ -1162,6 +1198,7 @@ def _read_session(db, locations, path, provider, stop, day, throttle, keep_sizes
             changed = "_pending" in state
             _flush_work(db, agent, state)
             state["partial"] = partial and offset < stat.st_size
+            state["tail"] = _tail(stream, offset)
             saved = {key: value for key, value in state.items() if not key.startswith("_")}
             db.execute("DELETE FROM cursors WHERE path=? AND file<>?", (path_key, agent))
             db.execute("INSERT OR REPLACE INTO cursors VALUES (?,?,?,?,?,?,?)",
@@ -1271,7 +1308,7 @@ def _refresh_prs(db, project, gh, stop):
         db.execute("INSERT OR REPLACE INTO prs VALUES (?,?,?,?,?,?,?,?,?,?)",
                    (project.id, number, branch, opened, merged, closed, json.dumps(stories),
                     json.dumps(sorted(commits)), json.dumps(files), int(complete)))
-    if not stop.is_set():
+    if not stop.is_set() and (count == limit or len(rows) < count):  # else the first long list is tried again
         db.execute("INSERT OR IGNORE INTO pr_rounds VALUES (?)", (project.id,))
     db.commit()
 
@@ -1439,22 +1476,24 @@ def _size_checkpoints(db, locations, projects, clock):
     return keep
 
 
-def _read_runs(db, project, home, stop, attribution):
+def _aliases(project):
+    # Handles both slash-separated URLs/paths and scp-style Git remotes.
+    repository = re.split(r"[/\\:]", project.remote.rstrip("/\\"))[-1].casefold().removesuffix(".git")
+    return {alias.casefold() for alias in (project.root.name, str(project.root), project.cfg.get("project.name"),
+                                           project.hub_name, repository) if isinstance(alias, str) and alias}
+
+
+def _read_runs(db, project, home, stop, attribution, others=frozenset()):
     configured = project.cfg.get("agent_time.test_log", "~/.claude/test-run-log.jsonl")
     path = home / configured[2:] if configured.startswith("~/") else project.root / configured
     if not path.is_file():
         return
     key = project.hash("test-log:" + str(path))
-    try:
-        stream = path.open("rb")
-    except FileNotFoundError:
+    stream = _open_record(path)
+    if stream is None:
         return
     with stream, db:
-        remote = project.remote
-        # Handles both slash-separated URLs/paths and scp-style Git remotes.
-        repository = re.split(r"[/\\:]", remote.rstrip("/\\"))[-1].casefold().removesuffix(".git")
-        aliases = {alias.casefold() for alias in (project.root.name, str(project.root),
-                   project.cfg.get("project.name"), project.hub_name, repository) if isinstance(alias, str) and alias}
+        aliases = _aliases(project)
         # A newly discovered PR or alias can identify previously skipped runs.
         # Replay just this log on changed evidence; the event key deduplicates it.
         match_key = project.hash(json.dumps([sorted(aliases), attribution.commit_ids]))
@@ -1464,9 +1503,12 @@ def _read_runs(db, project, home, stop, attribution):
         same = (row and (row["device"], row["inode"]) == (stat.st_dev, stat.st_ino)
                 and stat.st_size >= row["size"] and json.loads(row["state"]).get("matches") == match_key)
         offset = row["offset"] if same else 0
+        if same and json.loads(row["state"]).get("tail") != _tail(stream, offset):
+            offset = 0
         def checkpoint():
             db.execute("INSERT OR REPLACE INTO run_cursors VALUES (?,?,?,?,?,?,?)",
-                       (project.id, key, stat.st_dev, stat.st_ino, stat.st_size, offset, json.dumps({"matches": match_key})))
+                       (project.id, key, stat.st_dev, stat.st_ino, stat.st_size, offset, 
+                        json.dumps({"matches": match_key, "tail": _tail(stream, offset)})))
             db.commit()
 
         for offset, line in _lines(stream, offset, stop, stat.st_size):
@@ -1484,7 +1526,8 @@ def _read_runs(db, project, home, stop, attribution):
                 continue
             commit = commit.lower()
             label = row.get("project")
-            if not (isinstance(label, str) and label.casefold() in aliases) and not attribution.matching_commits(commit):
+            label = label.casefold() if isinstance(label, str) else ""
+            if label not in aliases and (label in others or not attribution.matching_commits(commit)):
                 continue
             build, test = (row.get(field, 0) for field in ("build_s", "test_s"))
             if not all(type(n) in (int, float) and 0 <= n < float("inf") for n in (build, test)):
@@ -1628,7 +1671,8 @@ def collect(roots, *, home=None, registry=None, run_git=git, gh=checks._gh, cloc
                         return False
                     with db:
                         _keep_sizes(db, project, clock(), first[project.id])
-                    _read_runs(db, project, home, stop, attributions[project.id])
+                    _read_runs(db, project, home, stop, attributions[project.id],
+                               {alias for other in projects if other is not project for alias in _aliases(other)})
                 return not stop.is_set()
     except BlockingIOError:
         return False
@@ -1671,9 +1715,10 @@ def _waiting(rows, prs, runs, questions):
     result = dict.fromkeys(("question", "device", "build queue", "review", "unknown"), 0.0)
     reviews = [(pr["opened"], _pr_end(pr)) for pr in prs]
     endings = [ended for _, ended in reviews if ended is not None]
-    if not rows or not endings:
+    if not rows:
         return result
-    first, last = min(row[2] for row in rows), max(endings)
+    first = min(row[2] for row in rows)
+    last = max(endings) if endings else max(row[3] for row in rows)  # so far
     if last <= first:
         return result
     cursor = first

@@ -1772,3 +1772,103 @@ def test_a_foreign_address_does_not_override_a_live_checkouts_branch(tmp_path):
     f.collect()
     assert f.story("one")["agent_minutes"] == 10
     assert f.story("two")["agent_minutes"] == 0
+
+
+def test_a_record_rewritten_in_place_is_read_again(tmp_path):
+    f = Fixture(tmp_path)
+    path = f.claude("a.jsonl", f.event(0), f.event(5))
+    f.collect()
+    rows = b"".join(json.dumps(row).encode() + b"\n" for row in (f.event(6), f.event(10), f.event(15), f.event(20)))
+    with path.open("r+b") as stream:  # the same file, longer, with other entries
+        stream.write(rows)
+        stream.truncate()
+    f.collect()
+    assert f.story()["agent_minutes"] == 5 + 14
+
+
+@pytest.mark.parametrize("copy_first", [True, False])
+def test_a_copied_entry_without_counted_time_hides_nothing(tmp_path, copy_first):
+    f = Fixture(tmp_path)
+    shared = f.event(10, content=call("Bash", "make"))
+    f.claude("b.jsonl" if copy_first else "a.jsonl", f.event(0), shared)
+    f.claude("a.jsonl" if copy_first else "b.jsonl", shared)
+    f.collect()
+    assert f.story()["agent_minutes"] == 10
+
+
+def test_bookkeeping_after_a_finished_turn_is_still_waiting(tmp_path):
+    f = Fixture(tmp_path)
+    def note(minute, kind):
+        return {"type": "event_msg", "timestamp": at(minute), "payload": {"type": kind}}
+    f.codex("a.jsonl", codex_meta(f), note(5, "task_complete"), note(6, "token_count"), note(36, "task_started"), note(40, "token_count"))
+    f.collect()
+    assert f.story()["agent_minutes"] == 5 + 4
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex"])
+def test_a_running_command_counts_across_other_entries(tmp_path, provider):
+    f = Fixture(tmp_path)
+    if provider == "claude":
+        f.claude("a.jsonl", f.event(0, content=call("Bash", "make")), f.event(20), f.event(40, kind="user", content=returned()))
+    else:
+        f.codex("a.jsonl", codex_meta(f), codex_event(0, "function_call", name="exec_command", call_id="c", arguments='{"cmd": "make"}'),
+                {"type": "event_msg", "timestamp": at(20), "payload": {"type": "token_count"}},
+                codex_event(40, "function_call_output", call_id="c"))
+    f.collect()
+    assert f.story()["agent_minutes"] == 40
+
+
+def test_a_run_that_names_another_project_is_not_counted_here(tmp_path):
+    f = Fixture(tmp_path)
+    other = _another_project(f, tmp_path)
+    f.claude("a.jsonl", f.event(0), f.event(5))
+    f.run(5, test=60, project=str(other.root.resolve()))
+    f.run(6, test=60, project="a name nobody has")
+    _collect_both(f, other)
+    assert f.story()["test_runs"] == 1
+
+
+def test_a_cut_list_of_pull_requests_is_asked_for_again(tmp_path):
+    f = Fixture(tmp_path)
+    asked = []
+    def gh(root, args, deadline):
+        count = int(args[args.index("--limit") + 1])
+        asked.append(count)
+        if count == 1000 and len(asked) < 3:
+            raise agent_time.checks.GithubProblem("GitHub answer unreadable")
+        return [f.pr(n, f"branch-{n}", "one") for n in range(1, 301)][-count:]
+    f.gh = gh
+    f.collect()
+    f.collect()
+    f.collect()
+    assert asked == [1000, 250, 1000, 200]
+    with sqlite3.connect(f.folder / "work.sqlite3") as db:
+        assert db.execute("SELECT count(*) FROM prs").fetchone()[0] == 300
+
+
+def test_an_open_story_shows_its_waiting_so_far(tmp_path):
+    f = Fixture(tmp_path)
+    f.claude("a.jsonl", f.event(0), f.event(5), f.event(35), f.event(40))
+    f.collect()
+    assert sum(f.story()["waiting_minutes"].values()) == 20
+
+
+@pytest.mark.parametrize("model,kept", [("/Users/private/folder", "unknown"), ("person@example.invalid", "unknown"),
+                                        ("claude-opus-5-6", "claude-opus-5-6"), ("model-a[1m]", "model-a[1m]")])
+def test_a_path_or_address_is_no_model_name(tmp_path, model, kept):
+    f = Fixture(tmp_path)
+    f.claude("a.jsonl", f.event(0, model=model), f.event(5, model=model))
+    f.collect()
+    assert list(f.story()["models"]) == [kept]
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs named pipes")
+def test_a_pipe_in_place_of_a_record_does_not_block(tmp_path, monkeypatch):
+    f = Fixture(tmp_path)
+    f.claude("a.jsonl", f.event(0), f.event(5))
+    pipe = tmp_path / "pipe"
+    os.mkfifo(pipe)
+    paths = agent_time._paths
+    monkeypatch.setattr(agent_time, "_paths", lambda home: [("claude", pipe), *paths(home)])
+    assert f.collect()
+    assert f.story()["agent_minutes"] == 5

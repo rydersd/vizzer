@@ -39,7 +39,8 @@ What is missing:
   at work, the most agents at once, build and test minutes, number of test runs and how many failed, and the models used.
 - Agent minutes count from the session records of Claude and Codex. A pause counts as work for at most 10 minutes, unless a
   command was running. Two agents at work for 10 minutes are 20 agent minutes and 10 minutes of work.
-- Time after an agent has finished its turn is waiting, not work. Thinking between two actions counts where the agent last acted.
+- Time after an agent has finished its turn is waiting, not work. The time before an action counts where that action happens, because it
+  was spent preparing it. Time that ends without an action counts where the agent last acted.
 - Work counts for a story by its branch, its worktree or the files an agent changed there, also when the session itself was started elsewhere.
   Work that fits no story is kept as "not tied to a story", and its share is shown. It is never spread over the stories.
 - Work in other clones and in deleted worktrees counts when the records name the repository, the branch or the worktree.
@@ -102,4 +103,13 @@ Cost in tokens or money, comparing people, and human hours.
 - `tests/test_agent_time.py::test_a_foreign_address_does_not_override_a_live_checkouts_branch`
 - `tests/test_agent_time.py::test_the_hub_collects_in_a_process_of_its_own`
 - `tests/test_agent_time.py::test_stopping_the_hub_stops_the_collector`
+- `tests/test_agent_time.py::test_a_record_rewritten_in_place_is_read_again`
+- `tests/test_agent_time.py::test_a_copied_entry_without_counted_time_hides_nothing`
+- `tests/test_agent_time.py::test_bookkeeping_after_a_finished_turn_is_still_waiting`
+- `tests/test_agent_time.py::test_a_running_command_counts_across_other_entries`
+- `tests/test_agent_time.py::test_a_run_that_names_another_project_is_not_counted_here`
+- `tests/test_agent_time.py::test_a_cut_list_of_pull_requests_is_asked_for_again`
+- `tests/test_agent_time.py::test_an_open_story_shows_its_waiting_so_far`
+- `tests/test_agent_time.py::test_a_path_or_address_is_no_model_name`
+- `tests/test_agent_time.py::test_a_pipe_in_place_of_a_record_does_not_block`
 - `web/tests/agent-time.spec.ts::a_story_shows_work_and_waiting_apart`
