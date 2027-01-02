@@ -179,7 +179,8 @@ def _area_ids(item, configured, groups):
     return [(group.id, group.title)] if group else [("unassigned", "Unassigned")]
 
 
-def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None = None) -> tuple[dict, tuple[Path, str] | None]:
+def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None = None,
+            from_hub: bool = False) -> tuple[dict, tuple[Path, str] | None]:
     today = today or date.today()
     blobs = {}
     index = _test_index(root, blobs)
@@ -299,6 +300,8 @@ def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None
                 result_groups[test["name"]] = [{key: value for key, value in entry.items() if key != "blob"}
                                                for entry in entries]
         story["href"] = "constellation.html#constellation?" + urlencode({"story": item.id})
+        if from_hub:
+            story["file"] = source or ""
         stories[item.id] = story
         for area_id, title in _area_ids(item, configured_areas, groups):
             area = areas.setdefault(area_id, {"id": area_id, "title": title, "stories": []})
@@ -347,7 +350,8 @@ def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None
     for group in blind_groups:
         group["also"] = also[group["reason"]]
     unchecked = [story["id"] for story in stories.values() if story["checked"] is False]
-    return {"nextReview": next_review, "ownerTargets": owner_targets, "projectName": cfg.get("project.name", "Project"), "reviews": reviews,
+    return {**({"fromHub": True} if from_hub else {}),
+            "nextReview": next_review, "ownerTargets": owner_targets, "projectName": cfg.get("project.name", "Project"), "reviews": reviews,
             "stories": stories, "resultGroups": result_groups, "resultStatus": "unknown" if records is None else "recorded" if records else "empty",
             "targets": sorted(result_index.targets), "areas": sorted(areas.values(), key=lambda area: area["title"].casefold()),
             "blindGroups": blind_groups, "unchecked": unchecked if reviews and known else None,
@@ -363,8 +367,9 @@ def stage_testing(graph, cfg, root: Path) -> tuple[Path, str] | None:
     return entry
 
 
-def render(graph, cfg, root: Path) -> dict[str, str]:
-    props = getattr(graph, "testing_page", None)
+def render(graph, cfg, root: Path, *, props=None) -> dict[str, str]:
+    if props is None:
+        props = getattr(graph, "testing_page", None)
     if props is None:
         props, _ = collect(graph, cfg, root)
     frontend = files(__package__) / "web"

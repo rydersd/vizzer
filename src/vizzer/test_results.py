@@ -458,12 +458,17 @@ def add(root, files, commit, target, project=None):
 def _offer(args):
     """The results stand on their own: what goes wrong here is said, and changes nothing about them."""
     from .review_offer import offer
+    from .testing_page import try_rewrite
+    project = None
     try:
         root = _project_root(Path(args.root))
-        offered = offer(record_root(root, args.project), args.commit, args.target)
+        project = record_root(root, args.project)
+        offered = offer(project, args.commit, args.target)
     except (OSError, ValueError, TypeError, AttributeError, RuntimeError) as error:
         print(f"results: recorded, but not every review row could be offered: {error}")
-        return
+        offered = 0
+    if project is not None:
+        try_rewrite(project, "results")
     if offered:
         print(f"{offered} review {'row is' if offered == 1 else 'rows are'} ready for the owner on this build.")
 

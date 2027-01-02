@@ -176,7 +176,10 @@ def next_lists(state, reviews, known, builds, stories, items, done, by_story, in
             offered.append({"title": row.get("title", row["id"]), "href": "constellation.html#reviews?" + urlencode(address),
                             "minutes": row.get("minutes"), "machineCheck": row.get("machineCheck")})
         shown = offered[:10]
+
+        def total(rows):
+            return sum(row["minutes"] for row in rows) if rows and all(row["minutes"] is not None for row in rows) else None
         lists.append({**build, "rows": shown, "waiting": len(offered) - len(shown),
-                      "minutes": sum(row["minutes"] for row in shown) if shown and all(row["minutes"] is not None for row in shown) else None,
+                      "minutes": total(shown), "allMinutes": total(offered),
                       "held": dict(reasons)})
     return {"message": message, "lists": lists, "held": held}

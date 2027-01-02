@@ -242,6 +242,16 @@ def wire_row(row):
           and result["data"] in ("fresh", "old", "none", "unreadable"))
     release = row["release"]
     result["release"] = None if release is None else _fields(release, strings=("label",), counts=("total", "shipped"))
+    testing = row.get("testing")
+    # Both testing addresses are local to the sending hub. Keep the peer format unchanged.
+    result["testing"] = None if testing is None else {
+        **_fields(testing, counts=("ready", "held"), nullable_counts=("minutes",), strings=("error",)),
+        "url": None}
+    if testing is not None:
+        _bounded_names(result["testing"], "error")
+        shown = result["testing"]
+        _need(shown["minutes"] is None or 0 < shown["ready"] <= shown["minutes"])
+        _need(not shown["error"] or not (shown["ready"] or shown["held"]))
     _within(result["shipped"], result["total"])
     if result["release"] is not None:
         _bounded_names(result["release"], "label")
@@ -301,7 +311,12 @@ def list_body(payload):
 
 def _checked_rows(projects):
     rows = _list(projects, wire_row, MAX_PROJECTS)
-    _need(len({row["id"] for row in rows}) == len(rows) and projects == rows)
+    supplied = [{**row, "testing": row.get("testing")} for row in projects]
+    for row in supplied:
+        testing = row["testing"]
+        if testing is not None and "page" in testing and testing["page"] is None:
+            row["testing"] = {key: value for key, value in testing.items() if key != "page"}
+    _need(len({row["id"] for row in rows}) == len(rows) and supplied == rows)
     return rows
 
 
@@ -315,7 +330,7 @@ def checked_list(document):
         checked_summary[key] = _fields(summary[key], counts=("projects",), nullable_counts=("value",))
     _need(checked_summary == hub_facts.summary([row for row in rows if not row["hidden"]]))
     # A different wire format or unexpected nested field is an incompatible answer.
-    _need(document == {"schema": 1, "projects": rows, "ordered": document["ordered"], "summary": checked_summary})
+    _need(document == {"schema": 1, "projects": document["projects"], "ordered": document["ordered"], "summary": checked_summary})
     return rows
 
 
@@ -399,6 +414,7 @@ def remote_id(node_id, project_id):
 
 def remote_rows(records):
     return [{**row, "id": remote_id(node_id, row["id"]), "computer": short_name(record["name"]),
+             "testing": {**row["testing"], "page": None} if row.get("testing") is not None else None,
              "remote": True, "off": bool(record["reason"]), "asOf": record["asOf"],
              "computerError": record["reason"], "hidden": False}
             for node_id, record in records.items() for row in record["projects"]]

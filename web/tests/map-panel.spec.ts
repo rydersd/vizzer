@@ -402,9 +402,12 @@ for (const [name, path] of Object.entries(PAGES)) {
       await page.setViewportSize({ width: 1200, height: 520 });
       await open(page, "story:full-03");
       const body = page.locator("#dbody");
-      await body.evaluate((node) => { node.scrollTop = 300; });
-      await page.evaluate(() => refreshDossier());
-      expect(await body.evaluate((node) => node.scrollTop)).toBe(300);
+      // In one step: what the panel still loads may move the place between two steps.
+      expect(await body.evaluate((node) => {
+        node.scrollTop = 300;
+        refreshDossier();
+        return node.scrollTop;
+      })).toBe(300);
       await open(page, "story:full-04");
       expect(await body.evaluate((node) => node.scrollTop)).toBe(0);
     });

@@ -5,13 +5,16 @@ import { resize } from "./resize";
 const LONG = "Published artwork keeps its identity and coordinate frame across every source edit and every later export";
 const step = (n: number) => ({ id: `story:${n}`, title: n % 4 ? `Story ${n}` : `Story ${n}: ${LONG}`, reason: `Reason ${n}`, unblocks: n, url: `/opened#${n}`, placed: false });
 const steps = Array.from({ length: 12 }, (_, n) => step(n));
+type TestingCount = { ready: number; minutes: number | null; held: number; error: string; url: string | null; page?: string | null };
 
 function project(n: number) {
+  const testing: TestingCount | null = n === 1 ? { ready: 3, minutes: 12, held: 2, error: "", url: "/testing.html" } : null;
   return {
     id: `p${n}`, name: n % 3 ? `Project ${n}` : `Project ${n} with a very long descriptive name`, family: n % 2 ? "Family" : "", hidden: false,
     root: `/project/${n}`, state: n === 7 ? "stopped" : "running", url: "/opened", data: n === 5 ? "old" : "fresh", ageDays: n === 5 ? 49 : 0, lastRefreshed: null, watch: true,
     engineVersion: "1", release: { label: "R1", shipped: 3, total: 12 }, shipped: 1004, total: 1319,
     inProgress: 8, bugs: 3, blocked: 7, shippedRecently: 289, openQuestions: n % 2, questions: [], todos: [], moreQuestions: 0,
+    testing,
     questionError: "", questionUrl: "/opened#question", refreshError: "", detail: "", views: [{ id: "dashboard", label: "Dashboard", url: "/opened#dashboard" }],
     nextSteps: { total: 15, revision: 1, error: "", lists: { suggested: steps, mine: steps, unblocks: [...steps].reverse(), name: steps } },
   };
@@ -124,6 +127,63 @@ test("the_sidebar_holds_all_details_and_returns_focus", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(side).toBeHidden();
   await expect(name).toBeFocused();
+});
+
+test("a_card_leads_to_the_checks_that_wait", async ({ page }) => {
+  const hub = await setup(page, 5), side = page.getByLabel("Project details");
+  Object.assign(hub.projects[2], { state: "stopped", testing: { ready: 1, minutes: 1, held: 1, error: "", url: null } });
+  hub.projects[3].testing = { ready: 0, minutes: null, held: 0, error: "", url: null };
+  hub.projects[4].testing = { ready: 0, minutes: null, held: 0, error: "unreadable", url: null };
+  await page.route("**/testing.html", route => route.fulfill({ contentType: "text/html", body: "<h1>Testing</h1>" }));
+  await resize(page, { width: 1900, height: 1100 });
+  await page.reload();
+  const testing = card(page, 1).getByRole("link", { name: "3 to test in Project 1" });
+  await expect(testing).toBeVisible();
+  await expect(testing).toHaveAttribute("href", "/testing.html");
+  await expect(card(page, 1).locator(".figures > :nth-child(2)")).toHaveText("3 to test");
+  expect(await testing.evaluate(node => parseFloat(getComputedStyle(node).paddingLeft))).toBeGreaterThanOrEqual(8);
+  await openCard(page, 1);
+  await expect(side.getByRole("link", { name: "3 checks are ready for you, about 12 minutes." })).toHaveAttribute("href", "/testing.html");
+  await expect(side.getByText("2 more wait.", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(card(page, 2).locator(".to-test")).toBeVisible();
+  await expect(card(page, 2).locator("a.to-test")).toHaveCount(0);
+  await openCard(page, 2);
+  await expect(side.getByText("1 check is ready for you, about 1 minute.")).toBeVisible();
+  await expect(side.getByText("1 more waits.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  for (const n of [0, 3, 4]) await expect(card(page, n).locator(".to-test")).toHaveCount(0);
+  await openCard(page, 4);
+  await expect(side.getByText("The records of your tests cannot be read.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  hub.projects[2].testing!.minutes = null;
+  await page.reload();
+  await openCard(page, 2);
+  await expect(side.getByText("1 check is ready for you.", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await testing.click();
+  await expect(page).toHaveURL(/\/testing\.html$/);
+});
+
+test("the_sidebar_leads_to_the_testing_page_of_an_own_copy", async ({ page }) => {
+  const hub = await setup(page, 5), side = page.getByLabel("Project details");
+  Object.assign(hub.projects[2], { state: "stopped", url: null, testing: { ready: 1, minutes: 2, held: 0, error: "", url: null, page: "/testing/p2" } });
+  Object.assign(hub.projects[3], { state: "stopped", url: null, testing: { ready: 0, minutes: null, held: 0, error: "", url: null, page: "/testing/p3" } });
+  await page.route("**/testing/p3", route => route.fulfill({ contentType: "text/html", body: "<h1>Testing</h1>" }));
+  await resize(page, { width: 1900, height: 1100 });
+  await page.reload();
+  const count = card(page, 2).getByRole("link", { name: "1 to test in Project 2" });
+  await expect(count).toHaveAttribute("href", "/testing/p2");
+  expect(await count.evaluate(node => parseFloat(getComputedStyle(node).paddingLeft))).toBeGreaterThanOrEqual(8);
+  await openCard(page, 2);
+  await expect(side.getByRole("link", { name: "Testing page" })).toHaveAttribute("href", "/testing/p2");
+  await page.keyboard.press("Escape");
+  await openCard(page, 3);
+  const link = side.getByRole("link", { name: "Testing page" });
+  await expect(link).toHaveAttribute("href", "/testing/p3");
+  expect(await link.evaluate(node => parseFloat(getComputedStyle(node).paddingLeft))).toBeGreaterThanOrEqual(8);
+  await link.click();
+  await expect(page).toHaveURL(/\/testing\/p3$/);
 });
 
 test("a_refresh_keeps_the_sidebar_and_a_drag", async ({ page }) => {
@@ -369,7 +429,7 @@ test("cards_show_less_as_they_get_smaller", async ({ page }) => {
     const shown = (selector: string) => [...first.querySelectorAll(selector)].filter(part => part.checkVisibility({ visibilityProperty: true })).length;
     return {
       level: list.dataset.detail, scrolls: list.scrollHeight > list.clientHeight + 1, name: shown("h2 button"), you: shown(".you"), bar: shown("progress"),
-      words: shown(".card-progress .meta"), figures: shown(".figures > *"), family: shown(".card-family"), steps: shown(".card-next li"),
+      words: shown(".card-progress .meta"), figures: shown(".figures > *"), testing: shown(".to-test"), family: shown(".card-family"), steps: shown(".card-next li"),
     };
   });
   const seen: string[] = [];
@@ -385,7 +445,7 @@ test("cards_show_less_as_they_get_smaller", async ({ page }) => {
       const now = await look();
       if (now.level === "some") expect(now.steps, at).toBeLessThanOrEqual(3);
       if (now.level === "few" || now.level === "least") expect([now.steps, now.family], at).toEqual([0, 0]);
-      if (now.level === "least") expect([now.figures, now.words], at).toEqual([1, 0]);
+      if (now.level === "least") expect([now.figures, now.words, now.testing], at).toEqual([1, 0, 0]);
       seen.push(now.level!);
       if (details) await page.keyboard.press("Escape");
     }

@@ -16,7 +16,7 @@ import webbrowser
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 from . import (__version__, hub_address, hub_computers, hub_facts, hub_questions,
                hub_registry, hub_share, local_themes, planning)
@@ -113,6 +113,8 @@ def command(*words: str) -> str:
 
 class Hub:
     def __init__(self, supervisor, watcher, projects=hub_registry.load):
+        from .hub_testing import Reader
+
         self.supervisor = supervisor
         self.watcher = watcher
         self._projects = projects
@@ -124,6 +126,7 @@ class Hub:
         self._reading = set()  # ids whose facts are being read now
         self._themes = (None, {})  # (signature, served name -> content)
         self._question_reader = hub_questions.QuestionReader()
+        self.testing = Reader()
         self._fact_versions = {}
         self._computer_lock = threading.Lock()  # registry operations, never taken by payload()
         self._computer_settings = {"gather": [], "remoteProjects": {}}
@@ -324,6 +327,13 @@ class Hub:
         """The registry decides what may be opened, not what the page last showed."""
         return next((p for p in self._projects() if p.id == project_id), None)
 
+    def testing_page(self, project_id):
+        with self._lock:
+            project = self._known.get(project_id)
+        if project is not None and project.engine == "own":
+            return self.testing.page(project.root, project_id)
+        return None
+
     def set_hidden(self, project_id: str, hidden: bool) -> None:
         if self.remote_project(project_id):
             with self._computer_lock:
@@ -413,6 +423,14 @@ class Hub:
             data, age = hub_facts.freshness(
                 fact.get("hasGraph", False), fact.get("readable", False), refreshed, now)
             url = server.url if state == "running" else None
+            testing = self.testing.value(project.root)
+            if testing is not None:
+                testing_page = testing.get("page")
+                if testing_page and project.engine != "own":
+                    testing = None
+                else:
+                    testing = {**testing, "page": testing_page,
+                               "url": urljoin(url, "testing.html") if url and not testing_page else None}
             questions = []
             for source_question in fact.get("questions", []):
                 question = dict(source_question)
@@ -440,6 +458,7 @@ class Hub:
                 "engineVersion": fact.get("engineVersion"), "state": state,
                 "url": url, "detail": detail,
                 **{key: fact.get(key) for key in hub_facts.FIGURES},
+                "testing": testing,
                 "data": data, "ageDays": age,
                 # Old data must never read as this week's.
                 "shippedRecently": (hub_facts.shipped_recently(fact.get("ledger"), now)
@@ -534,6 +553,17 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
             self._send_json(421, {"error": "loopback Host required"})
             return True
 
+        def _send_page(self, body, content_policy):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Security-Policy", content_policy)
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
         def do_GET(self):
             if self._refuse_host():
                 return
@@ -541,15 +571,13 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
             if parsed.query:
                 self._send_json(404, {"error": "not found"})
             elif parsed.path == "/":
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Security-Policy", policy)
-                self.send_header("X-Frame-Options", "DENY")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Content-Length", str(len(page)))
-                self.end_headers()
-                self.wfile.write(page)
+                self._send_page(page, policy)
+            elif re.fullmatch(r"/testing/[^/]+", parsed.path):
+                testing = hub.testing_page(unquote(parsed.path[len("/testing/"):]))
+                if testing is None:
+                    self._send_json(404, {"error": "not found"})
+                else:
+                    self._send_page(*testing)
             # A lookup by exact name in memory; the address is never a file path.
             # Looked up once: the theme thread may replace the files at any moment.
             elif (body := hub.theme_file(unquote(parsed.path[1:]))) is not None:
@@ -706,6 +734,7 @@ def _serve_alone(port: int, open_browser: bool) -> int:
         threading.Thread(target=hub_sizes.run, args=(stop, size_projects, sizes_ready, shared.for_root(hub_registry.load)),
                          daemon=True),
         threading.Thread(target=hub_agent_time.run, args=(stop, hub_registry.load), daemon=True),
+        threading.Thread(target=made.testing.run, args=(stop, made._projects), daemon=True),
     ]
 
     def facts() -> None:

@@ -284,3 +284,11 @@ def test_reviews_switched_off_leaves_the_machine_half(tmp_path, make_repo):
     assert testing._test_index(repo).match("tests/test_draw.py::test_line") == "missing"
     hidden = story_facts(item, "> Visible: no\n## Tests\n", Index({}), [row("pass")], [], OLD, True, True, {}, TODAY)
     assert hidden["owner"] is None and hidden["reasons"] == [REASONS[0]]
+
+
+def test_a_name_is_found_wherever_a_text_holds_it():
+    texts = {"b/LineTests.swift": "class LineTests { func testLine_größer() {} }", "a/Other.swift": "// testLine_x and LineTestsHelper",
+             "c/unread.swift": None, "d/empty.swift": "", "e/line.py": "def test_line(): pass"}
+    index = Index(texts)
+    for word in ("LineTests", "testLine", "Line", "größer", "line", "missing", "Tests Helper"):
+        assert index.holders(word) == [path for path, text in texts.items() if text is None or word in text], word
