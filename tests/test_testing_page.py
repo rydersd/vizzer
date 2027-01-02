@@ -12,7 +12,7 @@ from vizzer.render import testing
 from vizzer.review_service import review_testing_state
 from vizzer.testing_facts import (
     REASONS, TestIndex as Index, blind_spots, machine_state, named_tests,
-    owner_state, ready_dates, recorded_rows, story_facts,
+    is_test_file, owner_state, ready_dates, recorded_rows, story_facts,
 )
 from vizzer.velocity import Merge
 
@@ -111,6 +111,9 @@ static NSString *kText = @"/* no comment";
 - (void)testInABlock { }
 */
 - (void)testTakesAValue:(int)value { }
+static const char *continued = "first \\
+- (void)testInAContinuedString { }
+";
 static const char *code = R"(
 - (void)testInAString { }
 )";
@@ -123,7 +126,7 @@ static const char *code = R"(
                  "AppTests/ChamferTests/testCutsACorner", "ChamferTests/testKeepsTheWidth", "ChamferTests/testRoundsACorner",
                  "tests/claude/ChamferTests.mm::testCutsACorner", "tests/PlainTests.m"):
         assert index.match(name) == "named", name
-    for name in ("testOnlyDeclared", "testInALine", "testInABlock", "testTakesAValue", "testInAString", "testGone"):
+    for name in ("testOnlyDeclared", "testInALine", "testInABlock", "testTakesAValue", "testInAString", "testInAContinuedString", "testGone"):
         assert index.match("ChamferTests/" + name) == "missing", name
     assert named_tests("## Tests\nRun `tests/ChamferTests.mm` and tests/PlainTests.m, as tests/notes.md says.") == [
         "tests/ChamferTests.mm", "tests/PlainTests.m"]
@@ -138,6 +141,11 @@ def test_a_file_included_into_a_class_belongs_to_it():
     # A class passes only when the tests in its included files passed too.
     assert {name for _, name in machine_state("## Tests\n`ShapeTests`", index)[1][0]["classMethods"]} == {
         "ShapeTests::testDraws", "ShapeTests::testCuts"}
+    only = Index({"tests/ShapeTests.mm": '@implementation ShapeTests\n#include "ShapeTests+Cut.inc.mm"\n@end',
+                  "Sources/ShapeTests+Cut.inc.mm": "@protocol Cutter;\n@interface Knife\n- (void)testDeclared /* later */;\n@end\n- (void)testCuts {\n}\n"})
+    assert is_test_file("Sources/ShapeTests+Cut.inc.mm") and not is_test_file("Sources/Shape+Cut.mm")
+    assert only.match("ShapeTests") == only.match("ShapeTests/testCuts") == "named"
+    assert only.match("ShapeTests/testDeclared") == "missing"
 
 
 def test_a_bundle_of_tests_is_no_test():

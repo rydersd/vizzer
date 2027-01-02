@@ -21,6 +21,9 @@ def repository(tmp_path):
         "web/tests/save.spec.ts": 'test("saves", () => {});',
         "Tests/Brush.swift": "struct BrushTests {\n    @Test func paints() {}\n    @Test func skips() {}\n}",
         "tests/Cut.mm": "@implementation CutTests\n- (void)testCuts {\n}\n@end",
+        "tests/CutTests.py": "VALUE = 1\n",
+        "tests/BrushTests.m": "@implementation BrushTests\n- (void)paints {\n}\n- (void)testFills {\n}\n@end",
+        "tests/Fill.swift": "class BrushTests {\n    func testFills() {}\n}",
         "other/tests/draw.test.ts": 'test("duplicate", () => {});',
     }.items():
         path = root / relative
@@ -63,10 +66,12 @@ def test_real_files_of_each_runner_are_read(tmp_path):
         {"nodeType": "Test Case", "name": "skips", "nodeIdentifier": "BrushTests/skips()",
          "result": "unknown"},
         {"nodeType": "Test Case", "name": "testCuts", "nodeIdentifier": "CutTests/testCuts", "result": "Passed"},
-        {"nodeType": "Test Case", "name": "testGone", "nodeIdentifier": "CutTests/testGone", "result": "Passed"},
+        {"nodeType": "Test Case", "name": "testFills()", "nodeIdentifier": "BrushTests/testFills()", "result": "Passed"},
+        {"nodeType": "Test Case", "name": "testFills", "nodeIdentifier": "BrushTests/testFills", "result": "Failed"},
+        {"nodeType": "Test Case", "name": "testGone", "nodeIdentifier": "GoneTests/testGone", "result": "Passed"},
     ]}]}))
     counts, unmatched = results.add(root, [py, vi, pw, apple], commit[:10], "mac")
-    assert counts == {"passed": 6} and unmatched == 3
+    assert counts == {"passed": 7, "failed": 1} and unmatched == 3
     entries = by_name(root)
     assert entries["test_line", "mac"]["file"] == "tests/test_draw.py"
     assert entries["TestDraw::test_save", "mac"]["at"].startswith("2026-12-31T20:00:00")
@@ -75,6 +80,8 @@ def test_real_files_of_each_runner_are_read(tmp_path):
     assert entries["BrushTests::paints", "mac"]["seconds"] == 1.5
     assert ("BrushTests::skips", "mac") not in entries
     assert entries["CutTests::testCuts", "mac"]["file"] == "tests/Cut.mm"
+    assert {(entry["file"], entry["result"]) for entry in results.read_record(root) if entry["name"] == "BrushTests::testFills"} == {
+        ("tests/Fill.swift", "passed"), ("tests/BrushTests.m", "failed")}
     assert {entry["commit"] for entry in entries.values()} == {commit}
     assert entries["test_line", "mac"]["blob"] == run_git(root, "rev-parse", f"{commit}:tests/test_draw.py").stdout.strip()
 

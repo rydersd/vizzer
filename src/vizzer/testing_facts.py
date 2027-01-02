@@ -22,7 +22,7 @@ FAIL_REASON = "a fail with nothing recorded after it"
 NO_RUN_REASON = "a test exists, and no run is recorded"
 BLIND_ORDER = (FAIL_REASON, *REASONS[:4], NO_RUN_REASON, REASONS[4])
 MACHINE_ORDER = ("not checked", "test missing", "failed", "not run", "out of date", "unknown", "passed")
-_FILE = re.compile(r"(?:test_\w+\.py|\w+_test\.py|.+\.(?:test|spec)\.tsx?|.+\.test\.mjs|.+Tests?\.(?:swift|mm?))$")
+_FILE = re.compile(r"(?:test_\w+\.py|\w+_test\.py|.+\.(?:test|spec)\.tsx?|.+\.test\.mjs|.+Tests?\.swift|.+Tests?(?:\+.+)?\.mm?)$")
 _PATH = r"(?:[\w./-]+/)?[\w.-]+\.(?:py|tsx?|mjs|jsx?|swift|mm?\b)"
 _REFERENCE = re.compile(rf"{_PATH}(?:::[^`\n]+|:[\w]+)?|\b(?:(?:\w+/)?\w+Tests?(?:::|\.|/)\w+|\w+(?:::|\.|/)test\w+|(?:\w+/)?(?!(?:XC|XCUI|Unit|UI)Tests?\b)\w+Tests?)\b")
 _PLAIN_REFERENCE = re.compile(rf"{_PATH}(?:::[^\s,;`]+|:[\w]+)?|\b(?:(?:\w+/)?\w+Tests?(?:::|\.|/)\w+|\w+(?:::|\.|/)test\w+|(?:\w+/)?(?!(?:XC|XCUI|Unit|UI)Tests?\b)\w+Tests?)\b")
@@ -95,7 +95,8 @@ _SCRIPT = re.compile(
 # Comments and strings are consumed first, so a test inside them is none. Interfaces only declare.
 _OBJECTIVE_C = re.compile(
     r"""//[^\n]*|/\*(?:(?!\*/)[\s\S])*(?:\*/)?|\bR"(\w{0,16})\((?:(?!\)\1")[\s\S])*(?:\)\1")?"""
-    r"""|"[^"\\\n]*(?:\\.[^"\\\n]*)*"?|'[^'\\\n]*(?:\\.[^'\\\n]*)*'?"""
+    r"""|"[^"\\\n]*(?:\\(?:\r\n|[\s\S])[^"\\\n]*)*"?|'[^'\\\n]*(?:\\.[^'\\\n]*)*'?"""
+    r"""|(?P<declares>@interface\b|@protocol[ \t]+\w+[ \t]*(?=[<\r\n]))"""
     r"""|@implementation[ \t]+(?P<type>\w+)|(?P<end>@end)\b"""
     r"""|^[ \t]*-[ \t]*\([ \t]*void[ \t]*\)[ \t]*(?P<test>test\w*)(?=\s*(?:\{|//|/\*))""", re.M)
 
@@ -147,7 +148,9 @@ def _declarations(path: str, text: str) -> tuple[list[set[str]], bool]:
         included = _included_class(path)
         scope = included or None
         for match in _OBJECTIVE_C.finditer(text):
-            if match["type"] or match["end"]:
+            if match["declares"]:
+                scope = None
+            elif match["type"] or match["end"]:
                 scope = match["type"] or included or None
             elif match["test"] and scope:
                 names.append({match["test"], scope, f"{scope}::{match['test']}"})
@@ -248,8 +251,8 @@ class TestIndex:
                 name = parts[-1]
                 holders = self.holders(name)
                 found = [self.declared(path) for path in holders]
-                count = len({PurePosixPath(path).parent for path, (counts, _) in zip(holders, found)
-                             if counts[name] and not _included_class(path)})
+                held = [path for path, (counts, _) in zip(holders, found) if counts[name]]
+                count = len({PurePosixPath(path).parent for path in held if not _included_class(path)}) or min(1, len(held))
             uncertain = any(unsure for _, unsure in found)
             candidates = [path for path, (counts, _) in zip(holders, found) if counts[name]]
         state = "named" if count == 1 else "unknown" if count > 1 or uncertain or "[" in name else "missing"

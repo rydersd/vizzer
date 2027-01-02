@@ -251,8 +251,8 @@ class Resolver:
             self.cache[key] = self._resolve(*key)
         return self.cache[key]
 
-    def _native(self, name):
-        """Files whose Swift or Objective-C class holds the test."""
+    def _native(self, name, *languages):
+        """Files whose class holds the test, in the first of these languages that has it."""
         if self.native is None:
             self.native = defaultdict(list)
             for path, blob in self.tree.items():
@@ -264,8 +264,9 @@ class Resolver:
                 index = TestIndex({path: content.decode("utf-8", errors="replace")})
                 for alias, count in index.declared(path)[0].items():
                     if "::" in alias:
-                        self.native[alias].extend([path] * count)
-        return self.native[name]
+                        language = "swift" if path.endswith(".swift") else "objective-c"
+                        self.native[language, alias].extend([path] * count)
+        return next((self.native[language, name] for language in languages if (language, name) in self.native), [])
 
     def _resolve(self, source, name):
         if not source or not name or len(source) > 4096 or len(name) > 4096:
@@ -282,10 +283,10 @@ class Resolver:
         elif name.endswith(")") and "/" not in name:
             # Swift identifiers carry the class, even when the file has another name.
             name = f"{source.split('/')[-1]}::{name.split('(', 1)[0]}"
-            candidates = self._native(name)
+            candidates = self._native(name, "swift", "objective-c")
         else:
             parts = source.split(".")
-            name = re.sub(r"\[.*\]$", "", name)
+            method = name = re.sub(r"\[.*\]$", "", name)
             candidates = []
             for i in range(len(parts), 0, -1):
                 module = "/".join(parts[:i]) + ".py"
@@ -295,10 +296,12 @@ class Resolver:
                     candidates = found
                     name = "::".join([*parts[i:], name])
                     break
-            if not candidates and re.fullmatch(r"test\w*", name):
-                # Objective-C methods come without parentheses.
-                name = f"{re.split(r'[/.]', source)[-1]}::{name}"
-                candidates = self._native(name)
+            if re.fullmatch(r"test\w*", method):
+                # Objective-C methods come without parentheses. A Python file of the same name wins only if it holds the test.
+                native = f"{re.split(r'[/.]', source)[-1]}::{method}"
+                found = self._native(native, "objective-c")
+                if found and not any(TestIndex({path: self.text(path)}).declared(path)[0][name] for path in candidates):
+                    candidates, name = found, native
         if len(candidates) == 1 and name and len(name) <= 4096:
             return candidates[0], name
         return None
