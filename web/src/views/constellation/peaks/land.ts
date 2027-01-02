@@ -66,7 +66,10 @@ function shape(width: number, depth: number, summits: Summit[], noise: Noise, ne
   };
 }
 
-export function* makeRange(width: number, depth: number, seed: string, summits: Summit[]): Generator<void, Range> {
+/** The land before anything is dug or drawn on it, and the pen that draws its contours. */
+export interface Terrain { ground: Ground; contours(): Generator<void, Range> }
+
+export function* makeTerrain(width: number, depth: number, seed: string, summits: Summit[]): Generator<void, Terrain> {
   const next = random(hash(`land${seed}`)), noise = makeNoise(next), heightOf = shape(width, depth, summits, noise, next);
   const columns = clamp(Math.round(width / 10), 96, 150), rows = Math.round((columns * depth) / width);
   const heights: number[] = [], sx = width / columns, sy = depth / rows;
@@ -74,12 +77,14 @@ export function* makeRange(width: number, depth: number, seed: string, summits: 
     for (let i = 0; i <= columns; i += 1) heights.push(heightOf(i * sx - width / 2, j * sy - depth / 2));
     if (j % 4 === 3) yield;
   }
-  const lists = (length: number) => Array.from({ length }, (): Contour[] => []);
-  const range: Range = { width, depth, columns, rows, heights, byRow: lists(rows), byColumn: lists(columns) };
-  let highest = 0;
-  for (const height of heights) highest = Math.max(highest, height);
-  yield* addContours(range, highest / 38, noise, next);
-  return range;
+  const ground: Ground = { width, depth, columns, rows, heights };
+  return { ground, *contours() {
+    const lists = (length: number) => Array.from({ length }, (): Contour[] => []), range: Range = { ...ground, byRow: lists(rows), byColumn: lists(columns) };
+    let highest = 0;
+    for (const height of heights) highest = Math.max(highest, height);
+    yield* addContours(range, highest / 38, noise, next);
+    return range;
+  } };
 }
 
 /** Contours in uneven ink. Pressure changes slowly along a line and fray quickly; both come from the place, so neighbours meet. */

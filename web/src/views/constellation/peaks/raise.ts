@@ -1,20 +1,24 @@
 import { heightAt } from "../forest/land";
 import { add, clamp, hash, random, TAU, type Point3, type Random } from "../forest/numbers";
 import { stack, type LaidStone, type StackedCairn } from "./cairn";
-import { makeRange, type Range } from "./land";
+import { makeTerrain, type Range } from "./land";
 import type { Peak, Peaks } from "./model";
+import { CLEAR, findTrails, type Trails } from "./trails";
 
 /** Stacks a project's cairns, gives each peak its place, and raises the land under them. */
 
 export interface Seeds { land: string; stones: string }
 export interface StandingCairn extends StackedCairn { /** The peak's place in the list. */ peak: number; x: number; y: number; z: number }
 export interface RaisedPeak { peak: Peak; x: number; y: number; z: number; /** How far its top reaches. */ top: number; height: number }
-export interface Raised { land: Range; peaks: RaisedPeak[]; cairns: StandingCairn[]; /** Each story's stone, by the story's place in the page's list. */ stones: ReadonlyMap<number, { cairn: StandingCairn; laid: LaidStone }> }
+export interface Raised { land: Range; peaks: RaisedPeak[]; cairns: StandingCairn[]; trails: Trails; /** Each story's stone, by the story's place in the page's list. */ stones: ReadonlyMap<number, { cairn: StandingCairn; laid: LaidStone }> }
 
 /** The land is this much wider than deep. */
 const SHAPE = 1.2;
 /** How close two peaks stand, as a share of both their reaches. */
 const CLOSE = 0.74;
+
+/** Between two cairns a trail fits, with a little room to find it. */
+const PASS = 2 * CLEAR + 2;
 
 export const heightFor = (stories: number) => 46 + 27 * Math.sqrt(stories);
 
@@ -27,7 +31,7 @@ function* settle(peak: Peak, stacked: StackedCairn[]): Generator<void, Site> {
   for (const one of bySize) {
     const start = next() * TAU;
     let x = 0, y = 0;
-    for (let step = 0; cairns.some((other) => Math.hypot(other.x - x, other.y - y) <= (other.stacked.foot + one.foot) * 1.15 + 5); step += 1) {
+    for (let step = 0; cairns.some((other) => Math.hypot(other.x - x, other.y - y) <= (other.stacked.foot + one.foot) * 1.15 + PASS); step += 1) {
       x = Math.cos(start + step * 0.55) * step * 1.5;
       y = Math.sin(start + step * 0.55) * step * 1.5;
     }
@@ -84,7 +88,10 @@ export function* raise({ peaks }: Peaks, seeds: Seeds): Generator<void, Raised> 
     sites.push(yield* settle(peak, stacked));
   }
   const { width, depth } = yield* placePeaks(sites, random(hash(`sites${seeds.land}`)));
-  const land = yield* makeRange(width, depth, seeds.land, sites.map(({ x, y, top, reach, peak }) => ({ x, y, top, reach, height: heightFor(peak.total) })));
+  const terrain = yield* makeTerrain(width, depth, seeds.land, sites.map(({ x, y, top, reach, peak }) => ({ x, y, top, reach, height: heightFor(peak.total) })));
+  const stops = sites.map((site) => site.cairns.map(({ stacked: { foot, stones }, x, y }, i) => ({ x: site.x + x, y: site.y + y, foot, isGoal: !i || stones.length > 1 })));
+  const trails = yield* findTrails(terrain.ground, stops, peaks.flatMap(({ needs }, from) => needs.map(({ grove }) => [from, grove] as const)));
+  const land = yield* terrain.contours();
   const cairns = sites.flatMap((site, peak) => site.cairns.map(({ stacked, x: dx, y: dy }): StandingCairn => {
     const x = site.x + dx, y = site.y + dy, middle = heightAt(land, x, y);
     // On a slope the foot sinks in a little on the high side, so that it does not hang on the low one.
@@ -92,7 +99,7 @@ export function* raise({ peaks }: Peaks, seeds: Seeds): Generator<void, Raised> 
     return { ...stacked, peak, x, y, z: middle * 0.65 + lowest * 0.35 };
   }));
   return {
-    land, cairns,
+    land, cairns, trails,
     stones: new Map(cairns.flatMap((cairn) => cairn.stones.map((laid) => [laid.stone.index, { cairn, laid }] as const))),
     peaks: sites.map(({ peak, x, y, top }) => ({ peak, x, y, top, z: heightAt(land, x, y), height: heightFor(peak.total) })),
   };
