@@ -1,9 +1,10 @@
 /** The sorts of stone. Story: product-spec/stories/peaks-stones.md */
 import { expect, test } from "vitest";
 
-import { TAU } from "../src/views/constellation/forest/numbers";
+import { clamp, TAU, type Point } from "../src/views/constellation/forest/numbers";
 import { pitsOf, SORT_NAMES, SORTS, stack, type LaidStone, type SortName } from "../src/views/constellation/peaks/cairn";
 import { drawSample } from "../src/views/constellation/peaks/draw";
+import { contains } from "../src/views/constellation/peaks/point";
 import type { Cairn } from "../src/views/constellation/peaks/model";
 
 const cairn = (id: string, count: number, isDone: (i: number) => boolean = () => true): Cairn => ({
@@ -15,15 +16,16 @@ const counted = (sorts: SortName[]) => SORT_NAMES.map((name) => sorts.filter((so
 
 test("a_cairn_has_one_main_sort_and_a_few_others", () => {
   const mains = new Set<string>();
-  let others = 0;
+  let others = 0, clear = 0;
   for (const id of IDS) {
     const sorts = sortsOf(stack(cairn(id, 40), "one").stones), [most, second] = counted(sorts) as [number, number];
     others += new Set(sorts).size - 1;
-    expect(most, `${id}: a main sort`).toBeGreaterThanOrEqual(second);
+    if (most >= second * 1.5) clear += 1;
     mains.add(SORT_NAMES.find((name) => sorts.filter((sort) => sort === name).length === most)!);
   }
   expect(mains.size, "every sort is the main one somewhere").toBe(SORT_NAMES.length);
   expect(others / IDS.length).toBeGreaterThan(2);
+  expect(clear / IDS.length, "the main sort stands out from the next one").toBeGreaterThan(0.75);
   // Over all cairns, the main sort makes up a good part, and no cairn is all of one sort.
   const shares = IDS.map((id) => counted(sortsOf(stack(cairn(id, 40), "one").stones))[0]! / 40);
   expect(shares.reduce((a, b) => a + b, 0) / shares.length).toBeGreaterThan(0.35);
@@ -63,18 +65,23 @@ test("each_sort_has_its_own_shape", () => {
 });
 
 /** What the painter does for one stone: each fill and stroke, with its color and points. */
-function painted(laid: LaidStone, done: boolean, scale: number, quick = false) {
-  const marks: { kind: "fill" | "stroke"; color: string; dash: number[]; points: number }[] = [];
-  let points = 0, dash: number[] = [];
+function painted(laid: LaidStone, done: boolean, scale: number, quick = false, turn = 0.5) {
+  const marks: { kind: "fill" | "stroke"; color: string; dash: number[]; points: number; path: Point[] }[] = [];
+  let points = 0, dash: number[] = [], path: Point[] = [], last: Point = [0, 0];
+  const to = (x: number, y: number) => { points += 1; path.push([x, y]); last = [x, y]; };
   const pen = {
     canvas: { width: 400, height: 400 }, fillStyle: "", strokeStyle: "",
-    beginPath() { points = 0; }, moveTo() { points += 1; }, lineTo() { points += 1; }, quadraticCurveTo() { points += 1; },
-    setLineDash(to: number[]) { dash = to; },
-    fill() { marks.push({ kind: "fill", color: pen.fillStyle, dash: [], points }); }, stroke() { marks.push({ kind: "stroke", color: pen.strokeStyle, dash, points }); },
+    beginPath() { points = 0; path = []; }, moveTo: to, lineTo: to,
+    quadraticCurveTo(a: number, b: number, x: number, y: number) {
+      for (const t of [0.25, 0.5, 0.75]) path.push([(1 - t) ** 2 * last[0] + 2 * t * (1 - t) * a + t * t * x, (1 - t) ** 2 * last[1] + 2 * t * (1 - t) * b + t * t * y]);
+      to(x, y);
+    },
+    setLineDash(made: number[]) { dash = made; },
+    fill() { marks.push({ kind: "fill", color: pen.fillStyle, dash: [], points, path }); }, stroke() { marks.push({ kind: "stroke", color: pen.strokeStyle, dash, points, path }); },
   };
   const context = new Proxy(pen, { get: (target, key) => Reflect.get(target, key) ?? (() => {}) }) as unknown as CanvasRenderingContext2D;
   const one = { cairn: cairn("one", 1), stones: [{ ...laid, stone: { ...laid.stone, done } }], height: 20, foot: 20, peak: 0, x: 0, y: 0, z: 0 };
-  drawSample(context, one, { turn: 0.5, tilt: 0.5, scale, x: 0, y: 0, z: 0, shiftX: 0, shiftY: 0 }, { width: 400, height: 400 }, { paper: "#fff", ink: "#000", labelFont: "", quick });
+  drawSample(context, one, { turn, tilt: 0.5, scale, x: 0, y: 0, z: 0, shiftX: 0, shiftY: 0 }, { width: 400, height: 400 }, { paper: "#fff", ink: "#000", labelFont: "", quick });
   return marks;
 }
 
@@ -93,12 +100,28 @@ test("unfinished_stones_are_outline_only_for_every_sort", () => {
   }
 });
 
+test("lines_and_pores_stay_inside_the_outline", () => {
+  for (const [name, stones] of bySort) for (const laid of stones.slice(0, 20)) for (const turn of [0.5, 2.1, 3.7, 5.3]) {
+    const [body, , ...marks] = painted(laid, true, 4, false, turn), edge = body!.path;
+    for (const { path } of marks) for (const [x, y] of path) {
+      if (contains(edge, x, y)) continue;
+      const away = Math.min(...edge.map(([ax, ay], i) => {
+        const [bx, by] = edge[(i + 1) % edge.length]!, dx = bx - ax, dy = by - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+        return Math.hypot(x - ax - dx * t, y - ay - dy * t);
+      }));
+      expect(away, `${name}: a mark outside the stone, in pixels`).toBeLessThan(0.6);
+    }
+  }
+});
+
 test("no_sort_costs_more_than_a_block_while_the_land_turns", () => {
   const points = (name: SortName, scale: number) => { const some = bySort.get(name)!.slice(0, 60); return some.reduce((all, laid) => all + painted(laid, true, scale, true).reduce((sum, mark) => sum + mark.points, 0), 0) / some.length; };
   for (const name of SORT_NAMES) {
     for (const laid of bySort.get(name)!.slice(0, 20)) expect(painted(laid, true, 2, true).map(({ kind }) => kind), name).toEqual(["fill", "stroke"]);
     // A whole large range: a few pixels for each stone.
     expect(points(name, 0.25), name).toBeLessThan(points("block", 0.25) * 1.2);
+    // Nearer, with round corners: notches and bumps only come where few stones are in view.
+    expect(points(name, 1.1), name).toBeLessThan(points("block", 1.1) * 1.2);
   }
   expect(Object.values(SORTS).every(({ rings }) => rings.reduce((sum, [corners]) => sum + corners, 0) <= 17)).toBe(true);
 });

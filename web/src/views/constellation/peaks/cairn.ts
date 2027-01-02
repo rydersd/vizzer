@@ -131,6 +131,9 @@ const UNEVEN = 0.15, WIDEST = 1.22, SHIFT = 0.25;
 const SETTLED = 0.97;
 const ringRadius = (count: number, width: number) => (count * width * 2 * 0.92) / TAU;
 
+/** How far a stone reaches from its middle in a direction, and how much of that two stones share at least when one lies on the other. */
+const reachOf = ({ wide, deep, angle }: CutStone, way: number) => Math.hypot(wide * Math.cos(way - angle), deep * Math.sin(way - angle)), UPON = 0.8;
+
 /** The room a cairn needs. It follows from the number of stones alone, so other stones change nothing around them. */
 export function roomFor(count: number): { foot: number; height: number } {
   const rows = courses(count), above = rows.length - 1, lowest = rows[0]!;
@@ -164,18 +167,21 @@ function sorter(next: Random): (single: boolean, isEnd: boolean) => SortName {
 const AROUND = 24;
 
 export function stack(cairn: Cairn, salt: string): StackedCairn {
-  const key = cairn.id + salt, next = random(hash(key)), rows = courses(cairn.stones.length), places: { cut: CutStone; at: Point3 }[] = [], sortFor = sorter(next);
+  const key = cairn.id + salt, next = random(hash(key)), rows = courses(cairn.stones.length), room = roomFor(cairn.stones.length), places: { cut: CutStone; at: Point3 }[] = [], sortFor = sorter(next);
   // A course lies on the one below and never on its own stones, so the two are kept apart while it is laid.
   let below = Array<number>(AROUND).fill(0), bed = [...below];
   /** The course below: its first stone, and the first one after it. */
   let from = 0, lower = 0;
   /** Lays a stone on the course below, and returns the height it lies at. */
-  const settle = (angle: number, part: number, half: number, wide: number, x: number, y: number): number => {
+  const settle = (angle: number, part: number, half: number, cut: CutStone, x: number, y: number): number => {
     const steps = Math.max(1, Math.round((part / TAU) * AROUND)), first = Math.round((angle / TAU) * AROUND - steps / 2);
     const under = Array.from({ length: steps }, (_, i) => (((first + i) % AROUND) + AROUND) % AROUND);
     // It evens out the steps under it, but rests on the highest stone there: a thin one neither cuts through that nor floats above it.
     let highest = lower ? -Infinity : 0;
-    for (const { cut, at } of places.slice(from, lower)) if (Math.hypot(at[0] - x, at[1] - y) < 0.9 * (cut.wide + wide)) highest = Math.max(highest, at[2] + cut.tall * (2 * SETTLED - 1));
+    for (let i = from; i < lower; i += 1) {
+      const { cut: other, at } = places[i]!, dx = at[0] - x, dy = at[1] - y, away = Math.hypot(dx, dy), way = Math.atan2(dy, dx);
+      if (away < UPON * (reachOf(other, way) + reachOf(cut, way))) highest = Math.max(highest, at[2] + other.tall * (2 * SETTLED - 1));
+    }
     const even = under.reduce((sum, i) => sum + below[i]!, 0) / steps, level = highest < 0 ? even : clamp(even, highest - 0.5 * half, highest);
     for (const i of under) bed[i] = level + 2 * half * SETTLED;
     return level;
@@ -193,10 +199,12 @@ export function stack(cairn: Cairn, salt: string): StackedCairn {
       const deep = single ? wide * (0.74 + own() * 0.2) * clamp(thick / broad, 0.62, 1) : width * thick * (0.78 + own() * 0.2);
       // Uneven stones make uneven courses, so no two stones of a cairn lie equally high.
       const half = halfHeight(above, single) * (tall + (own() * 2 - 1) * Math.min(tall * UNEVEN, 1 + UNEVEN - tall));
-      const out = single ? (own() - 0.5) * width * SHIFT : radius * (0.95 + own() * 0.1);
+      const wanted = single ? (own() - 0.5) * width * SHIFT : radius * (0.95 + own() * 0.1);
       const cut = cutStone(sort, wide, deep, half, single ? own() * TAU : angle + Math.PI / 2, own);
-      const x = Math.cos(angle) * out, y = Math.sin(angle) * out;
-      places.push({ cut, at: [x, y, settle(angle, part, half, wide, x, y) + half] });
+      const cos = Math.cos(angle), sin = Math.sin(angle), isOver = cut.corners.some(([a, b]) => Math.hypot(wanted * cos + a, wanted * sin + b) > room.foot);
+      // A long corner never reaches past the room of the cairn: the stone moves in until it fits however it is turned.
+      const out = isOver ? Math.sign(wanted) * Math.max(0, room.foot - Math.max(...cut.corners.map(([a, b]) => Math.hypot(a, b)))) : wanted, x = cos * out, y = sin * out;
+      places.push({ cut, at: [x, y, settle(angle, part, half, cut, x, y) + half] });
     }
     // The next course bridges the steps in this one.
     from = lower;
@@ -206,5 +214,5 @@ export function stack(cairn: Cairn, salt: string): StackedCairn {
   });
   // Stories take their places from the lowest stone up, so each lies higher than what it needs.
   places.sort((a, b) => a.at[2] - b.at[2]);
-  return { cairn, stones: cairn.stones.map((stone, i) => ({ stone, ...places[i]! })), ...roomFor(cairn.stones.length) };
+  return { cairn, stones: cairn.stones.map((stone, i) => ({ stone, ...places[i]! })), ...room };
 }

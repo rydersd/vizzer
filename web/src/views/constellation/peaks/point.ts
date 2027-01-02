@@ -11,7 +11,7 @@ export function bounds(polygon: Point[]): Bounds {
 }
 const within = ({ left, right, top, bottom }: Bounds, x: number, y: number, reach = 0) => x >= left - reach && x <= right + reach && y >= top - reach && y <= bottom + reach;
 
-function contains(polygon: Point[], x: number, y: number): boolean {
+export function contains(polygon: readonly Point[], x: number, y: number): boolean {
   let inside = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const [ax, ay] = polygon[j]!, [bx, by] = polygon[i]!;
