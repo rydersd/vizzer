@@ -23,4 +23,3 @@ export function readTheme(): ForestTheme {
   const page = getComputedStyle(document.documentElement);
   return forestTheme((name) => page.getPropertyValue(name), colorReader());
 }
-

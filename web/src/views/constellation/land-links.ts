@@ -108,4 +108,3 @@ function drawSelected({ context, view, ratio, size, ink, paper, attention, label
     context.fillText(text, left + NAME_PADDING, top + 14);
   }
 }
-
