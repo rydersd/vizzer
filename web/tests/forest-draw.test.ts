@@ -2,6 +2,7 @@
 import { expect, test } from "vitest";
 
 import { fitCamera, project, START, type Angle, type Camera, type Size } from "../src/views/constellation/forest/camera";
+import { drawLeaves, LeafRecording } from "../src/views/constellation/forest/wind";
 import { drawForest, joined, TINT } from "../src/views/constellation/forest/draw";
 import type { LeafState } from "../src/views/constellation/forest/model";
 import { finish } from "../src/views/constellation/forest/numbers";
@@ -10,7 +11,15 @@ import { css, fade, forestTheme } from "../src/views/constellation/forest/theme"
 import { sampleForest } from "./forest-sample";
 
 // The drawing makes its paths from text; here a path only remembers it.
-class TextPath { constructor(readonly text: string) {} }
+class TextPath {
+  constructor(readonly text = "") {}
+  moveTo() {}
+  lineTo() {}
+  quadraticCurveTo() {}
+  closePath() {}
+  arc() {}
+  addPath() {}
+}
 Object.assign(globalThis, { Path2D: TextPath });
 
 const COLORS: Record<string, string> = { "--bg": "#f7f4ec", "--ink": "#1b1b1b", "--owner-override": "#b3260f", "--active": "#1f6fa8", "--ready": "#3f7d3a", "--shipped": "#a8741a" };
@@ -24,14 +33,19 @@ function painted(sizes: number[], state?: LeafState, size = SIZE, colors = COLOR
   return paintedFrom(finish(plant(forest, { land: "a", trees: "a" }, roughness)), START, size, colors);
 }
 
-function paintedFrom(planted: Planted, angle: Angle, size = SIZE, colors = COLORS, excluded?: ReadonlySet<number>, camera: Camera = fitCamera(planted, size, angle), quick = false) {
+function recordingContext() {
   const calls: unknown[][] = [];
   const now: Record<string, unknown> = {};
   const context = new Proxy({}, {
     get: (_, name: string) => (name in now ? now[name] : (...args: unknown[]) => { calls.push([name, ...args, name.startsWith("fill") || name === "stroke" ? now.globalAlpha : null]); }),
     set: (_, name: string, value) => { now[name] = value; calls.push(["=", name, value]); return true; },
   }) as CanvasRenderingContext2D;
-  const discs = drawForest(context, planted, camera, size, 2, { theme: themeOf(colors), labelFont: "sans-serif", excluded, quick });
+  return { context, calls };
+}
+
+function paintedFrom(planted: Planted, angle: Angle, size = SIZE, colors = COLORS, excluded?: ReadonlySet<number>, camera: Camera = fitCamera(planted, size, angle), quick = false, record?: LeafRecording) {
+  const { context, calls } = recordingContext();
+  const discs = drawForest(context, planted, camera, size, 2, { theme: themeOf(colors), labelFont: "sans-serif", excluded, quick, record });
   return { planted, calls, discs };
 }
 
@@ -210,4 +224,60 @@ test("pieces_of_ground_lines_join_only_where_they_touch", () => {
   const sides = lines.flatMap((line) => line.slice(1).map((point, i) => key(line[i]!, point)));
   expect(sides.sort(), "every piece once and nothing else").toEqual(pieces.map(([x1, y1, z1, x2, y2, z2]) => key([x1, y1, z1], [x2, y2, z2])).sort());
   expect(lines.map((line) => line.length).sort()).toEqual([2, 2, 3, 4, 4]);
+});
+
+test("recorded_leaves_have_their_covers_in_paint_order", () => {
+  const { planted } = painted([30, 12, 5, 20]), camera = fitCamera(planted, SIZE);
+  const record = new LeafRecording(SIZE);
+  const { calls: whole } = paintedFrom(planted, START, SIZE, COLORS, undefined, camera);
+  const { calls: split } = paintedFrom(planted, START, SIZE, COLORS, undefined, camera, false, record);
+  const leaves = record.operations.flatMap((op) => op.type === "leaves" ? op.leaves : []);
+  expect(leaves).toHaveLength(planted.trees.reduce((sum, tree) => sum + tree.grown.leaves.length, 0));
+  expect(record.operations[0]?.type).toBe("leaves");
+  expect(record.operations.some((op) => op.type === "cover")).toBe(true);
+  expect(split.filter(([name, path]) => name === "fill" && path instanceof TextPath && path.text)).toHaveLength(0);
+  const { context, calls } = recordingContext();
+  drawLeaves(context, record, planted.land, SIZE, 2, 55, 0);
+  // At rest, each blade has the same path, transform, colour and strength as in the original painter's order.
+  const blades = (drawing: unknown[][]) => {
+    let transform: unknown[] = [], color: unknown;
+    return drawing.flatMap(([name, ...args]) => {
+      if (name === "setTransform") transform = args;
+      if (name === "=" && args[0] === "fillStyle") color = args[1];
+      if (name === "fill" && args[0] instanceof TextPath && args[0].text) return [[transform, color, ...args]];
+      return [];
+    });
+  };
+  expect(blades(whole).length).toBeGreaterThanOrEqual(leaves.length);
+  expect(blades(calls)).toEqual(blades(whole));
+  const geometry = (drawing: unknown[][]) => drawing.filter(([name, path]) => ["beginPath", "moveTo", "lineTo", "quadraticCurveTo", "closePath", "stroke", "arc", "fillText"].includes(name as string) || (name === "fill" && !(path instanceof TextPath)));
+  expect(geometry(split)).toEqual(geometry(whole));
+  expect(whole.some(([name, field, value]) => name === "=" && field === "globalCompositeOperation" && value === "destination-out")).toBe(true);
+
+  const near = { ...camera, scale: camera.scale * 5 }, cropped = new LeafRecording(SIZE);
+  const { calls: zoomed } = paintedFrom(planted, START, SIZE, COLORS, undefined, near, false, cropped);
+  const visible = new Set(cropped.operations.flatMap((op) => op.type === "leaves" ? op.leaves.map((mark) => mark.line) : []));
+  expect(visible.size).toBeLessThan(leaves.length);
+  // A mark from the one-piece drawing can be discarded only if its blade is outside the sheet.
+  for (const [transform, , path] of blades(zoomed)) {
+    const mark = leaves.find((leaf) => leaf.line === path || leaf.fill === path)!;
+    if (visible.has(mark.line)) continue;
+    const [longX, longY, wideX, wideY, x, y] = transform as number[];
+    const { stalk, blades: shapes, outline } = mark.drawn.art.sketch;
+    const points = [stalk, ...shapes, ...outline].flatMap((line) => line.map(([px, py]) => [(longX! * px + wideX! * py + x!) / 2, (longY! * px + wideY! * py + y!) / 2]));
+    expect(points.every(([px]) => px! < 0) || points.every(([px]) => px! > SIZE.width) || points.every(([, py]) => py! < 0) || points.every(([, py]) => py! > SIZE.height)).toBe(true);
+  }
+
+  const ordered = new LeafRecording(SIZE), group = record.operations.find((op) => op.type === "leaves")!;
+  const mark = group.leaves[0]!;
+  const sheet = [[0, 0], [SIZE.width, 0], [SIZE.width, SIZE.height], [0, SIZE.height]] as const;
+  ordered.cover(sheet, 1); // There are no leaves behind it yet.
+  ordered.leaf(group.tree, { ...mark, transform: [1, 0, 0, 1, -10000, -10000] });
+  expect(ordered.operations).toHaveLength(0);
+  ordered.leaf(group.tree, mark);
+  ordered.cover(sheet, 0.4);
+  ordered.cover(sheet, 0.4);
+  ordered.cover(sheet, 1);
+  ordered.leaf(group.tree, mark);
+  expect(ordered.operations.map((op) => op.type === "cover" ? op.alpha : op.type)).toEqual(["leaves", 0.4, 1, "leaves"]);
 });

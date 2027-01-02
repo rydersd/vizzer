@@ -10,7 +10,10 @@ import type { Forest } from "./model";
 import { clamp, type Point3 } from "./numbers";
 import { inPieces, leafPlace, plant, type Planted, type Seeds } from "./plant";
 import { leafAt } from "./point";
-import type { ForestTheme } from "./theme";
+import { css, fade, type ForestTheme } from "./theme";
+import { drawWater, flow, waterOf } from "./water";
+import { drawLeaves, LeafRecording } from "./wind";
+import { Movement } from "./movement";
 import { readTheme } from "../land-theme";
 
 /** Calls back when the page's colours change, by its own choice or the computer's. */
@@ -28,7 +31,7 @@ const nextPaint = () => new Promise<void>((done) => requestAnimationFrame(() => 
 /** With more stories than this, drawing can take longer than an answer may (60 ms). */
 const LARGE = 500;
 const isLarge = (forest: Forest | null) => !!forest && forest.groves.reduce((sum, { total }) => sum + total, 0) > LARGE;
-/** A large forest that has not moved for this long, in milliseconds, is drawn with all its marks. */
+/** A forest at rest is drawn with all its marks, with the blades on their own sheet. */
 const SETTLED = 140;
 
 /** The last forest that was drawn in this visit. Coming back to it shows it at once. */
@@ -84,6 +87,7 @@ interface Props {
 /** The land with its trees. The canvas is painted here and never by React. */
 export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, onGrove, onNumber, onDrawn, onLeaf, onStory, children, controls }: Props) {
   const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), planted = useRef<Planted | null>(null);
+  const waterSheet = useRef<HTMLCanvasElement>(null), leavesSheet = useRef<HTMLCanvasElement>(null);
   /** A sheet over the land, for the links of the selected story and of what is pointed at: the land itself is not drawn again. */
   const over = useRef<HTMLCanvasElement>(null), pointed = useRef(-1), isBlank = useRef(true);
   const theme = useRef<ForestTheme>(null), plantedFrom = useRef<Forest>(null), plantedSeeds = useRef<Seeds>(null);
@@ -93,8 +97,11 @@ export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, o
   const view = useRef<View<Planted>>(null), story = useRef(selected), within = useRef(inside), without = useRef(excluded), discs = useRef<Disc[]>([]), nextFrame = useRef(0);
   /** The excluded stories in the last drawing. */
   const drawnWithout = useRef<ReadonlySet<number>>(null);
-  /** Until when a large forest is drawn quickly: the timer that then draws it in full, or 0. */
-  const settling = useRef(0);
+  /** When the land next rests, and whether it is currently moving or being made. */
+  const settling = useRef(0), quick = useRef(false), making = useRef(true), hiddenNow = useRef(hidden);
+  const animation = useRef(new Movement()), air = useRef(0), clock = useRef(0);
+  const recording = useRef<LeafRecording | null>(null);
+  hiddenNow.current = hidden;
   view.current ??= createView(fitCamera, START);
   story.current = selected;
   within.current = inside;
@@ -105,7 +112,7 @@ export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, o
     const { left, top } = box.current!.getBoundingClientRect();
     return { left, top, width: box.current!.clientWidth, height: box.current!.clientHeight, window: { width: window.innerWidth, height: window.innerHeight } };
   };
-  const paint = (): Paint => ({ theme: theme.current!, labelFont: getComputedStyle(box.current!).fontFamily, inside: within.current, needed: plantedFrom.current?.groves[within.current]?.needs.map(({ grove }) => grove), excluded: without.current, quick: settling.current > 0 });
+  const paint = (): Paint => ({ theme: theme.current!, labelFont: getComputedStyle(box.current!).fontFamily, inside: within.current, needed: plantedFrom.current?.groves[within.current]?.needs.map(({ grove }) => grove), excluded: without.current, quick: quick.current });
   /** Draws what lies over the land, on a sheet of the land's size. */
   const drawOver = () => {
     const sheet = over.current, land = canvas.current, context = sheet?.getContext("2d");
@@ -124,44 +131,87 @@ export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, o
   const point = (to: number, y = 0) => {
     if (to === pointed.current) return;
     pointed.current = to;
-    if (to < 0) delete canvas.current!.dataset.faded;
-    else canvas.current!.dataset.faded = "true";
+    for (const sheet of [canvas.current, waterSheet.current, leavesSheet.current]) {
+      if (!sheet) continue;
+      if (to < 0) delete sheet.dataset.faded;
+      else sheet.dataset.faded = "true";
+    }
     onLeaf(to, y > room().height / 2);
     drawOver();
   };
-  const draw = () => {
+  const allowed = () => !!canvas.current && !hiddenNow.current && !making.current && !document.hidden && !canvas.current.dataset.dragging && !isStill();
+  const stop = () => {
+    animation.current.stop();
+    clearTimeout(settling.current);
+    settling.current = 0;
+  };
+  const drawLand = (separate: boolean) => {
+    stop();
     cancelAnimationFrame(nextFrame.current);
     nextFrame.current = 0;
     const context = canvas.current?.getContext("2d");
-    if (!context || !box.current || !planted.current) return;
+    if (!context || !box.current || !planted.current || hiddenNow.current || document.hidden) return;
     const frame = room(), ratio = window.devicePixelRatio || 1;
     const { canvas: sheet } = context, width = Math.round(frame.width * ratio), height = Math.round(frame.height * ratio);
     const camera = view.current!.at(frame, performance.now());
     if (!camera) return;
-    if (sheet.width !== width) sheet.width = width;
-    if (sheet.height !== height) sheet.height = height;
-    // In whole pixels like the drawing, or the browser would stretch it a little and blur its lines.
-    sheet.style.width = `${frame.width}px`;
-    sheet.style.height = `${frame.height}px`;
+    for (const layer of [sheet, waterSheet.current!, leavesSheet.current!]) {
+      if (layer.width !== width) layer.width = width;
+      if (layer.height !== height) layer.height = height;
+      // In whole pixels like the drawing, or the browser would stretch it a little and blur its lines.
+      layer.style.width = `${frame.width}px`;
+      layer.style.height = `${frame.height}px`;
+    }
+    const waterContext = waterSheet.current!.getContext("2d")!, leafContext = leavesSheet.current!.getContext("2d")!;
+    const land = planted.current.land, water = waterOf(land), color = css(fade(theme.current!, "water", 0.9));
+    flow(water, camera, frame, 0, isStill());
+    drawWater(waterContext, water, frame, ratio, color);
+    leafContext.setTransform(ratio, 0, 0, ratio, 0, 0);
+    leafContext.clearRect(0, 0, frame.width, frame.height);
+    air.current = 0;
+    const record = separate && allowed() ? new LeafRecording(frame) : null;
+    recording.current = record;
     drawnWithout.current = without.current;
-    discs.current = drawForest(context, planted.current, camera, frame, ratio, paint());
+    discs.current = drawForest(context, planted.current, camera, frame, ratio, { ...paint(), ...(record ? { record, quick: false } : {}) });
+    if (record) drawLeaves(leafContext, record, land, frame, ratio, clock.current, 0);
     const { x, y } = seen(camera, held(), frame);
     sheet.dataset.held = `${x} ${y}`;
     drawOver();
     onDrawn(discs.current);
     if (view.current!.flying()) move();
+    else if (record) {
+      animation.current.start((dt) => {
+        if (!allowed() || recording.current !== record) { animation.current.stop(); return; }
+        clock.current += dt;
+        flow(water, camera, frame, dt);
+        drawWater(waterContext, water, frame, ratio, color);
+        const before = air.current;
+        air.current = clamp(before + (pointed.current >= 0 || story.current >= 0 ? -dt * 4 : dt), 0, 1);
+        if (air.current > 0 || before > 0) drawLeaves(leafContext, record, land, frame, ratio, clock.current, air.current);
+      });
+    } else settleSoon();
   };
+  const draw = () => drawLand(false);
   /** However many events come in, the land is drawn once for each frame of the screen. */
-  const drawSoon = () => { nextFrame.current ||= requestAnimationFrame(draw); };
-  /** The next drawings of a large forest follow a movement: quick ones, and a full one once it has stopped. */
-  const hurry = () => {
-    if (!isLarge(plantedFrom.current)) return;
-    clearTimeout(settling.current);
-    settling.current = window.setTimeout(() => { settling.current = 0; drawSoon(); }, SETTLED);
+  const drawSoon = () => {
+    stop();
+    if (!hiddenNow.current && !document.hidden) nextFrame.current ||= requestAnimationFrame(draw);
   };
-  const move = () => { hurry(); drawSoon(); };
+  /** Small forests also settle, but only large ones use the quick drawing. */
+  const settleSoon = () => {
+    clearTimeout(settling.current);
+    settling.current = 0;
+    if (making.current || hiddenNow.current || document.hidden) return;
+    if (!quick.current && !allowed()) return;
+    settling.current = window.setTimeout(() => {
+      settling.current = 0;
+      quick.current = false;
+      drawLand(allowed());
+    }, SETTLED);
+  };
+  const move = () => { quick.current = isLarge(plantedFrom.current); drawSoon(); };
   /** After a choice outside the land, the page answers first and a large forest follows it. */
-  const follow = () => { if (isLarge(plantedFrom.current)) void nextPaint().then(() => { if (canvas.current) move(); }); else move(); };
+  const follow = () => { stop(); if (isLarge(plantedFrom.current)) void nextPaint().then(() => { if (canvas.current) move(); }); else move(); };
 
   /** What the land turns about: the leaf of the selected story, or the middle of the grove, or its own centre. */
   const centre = (): Point3 => {
@@ -239,7 +289,8 @@ export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, o
     if (disc) { onGrove(disc.grove); return; }
     // Ending a drag also brings the view up to this moment.
     const frame = room(), camera = view.current!.at(frame, performance.now());
-    if (!isPress || !planted.current || !camera) return;
+    if (!isPress) { settleSoon(); return; }
+    if (!planted.current || !camera) return;
     const leaf = leafAt(planted.current, camera, frame, event.clientX - frame.left, event.clientY - frame.top,
       { inside: within.current, excluded: without.current, ...(event.pointerType === "touch" ? { reach: TAP } : {}) });
     if (leaf >= 0) onStory(leaf);
@@ -257,7 +308,10 @@ export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, o
 
   useLayoutEffect(() => {
     const work = new AbortController(), again = keptFor(forest, seeds, roughness);
+    making.current = true;
+    stop();
     const show = (land: Planted, same: boolean) => {
+      making.current = false;
       planted.current = land;
       plantedFrom.current = forest;
       plantedSeeds.current = seeds;
@@ -266,7 +320,7 @@ export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, o
     };
     if (again && !planted.current) {
       show(again, false);
-      hurry();
+      quick.current = isLarge(forest);
       draw();
       canvas.current!.dataset.ready = "true";
       return;
@@ -282,6 +336,7 @@ export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, o
       await inPieces(prepareLines(land, isLarge(forest)), work.signal);
       work.signal.throwIfAborted();
       show(land, same);
+      quick.current = false;
       if (!same) point(-1);
       // Other land or trees: the owner stays in the grove, wherever it stands now.
       if (!same && land.groves[within.current]) {
@@ -297,8 +352,45 @@ export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, o
       console.error("Vizzer forest:", error);
       setState("failed");
     });
-    return () => work.abort();
+    return () => { work.abort(); stop(); };
   }, [forest, seeds, roughness]);
+
+  const wasHidden = useRef(hidden);
+  useLayoutEffect(() => {
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const changed = () => {
+      stop();
+      cancelAnimationFrame(nextFrame.current);
+      nextFrame.current = 0;
+      if (motion.matches || document.hidden) view.current!.stop();
+      if (!hiddenNow.current && !document.hidden && !making.current) {
+        quick.current = false;
+        draw();
+      }
+    };
+    motion.addEventListener("change", changed);
+    document.addEventListener("visibilitychange", changed);
+    if (document.hidden) changed();
+    return () => {
+      motion.removeEventListener("change", changed);
+      document.removeEventListener("visibilitychange", changed);
+      cancelAnimationFrame(nextFrame.current);
+      nextFrame.current = 0;
+      stop();
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (wasHidden.current === hidden) return;
+    wasHidden.current = hidden;
+    stop();
+    cancelAnimationFrame(nextFrame.current);
+    nextFrame.current = 0;
+    if (hidden) view.current!.stop();
+    if (!hidden && !document.hidden && !making.current) {
+      quick.current = false;
+      draw();
+    }
+  }, [hidden]);
 
   useEffect(() => {
     let changes = 0, drawnChanges = 0;
@@ -326,7 +418,7 @@ export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, o
     // The numbers on the land take the theme's font once it is there. A drawing that is still to come will have it.
     const fontsCame = () => { if (drawnChanges === changes) draw(); };
     document.fonts.addEventListener("loadingdone", fontsCame);
-    return () => { sizes.disconnect(); stopColors(); document.fonts.removeEventListener("loadingdone", fontsCame); cancelAnimationFrame(nextFrame.current); clearTimeout(settling.current); };
+    return () => { sizes.disconnect(); stopColors(); document.fonts.removeEventListener("loadingdone", fontsCame); cancelAnimationFrame(nextFrame.current); stop(); };
   }, []);
 
   const landControls = useLandControls(canvas, {
@@ -335,9 +427,13 @@ export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, o
   });
 
   return <div className="forest-map" ref={box} data-hidden={hidden || undefined}>
-    <canvas ref={canvas} role="application" tabIndex={0}
-      aria-label={`Forest map of ${forest.groves.length} ${forest.groves.length === 1 ? "grove" : "groves"}. Left and right arrows turn it, up and down arrows tilt it, plus and minus zoom.`}
-      {...landControls} />
+    <div className="forest-sheets">
+      <canvas ref={waterSheet} className="forest-water" aria-hidden="true" />
+      <canvas ref={canvas} role="application" tabIndex={0}
+        aria-label={`Forest map of ${forest.groves.length} ${forest.groves.length === 1 ? "grove" : "groves"}. Left and right arrows turn it, up and down arrows tilt it, plus and minus zoom.`}
+        {...landControls} />
+      <canvas ref={leavesSheet} className="forest-leaves" aria-hidden="true" />
+    </div>
     <canvas ref={over} className="forest-over" aria-hidden="true" />
     {children}
     {state === "drawing" && <p className="forest-wait">Drawing the forest…</p>}

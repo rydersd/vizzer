@@ -576,3 +576,52 @@ test("changing_the_drawing_answers_within_60ms", async ({ page }) => { await exp
 declare global {
   interface Window { VizzerTestDriver: ConstellationDriver; }
 }
+
+// Story: product-spec/stories/forest-water-and-wind.md
+test("forest_movement_uses_a_sixth_of_the_time_at_most", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.addInitScript(() => {
+    const request = window.requestAnimationFrame.bind(window);
+    const measured = Object.assign(window, { forestFrames: { count: 0, ms: 0, water: 0 } }).forestFrames;
+    window.requestAnimationFrame = (callback) => request((now) => {
+      const started = performance.now();
+      try { callback(now); }
+      finally { measured.count += 1; measured.ms += performance.now() - started; }
+    });
+    const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint;
+    paint.clearRect = function (...box) {
+      if (this.canvas.matches(".forest-water")) measured.water += 1;
+      clearRect.apply(this, box);
+    };
+  });
+  await openLargeForest(page);
+  await page.waitForTimeout(700);
+  const result = await page.evaluate(async () => {
+    const frames = (window as unknown as { forestFrames: { count: number; ms: number; water: number } }).forestFrames;
+    Object.assign(frames, { count: 0, ms: 0, water: 0 });
+    const start = performance.now();
+    await new Promise((done) => setTimeout(done, 5_000));
+    return { ...frames, elapsed: performance.now() - start };
+  });
+  console.log(`forest movement: ${result.water} water frames, ${result.ms.toFixed(1)} ms in ${result.count} callbacks over ${result.elapsed.toFixed(0)} ms`);
+  expect(result.water).toBeGreaterThan(10);
+  expect(result.water).toBeLessThanOrEqual(result.elapsed / (1000 / 30) + 1);
+  expect(result.ms / result.elapsed).toBeLessThanOrEqual(1 / 6);
+});
+
+test("a_click_during_movement_answers_within_60ms", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.addInitScript(() => {
+    const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint;
+    paint.clearRect = function (...box) {
+      if (this.canvas.matches(".forest-water")) this.canvas.dataset.painted = String(performance.now());
+      clearRect.apply(this, box);
+    };
+  });
+  await openLargeForest(page);
+  const water = page.locator(".forest-water"), first = await water.getAttribute("data-painted");
+  await expect.poll(() => water.getAttribute("data-painted")).not.toBe(first);
+  const { shownMs } = await forestSample(page, "grove", 0);
+  console.log(`click during forest movement: ${shownMs.toFixed(1)} ms`);
+  expect(shownMs).toBeLessThanOrEqual(60);
+});
