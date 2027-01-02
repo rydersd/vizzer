@@ -118,6 +118,7 @@ test("zooming_out_leaves_no_water_empty", () => {
     flow(water, camera, size, 0);
     most = Math.max(most, water.rivers.reduce((sum, { dots }) => sum + dots.length, 0));
     covered(forest, camera, water, size);
+    expect(water.gap, "the dots do not simply stand further apart").toBeLessThan(15);
   }
   expect(most, "near the limit on the way").toBeGreaterThan(1300);
   expect(most).toBeLessThanOrEqual(1500);
