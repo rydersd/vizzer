@@ -368,7 +368,7 @@ async function openLargeLand(page: Page, land: Land) {
   await page.waitForTimeout(300);
 }
 const LAND_ACTIONS = {
-  forest: ["group", "point", "story", "New land", "New trees", "theme"],
+  forest: ["group", "point", "story", "New land", "New trees", "theme", "search"],
   peaks: ["group", "point", "story", "entry", "listed story", "search", "New land", "New stones", "theme"],
 } as const;
 
@@ -410,11 +410,11 @@ async function landSample(page: Page, land: Land, action: (typeof LAND_ACTIONS)[
       act = () => { if (kind === "entry") entry.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerId: 71, pointerType: "mouse" })); else entry.click(); };
       shows = kind === "entry" ? () => sheet.dataset.faded === "true" : panel;
     } else if (kind === "search") {
-      // The count is the answer. The land follows, and may not block the page either.
-      const count = document.querySelector("#searchcount"), before = count?.textContent;
-      if (!count) throw new Error("there is no count of a search");
+      // The count under the field and the matches in the list answer. The land follows, and may not block the page either.
+      if (!document.querySelector("#searchcount")) throw new Error("there is no count of a search");
+      const count = () => [...document.querySelectorAll("#searchcount, .land-matches")].map((one) => one.textContent).join(), before = count();
       act = () => type(["1", "24", "7", "150", "3"][at % 5]!);
-      shows = () => count.textContent !== before;
+      shows = () => count() !== before;
     } else if (kind === "point" || kind === "story") {
       const [x, y] = await findStory();
       if (kind === "point") {

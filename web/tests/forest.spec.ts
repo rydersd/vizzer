@@ -887,7 +887,7 @@ const leafOf = async (page: Page, id: string) => {
   return at;
 };
 const card = (page: Page) => page.locator(".forest-card");
-interface PageData { nodes: { id: string; g: string; t: string }[]; edges: [needed: number, by: number][] }
+interface PageData { nodes: { id: string; g: string; t: string; q: string; foundation?: boolean; role?: string }[]; edges: [needed: number, by: number][] }
 /** Opens the sample project with other stories or dependencies. */
 const withData = (page: Page, change: (data: PageData, at: (id: string) => number) => void) => page.route("**/map-forest.html", async (route) => {
   const body = await (await route.fetch()).text();
@@ -1515,16 +1515,79 @@ test("search_fades_leaves_and_keeps_the_counts", async ({ page }) => {
   await watchGroves(page);
   await open(page);
   await drawn(page);
-  const all = await marksCount(page), list = await page.locator(".forest-list").innerText();
+  const all = await marksCount(page), list = await page.locator(".forest-done").allInnerTexts();
   await page.locator("#searchinput").fill("lending");
   await expect.poll(() => leavesShown(page)).toEqual({ full: 7, faint: all - 7 });
-  expect(await page.locator(".forest-list").innerText()).toBe(list);
+  expect(await page.locator(".forest-done").allInnerTexts()).toEqual(list);
   // Without a match every leaf is faint, and the land stays.
   await page.locator("#searchinput").fill("no such story");
   await expect.poll(() => leavesShown(page)).toEqual({ full: 0, faint: all });
   await expect(canvas(page)).toBeVisible();
   await page.locator("#searchinput").fill("");
   await expect.poll(() => leavesShown(page)).toEqual({ full: all, faint: 0 });
+});
+
+/** The rings on the sheet over the land, from its last drawing. */
+const watchRings = (page: Page) => page.addInitScript(() => {
+  const paint = CanvasRenderingContext2D.prototype, { clearRect, beginPath, arc, stroke } = paint;
+  const seen = Object.assign(window, { rings: 0 });
+  let radius = 0;
+  paint.clearRect = function (...box) { if (this.canvas.matches(".forest-over")) seen.rings = 0; clearRect.apply(this, box); };
+  paint.beginPath = function () { radius = 0; beginPath.call(this); };
+  paint.arc = function (...circle) { radius = circle[2]; arc.apply(this, circle); };
+  paint.stroke = function (this: CanvasRenderingContext2D, ...rest: unknown[]) {
+    if (radius >= 8 && this.canvas.matches(".forest-over")) seen.rings += 1;
+    return (stroke as (...all: unknown[]) => void).apply(this, rest);
+  } as typeof stroke;
+});
+const ringsShown = async (page: Page) => { await held(page); return page.evaluate(() => (window as unknown as { rings: number }).rings); };
+const matchesListed = async (page: Page) => (await page.locator(".land-matches").allInnerTexts()).map((text) => { expect(text).toMatch(/^\d+ match$/); return parseInt(text); });
+
+test("a_search_rings_the_matches_and_counts_them_in_the_list", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await watchRings(page);
+  await open(page);
+  await drawn(page);
+  expect(await ringsShown(page)).toBe(0);
+  expect(await matchesListed(page)).toEqual([]);
+  /** Where the numbers and names stand, as pairs of left edge and width. */
+  const places = () => page.locator(".forest-list :is(.forest-no,.forest-name)").evaluateAll((all) => all.map((one) => { const { left, width } = one.getBoundingClientRect(); return [Math.round(left), Math.round(width)]; }));
+  const before = await places();
+  await page.locator("#searchinput").fill("lending");
+  await expect.poll(() => ringsShown(page)).toBe(7);
+  // Seen, not only drawn: seven rings of at least 8 pixels radius leave well over 200 dark points on their sheet.
+  const ringed = () => page.locator(".forest-over").evaluate((sheet: HTMLCanvasElement) => sheet.getContext("2d")!.getImageData(0, 0, sheet.width, sheet.height).data.filter((value, i) => i % 4 === 3 && value > 100).length);
+  expect(await ringed()).toBeGreaterThan(200);
+  const listed = await matchesListed(page);
+  expect(listed.reduce((sum, count) => sum + count, 0)).toBe(7);
+  expect(listed.every((count) => count > 0), "a grove without a match says nothing").toBe(true);
+  const [number, name] = before as [[number, number], [number, number]];
+  expect(name[0], "the name stands beside its number").toBeGreaterThan(number[0]);
+  expect(name[1], "and has most of the row").toBeGreaterThan(100);
+  const after = await places();
+  before.forEach(([left, width], i) => { expect(after[i]![0]).toBe(left); expect(after[i]![1]).toBeGreaterThan(width! - 12); });
+  await page.locator("#searchinput").fill("no such story");
+  await expect.poll(() => ringsShown(page)).toBe(0);
+  expect(await matchesListed(page)).toEqual([]);
+  await page.locator("#searchinput").fill("lending");
+  await expect.poll(() => ringsShown(page)).toBe(7);
+  await page.locator("#searchinput").fill("");
+  await expect.poll(() => ringsShown(page), "the last rings go too").toBe(0);
+  expect(await matchesListed(page)).toEqual([]);
+});
+
+test("more_than_fifty_matches_are_counted_but_not_ringed", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await watchRings(page);
+  // All but the last twenty stories share a word: 57 of 77.
+  await withData(page, (data) => { data.nodes.filter((node) => !node.foundation && (node.role || "delivery") === "delivery").slice(0, 57).forEach((node, index) => { node.q += index < 50 ? " quokka wombat" : " quokka"; }); });
+  await open(page);
+  await drawn(page);
+  await page.locator("#searchinput").fill("quokka");
+  await expect.poll(async () => (await matchesListed(page)).reduce((sum, count) => sum + count, 0)).toBe(57);
+  expect(await ringsShown(page)).toBe(0);
+  await page.locator("#searchinput").fill("wombat");
+  await expect.poll(() => ringsShown(page)).toBe(50);
 });
 
 test("the_search_count_stays_clear_of_the_field", async ({ page }) => {
