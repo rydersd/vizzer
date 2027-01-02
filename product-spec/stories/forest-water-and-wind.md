@@ -49,6 +49,22 @@ Weather, seasons and sound. Water or wind that means something.
 - `web/tests/forest.spec.ts::movement_stops_while_the_page_is_hidden`
 - `web/tests/constellation-perf.spec.ts::a_click_during_movement_answers_within_60ms`
 
+Also: `web/tests/forest-water.test.ts::dots_go_with_the_river_when_the_land_turns`,
+`web/tests/forest-wind.test.ts::groves_stir_one_after_another_willow_more_than_valley_oak_and_nothing_at_zero_wind`, `web/tests/forest-draw.test.ts::recorded_leaves_have_their_covers_in_paint_order`,
+`web/tests/forest-water.test.ts::zooming_out_leaves_no_water_empty` and `dots_are_still_spread_after_twenty_minutes`,
+`web/tests/forest.spec.ts::leaves_look_the_same_on_their_own_sheet` and `movement_stops_behind_a_story_that_fills_the_page`. `side_rivers_end_on_the_river_they_join` is part of
+`no_tree_stands_in_water_and_rivers_run_downhill`.
+
+## How it is built
+
+- The water has a sheet of its own under the land, which is open where the rivers run. Hills and trees cover it without further work.
+- At rest the leaves are on a sheet above the land, with the outlines of what hides them. While the land moves they are drawn with it.
+- Water and leaves share one pace: at most 30 steps a second, and a step starts no sooner than seven times the time the last ones took.
+- Leaves also hold still while a story is open. The water goes on.
+- Movement also stops behind a story that fills the page.
+- Dots stay with their river when the land turns. New ones come only where water is empty.
+- A land whose seed gives no river has no water to move (2 of 30 sample lands). That was so before; "New land" gives another.
+
 ## Test plan (RC, not automated)
 
 Leave the forest open for 20 minutes on a laptop. Check that the fan stays quiet and the dots are still evenly spread.
