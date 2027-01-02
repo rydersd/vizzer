@@ -1,6 +1,6 @@
 # The testing page shows what machines proved, and on which commit
 
-> Status: specced
+> Status: shipped
 > Deps: [testing-page-shows-blind-spots](testing-page-shows-blind-spots.md)
 > Release: R1
 > Tags: testing, results, served
