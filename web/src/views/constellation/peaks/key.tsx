@@ -80,5 +80,5 @@ const picture = (): { rows: KeyRow[]; icon: ReactNode[] } => ({
 export function usePeaksKey(enabled: boolean) {
   // The colors come from the page, so a theme changes them without a new picture.
   const { rows, icon } = useMemo(picture, []);
-  return useLandKey("peaks", rows, icon, "The size and shape of a stone, the place of a peak and the form of the land have no meaning.", enabled);
+  return useLandKey("peaks", rows, icon, "The size and shape of a stone, the place of a peak and the rest of the land have no meaning.", enabled);
 }

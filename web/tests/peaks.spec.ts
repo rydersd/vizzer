@@ -1650,7 +1650,7 @@ test.describe("peaks key", () => {
     await open(page);
     for (const text of ["Finished a thick outline", "Unfinished a dotted outline, waiting or not", "Cairn an epic, built from its stories. A loose stone has no epic.",
       "Peak a capability. A higher one has more stories.", "Trail joins neighbours, no more. A colored one leads to what a peak needs, dashed where that is not finished.",
-      "The size and shape of a stone, the place of a peak and the form of the land have no meaning."]) await expect(key(page)).toContainText(text);
+      "The size and shape of a stone, the place of a peak and the rest of the land have no meaning."]) await expect(key(page)).toContainText(text);
     const marks = (name: string) => key(page).locator(".land-key-row").filter({ has: page.locator("strong", { hasText: new RegExp(`^${name}$`) }) }).locator("svg");
     const dotted = 'path[stroke-dasharray^="0.10 "]';
     await expect(marks("Finished")).toHaveCount(3);
@@ -1662,9 +1662,14 @@ test.describe("peaks key", () => {
     await expect(marks("Cairn").first().locator(dotted)).toHaveCount(1);
     const tops = await marks("Cairn").first().locator("path").evaluateAll((paths) => paths.map((path) => ({ isDotted: path.hasAttribute("stroke-dasharray"), top: (path as SVGPathElement).getBBox().y })));
     expect(tops.reduce((best, one) => (one.top < best.top ? one : best)).top).toBeCloseTo(tops.find(({ isDotted }) => isDotted)!.top, 1);
-    // Every stone lies wholly in its picture.
-    for (const box of await marks("Cairn").first().locator("path").evaluateAll((paths) => paths.map((path) => { const { x, y, width, height } = (path as SVGPathElement).getBBox(); return { x, y, right: x + width, bottom: y + height }; }))) {
-      expect(Math.min(box.x, box.y)).toBeGreaterThanOrEqual(0);
+    // Every stone lies wholly in its picture, with the width of its line.
+    const stones = key(page).locator(".land-key-row[data-slot] svg");
+    expect(await stones.count()).toBe(8);
+    for (const box of await stones.locator("path").evaluateAll((paths) => paths.map((path) => {
+      const { x, y, width, height } = (path as SVGPathElement).getBBox(), half = path.getAttribute("stroke") ? Number(path.getAttribute("stroke-width")) / 2 : 0;
+      return { left: x - half, top: y - half, right: x + width + half, bottom: y + height + half };
+    }))) {
+      expect(Math.min(box.left, box.top)).toBeGreaterThanOrEqual(0);
       expect(box.right).toBeLessThanOrEqual(32);
       expect(box.bottom).toBeLessThanOrEqual(30);
     }
