@@ -68,7 +68,8 @@
 .forest-join[data-number] circle{fill:var(--bg)}
 .forest-join text{fill:var(--ink);stroke:none;font-size:12px;font-weight:700;text-anchor:middle;dominant-baseline:central}
 .forest-foot{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:4px 20px;padding:10px 16px 14px 28px}
-.forest-text{flex:1 1 34ch;max-width:70ch;padding-top:7px;color:var(--mut);font-size:14px;line-height:1.4;text-wrap:pretty}
+/* Two lines always have room, so the land above keeps its size when a grove brings a shorter sentence. */
+.forest-text{box-sizing:border-box;flex:1 1 34ch;min-height:calc(2.8em + 7px);max-width:70ch;padding-top:7px;color:var(--mut);font-size:14px;line-height:1.4;text-wrap:pretty}
 .forest-buttons{display:flex;flex-wrap:wrap;gap:8px}
 .forest-buttons button{min-height:32px;padding:4px 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font-family:inherit;font-size:12px;font-weight:500;line-height:1.2;cursor:pointer}
 .forest-buttons button:hover{border-color:var(--accent)}
@@ -85,3 +86,33 @@
 }
 /* The forest has its own words for a project without stories. */
 :root[data-view="forest"]:has(.forest-none) #viewempty{display:none}
+
+/* The key lies over the map's cell without adding to its size. It needs the end lines too, or it would reach over the buttons. */
+.forest-map,.forest>.land-key{grid-area:1/2/2/3}
+.forest>.land-key{position:absolute;right:16px;bottom:0;width:min(490px,60%);max-height:100%;z-index:2;container-type:inline-size}
+.land-key{box-sizing:border-box;overflow:auto;padding:10px 14px;border-top:3px solid var(--ink);background:var(--bg);color:var(--ink);font-size:13px;line-height:1.35;scrollbar-width:thin}
+.land-key[hidden]{display:none}
+.land-key[inert]{pointer-events:none}
+.land-key-row{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.land-key-row p{flex:1;min-width:0;color:var(--mut)}
+.land-key-row strong{display:block;color:var(--ink)}
+.land-key-marks,.land-key-slots{display:flex;flex:none;align-items:center}
+.land-key-marks{gap:4px}
+.land-key-marks svg{display:block;width:32px;height:30px;flex:none;overflow:visible}
+.land-key-note{color:var(--mut)}
+.land-key-button{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.land-key-slots svg{display:block;width:21px;height:20px;overflow:visible}
+.land-key-word{width:64px;text-align:left}
+.land-key-button:is([aria-expanded="true"],[data-moving]) svg,.land-key[data-moving] [data-slot] svg{visibility:hidden}
+.land-key-flight{position:fixed;z-index:1000;pointer-events:none;overflow:visible}
+.forest:has(>.land-key:not([hidden])) .forest-card{max-width:calc(100% - min(490px,60%) - 48px)}
+@container (max-width:400px){
+  .land-key-marks svg:nth-child(n+4){display:none}
+}
+@media(max-width:760px){
+  .forest-map,.forest>.land-key{grid-area:1/1/2/2}
+  .forest>.land-key{right:0;width:100%}
+  .forest:has(.forest-card)>.land-key{max-height:60%}
+  .forest:has(>.land-key:not([hidden])) .forest-card{max-width:calc(100% - 32px);max-height:calc(100% - var(--land-key-height,0px))}
+  .forest:has(>.land-key:not([hidden])) .forest-card:not([data-top]){bottom:var(--land-key-height,0px)}
+}

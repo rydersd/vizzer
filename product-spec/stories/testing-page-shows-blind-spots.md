@@ -1,6 +1,6 @@
 # The testing page shows what nobody has checked
 
-> Status: specced
+> Status: shipped
 > Deps: none
 > Release: R1
 > Tags: testing, reviews, served
@@ -61,3 +61,8 @@ Test results, machine failures, the owner's next list, builds and targets, and t
 ## Owner check
 
 Compare the page with 20 stories picked at random from a real project. It has failed if a figure cannot be traced to a record, or if the list is too long to read.
+
+## Closed 2027-01-01
+
+Every named test passed on 2027-01-01: the Python tests in the full check round, the two browser tests in a run of their own.
+The owner check above is still open.

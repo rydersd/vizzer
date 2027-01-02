@@ -1,7 +1,11 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import { expect, test, type PlaywrightWorkerArgs } from "@playwright/test";
+import { expect, test, type PlaywrightWorkerArgs, type Page } from "@playwright/test";
+import { skipForestKey } from "./forest-key-setup";
+
+// The opening is measured with the key, as on a first visit.
+test.beforeEach(async ({ page }, info) => { if (info.title !== "forest_opens_with_list_and_counts_within_60ms") await skipForestKey(page); });
 
 type ConstellationDriver = {
   data(): { nodes: { id: string; t: string; oq?: unknown[] }[]; work: unknown[] };
@@ -492,6 +496,7 @@ async function expectShortPauses(page: Page, land: Land) {
 async function expectSmoothTurning({ webkit }: Pick<PlaywrightWorkerArgs["playwright"], "webkit">, baseURL: string | undefined, land: Land) {
   test.skip(!existsSync(webkit.executablePath()), "WebKit is not installed: npx playwright install webkit");
   const browser = await webkit.launch(), page = await browser.newPage({ baseURL, viewport: { width: 1440, height: 900 } });
+  await skipForestKey(page);
   await openLargeLand(page, land);
   const turn = () => page.evaluate(async (land) => {
     const sheet = document.querySelector<HTMLCanvasElement>(`.${land}-map canvas[role]`)!, { left, top, width, height } = sheet.getBoundingClientRect();
@@ -630,7 +635,7 @@ test("forest_movement_uses_a_sixth_of_the_time_at_most", async ({ page }) => {
       clearRect.apply(this, box);
     };
   });
-  await openLargeForest(page);
+  await openLargeLand(page, "forest");
   await page.waitForTimeout(700);
   const result = await page.evaluate(async () => {
     const frames = (window as unknown as { forestFrames: { count: number; ms: number; water: number } }).forestFrames;
@@ -654,10 +659,10 @@ test("a_click_during_movement_answers_within_60ms", async ({ page }) => {
       clearRect.apply(this, box);
     };
   });
-  await openLargeForest(page);
+  await openLargeLand(page, "forest");
   const water = page.locator(".forest-water"), first = await water.getAttribute("data-painted");
   await expect.poll(() => water.getAttribute("data-painted")).not.toBe(first);
-  const { shownMs } = await forestSample(page, "grove", 0);
+  const { shownMs } = await landSample(page, "forest", "group", 0);
   console.log(`click during forest movement: ${shownMs.toFixed(1)} ms`);
   expect(shownMs).toBeLessThanOrEqual(60);
 });

@@ -7,6 +7,8 @@ import copy
 import json
 import os
 from pathlib import Path
+from datetime import datetime, timezone
+import hashlib
 import subprocess
 import sys
 import tempfile
@@ -22,7 +24,9 @@ from vizzer.hub_page import render_page  # noqa: E402
 from vizzer.release_guide import record_staged  # noqa: E402
 from vizzer.render.radar import render as render_radar, render_legacy as render_radar_legacy  # noqa: E402
 from vizzer.render.release_guide import render as render_release_guide  # noqa: E402
-from vizzer.render.testing import render as render_testing  # noqa: E402
+from vizzer.render.testing import render as render_testing
+from vizzer.test_results import RECORD as TEST_RECORD
+from vizzer.velocity import Merge  # noqa: E402
 from vizzer.render.type_scale import scale_page  # noqa: E402
 from vizzer.render.release_guide import render_legacy as render_release_guide_legacy  # noqa: E402
 from vizzer.render.story_map import render as render_story_map  # noqa: E402
@@ -70,28 +74,56 @@ def fixture_config() -> Config:
     return Config(data=data)
 
 
-def testing_fixture(root: Path) -> str:
+def testing_fixture(root: Path) -> tuple[str, str]:
     """A large finished project, with one area large enough to stress expansion."""
     root.mkdir()
     subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
     (root / "tests").mkdir()
-    test = root / "tests/test_draw.py"
-    test.write_text("def test_line(): pass\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(root), "add", "tests/test_draw.py"], check=True, capture_output=True)
     data = copy.deepcopy(DEFAULTS)
     data["reviews"]["enabled"] = True
     (root / data["reviews"]["plans_dir"]).mkdir(parents=True)
     cfg = Config(data=data)
     items = []
+    records = []
     for i in range(1300):
         path = f"story-{i:04}.md"
         name = "test_missing" if i == 0 else "test_line"
-        text = "## Tests\n" if 1 <= i <= 13 else f"## Tests\n`tests/test_draw.py::{name}`\n"
+        relative = f"tests/test_draw_{i:04}.py" if i >= 14 else "tests/test_draw.py"
+        if i == 0:
+            (root / relative).write_text("def test_line(): pass\n", encoding="utf-8")
+        text = "## Tests\n" if 1 <= i <= 13 else f"## Tests\n`{relative}`\n"
+        if i == 0:
+            text = f"## Tests\n`{relative}::{name}`\n"
+        if i >= 14:
+            # Exactly 20,000 entries distributed among the named files.
+            count = 16 if i < 723 else 15
+            raw = "".join(f"def test_line_{j}(): pass\n" for j in range(count)).encode()
+            (root / relative).write_bytes(raw)
+            blob = hashlib.sha1(f"blob {len(raw)}\0".encode() + raw).hexdigest()
+            for j in range(count):
+                records.append({"file": relative, "name": f"test_line_{j}", "target": "mac",
+                                "result": "passed", "blob": blob, "at": "2026-12-30T12:00:00+00:00",
+                                "seconds": 0.25})
         (root / path).write_text(text, encoding="utf-8")
         items.append(Item(id=f"story:draw-{i:04}", title=f"Draw {i:04}", status="shipped",
                           group="capability:drawing", source={"path": path}))
+    # One result on a second target demonstrates independent counts and details.
+    records.append({**records[0], "target": "linux", "result": "failed"})
+    assert len(records) == 20_000
+    subprocess.run(["git", "-C", str(root), "add", "tests"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(root), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
+                    "commit", "-qm", "fixtures (#1)"], check=True, capture_output=True,
+                   env={**os.environ, "GIT_AUTHOR_DATE": "2026-12-01T12:00:00Z",
+                        "GIT_COMMITTER_DATE": "2026-12-01T12:00:00Z"})
+    sha = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], check=True,
+                         capture_output=True, text=True).stdout.strip()
     graph = Graph(items=items, groups=[Group("capability:drawing", "capability", "Drawing")])
-    return render_testing(graph, cfg, root)["testing.html"]
+    graph._velocity_staged_merges = ([Merge(1, datetime(2026, 12, 1, tzinfo=timezone.utc), False)], "HEAD")
+    empty = render_testing(graph, cfg, root)["testing.html"]
+    record = root / TEST_RECORD
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(json.dumps({"schema": 1, "results": [{**entry, "commit": sha} for entry in records]}))
+    return render_testing(graph, cfg, root)["testing.html"], empty
 
 
 # The map page before any of it moved to React (story: react-migration-constellation).
@@ -353,7 +385,7 @@ def main() -> int:
         })
         release_legacy = render_release_guide_legacy(release_graph, release_cfg, root)["release-guide.html"]
         release_migrated = render_release_guide(release_graph, release_cfg, root)["release-guide.html"]
-        testing_page = testing_fixture(root / "testing-fixture")
+        testing_page, testing_empty = testing_fixture(root / "testing-fixture")
 
         ledger = root / "ops" / "lanes.jsonl"
         ledger.parent.mkdir()
@@ -408,6 +440,7 @@ def main() -> int:
     (legacy_dir / "release-guide.html").write_text(release_legacy, encoding="utf-8")
     (output_dir / "release-guide.html").write_text(scale_page(release_migrated), encoding="utf-8")
     (output_dir / "testing.html").write_text(scale_page(testing_page), encoding="utf-8")
+    (output_dir / "testing-empty.html").write_text(scale_page(testing_empty), encoding="utf-8")
     (legacy_dir / "agent-ops.html").write_text(agent_ops_legacy, encoding="utf-8")
     (output_dir / "agent-ops.html").write_text(agent_ops, encoding="utf-8")
     (legacy_dir / "agent-ops-empty.html").write_text(agent_ops_empty_legacy, encoding="utf-8")

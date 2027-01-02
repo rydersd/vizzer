@@ -28,8 +28,6 @@ This view is separate from release readiness gates and changes no story state.
 
 - `tests/test_journeys.py::test_linked_coverage_and_unverified_claims`
 - `tests/test_journeys.py::test_bad_plan_and_absent_plan`
-- `tests/test_journeys.py::test_journey_route_and_task_switch`
-- `tests/test_render_constellation.py::test_journey_deep_link_keeps_step_story_and_open_checks`
 - `web/tests/journeys.spec.ts::journeys_clear_the_queue_and_owner_notice`
 
 ## Note 2026-12-24: browser tests on the React page
@@ -39,3 +37,5 @@ The map page is moving to React. Ryder approved naming the browser tests that ta
 - `web/tests/map-journeys-reviews-more.spec.ts::test_journey_route_and_task_switch`
 - `web/tests/map-journeys-reviews-more.spec.ts::test_journey_deep_link_keeps_step_story_and_open_checks`
 - `web/tests/map-journeys-reviews.spec.ts::a_journey_is_walked_by_its_links`
+
+Note 2027-01-02: the first two replaced the Python tests of the same names, which no longer exist, so their old lines are gone from the list above.

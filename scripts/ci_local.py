@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -33,7 +34,7 @@ MIN_NODE_MAJOR = 24  # the former workflow pinned Node 24
 COUNT_LINE = re.compile(r"\b\d+ (passed|failed|skipped)\b")
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
-from vizzer import checks  # noqa: E402
+from vizzer import checks, test_results  # noqa: E402
 
 
 def _git(*args: str) -> str:
@@ -95,6 +96,21 @@ def _post(sha: str, results: dict[str, tuple[bool, float]], node: str) -> None:
              "-f", f"description=local CI {state} in {seconds:.0f}s (node {node})"],
             cwd=REPO, check=True, stdout=subprocess.DEVNULL)
     print(f"posted {len(results)} commit statuses on {sha[:7]}")
+
+
+def _record_results(sha: str, logs: Path) -> None:
+    try:
+        files = sorted(logs.glob("*.xml"))
+        if not files:
+            return
+        system = platform.system()
+        target = os.environ.get("VIZZER_TEST_TARGET") or {"Darwin": "mac", "Linux": "linux", "Windows": "windows"}.get(
+            system, system.lower())
+        counts, unmatched = test_results.add(REPO, files, sha, target)
+        print(test_results.summary(counts, unmatched), flush=True)
+    except Exception as error:
+        # Reporting cannot change the outcome of the jobs, even on an unexpected error.
+        print("test results not recorded: " + " ".join(str(error).splitlines()), file=sys.stderr)
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -169,13 +185,15 @@ def main(argv: Optional[list[str]] = None) -> int:
         _git("worktree", "add", "--detach", str(src), sha)
         print(f"local CI on {sha[:7]} with node {node}  (logs: {logs})", flush=True)
         run = Runner(src, logs)
+        run.env["PLAYWRIGHT_JUNIT_OUTPUT_FILE"] = str(logs / "playwright.xml")
         results["react-views"] = reported(run, "react-views", [
             ["npm", "--prefix", "web", "ci"],
             ["npx", "--prefix", "web", "playwright", "install", "chromium"],
             ["uv", "run", "-q", "--python", "3.12", "--with", "pytest",
-             "python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_web_bundles.py"],
-            ["npm", "--prefix", "web", "run", "test:views"],
-            ["npm", "--prefix", "web", "run", "test:parity"],
+             "python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_web_bundles.py", f"--junitxml={logs / 'bundles.xml'}"],
+            ["npm", "--prefix", "web", "run", "test:views", "--", "--reporter=default", "--reporter=junit",
+             f"--outputFile.junit={logs / 'vitest.xml'}"],
+            ["npm", "--prefix", "web", "run", "test:parity", "--", "--reporter=list,junit"],
         ])
         setup_ok, setup_s = reported(run, "test setup", [
             ["npm", "ci", "--prefix", "tools/developer-flow", "--ignore-scripts"],
@@ -197,7 +215,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                  "python", "-m", "pytest", "-q", "-p", "no:cacheprovider",
                  # Vite allows one build per project at a time and these jobs share
                  # a worktree; the react-views job already checks the bundles.
-                 "--ignore=tests/test_web_bundles.py", "tests/"],
+                 "--ignore=tests/test_web_bundles.py", "tests/", f"--junitxml={logs / ('pytest-' + version + '.xml')}"],
             ])
         if not setup_ok:
             for version in PYTHONS:
@@ -226,6 +244,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             print("SKIP  pyz  (needs every test job to pass)", flush=True)
     finally:
         try:
+            _record_results(sha, logs)
             report(checks.finish, report_id)
         finally:
             if not args.keep:

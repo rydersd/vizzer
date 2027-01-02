@@ -42,4 +42,5 @@ filter result. A keystroke must finish within 60 ms.
 
 ## Closed 2027-01-01
 
-The named browser and unit tests passed in the full check round of 2027-01-01.
+The unit tests passed in the full check round of 2027-01-01. The two browser tests are not part of that round; they ran alone the same
+evening on a quiet computer and passed. On a busy one the filter took 62 ms once.

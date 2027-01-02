@@ -2,6 +2,9 @@ import { writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { skipForestKey } from "./forest-key-setup";
+
+test.beforeEach(async ({ page }, info) => { if (!info.titlePath.includes("forest key")) await skipForestKey(page); });
 
 // Stories: product-spec/stories/forest-map.md, forest-themes.md, forest-turn.md, forest-zoom.md, forest-enter-a-grove.md, forest-point-at-a-leaf.md, forest-select-a-story.md, forest-what-a-grove-needs.md, forest-filters.md, forest-list-of-stories.md, forest-leaf-sizes.md, forest-large-projects.md
 test.use({ viewport: { width: 1440, height: 900 }, actionTimeout: 4_000 });
@@ -307,7 +310,7 @@ test("every_button_fits_beside_or_below_the_text", async ({ page }) => {
       const { left, right, height } = part.getBoundingClientRect();
       return { left, right, height };
     }));
-    expect(buttons).toHaveLength(5);
+    expect(buttons).toHaveLength(6);
     for (const { left, right } of buttons) { expect(left).toBeGreaterThanOrEqual(0); expect(right, `in a window of ${width}`).toBeLessThanOrEqual(width); }
     expect(text!.height, `lines of text in a window of ${width}`).toBeLessThan(60);
   }
@@ -1847,6 +1850,7 @@ test("the_forest_opens_without_browser_storage", async ({ page }) => {
   await open(page);
   await drawn(page);
   const first = await pixels(page);
+  await expect(page.getByRole("button", { name: "Hide key" })).toBeVisible();
   await page.getByRole("button", { name: "New land" }).click();
   await expect.poll(() => pixels(page), { timeout: 15_000 }).not.toBe(first);
   expect(errors).toEqual([]);
@@ -2199,4 +2203,272 @@ test("leaves_look_the_same_on_their_own_sheet", async ({ page }) => {
     console.log(`leaves on their own sheet${inside ? ", in a grove" : ""}: ${(share * 100).toFixed(3)} % of the picture differs`);
     expect(share).toBeLessThan(0.002);
   }
+});
+
+// Story: product-spec/stories/forest-key.md
+test.describe("forest key", () => {
+  const key = (page: Page) => page.locator(".land-key");
+  const button = (page: Page) => page.locator(".land-key-button");
+  const clock = async (page: Page) => {
+    await page.clock.install({ time: new Date("2026-01-01T12:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-01-01T12:00:01Z"));
+  };
+  const expanded = (page: Page, open: boolean) => expect(button(page)).toHaveAttribute("aria-expanded", String(open));
+  const press = (page: Page) => button(page).evaluate((element: HTMLButtonElement) => element.click());
+
+  test("key_is_open_once_then_folds_into_its_button", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await clock(page);
+    await open(page);
+    await expanded(page, true);
+    await expect(key(page)).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem("vizzer:forest-key-seen"))).toBe("1");
+    await page.clock.fastForward(8999);
+    await expanded(page, true);
+    await page.clock.fastForward(1);
+    await expanded(page, false);
+    await expect(page.locator(".land-key-flight").first()).toBeAttached();
+    await expect(key(page)).toBeHidden();
+    await expect(button(page).locator("svg").first()).toBeVisible();
+    await page.reload();
+    await expanded(page, false);
+    await expect(key(page)).toBeHidden();
+  });
+
+  test("key_stays_while_pointed_at_or_focused", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await clock(page);
+    await open(page);
+    await page.clock.fastForward(2000);
+    await key(page).hover();
+    await page.clock.fastForward(10000);
+    await expanded(page, true);
+    await button(page).hover();
+    await page.clock.fastForward(10000);
+    await expanded(page, true);
+    await page.mouse.move(0, 0);
+    await page.keyboard.press("Tab");
+    await key(page).focus();
+    await expect(key(page)).toBeFocused();
+    expect(await key(page).evaluate((element) => element.matches(":focus-visible"))).toBe(true);
+    await page.clock.fastForward(10000);
+    await expanded(page, true);
+    await button(page).focus();
+    await page.clock.fastForward(10000);
+    await expanded(page, true);
+    await button(page).evaluate((element: HTMLButtonElement) => element.blur());
+    await page.clock.fastForward(6999);
+    await expanded(page, true);
+    await page.clock.fastForward(1);
+    await expanded(page, false);
+  });
+
+  test("key_button_works_during_the_movement_and_says_its_state", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await open(page);
+    const id = await key(page).getAttribute("id");
+    await expect(button(page)).toHaveAttribute("aria-controls", id!);
+    await expect(page.getByRole("button", { name: "Hide key" })).toBeVisible();
+    // Capture the actual animation and reverse it before another frame can move it.
+    const reversal = await page.evaluate(async () => {
+      const button = document.querySelector<HTMLButtonElement>(".land-key-button")!;
+      button.click();
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      const mark = document.querySelector(".land-key-flight")!, animation = mark.getAnimations()[0]!;
+      const before = mark.getBoundingClientRect();
+      const closing = button.getAttribute("aria-expanded");
+      button.click();
+      const after = mark.getBoundingClientRect();
+      return { closing, opening: button.getAttribute("aria-expanded"), same: mark.getAnimations()[0] === animation,
+        distance: Math.hypot(before.x - after.x, before.y - after.y), reversed: animation.playbackRate === -1 };
+    });
+    expect(reversal).toMatchObject({ closing: "false", opening: "true", same: true, reversed: true });
+    expect(reversal.distance).toBeLessThan(1);
+    await expect(page.getByRole("button", { name: "Hide key" })).toBeVisible();
+    await expect(page.locator(".land-key-flight")).toHaveCount(0);
+    await expect(key(page)).toBeVisible();
+    await press(page);
+    await expect(page.getByRole("button", { name: "Show key" })).toBeVisible();
+    // Changing the OS preference in flight settles at the requested end.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(key(page)).toBeHidden();
+    await expect(page.locator(".land-key-flight")).toHaveCount(0);
+  });
+
+  test("closing_the_key_gives_the_keyboard_to_its_button", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page);
+    await key(page).focus();
+    await expect(key(page)).toBeFocused();
+    // As a screen reader presses it, without moving the focus there first.
+    await press(page);
+    await expect(key(page)).toBeHidden();
+    await expect(button(page)).toBeFocused();
+  });
+
+  test("the_key_arrives_at_once_when_the_view_changes_its_size", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await open(page);
+    await drawn(page);
+    // Slowed down, so that only the new size can end it within the time of this test.
+    await press(page);
+    await page.evaluate(() => { for (const one of document.getAnimations()) one.playbackRate = 0.01; });
+    await expect(page.locator(".land-key-flight").first()).toBeAttached();
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await expect(page.locator(".land-key-flight")).toHaveCount(0);
+    await expect(key(page)).toBeHidden();
+    await expanded(page, false);
+  });
+
+  test("the_card_of_a_leaf_stays_beside_the_open_key", async ({ page }) => {
+    await withData(page, (data) => { for (const node of data.nodes) node.t += " with a title that goes on and on until the card of its leaf is as wide as it may become on this map"; });
+    await open(page);
+    await drawn(page);
+    await button(page).click();
+    await expect(key(page)).toBeHidden();
+    await button(page).click();
+    await expect(page.locator(".land-key-flight")).toHaveCount(0);
+    const map = (await page.locator(".forest-map").boundingBox())!, card = page.locator(".forest-card"), box = (await key(page).boundingBox())!;
+    for (let step = 0; step < 400 && !(await card.count()); step += 1) await page.mouse.move(map.x + map.width * (0.2 + ((step * 37) % 50) / 100), map.y + map.height * (0.15 + ((step * 53) % 40) / 100));
+    const { x, width } = (await card.boundingBox())!;
+    expect(width, "the card is as wide as it may be").toBeGreaterThan(300);
+    expect(x + width).toBeLessThanOrEqual(box.x);
+  });
+
+  test("key_closes_after_the_same_time_without_movement", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await clock(page);
+    await open(page);
+    await page.clock.fastForward(8999);
+    await expanded(page, true);
+    await page.clock.fastForward(1);
+    await expanded(page, false);
+    await expect(key(page)).toBeHidden();
+    await expect(page.locator(".land-key-flight")).toHaveCount(0);
+  });
+
+  test("key_explains_the_three_states_and_what_means_nothing", async ({ page }) => {
+    await open(page);
+    const region = page.getByRole("region", { name: "Key" });
+    await expect(region).toContainText("Finished filled in");
+    await expect(region).toContainText("Unfinished nothing in its way");
+    await expect(region).toContainText("Waiting needs something unfinished");
+    await expect(region).toContainText("The kind of tree, the land, the rivers and the wind have no meaning.");
+    for (const slot of [0, 1, 2]) await expect(region.locator(`[data-slot="${slot}"] svg`)).toHaveCount(7);
+    const filled = region.locator('[data-slot="0"] svg').first(), outline = region.locator('[data-slot="1"] svg').first(), waiting = region.locator('[data-slot="2"] svg').first();
+    await expect(filled.locator("path")).toHaveCount(2);
+    await expect(outline.locator("path")).toHaveCount(1);
+    expect(await waiting.locator("path").getAttribute("d")).not.toBe(await outline.locator("path").getAttribute("d"));
+    await page.setViewportSize({ width: 390, height: 780 });
+    const map = (await page.locator(".forest-map").boundingBox())!, box = (await key(page).boundingBox())!;
+    expect(box.width).toBeCloseTo(map.width, 0);
+    expect(box.height).toBeLessThanOrEqual(map.height);
+    await expect(region.locator('[data-slot="0"] svg:visible')).toHaveCount(3);
+  });
+
+  test("opening_the_key_moves_nothing_on_the_map", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(() => {
+      const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint;
+      const seen = Object.assign(window, { keyTestLandDrawings: 0 });
+      paint.clearRect = function (...box) {
+        if (this.canvas.matches(".forest-map canvas[role]")) seen.keyTestLandDrawings += 1;
+        clearRect.apply(this, box);
+      };
+    });
+    await open(page);
+    await drawn(page);
+    const evidence = async () => ({
+      box: await canvas(page).boundingBox(), held: await canvas(page).getAttribute("data-held"),
+      drawings: await page.evaluate(() => (window as unknown as { keyTestLandDrawings: number }).keyTestLandDrawings),
+      button: await button(page).boundingBox(),
+    });
+    const before = await evidence();
+    expect(before.drawings).toBeGreaterThan(0);
+    expect(before.held).toBeTruthy();
+    // A real press: the open key may not lie over its own button, or over any other.
+    const map = (await page.locator(".forest-map").boundingBox())!, box = (await key(page).boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(map.y + map.height + 0.5);
+    await button(page).click();
+    await expect(key(page)).toBeHidden();
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    expect(await evidence()).toEqual(before);
+    await press(page);
+    await expect(key(page)).toBeVisible();
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    expect(await evidence()).toEqual(before);
+  });
+
+  test("a_key_opened_by_hand_stays_open", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await clock(page);
+    await open(page);
+    await page.clock.fastForward(9000);
+    await expanded(page, false);
+    await press(page);
+    await expanded(page, true);
+    await page.clock.fastForward(30000);
+    await expanded(page, true);
+    await press(page);
+    await expect(key(page)).toBeHidden();
+  });
+
+  test("the_count_stops_while_the_page_is_hidden", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await clock(page);
+    await page.addInitScript(() => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    });
+    await open(page);
+    expect(await page.evaluate(() => localStorage.getItem("vizzer:forest-key-seen"))).toBeNull();
+    await page.clock.fastForward(12000);
+    await expanded(page, true);
+    const visibility = (hidden: boolean) => page.evaluate((value) => {
+      Object.defineProperty(document, "hidden", { configurable: true, value });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+    await visibility(false);
+    expect(await page.evaluate(() => localStorage.getItem("vizzer:forest-key-seen"))).toBe("1");
+    await page.clock.fastForward(3000);
+    await visibility(true);
+    await page.clock.fastForward(12000);
+    await visibility(false);
+    await page.evaluate(() => document.documentElement.setAttribute("data-story-page", ""));
+    await page.clock.fastForward(12000);
+    await expanded(page, true);
+    await page.evaluate(() => document.documentElement.removeAttribute("data-story-page"));
+    await page.clock.fastForward(5999);
+    await expanded(page, true);
+    await page.clock.fastForward(1);
+    await expanded(page, false);
+  });
+
+  test("the_key_follows_a_change_of_theme", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+    await open(page);
+    const blade = key(page).locator('[data-slot="0"] svg path').first();
+    await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    const color = await blade.getAttribute("fill");
+    await page.evaluate(() => { document.documentElement.dataset.theme = "cyber"; });
+    await expect.poll(() => blade.getAttribute("fill")).not.toBe(color);
+    await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+    await expect(blade).toHaveAttribute("fill", color!);
+  });
+
+  test("the_key_shows_sizes_only_in_a_project_with_sizes", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await withData(page, (data) => { Object.assign(data, { hasSizes: false }); });
+    await open(page);
+    await expect(key(page)).toContainText("Sizes not recorded.");
+    await expect(key(page).locator(".land-key-row:not([data-slot]) svg")).toHaveCount(0);
+    await page.unroute("**/map-forest.html");
+    await withData(page, (data) => { Object.assign(data, { hasSizes: true }); });
+    await page.reload();
+    await press(page);
+    await expect(key(page)).toContainText("A bigger leaf is a bigger story. A broken outline has no size yet.");
+    await expect(key(page)).not.toContainText("Sizes not recorded.");
+    await expect(key(page).locator(".land-key-row:not([data-slot]) svg")).toHaveCount(3);
+  });
 });
