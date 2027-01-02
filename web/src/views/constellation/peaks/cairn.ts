@@ -129,7 +129,8 @@ const halfHeight = (above: number, single: boolean) => (single ? 4.1 + above * 0
 const UNEVEN = 0.15, WIDEST = 1.22, SHIFT = 0.25;
 /** How much of its own height a stone adds: it settles a little into what it lies on. */
 const SETTLED = 0.97;
-const ringRadius = (count: number, width: number) => (count * width * 2 * 0.92) / TAU;
+/** The radius of a ring of stones with these half widths together. */
+const ringOf = (around: number) => (around * 2 * 0.92) / TAU, ringRadius = (count: number, width: number) => ringOf(count * width);
 
 /** How far a stone reaches from its middle in a direction, and how much of that two stones share at least when one lies on the other. */
 const reachOf = ({ wide, deep, angle }: CutStone, way: number) => Math.hypot(wide * Math.cos(way - angle), deep * Math.sin(way - angle)), UPON = 0.8;
@@ -146,50 +147,94 @@ export function roomFor(count: number): { foot: number; height: number } {
 }
 
 /** Each cairn has one main sort, and a few of the others. */
-function sorter(next: Random): (single: boolean, isEnd: boolean) => SortName {
+function sorter(next: Random): (single: boolean, isEnd: boolean, by?: Random) => SortName {
   const shares = SORT_NAMES.map(() => 0.14 + next() ** 3), main = Math.floor(next() * SORT_NAMES.length);
   shares[main]! += 1.5;
   let last: SortName | null = null;
-  const pick = (single: boolean, isEnd: boolean): SortName => {
+  const pick = (single: boolean, isEnd: boolean, by: Random): SortName => {
     // Flat stones lie well on their own; a crag stands best at the foot or on top.
     const weights = shares.map((share, i) => share * (SORT_NAMES[i] === "slab" || SORT_NAMES[i] === "slate" ? (single ? 1.5 : 1) : SORT_NAMES[i] === "crag" ? (isEnd ? 1.3 : 0.8) : 1));
-    let left = next() * weights.reduce((a, b) => a + b, 0);
+    let left = by() * weights.reduce((a, b) => a + b, 0);
     return SORT_NAMES[weights.findIndex((weight) => (left -= weight) <= 0)] ?? "block";
   };
-  return (single, isEnd) => {
-    let sort = pick(single, isEnd);
+  return (single, isEnd, by = next) => {
+    let sort = pick(single, isEnd, by);
     // Two high stones of one sort on each other look like one.
-    for (let round = 0; round < 4 && single && sort === last && sortOf(sort).tall > 0.6 && next() < 0.7; round += 1) sort = pick(single, isEnd);
+    for (let round = 0; round < 4 && single && sort === last && sortOf(sort).tall > 0.6 && by() < 0.7; round += 1) sort = pick(single, isEnd, by);
     last = sort;
     return sort;
   };
 }
 
+type Place = { cut: CutStone; at: Point3 };
 /** The bed is how high the cairn already is, in this many directions around it. */
 const AROUND = 24;
+/** How far a stone has to reach over the one that carries it, and how far it may be lifted above what it needs, as shares of its own half size. */
+const HOLD = 0.5, LIFT = 0.12;
+
+/** Where the next stone comes to lie. A course lies on the one below and never on its own stones, so the two are kept apart while it is laid. A deep bed counts the stones of all courses below. */
+function makeBed(places: readonly Place[], isDeep = false) {
+  let below = Array<number>(AROUND).fill(0), bed = [...below];
+  // Among stones of very different sizes a thin one often meets only the belly of a high one, halfway up.
+  const edge = isDeep ? 0 : EDGE;
+  /** What a stone can lie on: its first stone, and the first one after it. */
+  let from = 0, lower = 0;
+  const under = (angle: number, part: number) => {
+    const steps = Math.max(1, Math.round((part / TAU) * AROUND)), first = Math.round((angle / TAU) * AROUND - steps / 2);
+    return Array.from({ length: steps }, (_, i) => (((first + i) % AROUND) + AROUND) % AROUND);
+  };
+  /** How far a stone reaches over one of the course below, and how far that one reaches itself. */
+  const shareWith = ({ cut: other, at }: Place, cut: CutStone, x: number, y: number) => {
+    const dx = at[0] - x, dy = at[1] - y, way = Math.atan2(dy, dx), own = reachOf(other, way);
+    return { own, shared: (own + reachOf(cut, way)) * UPON - Math.hypot(dx, dy) };
+  };
+  const evenAt = (angle: number, part: number) => { const steps = under(angle, part); return steps.reduce((sum, i) => sum + below[i]!, 0) / steps.length; };
+  return {
+    /** How high the courses below are there, on average. */
+    evenAt,
+    /** The height a stone comes to lie at on the course below. */
+    levelOf(angle: number, part: number, cut: CutStone, x: number, y: number): number {
+      // It evens out the steps under it, but rests on the highest stone there: a thin one neither cuts through that nor floats above it.
+      let highest = lower ? -Infinity : 0;
+      for (let i = from; i < lower; i += 1) {
+        const { own, shared } = shareWith(places[i]!, cut, x, y), { cut: other, at } = places[i]!;
+        // Near its edge a stone is lower than in its middle, so one that only meets the edge lies deeper.
+        if (shared > 0) highest = Math.max(highest, at[2] + other.tall * (2 * SETTLED - 1) * Math.min(1, edge + (shared / own) * (1 - edge) * 2));
+      }
+      const even = evenAt(angle, part);
+      return highest < 0 ? even : clamp(even, highest - 0.5 * cut.tall, highest);
+    },
+    lay(angle: number, part: number, cut: CutStone, level: number): void {
+      for (const i of under(angle, part)) bed[i] = level + 2 * cut.tall * SETTLED;
+    },
+    /** A stone over a hole moves to the nearest stone below until it lies on that. */
+    onto(cut: CutStone, x: number, y: number): [x: number, y: number] {
+      let most = -Infinity, nearest: Place | undefined;
+      for (let i = from; i < lower; i += 1) { const { shared } = shareWith(places[i]!, cut, x, y); if (shared > most) { most = shared; nearest = places[i]; } }
+      const wanted = HOLD * Math.min(cut.deep, nearest?.cut.deep ?? 0);
+      if (!nearest || most >= wanted) return [x, y];
+      const dx = nearest.at[0] - x, dy = nearest.at[1] - y, away = Math.hypot(dx, dy), by = Math.min(1, (wanted - most) / (away || 1));
+      return [x + dx * by, y + dy * by];
+    },
+    /** The next course bridges the steps in this one. */
+    nextCourse() {
+      if (!isDeep) from = lower;
+      lower = places.length;
+      below = bed.map((level, i) => (bed[(i + AROUND - 1) % AROUND]! + 2 * level + bed[(i + 1) % AROUND]!) / 4);
+      bed = [...below];
+    },
+  };
+}
+
+/** How far out a stone lies. A long corner never reaches past the room of the cairn: the stone moves in until it fits however it is turned. */
+function inRoom({ corners }: CutStone, angle: number, wanted: number, foot: number): number {
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  if (!corners.some(([a, b]) => Math.hypot(wanted * cos + a, wanted * sin + b) > foot)) return wanted;
+  return Math.sign(wanted) * Math.max(0, foot - Math.max(...corners.map(([a, b]) => Math.hypot(a, b))));
+}
 
 export function stack(cairn: Cairn, salt: string): StackedCairn {
-  const key = cairn.id + salt, next = random(hash(key)), rows = courses(cairn.stones.length), room = roomFor(cairn.stones.length), places: { cut: CutStone; at: Point3 }[] = [], sortFor = sorter(next);
-  // A course lies on the one below and never on its own stones, so the two are kept apart while it is laid.
-  let below = Array<number>(AROUND).fill(0), bed = [...below];
-  /** The course below: its first stone, and the first one after it. */
-  let from = 0, lower = 0;
-  /** Lays a stone on the course below, and returns the height it lies at. */
-  const settle = (angle: number, part: number, half: number, cut: CutStone, x: number, y: number): number => {
-    const steps = Math.max(1, Math.round((part / TAU) * AROUND)), first = Math.round((angle / TAU) * AROUND - steps / 2);
-    const under = Array.from({ length: steps }, (_, i) => (((first + i) % AROUND) + AROUND) % AROUND);
-    // It evens out the steps under it, but rests on the highest stone there: a thin one neither cuts through that nor floats above it.
-    let highest = lower ? -Infinity : 0;
-    for (let i = from; i < lower; i += 1) {
-      const { cut: other, at } = places[i]!, dx = at[0] - x, dy = at[1] - y, away = Math.hypot(dx, dy), way = Math.atan2(dy, dx);
-      // Near its edge a stone is lower than in its middle, so one that only meets the edge lies deeper.
-      const own = reachOf(other, way), shared = (own + reachOf(cut, way)) * UPON - away;
-      if (shared > 0) highest = Math.max(highest, at[2] + other.tall * (2 * SETTLED - 1) * Math.min(1, EDGE + (shared / own) * (1 - EDGE) * 2));
-    }
-    const even = under.reduce((sum, i) => sum + below[i]!, 0) / steps, level = highest < 0 ? even : clamp(even, highest - 0.5 * half, highest);
-    for (const i of under) bed[i] = level + 2 * half * SETTLED;
-    return level;
-  };
+  const key = cairn.id + salt, next = random(hash(key)), rows = courses(cairn.stones.length), room = roomFor(cairn.stones.length), places: Place[] = [], sortFor = sorter(next), bed = makeBed(places);
   rows.forEach((count, row) => {
     const above = rows.length - 1 - row, single = count === 1, width = single ? singleWidth(above) : courseWidth(above);
     const radius = single ? 0 : ringRadius(count, width);
@@ -205,18 +250,110 @@ export function stack(cairn: Cairn, salt: string): StackedCairn {
       const half = halfHeight(above, single) * (tall + (own() * 2 - 1) * Math.min(tall * UNEVEN, 1 + UNEVEN - tall));
       const wanted = single ? (own() - 0.5) * width * SHIFT : radius * (0.95 + own() * 0.1);
       const cut = cutStone(sort, wide, deep, half, single ? own() * TAU : angle + Math.PI / 2, own);
-      const cos = Math.cos(angle), sin = Math.sin(angle), isOver = cut.corners.some(([a, b]) => Math.hypot(wanted * cos + a, wanted * sin + b) > room.foot);
-      // A long corner never reaches past the room of the cairn: the stone moves in until it fits however it is turned.
-      const out = isOver ? Math.sign(wanted) * Math.max(0, room.foot - Math.max(...cut.corners.map(([a, b]) => Math.hypot(a, b)))) : wanted, x = cos * out, y = sin * out;
-      places.push({ cut, at: [x, y, settle(angle, part, half, cut, x, y) + half] });
+      const out = inRoom(cut, angle, wanted, room.foot), x = Math.cos(angle) * out, y = Math.sin(angle) * out;
+      const level = bed.levelOf(angle, part, cut, x, y);
+      bed.lay(angle, part, cut, level);
+      places.push({ cut, at: [x, y, level + half] });
     }
-    // The next course bridges the steps in this one.
-    from = lower;
-    lower = places.length;
-    below = bed.map((level, i) => (bed[(i + AROUND - 1) % AROUND]! + 2 * level + bed[(i + 1) % AROUND]!) / 4);
-    bed = [...below];
+    bed.nextCourse();
   });
   // Stories take their places from the lowest stone up, so each lies higher than what it needs.
   places.sort((a, b) => a.at[2] - b.at[2]);
   return { cairn, stones: cairn.stones.map((stone, i) => ({ stone, ...places[i]! })), ...room };
+}
+
+/* ---- a project with sizes: a stone is as big as its story, wherever it lies ---- */
+
+/** Half the width of a block of size 3. */
+const MIDDLE = 6.4;
+/** How much longer, wider and higher a stone is for its story's size, as a leaf in the forest: by area, size 5 is eight times size 1. A missing size takes the room of a 3. */
+const growthOf = ({ size }: Stone) => 2 ** (((size ?? 3) - 3) * 3 / 8);
+/** Half the width of the widest stone, and the room it needs even on its own: as far as a passing trail keeps from a loose stone. */
+const BROADEST = 11.9, LEAST_FOOT = 12.9;
+
+/** Half the width, depth and height. Stones of one size cover the same area from a usual angle, whatever their sort. */
+function measure(sort: SortName, growth: number, own: Random): [wide: number, deep: number, tall: number] {
+  const made = sortOf(sort), wide = made.wide * (0.94 + own() * 0.12), deep = made.deep * (0.84 + own() * 0.14), tall = 0.62 * made.tall * (0.92 + own() * 0.16);
+  const by = MIDDLE * growth * Math.sqrt(0.686 / (wide * Math.hypot(deep * 0.453, tall * 0.89)));
+  if (wide * by <= BROADEST) return [wide * by, deep * by, tall * by];
+  // A wider one would lie over the trail that passes a loose stone, so it is higher instead.
+  return [BROADEST, deep * by, Math.sqrt((MIDDLE ** 2 * growth ** 2 * 0.686 / BROADEST) ** 2 - (deep * by * 0.453) ** 2) / 0.89];
+}
+
+/** How much a course holds, measured in stones of size 3, when this much is left: each course has room for two more than the one above, up to the last three. */
+const roomIn = (left: number) => Math.max(3, 2 * Math.sqrt(Math.max(0, left - 2)) - 1);
+
+export function stackSized(cairn: Cairn, salt: string): StackedCairn {
+  const key = cairn.id + salt, next = random(hash(key)), sortFor = sorter(next), places: Place[] = [], bed = makeBed(places, true);
+  // The land is made for the number of stones alone, so that no size moves it. A few big stones reach a little past that room.
+  const room = roomFor(cairn.stones.length).foot, foot = Math.max(LEAST_FOOT, room), left = [...cairn.stones], laid = new Map<number, Place>();
+  const lowerThan = ({ index }: Stone) => cairn.needs?.get(index) ?? [];
+  /** The sort belongs to the story, so that neither its status nor another story's size changes it. */
+  const made = new Map(left.map((stone) => {
+    const own = random(hash(key + stone.id)), growth = growthOf(stone), dealt = sortFor(false, false, own);
+    // A slate of size 5 would be wider than a cairn of a few stones, so it is a slab.
+    const sort = stone.size === 5 && dealt === "slate" ? "slab" : dealt;
+    return [stone.index, { sort, half: measure(sort, growth, own), seed: hash(key + stone.id + "cut") }] as const;
+  }));
+  const of = (stone: Stone) => made.get(stone.index)!;
+
+  /** The middle of a stone has to lie higher than this. */
+  const floorOf = (stone: Stone) => Math.max(0, ...lowerThan(stone).map((needed) => laid.get(needed)!.at[2] + 0.02));
+  /** The stories that can be next. An unfinished one never goes ahead of a finished one that waits. */
+  const ready = (): Stone[] => {
+    const firstDone = left.findIndex(({ done }) => done), next = firstDone < 0 ? left : left.filter(({ done }, i) => done || i < firstDone);
+    return next.filter((stone) => lowerThan(stone).every((needed) => laid.has(needed)));
+  };
+  /** Lays a stone if it lies high enough there. One that has to be lifted much would lie on nothing. */
+  const lay = (stone: Stone, angle: number, part: number, far: number, isForced = false): boolean => {
+    const { sort, half: [wide, deep, tall], seed } = of(stone), own = random(seed), about = own() * TAU, cut = cutStone(sort, wide, deep, tall, far ? angle + Math.PI / 2 : about, own);
+    const spot = (way: number, wanted: number) => { const out = inRoom(cut, way, wanted, foot); return bed.onto(cut, Math.cos(way) * out, Math.sin(way) * out); };
+    let [x, y] = spot(angle, far ? far * (0.95 + own() * 0.1) : (own() - 0.5) * wide * SHIFT), level = bed.levelOf(angle, part, cut, x, y);
+    const least = floorOf(stone) - tall;
+    if (least - level > LIFT * tall) {
+      if (!isForced) return false;
+      // Then it lies on the highest stone it needs.
+      const { at } = lowerThan(stone).map((needed) => laid.get(needed)!).reduce((high, one) => (one.at[2] > high.at[2] ? one : high));
+      angle = Math.atan2(at[1], at[0]);
+      [x, y] = spot(angle, Math.hypot(at[0], at[1]));
+      level = bed.levelOf(angle, part, cut, x, y);
+    }
+    level = Math.max(level, least);
+    bed.lay(angle, part, cut, level);
+    const place: Place = { cut, at: [x, y, level + tall] };
+    places.push(place);
+    laid.set(stone.index, place);
+    left.splice(left.indexOf(stone), 1);
+    return true;
+  };
+  /** Lays a ring with room for this much. Each story takes the lowest free place that is high enough; gaps are left to the next course. */
+  const layRing = (amount: number): void => {
+    const ring = amount * MIDDLE, far = ringOf(ring), taken: [from: number, to: number][] = [], start = next() * TAU, count = left.length;
+    // Each place begins within the first turn.
+    const isFree = (from: number, to: number) => taken.every(([a, b]) => [-TAU, 0, TAU].every((turn) => to + turn <= a + 1e-6 || from + turn >= b - 1e-6));
+    const layOne = (): boolean => ready().some((stone) => {
+      if (left.length <= 3) return false;
+      const { half: [wide, , tall] } = of(stone), part = Math.min(TAU, (wide / ring) * TAU), least = floorOf(stone) - tall * (1 + LIFT);
+      let best: number | null = null, lowest = Infinity;
+      // Beside the stones that lie there first, so that no small gaps are left.
+      for (const at of [...taken.flatMap(([a, b]) => [b, a - part]), ...Array.from({ length: AROUND }, (_, i) => start + (i / AROUND) * TAU)]) {
+        const from = ((at % TAU) + TAU) % TAU;
+        const level = bed.evenAt(from + part / 2, part);
+        if (level < lowest - 0.01 && level >= least && isFree(from, from + part)) { best = from; lowest = level; }
+      }
+      if (best === null || !lay(stone, best + part / 2, part, far)) return false;
+      taken.push([best, best + part]);
+      return true;
+    });
+    while (layOne()) { /* Until the ring is full, or nothing more fits. */ }
+    if (left.length === count) { const [first] = ready(); lay(first!, start, Math.min(TAU, (of(first!).half[0] / ring) * TAU), far, true); }
+    bed.nextCourse();
+  };
+  if (left.length > 6) for (let amount = Infinity; left.length > 3;) {
+    // Planned anew each time, because a course may get fewer stones than it has room for. None is wider than the one below.
+    amount = Math.min(amount, roomIn(left.reduce((sum, stone) => sum + growthOf(stone), 0)));
+    layRing(amount);
+  }
+  while (left.length) { lay(ready()[0]!, 0, TAU, 0, true); bed.nextCourse(); }
+  return { cairn, stones: cairn.stones.map((stone) => ({ stone, ...laid.get(stone.index)! })), foot: room, height: Math.max(...places.map(({ cut, at }) => at[2] + cut.tall)) };
 }

@@ -71,7 +71,7 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
     return () => document.removeEventListener("keydown", escape);
   }, [isInside]);
   const story = data.nodes[selected], stoneless = unplacedLinks(selected, stones, peaks, data), state = peaks.states.get(pointed.story);
-  const key = usePeaksKey(peaks.peaks.length > 0);
+  const key = usePeaksKey(peaks.hasSizes, peaks.peaks.length > 0);
   const elsewhere = story && !stones.has(selected) && <> “{story.t}” is not on a peak, because it is not a delivery story.</>;
   if (!peaks.peaks.length) return <section className="peaks"><p className="peaks-none" role="status">No delivery stories in this project.{elsewhere}</p></section>;
 
@@ -91,7 +91,7 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
     </ol>
     <PeaksMap peaks={peaks} seeds={seeds} hidden={snapshot.allFiltered} selected={selected} excluded={excluded} inside={inside} marked={marked} aimed={aimed} onPeak={enter} onAim={aimAt}
       onStone={(story, low) => point({ story, low })} onStory={(story, opener) => { if (story < 0) closeNode(); else openNode(story, opener); }} controls={map}>
-      {state && <StoryCard key={pointed.story} {...pointed} state={state} needs={peaks.needs.get(pointed.story) ?? []} snapshot={snapshot} kind="peaks" />}
+      {state && <StoryCard key={pointed.story} {...pointed} state={state} size={peaks.sizes.get(pointed.story)} needs={peaks.needs.get(pointed.story) ?? []} snapshot={snapshot} kind="peaks" />}
     </PeaksMap>
     {key.box}
     {peak && rows && peak.needs.length > 0 && <Bracket kind="peaks" items={peaks.peaks} inside={inside} rows={rows} />}

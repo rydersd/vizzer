@@ -661,13 +661,13 @@ const ground = async (page: Page): Promise<[number, number]> => {
   return [box.x + 4, box.y + 4];
 };
 
-interface ReadingNode { id: string; t: string; role?: string; ek?: string; e?: string; group?: string; c?: string; g?: string; st?: string; foundation?: boolean; oq?: { id: string; text: string }[] }
+interface ReadingNode { id: string; t: string; role?: string; ek?: string; e?: string; group?: string; c?: string; g?: string; st?: string; size?: { state: string; size?: number }; foundation?: boolean; oq?: { id: string; text: string }[] }
 /** Keep a handful of separate cairns, with known dependencies in both directions. */
 const readingFixture = async (page: Page, extra: string[] = [], edges: [string, string][] = [[OPEN, CHOSEN], [DONE, CHOSEN], [CHOSEN, BY], [OPEN, OTHER]], change?: (nodes: ReadingNode[]) => void) => {
   await page.route("**/map-forest.html", async (route) => {
     const body = await (await route.fetch()).text();
     await route.fulfill({ contentType: "text/html", body: body.replace(/^const DATA=(\{.*\});$/m, (_all, json: string) => {
-      const data = JSON.parse(json) as { nodes: ReadingNode[]; edges: [number, number][] };
+      const data = JSON.parse(json) as { nodes: ReadingNode[]; edges: [number, number][]; hasSizes?: boolean };
       const delivery = new Set([CHOSEN, OPEN, DONE, BY, OTHER, ...extra]);
       for (const node of data.nodes) {
         node.role = delivery.has(node.id) ? "delivery" : "reference";
@@ -675,6 +675,7 @@ const readingFixture = async (page: Page, extra: string[] = [], edges: [string, 
         if (node.id === CHOSEN) { node.g = "ready"; node.st = "ready"; }
       }
       change?.(data.nodes);
+      data.hasSizes = data.nodes.some(({ size }) => size?.state === "known");
       const at = (id: string) => data.nodes.findIndex((node) => node.id === id);
       data.edges = edges.map(([need, by]) => [at(need), at(by)]);
       return `const DATA=${JSON.stringify(data)};`;
@@ -774,6 +775,49 @@ const local = async (page: Page, [x, y]: [number, number]): Promise<[number, num
   const box = (await canvas(page).boundingBox())!;
   return [x - box.x, y - box.y];
 };
+
+// Story: product-spec/stories/peaks-stones.md
+test("pointing_at_a_stone_says_the_size_of_its_story", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await readingFixture(page, [], undefined, (nodes) => {
+    for (const [id, size] of [[CHOSEN, 5], [BY, 2], [OTHER, 5]] as const) nodes.find((node) => node.id === id)!.size = { state: "known", size };
+    Object.assign(nodes.find((node) => node.id === OTHER)!, { g: "shipped", st: "shipped" });
+  });
+  const says = async (id: string) => { await page.mouse.move(...await stoneOf(page, id)); await expect(card(page)).toBeVisible(); return card(page).locator("p").first().innerText(); };
+  expect(await says(CHOSEN)).toContain(" Size 5 of 5: it may need splitting.");
+  expect(await says(BY)).toContain(" Size 2 of 5.");
+  expect(await says(OTHER), "a finished one needs no splitting").toContain(" Size 5 of 5.");
+  expect(await says(OPEN)).toContain(" Size not recorded.");
+  expect(await says(DONE), "a finished one without a size lacks nothing").not.toContain("Size");
+});
+
+test("without_any_sizes_every_stone_is_bare_and_the_key_says_so", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await readingFixture(page);
+  for (const id of [CHOSEN, OPEN, DONE]) {
+    await page.mouse.move(...await stoneOf(page, id));
+    await expect(card(page)).toBeVisible();
+    await expect(card(page)).not.toContainText("Size");
+  }
+  const box = page.locator(".land-key");
+  await page.locator(".land-key-button").click();
+  await expect(box).toContainText("Sizes not recorded.");
+  await expect(box).toContainText("The size and shape of a stone,");
+  await expect(box).not.toContainText("A bigger stone");
+});
+
+test("the_key_shows_sizes_once_a_project_has_one", async ({ page }) => {
+  await readingFixture(page, [], undefined, (nodes) => { nodes.find((node) => node.id === CHOSEN)!.size = { state: "known", size: 2 }; });
+  const box = page.locator(".land-key"), row = box.locator(".land-key-row").filter({ hasText: "A bigger stone is a bigger story. One without a size yet is as big as a 3 of 5." });
+  await page.locator(".land-key-button").click();
+  await expect(row).toBeVisible();
+  const wide = await row.locator("svg").evaluateAll((pictures) => pictures.map((picture) => Math.max(...[...picture.querySelectorAll("path")].map((path) => path.getBBox().width))));
+  expect(wide).toHaveLength(3);
+  expect(wide[1]! / wide[0]!, "at one scale: each two steps are 1.7 times as wide").toBeCloseTo(1.68, 0);
+  expect(wide[2]! / wide[1]!).toBeGreaterThan(1.5);
+  await expect(box).toContainText("The shape of a stone,");
+  await expect(box).not.toContainText("Sizes not recorded.");
+});
 
 test("pointing_at_a_stone_names_what_it_needs", async ({ page }) => {
   await page.setViewportSize({ width: 2400, height: 900 });
