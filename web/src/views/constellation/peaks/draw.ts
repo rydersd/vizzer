@@ -4,8 +4,8 @@ import { clamp, lerp, TAU, type Point, type Point3 } from "../forest/numbers";
 import { joined } from "../forest/draw";
 import { drawLandLinks, type LinkPlace, type StoryLinks } from "../land-links";
 import { TRACK } from "./dig";
-import { bounds, type StoneMark, type GroundCover } from "./point";
-import type { CutStone, LaidStone } from "./cairn";
+import { bounds, contains, type StoneMark, type GroundCover } from "./point";
+import { pitsOf, sortOf, type CutStone, type LaidStone } from "./cairn";
 import type { Range } from "./land";
 import { stoneMiddle, type Raised, type StandingCairn } from "./raise";
 
@@ -143,6 +143,12 @@ function setScene(context: CanvasRenderingContext2D, raised: Raised, camera: Cam
   context.lineCap = "round";
   context.lineJoin = "round";
   return scene;
+}
+
+const NOWHERE: Raised = { land: { width: 1, depth: 1, columns: 1, rows: 1, heights: [0, 0, 0, 0], byRow: [], byColumn: [] }, peaks: [], cairns: [], trails: { runs: [], ways: new Map() }, stones: new Map() };
+/** One cairn without land, as the key shows it. */
+export function drawSample(context: CanvasRenderingContext2D, cairn: StandingCairn, camera: Camera, size: Size, paint: Paint): void {
+  drawCairn(setScene(context, NOWHERE, camera, size, 1, paint), cairn);
 }
 
 export function drawPeaks(context: CanvasRenderingContext2D, raised: Raised, camera: Camera, size: Size, ratio: number, paint: Paint): Drawing {
@@ -494,12 +500,27 @@ function around(corners: readonly Corner[]): Corner[] {
   return out;
 }
 
+/** The long edges of a crag have notches, and those of lava bumps. Which edges, and how deep, belongs to the stone. */
+function broken(outline: Corner[], { sort, nib }: CutStone): Corner[] {
+  const { edge } = sortOf(sort);
+  if (!edge) return outline;
+  return outline.flatMap((from, i) => {
+    const to = outline[(i + 1) % outline.length]!, [ax, ay] = from, x = to[0] - ax, y = to[1] - ay, own = nib[(from[2] * 3 + to[2]) % nib.length]!;
+    if (edge === "lumpy") {
+      const bump = own * 0.11;
+      return [from, [ax + x * 0.3 - y * bump, ay + y * 0.3 + x * bump, -1], [ax + x * 0.62 + y * bump * 0.8, ay + y * 0.62 - x * bump * 0.8, -1]] satisfies Corner[];
+    }
+    const at = 0.2 + own * 0.3;
+    return own > 0.8 ? [from, [ax + x * at - y * own * 0.09, ay + y * at + x * own * 0.09, -1]] satisfies Corner[] : [from];
+  });
+}
+
 /** The same rounded corners for the painter and the finder. */
-function chips(points: readonly (Point | Corner)[], backwards = false): { start: Point; corner: Point; end: Point }[] {
-  const CHIP = 0.24, count = points.length, at = (i: number) => points[(i + count) % count]!;
+function chips(points: readonly (Point | Corner)[], chip: number, backwards = false): { start: Point; corner: Point; end: Point }[] {
+  const count = points.length, at = (i: number) => points[(i + count) % count]!;
   return Array.from({ length: count }, (_, j) => {
     const i = backwards ? count - 1 - j : j, step = backwards ? -1 : 1, [x, y] = at(i), corner: Point = [x, y], [ax, ay] = at(i - step), [bx, by] = at(i + step);
-    return { start: [lerp(x, ax, CHIP), lerp(y, ay, CHIP)], corner, end: [lerp(x, bx, CHIP), lerp(y, by, CHIP)] };
+    return { start: [lerp(x, ax, chip), lerp(y, ay, chip)], corner, end: [lerp(x, bx, chip), lerp(y, by, chip)] };
   });
 }
 function chipped(context: CanvasRenderingContext2D, corners: ReturnType<typeof chips>): void {
@@ -509,6 +530,24 @@ function chipped(context: CanvasRenderingContext2D, corners: ReturnType<typeof c
     context.quadraticCurveTo(...corner, ...end);
   });
   context.closePath();
+}
+
+/** Keeps a line or a pore of a stone within its outline, which cuts off the corners it was made between. */
+function within(rounded: ReturnType<typeof chips>): { line: (a: Point, b: Point) => Point[]; holds: (points: Point[]) => boolean } {
+  const edge = rounded.flatMap(({ start, corner, end }): Point[] => [start, [(start[0] + 2 * corner[0] + end[0]) / 4, (start[1] + 2 * corner[1] + end[1]) / 4], end]);
+  const has = ([x, y]: Point) => contains(edge, x, y);
+  const line = (a: Point, b: Point): Point[] => {
+    const at = (t: number): Point => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
+    if (!has(at(0.5))) return [];
+    const end = (to: 0 | 1): Point => {
+      if (has(at(to))) return at(to);
+      let inside = 0.5, outside: number = to;
+      for (let round = 0; round < 6; round += 1) { const t = (inside + outside) / 2; if (has(at(t))) inside = t; else outside = t; }
+      return at(inside);
+    };
+    return [end(0), end(1)];
+  };
+  return { line, holds: (points) => points.every(has) };
 }
 
 /** The inner side of a thick outline: uneven, and heavier underneath so the stone has weight. */
@@ -538,9 +577,12 @@ function shapeOf({ flat: { xx, xy, x0, yx, yy, yz, y0 }, camera: { scale } }: Sc
     const corner = cut.corners[i]!, x = corner[0], y = corner[1];
     seen.push([left + x * xx + y * xy, top + x * yx + y * yy + corner[2] * yz, i]);
   }
-  const outline = around(seen);
+  const hull = around(seen), size = cut.wide * scale;
   // A few pixels wide, chipped corners and a heavy underside would not show.
-  return { seen, outline, chipped: cut.wide * scale <= 6 ? null : chips(outline) };
+  if (size <= 6) return { seen, outline: hull, chipped: null };
+  // Notches and bumps are a tenth of an edge at most, so on a small stone they would only cost time.
+  const outline = size > 14 ? broken(hull, cut) : hull;
+  return { seen, outline, chipped: chips(outline, sortOf(cut.sort).chip) };
 }
 /** The very curve the pen follows, in steps of less than a twentieth of a pixel. */
 const smooth = ({ outline, chipped }: Shape): Point[] => (chipped ?? []).flatMap(({ start, corner, end }) => {
@@ -586,24 +628,43 @@ function drawStone(scene: Scene, cairn: StandingCairn, laid: LaidStone, { dark, 
   }
   context.beginPath();
   chipped(context, shape.chipped);
-  chipped(context, chips(innerLine(outline, weight, cut), true));
+  chipped(context, chips(innerLine(outline, weight, cut), sortOf(cut.sort).chip, true));
   context.fillStyle = dark;
   context.fill();
 
+  const inner = within(shape.chipped);
   context.beginPath();
-  const middle = (axis: 0 | 1) => cut.rim.reduce((sum, i) => sum + cut.corners[i]![axis], 0) / cut.rim.length, mx = middle(0), my = middle(1);
-  const near = (i: number) => view.far(cut.corners[i]![0] - mx, cut.corners[i]![1] - my) / Math.max(cut.wide, cut.deep) < 0.12 + view.tilt.sin * view.tilt.sin * 0.5;
-  cut.rim.forEach((from, i) => {
-    const to = cut.rim[(i + 1) % cut.rim.length]!;
-    if (near(from) && near(to)) trace(context, [from, to].map((corner): Point => [seen[corner]![0], seen[corner]![1]]));
-  });
+  for (const { ring, below, edges, sink } of cut.rims) {
+    const middle = (axis: 0 | 1) => ring.reduce((sum, i) => sum + cut.corners[i]![axis], 0) / ring.length, mx = middle(0), my = middle(1);
+    // A part of a line shows only where it runs along the front.
+    const limit = edges < ring.length ? -0.1 : 0.12 + view.tilt.sin * view.tilt.sin * 0.5;
+    const isNear = (i: number) => view.far(cut.corners[i]![0] - mx, cut.corners[i]![1] - my) / Math.max(cut.wide, cut.deep) < limit;
+    const at = (i: number): Point => { const [ax, ay] = seen[ring[i]!]!, [bx, by] = seen[below[i]!]!; return [lerp(ax, bx, sink), lerp(ay, by, sink)]; };
+    let left = edges;
+    for (let i = 0; i < ring.length && left; i += 1) {
+      const next = (i + 1) % ring.length;
+      if (!isNear(ring[i]!) || !isNear(ring[next]!)) continue;
+      trace(context, inner.line(at(i), at(next)));
+      left -= 1;
+    }
+  }
   for (const [from, to, length] of cut.seams) {
     const belly = cut.corners[to]!, [ax, ay] = seen[from]!, [bx, by] = seen[to]!;
-    if (view.far(belly[0], belly[1]) < -0.12 * cut.deep) trace(context, [[ax, ay], [lerp(ax, bx, length), lerp(ay, by, length)]]);
+    if (view.far(belly[0], belly[1]) < -0.12 * cut.deep) trace(context, inner.line([ax, ay], [lerp(ax, bx, length), lerp(ay, by, length)]));
   }
+  const { flat: { xx, xy, yx, yy, yz } } = scene, [cornerX, cornerY, cornerZ] = cut.corners[0]!, left = seen[0]![0] - cornerX * xx - cornerY * xy, top = seen[0]![1] - cornerX * yx - cornerY * yy - cornerZ * yz;
+  // Only the pores on the near side, and none that the outline would cut.
+  const pits = pitsOf(cut).filter(({ faces: [x, y, z] }) => z * view.tilt.sin - view.far(x, y) * view.tilt.cos > 0.34)
+    .map(({ isOpen, ring }) => ({ isOpen, ring: ring.map(([x, y, z]): Point => [left + x * xx + y * xy, top + x * yx + y * yy + z * yz]) })).filter(({ ring }) => inner.holds(ring));
+  for (const { ring } of pits) trace(context, ring);
   context.lineWidth = Math.max(0.55, weight * 0.24);
   context.strokeStyle = soft;
   context.stroke();
+  if (!pits.length) return;
+  context.beginPath();
+  for (const { ring, isOpen } of pits) if (!isOpen) trace(context, ring);
+  context.fillStyle = dark;
+  context.fill();
 }
 
 /* ---- the numbers ---- */

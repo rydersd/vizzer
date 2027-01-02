@@ -53,6 +53,9 @@ test("every_stone_rests_and_cairns_stand_clear", () => {
         const gap = one.low - Math.max(0, ...below.map(({ high }) => high));
         expect(gap, `a stone of ${count} floats`).toBeLessThan(one.cut.tall * 0.5);
         expect(one.low, `a stone of ${count} is in the ground`).toBeGreaterThanOrEqual(0);
+        // And none is swallowed by what it lies on: its top stands out of every stone under its middle.
+        const under = below.filter((other) => Math.hypot(other.at[0] - one.at[0], other.at[1] - one.at[1]) < Math.min(one.cut.deep, other.cut.deep) * 0.8);
+        for (const { high } of under) expect(one.high - high, `a stone of ${count} is swallowed`).toBeGreaterThan(one.cut.tall * 0.9);
       }
       expect(Math.max(...solid.map(({ out }) => out)), `the room for ${count}`).toBeLessThanOrEqual(room.foot);
       expect(Math.max(...solid.map(({ high }) => high)), `the height of ${count}`).toBeLessThanOrEqual(room.height);

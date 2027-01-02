@@ -1,6 +1,6 @@
 # Hiking trails between the peaks
 
-> Status: building
+> Status: shipped
 > Deps: [peaks-map](peaks-map.md), [peaks-read](peaks-read.md)
 > Release: R3
 > Tags: constellation, peaks, dependencies
@@ -44,8 +44,7 @@ Ryder, 31 Dec 2026: "there should be hiking trails between them. paths' cutting 
 
 ## Notes from the build, 2027-01-01
 
-- All of the acceptance is built except one line: that the key says what a trail by itself means. It waits for
-  [the key](peaks-key.md).
+- That a trail by itself only joins neighbours is said in [the key](peaks-key.md), which came after the trails.
 - The way is colored for the peak that is pointed at, on the land, in the list or with the keyboard, and otherwise for the
   chosen peak. Where a solid and a dashed way share a stretch, the stretch is dashed.
 - For a chosen peak the text below says what the colored trails are, so the meaning does not rest on color alone.
@@ -61,3 +60,8 @@ Ryder, 31 Dec 2026: "there should be hiking trails between them. paths' cutting 
 ## Owner check
 
 Turn the land to a low angle: do the trails look cut into the slope, not drawn on it?
+
+## Closed 2027-01-02
+
+Every named test passed in the full check round of 2027-01-02, and the work was merged as
+[PR #187](https://github.com/rydersd/vizzer/pull/187). Safari itself and an iPad were not tried. The owner check above is still open.

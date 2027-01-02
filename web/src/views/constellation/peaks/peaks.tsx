@@ -6,6 +6,7 @@ import { StoryCard, unplacedLinks } from "../land-story";
 import { useViewActions } from "../parts";
 import type { Snapshot } from "../model";
 import { peaksOf, type Peak, type Peaks as PeaksModel } from "./model";
+import { usePeaksKey } from "./key";
 import { PeaksMap, type MapControls } from "./peaks-map";
 import { useSeeds } from "./seeds";
 
@@ -70,6 +71,7 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
     return () => document.removeEventListener("keydown", escape);
   }, [isInside]);
   const story = data.nodes[selected], stoneless = unplacedLinks(selected, stones, peaks, data), state = peaks.states.get(pointed.story);
+  const key = usePeaksKey(peaks.peaks.length > 0);
   const elsewhere = story && !stones.has(selected) && <> “{story.t}” is not on a peak, because it is not a delivery story.</>;
   if (!peaks.peaks.length) return <section className="peaks"><p className="peaks-none" role="status">No delivery stories in this project.{elsewhere}</p></section>;
 
@@ -91,6 +93,7 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
       onStone={(story, low) => point({ story, low })} onStory={(story, opener) => { if (story < 0) closeNode(); else openNode(story, opener); }} controls={map}>
       {state && <StoryCard key={pointed.story} {...pointed} state={state} needs={peaks.needs.get(pointed.story) ?? []} snapshot={snapshot} kind="peaks" />}
     </PeaksMap>
+    {key.box}
     {peak && rows && peak.needs.length > 0 && <Bracket kind="peaks" items={peaks.peaks} inside={inside} rows={rows} />}
     <div className="peaks-foot">
       <p className="peaks-text" role="status">
@@ -106,6 +109,7 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
         <button type="button" onClick={leave}>Whole range</button>
         <button type="button" onClick={() => renew("land")}>New land</button>
         <button type="button" onClick={() => renew("stones")}>New stones</button>
+        {key.button}
       </div>
     </div>
   </section>;
