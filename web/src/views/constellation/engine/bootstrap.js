@@ -17,7 +17,7 @@ import { refreshRunnerStatus } from "./runners.js";
 import {
   refreshClusterLoad, renderClusterLoad, setClusterLoadPayload, startClusterLoad,
 } from "./cluster_load.js";
-import { P, frame, hullLabelFont, panX, panY, restZoom, rx, ry, setZoom, zoom } from "./canvas.js";
+import { P, cv, frame, hullLabelFont, panX, panY, project, restZoom, rx, ry, setZoom, zoom } from "./canvas.js";
 import { startCyberGlitches } from "./fui.js";
 
 let restartCsrfToken='';
@@ -114,7 +114,8 @@ startCyberGlitches();
 // split can replace the implementation without rewriting its measurements.
 globalThis.VizzerTestDriver={
   data:()=>DATA,
-  point:index=>P[index]?{x:P[index].x,y:P[index].y}:null,
+  // The places are only kept up to date while the map is shown.
+  point:index=>{if(cv.hidden)project();return P[index]?{x:P[index].x,y:P[index].y}:null;},
   open:index=>openNode(index),
   switchView:view=>switchView(view),
   setWork:work=>{DATA.work=work;},

@@ -232,16 +232,16 @@ function drawFarEdges(scene: Scene, place: (i: number, j: number, outX: number, 
 }
 
 /** Joins pieces that touch into lines, whichever way each piece runs. */
-function joined(pieces: Contour[]): Point3[][] {
-  const at = new Map<string, number[]>(), used = new Set<number>(), key = (x: number, y: number) => `${x.toFixed(3)} ${y.toFixed(3)}`;
-  pieces.forEach(([x1, y1, , x2, y2], i) => { for (const end of [key(x1, y1), key(x2, y2)]) at.set(end, [...(at.get(end) ?? []), i]); });
+export function joined(pieces: Contour[]): Point3[][] {
+  const at = new Map<string, number[]>(), used = new Set<number>(), key = (...place: Point3) => place.map((value) => value.toFixed(3)).join(" ");
+  pieces.forEach(([x1, y1, z1, x2, y2, z2], i) => { for (const end of new Set([key(x1, y1, z1), key(x2, y2, z2)])) at.set(end, [...(at.get(end) ?? []), i]); });
   const follow = (line: Point3[]) => {
     for (;;) {
-      const [x, y] = line.at(-1)!, here = key(x, y), next = at.get(here)!.find((i) => !used.has(i));
+      const here = key(...line.at(-1)!), next = at.get(here)!.find((i) => !used.has(i));
       if (next === undefined) return line;
       used.add(next);
       const [x1, y1, z1, x2, y2, z2] = pieces[next]!;
-      line.push(key(x1, y1) === here ? [x2, y2, z2] : [x1, y1, z1]);
+      line.push(key(x1, y1, z1) === here ? [x2, y2, z2] : [x1, y1, z1]);
     }
   };
   return pieces.flatMap(([x1, y1, z1, x2, y2, z2], i) => {
@@ -252,6 +252,8 @@ function joined(pieces: Contour[]): Point3[][] {
 }
 /** Every second point of a line, with both its ends. */
 const thinned = <T>(line: readonly T[]): T[] => line.filter((_, i) => i % 2 === 0 || i === line.length - 1);
+/** The same for a line on the ground. A small ring, such as the top of a hill, would fall together. */
+const thinnedLine = (line: Point3[]): Point3[] => (line.length < 10 && line[0]!.every((value, i) => Math.abs(value - line.at(-1)![i]!) < 0.001) ? line : thinned(line));
 
 /** The lines of a strip by the pen that draws them. They stay the same while the land turns. */
 const sorted = new WeakMap<Contour[], Map<readonly GroundLine[], [GroundLine, Point3[][]][]>>();
@@ -260,7 +262,7 @@ function byPen(lines: Contour[], quick: boolean): [GroundLine, Point3[][]][] {
   sorted.set(lines, known);
   let lots = known.get(pens);
   if (!lots) {
-    lots = pens.map((pen): [GroundLine, Point3[][]] => [pen, joined(lines.filter((one) => pen.styles.includes(one[6]))).map((line) => (quick ? thinned(line) : line))]);
+    lots = pens.map((pen): [GroundLine, Point3[][]] => [pen, joined(lines.filter((one) => pen.styles.includes(one[6]))).map((line) => (quick ? thinnedLine(line) : line))]);
     known.set(pens, lots = lots.filter(([, lot]) => lot.length));
   }
   return lots;

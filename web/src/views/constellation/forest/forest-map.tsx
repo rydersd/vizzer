@@ -161,7 +161,7 @@ export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, o
   };
   const move = () => { hurry(); drawSoon(); };
   /** After a choice outside the land, the page answers first and a large forest follows it. */
-  const follow = () => { if (isLarge(plantedFrom.current)) void nextPaint().then(move); else move(); };
+  const follow = () => { if (isLarge(plantedFrom.current)) void nextPaint().then(() => { if (canvas.current) move(); }); else move(); };
 
   /** What the land turns about: the leaf of the selected story, or the middle of the grove, or its own centre. */
   const centre = (): Point3 => {
@@ -304,7 +304,11 @@ export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, o
     const sizes = new ResizeObserver(() => {
       if (drawnChanges !== changes) return;
       const { width, height } = canvas.current!, ratio = window.devicePixelRatio || 1;
-      if (width !== Math.round(box.current!.clientWidth * ratio) || height !== Math.round(box.current!.clientHeight * ratio)) { hurry(); draw(); }
+      if (width !== Math.round(box.current!.clientWidth * ratio) || height !== Math.round(box.current!.clientHeight * ratio)) {
+        // A story opens beside the land. In a large forest its panel is shown first, and the land takes its new size in the next frame.
+        if (isLarge(plantedFrom.current)) move();
+        else draw();
+      }
     });
     sizes.observe(box.current!);
     const stopColors = onColorChange(async () => {

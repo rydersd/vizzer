@@ -44,6 +44,8 @@ Projects with more than 1,500 stories.
 - `web/tests/forest.spec.ts::a_large_forest_has_all_its_marks_when_it_rests`
 - `web/tests/forest.spec.ts::the_cluster_map_is_not_painted_behind_another_view`
 - `web/tests/forest.spec.ts::the_cluster_map_comes_back_at_once_as_things_are_now`
+- `web/tests/map-rail.spec.ts::choosing_a_story_paints_no_map_behind_another_view`
+- `web/tests/forest-draw.test.ts::pieces_of_ground_lines_join_only_where_they_touch`
 - `web/tests/forest-draw.test.ts::a_quick_drawing_keeps_every_leaf_disc_and_limb_in_place`
 
 Notes from the build, 2027-01-01:
@@ -51,6 +53,8 @@ Notes from the build, 2027-01-01:
 - No worker is used. The land and the trees are made in pieces of 8 ms on the page itself, and the limits hold that way.
   `a_refused_worker_keeps_the_page_answering` has nothing to test until there is a worker, so it is not written.
 - Turning is measured in WebKit, Safari's engine, which paints with the graphics chip in tests. Chromium has none there.
+  The test turns the land up to three times and needs one turn within the limits, because other programs on the computer
+  can only make a turn slower. It prints every turn. On a busy Mac a turn took 17 to 20 ms for the middle frame.
 - While a forest of more than 500 stories moves, it has one line weight for each kind of line, no bark and no hatching.
   Small leaves of one tree share a path, and the ground is drawn through every second point. All marks return when it has
   rested for 140 ms. Every leaf, limb and number stays in its place. Smaller forests move with all their marks.

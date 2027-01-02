@@ -2,7 +2,7 @@
 import { expect, test } from "vitest";
 
 import { fitCamera, project, START, type Angle, type Camera, type Size } from "../src/views/constellation/forest/camera";
-import { drawForest, TINT } from "../src/views/constellation/forest/draw";
+import { drawForest, joined, TINT } from "../src/views/constellation/forest/draw";
 import type { LeafState } from "../src/views/constellation/forest/model";
 import { finish } from "../src/views/constellation/forest/numbers";
 import { plant, type Planted } from "../src/views/constellation/forest/plant";
@@ -199,4 +199,15 @@ test("a_quick_drawing_keeps_every_leaf_disc_and_limb_in_place", () => {
   expect(missing.length, "only the hatching on thick limbs is left out").toBeLessThan(ends(full).length * 0.25);
   const marks = ({ calls }: Calls) => calls.filter(([name]) => name === "stroke" || name === "fill").length;
   expect(marks(quick)).toBeLessThan(marks(full) * 0.65);
+});
+
+test("pieces_of_ground_lines_join_only_where_they_touch", () => {
+  type Piece = Parameters<typeof joined>[0][number];
+  const piece = (x1: number, y1: number, x2: number, y2: number, z = 5): Piece => [x1, y1, z, x2, y2, z, 6];
+  // In any order and direction: one line of three pieces, a ring, a fork, and a line at another height over the same place.
+  const pieces = [piece(1, 0, 2, 0), piece(1, 0, 0, 0), piece(3, 0, 2, 0), piece(10, 0, 11, 0), piece(11, 1, 11, 0), piece(11, 1, 10, 0), piece(20, 0, 21, 0), piece(21, 0, 22, 1), piece(21, 0, 22, -1), piece(3, 0, 4, 0, 9)];
+  const lines = joined(pieces), key = (a: readonly number[], b: readonly number[]) => [a.join(), b.join()].sort().join(" ");
+  const sides = lines.flatMap((line) => line.slice(1).map((point, i) => key(line[i]!, point)));
+  expect(sides.sort(), "every piece once and nothing else").toEqual(pieces.map(([x1, y1, z1, x2, y2, z2]) => key([x1, y1, z1], [x2, y2, z2])).sort());
+  expect(lines.map((line) => line.length).sort()).toEqual([2, 2, 3, 4, 4]);
 });

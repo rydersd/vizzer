@@ -876,6 +876,8 @@ function knockBack(context,keep=questionPanelActive()?0:QUESTION_KNOCKBACK){
   context.fillRect(0,0,W,H);context.restore();
 }
 function draw(){
+  // Another view lies over the map. It is painted in the first frame it is shown again.
+  if(cv.hidden)return;
   bgctx.clearRect(0,0,W,H);nodeCtx.clearRect(0,0,W,H);ctx=bgctx;
   const bounds=canvasInteractionBounds();
   const paint=glassPaintBounds(bounds);
@@ -1682,6 +1684,6 @@ function setPanY(value){return panY=value;}
 export {
   H, P, W, advertisedNodeAt, applyCyberDepth, cancelCanvasPress, canvasInteractionBounds, capabilityTitle,
   clearPointerState, ctx, cv, draw, frame, hullLabelFont, leaveNodeZoom, markInteraction, nodeRadius, panX,
-  panY, questionGlyphRadius, restZoom, rx, ry, selectedLinkItems, setPanX, setPanY, setZoom, syncDependencyPeriphery,
+  panY, project, questionGlyphRadius, restZoom, rx, ry, selectedLinkItems, setPanX, setPanY, setZoom, syncDependencyPeriphery,
   updatePointerState, zoom, zoomPickedNode, zoomReturn,
 };
