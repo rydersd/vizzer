@@ -1,6 +1,6 @@
 # The testing page says what to test next, and on which build it was judged
 
-> Status: specced
+> Status: shipped
 > Deps: [testing-page-records-results](testing-page-records-results.md)
 > Release: R1
 > Tags: testing, reviews, served

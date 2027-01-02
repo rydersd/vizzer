@@ -27,7 +27,7 @@ describe("reviews recorded elsewhere", () => {
       return { status: 200, ok: true, json: async () => ({ renderId: "now", csrfToken: "t", plans: [{ id: "p", title: "P", revision: 1, fingerprint: "f", rows }] }) };
     });
     vi.stubGlobal("fetch", fetched);
-    vi.stubGlobal("RENDER_ID", "now");
+    vi.stubGlobal("DATA", { renderId: "now" });
     await refreshReviewContext();
     expect(fetched).not.toHaveBeenCalled(); // nothing was loaded, so reviews may be off here
     await loadReviewContext();
@@ -48,7 +48,7 @@ describe("reviews recorded elsewhere", () => {
   it("never replace the reply after a submission", async () => {
     vi.stubGlobal("window", new EventTarget());
     vi.stubGlobal("document", { hidden: false });
-    vi.stubGlobal("RENDER_ID", "now");
+    vi.stubGlobal("DATA", { renderId: "now" });
     let answer = (_: unknown) => {};
     const fetched = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
     vi.stubGlobal("fetch", fetched);

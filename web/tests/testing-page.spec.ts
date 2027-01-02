@@ -109,7 +109,10 @@ test("the_next_list_opens_the_review_at_its_row", async ({ page }) => {
   // The fixture uses a different filename for the same constellation page.
   await page.route("**/constellation.html", async route => {
     const map = await route.fetch({ url: new URL("map-full.html", route.request().url()).href });
-    await route.fulfill({ response: map });
+    // The page as it ships: without the engine's private names, which the sample pages hand to other tests.
+    const sample = await map.text(), shipped = sample.replace(/<script>\s*for\(const name of Object\.keys\(VizzerTestDriver[\s\S]*?<\/script>/, "");
+    expect(shipped.length).toBeLessThan(sample.length);
+    await route.fulfill({ response: map, body: shipped });
   });
   await link.click();
   await expect(page).toHaveURL(/#reviews\?plan=jobs&row=line&target=mac$/);

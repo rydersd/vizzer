@@ -180,7 +180,8 @@ export function errorMessage(error: unknown) {
   return message ? String(message) : String(error);
 }
 
-declare const RENDER_ID: string;
+/** The page writes this before the bundles. The names inside the engine bundle are private. */
+declare const DATA: { renderId?: string };
 
 let latestLoad = 0;
 
@@ -211,8 +212,8 @@ export async function loadReviewContext({ quiet = false } = {}) {
       publishLatest({ context: null, error: "Reviews are disabled for this project." });
     } else if (!response.ok) {
       throw new Error(body.error || "reviews unavailable");
-    } else if (body.renderId !== RENDER_ID) {
-      throw new Error(`Vizzer server is out of date (${body.renderId || "unknown"} vs ${RENDER_ID}). Restart vizzer serve.`);
+    } else if (body.renderId !== (DATA.renderId || "")) {
+      throw new Error(`Vizzer server is out of date (${body.renderId || "unknown"} vs ${DATA.renderId || "unknown"}). Restart vizzer serve.`);
     } else {
       publishLatest({ context: body, error: "" });
     }
