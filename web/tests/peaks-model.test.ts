@@ -67,3 +67,11 @@ test("the_peak_with_the_most_left_is_named", () => {
   expect(peaks([{ id: "1" }, { id: "2", cluster: "b" }, { id: "3", cluster: "b" }]).mostLeft?.title).toBe("B name");
   expect(peaks([{ id: "1", done: true }]).mostLeft).toBeNull();
 });
+
+test("an_epic_and_linked_stories_without_an_epic_are_told_apart", () => {
+  const made = peaks([{ id: "1", epic: "epic:e" }, { id: "2", epic: "epic:e" }, { id: "3", needs: ["4"] }, { id: "4" }]);
+  expect(made.peaks[0]!.cairns.map(({ id, isEpic, stones }) => ({ id, isEpic, stones: stones.map((stone) => stone.id).sort() }))).toEqual([
+    { id: "epic:e", isEpic: true, stones: ["1", "2"] },
+    { id: "3", isEpic: false, stones: ["3", "4"] },
+  ]);
+});

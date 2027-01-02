@@ -32,7 +32,7 @@ from .review_service import (
     ReviewServiceError, append_review_event, resolve_evidence, review_state,
 )
 from .story_sidebar import object_detail_providers
-from . import checks, runner_status
+from . import checks, runner_status, story_chat
 from .session_history import instance as session_history
 
 
@@ -48,6 +48,94 @@ class ServeRequestContext:
     mutation_guard: Callable[[], ContextManager]
     send_json: Callable[[int, dict], None]
     send_bytes: Callable[[int, bytes, str], None]
+    story_source: Callable[[str, bool], tuple[Graph | None, Path | None, str]]
+
+
+class StoryChatHttpExtension:
+    prefix = "/api/story-chat/"
+    fields = {
+        "send": {"storyId", "messageId", "text", "quote", "storyText", "agent", "project"},
+        "retry": {"storyId", "messageId", "storyText"},
+        "stop": {"storyId"}, "delete": {"storyId"}, "agent": {"agent"},
+    }
+
+    def _allowed(self, ctx, *, writing=False):
+        if not ctx.current_engine():
+            return False
+        if writing and not ctx.same_origin():
+            ctx.send_json(403, {"error": "same-origin CSRF check failed"})
+            return False
+        if not ctx.cfg.get("story_chat.enabled", True):
+            ctx.send_json(404, {"error": "story chat disabled"})
+            return False
+        return True
+
+    def _story(self, ctx, story_id, fresh=False):
+        if not isinstance(story_id, str) or not story_id.startswith("story:"):
+            raise ValueError("A story ID is required")
+        graph, source, error = ctx.story_source(story_id, fresh)
+        if graph is None:
+            ctx.send_json(409, {"error": "current work graph unavailable; refresh before discussing"})
+            return None
+        if source is None or source.suffix != ".md":
+            ctx.send_json(404, {"error": error or "story file is unavailable"})
+            return None
+        return graph
+
+    def _respond(self, ctx, status, state):
+        ctx.send_json(status, {**state, "csrfToken": ctx.csrf_token, "renderId": process_render_id()})
+
+    def get(self, ctx, parsed):
+        if not parsed.path.startswith(self.prefix) or parsed.query:
+            return False
+        if self._allowed(ctx):
+            try:
+                story_id = unquote(parsed.path[len(self.prefix):])
+                if self._story(ctx, story_id) is not None:
+                    self._respond(ctx, 200, story_chat.get_state(ctx.root, ctx.cfg, story_id))
+            except ValueError as exc:
+                ctx.send_json(400, {"error": str(exc)})
+            except RecursionError:
+                ctx.send_json(400, {"error": "Story chat request is too deeply nested"})
+            except OSError:
+                ctx.send_json(500, {"error": "Could not access the private story conversation."})
+        return True
+
+    def post(self, ctx, parsed):
+        if not parsed.path.startswith(self.prefix) or parsed.query:
+            return False
+        action = parsed.path[len(self.prefix):]
+        if action not in self.fields:
+            return False
+        if self._allowed(ctx, writing=True):
+            try:
+                body = ctx.read_json("story chat", 1200000)
+                wrong = sorted(set(body) ^ self.fields[action])
+                if wrong:
+                    raise ValueError(f"Story chat request has unknown or missing field: {wrong[0]}")
+                if action == "agent":
+                    state = story_chat.set_agent(ctx.root, ctx.cfg, body["agent"])
+                    self._respond(ctx, 200, state)
+                    return True
+                story_id = body["storyId"]
+                graph = self._story(ctx, story_id, fresh=action in ("send", "retry"))
+                if graph is None:
+                    return True
+                if action in ("send", "retry"):
+                    state = story_chat.send(ctx.root, ctx.cfg, graph, body, retry=action == "retry")
+                    self._respond(ctx, 202, state)
+                else:
+                    operation = story_chat.stop if action == "stop" else story_chat.delete
+                    self._respond(ctx, 200, operation(ctx.root, ctx.cfg, story_id))
+            except story_chat.ChatConflict as exc:
+                ctx.send_json(409, {"error": str(exc)})
+            except ValueError as exc:
+                ctx.send_json(400, {"error": str(exc)})
+            except RecursionError:
+                ctx.send_json(400, {"error": "Story chat request is too deeply nested"})
+            except OSError:
+                ctx.send_json(500, {"error": "Could not access the private story conversation."})
+        return True
 
 
 class ReviewHttpExtension:
@@ -498,5 +586,5 @@ class DeveloperFlowHttpExtension:
 SERVE_EXTENSIONS = (
     SessionHistoryHttpExtension(), DeveloperFlowHttpExtension(),
     ReviewHttpExtension(), RunnerStatusHttpExtension(), ClusterLoadHttpExtension(),
-    ChecksHttpExtension(),
+    ChecksHttpExtension(), StoryChatHttpExtension(),
 )

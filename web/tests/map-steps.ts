@@ -20,6 +20,9 @@ const FILTER_WORDING = [
   ["aria-label=Sidebar text size", "aria-label=Text size"],
 ] as const;
 
+// The count of a search was too long for its line (story: forest-filters). Its two numbers must still match.
+const SEARCH_COUNT = /\b(\d+) search results? within (\d+) visible items?\b/g;
+
 // The Views menu names its button and lists the drawings since constellation-submenu.md, and
 // constellation-submenu.spec.ts covers both. Its links to the other views must still match.
 const OTHER_VIEWS = ["dashboard", "velocity", "journeys", "roadmap", "structure", "features", "completion", "workstreams", "reviews", "ledgers"]
@@ -70,7 +73,7 @@ export async function seen(page: Page, areas: readonly string[]): Promise<string
   });
   const text = FILTER_WORDING.reduce((all, [old, today]) => all.replaceAll(old, today),
     [`focus: ${focus}`, `page: ${html}`, ...parts].join("\n----\n"));
-  return text.replaceAll("/legacy/", "/").replaceAll(" data-built=1", "").replaceAll(id, "RENDER_ID")
+  return text.replace(SEARCH_COUNT, "$1 of $2 match").replaceAll("/legacy/", "/").replaceAll(" data-built=1", "").replaceAll(id, "RENDER_ID")
     .replaceAll(encodeURIComponent(root), "ROOT").replaceAll(root, "ROOT");
 }
 

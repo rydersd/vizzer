@@ -73,7 +73,8 @@ function createEntry(container: HTMLElement, actions: ViewActions): RootEntry {
   entry.root = createRoot(container);
   entry.latest = actions;
   entry.bridge = {
-    openNode: (index) => entry.latest.openNode(index),
+    openNode: (index, opener) => entry.latest.openNode(index, opener),
+    closeNode: () => entry.latest.closeNode(),
     filterLifecycle: (group, pressed) => entry.latest.filterLifecycle(group, pressed),
     filterQuestions: () => entry.latest.filterQuestions(),
     openGroup: (id, opener) => entry.latest.openGroup(id, opener),

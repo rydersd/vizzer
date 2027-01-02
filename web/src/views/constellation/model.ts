@@ -196,10 +196,14 @@ export interface ConstellationData {
   nodes: Node[];
   groups?: Group[];
   edges?: [number, number][];
+  /** Set once one story has a size: from then on a missing size is shown. */
+  hasSizes?: boolean;
   velocity?: Velocity;
   radar?: Radar;
   projectDocuments?: string[];
   projectId?: string;
+  /** Former ids of stories, each with the present one. */
+  storyAliases?: Record<string, string>;
   assessment?: { portfolio?: Record<string, string[]> };
   workstreams?: Workstreams;
   sourceAreas?: SourceArea[];
@@ -233,7 +237,10 @@ export interface Snapshot {
 }
 
 export interface ViewActions {
-  openNode(index: number): void;
+  /** Closing the story returns the keyboard to the opener, or else to the map. */
+  openNode(index: number, opener?: HTMLElement): void;
+  /** Closes the story panel. */
+  closeNode(): void;
   filterLifecycle(group: string, pressed: HTMLButtonElement): void;
   filterQuestions(): void;
   openGroup(id: string, opener: HTMLElement): void;

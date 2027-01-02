@@ -274,25 +274,38 @@ export interface LeafArt {
   line: string;
   /** The blade itself, only on a finished leaf. */
   fill?: string;
+  /** The same leaf in few points, for a large forest that moves: its stalk, its blades when it is finished, and its outline where that is not the edge of a blade. */
+  sketch: { stalk: Point[]; blades: Point[][]; outline: Point[][] };
 }
 
-/** A leaf with its stalk at 0,0, pointing along x. A waiting story is a dotted bud. */
-export function leafArt(kind: Kind, size: number, state: LeafState, random: Random, rough = ROUGHNESS): LeafArt {
+/** The same line in pieces, with a gap after each. */
+function pieces(points: Point[], count: number): Point[][] {
+  const fine = resample(points, points.slice(1).reduce((sum, [x, y], i) => sum + Math.hypot(x - points[i]![0], y - points[i]![1]), 0) / (count * 8));
+  return Array.from({ length: count }, (_, i) => fine.slice(i * 8, i * 8 + 6)).filter((piece) => piece.length > 2);
+}
+
+/** A leaf with its stalk at 0,0, pointing along x. A waiting story is a dotted bud. Where the story's size is missing, the outline is broken. */
+export function leafArt(kind: Kind, size: number, state: LeafState, random: Random, rough = ROUGHNESS, broken = false): LeafArt {
   if (state === "waiting") {
     const bud = Array.from({ length: 15 }, (_, i): Point => {
       const a = (i / 14) * TAU;
       return [size * (0.42 - 0.4 * Math.cos(a)), size * 0.2 * Math.sin(a) * (1 + 0.3 * Math.cos(a))];
     });
-    return { line: dots(bud, size * 0.055, size * 0.24, random, rough) };
+    const parts = broken ? pieces(bud, 4) : [bud];
+    return { line: parts.map((part) => dots(part, size * 0.055, size * 0.24, random, rough)).join(""), sketch: { stalk: [], blades: [], outline: parts } };
   }
   const shape = SPECIES[kind].leaf(random);
   const scaled = (points: Point[]) => points.map(([x, y]): Point => [x * size, y * size]);
   const width = size * 0.085, edge = width * (shape.outlines.length > 1 ? 0.8 : 1);
   const outlines = shape.outlines.map(scaled);
-  const line = outlines.map((points) => ink([...points, points[0]!], edge, edge, random, rough, { gap: 0.012, step: size * 0.12, wobble: size * 0.014 })).join("")
+  const drawn = outlines.map((points) => [...points, points[0]!]).flatMap((points) => (broken ? pieces(points, outlines.length > 1 ? 4 : 9) : [points]));
+  const line = drawn.map((points) => ink(points, edge, edge, random, rough, { gap: 0.012, step: size * 0.12, wobble: size * 0.014 })).join("")
     + ink(scaled(shape.stalk), width, width * 0.8, random, rough, { gap: 0, step: size * 0.2, wobble: 0.1 });
-  if (state === "open") return { line };
+  const few = (points: Point[]) => resample(points, size * 0.42);
+  const sketch = { stalk: few(scaled(shape.stalk)), blades: state === "open" ? [] : outlines.map(few), outline: state === "open" || broken ? drawn.map(few) : [] };
+  if (state === "open") return { line, sketch };
   return {
+    sketch,
     line: line + shape.veins.map((vein) => ink(scaled(vein), width * 0.6, width * 0.35, random, rough, { gap: 0.05, step: size * 0.22, wobble: size * 0.01 })).join(""),
     fill: outlines.map((points) => `M${points.map(([x, y]) => `${short(x)} ${short(y)}`).join("L")}Z`).join(""),
   };

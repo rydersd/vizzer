@@ -10,6 +10,8 @@ export interface Leaf {
   id: string;
   title: string;
   state: LeafState;
+  /** How big the story is, from 1 to 5, or null where the project has sizes and this one is missing. */
+  size?: number | null;
   /** The story in the same tree that needs this one, and whose twig carries it. */
   parent: string | null;
 }
@@ -132,6 +134,13 @@ export function buildForest(data: ConstellationData, groveName: (cluster: string
     return (needs.get(index) ?? []).some((needed) => !finished(nodes[needed]!)) ? "waiting" : "open";
   };
 
+  /** Finished stories are never estimated, so nothing is missing there. */
+  const sizeOf = (node: Node): Pick<Leaf, "size"> => {
+    if (!data.hasSizes) return {};
+    const size = node.size?.state === "known" ? node.size.size : null;
+    return size === null && finished(node) ? {} : { size };
+  };
+
   const clusters = new Map<string, number[]>();
   nodes.forEach((node, index) => { if (isLeaf(node)) pushTo(clusters, node.c ?? "", index); });
   const epicOf = epicFinder(data);
@@ -150,7 +159,7 @@ export function buildForest(data: ConstellationData, groveName: (cluster: string
       const epic = epics.get(index);
       const key = epic ? `epic ${epic.id}` : `set ${sets.get(index)}`;
       const tree = trees.get(key) ?? { id: epic?.id ?? sets.get(index)!, title: epic?.title ?? node.t, leaves: [] };
-      tree.leaves.push({ index, id: node.id, title: node.t, state: state(index), parent: null });
+      tree.leaves.push({ index, id: node.id, title: node.t, state: state(index), ...sizeOf(node), parent: null });
       trees.set(key, tree);
     }
     for (const tree of trees.values()) setParents(tree.leaves, neededBy);
@@ -177,4 +186,12 @@ export function buildForest(data: ConstellationData, groveName: (cluster: string
     if (grove.waiting && (!barest || grove.waiting * barest.total > barest.waiting * grove.total)) barest = grove;
   }
   return { groves, barest, needs, neededBy };
+}
+
+const built = new WeakMap<Parameters<typeof buildForest>[0], Forest>();
+/** The same forest each time the view is opened in one visit, so that its drawing can be kept. */
+export function forestOf(...from: Parameters<typeof buildForest>): Forest {
+  const forest = built.get(from[0]) ?? buildForest(...from);
+  built.set(from[0], forest);
+  return forest;
 }

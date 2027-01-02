@@ -5,10 +5,14 @@ import { expect, test, type Page } from "@playwright/test";
 
 // Story: product-spec/stories/peaks-map.md
 test.use({ viewport: { width: 1440, height: 900 }, actionTimeout: 4_000 });
+// The machine-load bar appears with an answer from the server and makes the map lower, sometimes after the land was first drawn.
+// Without an answer there is no bar, so two pictures of the same land are the same.
+const noLoadBar = (page: Page) => page.route("**/api/cluster-load", () => {});
+test.beforeEach(({ page }) => noLoadBar(page));
 
-declare const VizzerTestDriver: { open(index: number): void; data(): { nodes: { role?: string; g?: string; foundation?: boolean }[] } };
+declare const VizzerTestDriver: { open(index: number): void; scope: { sel: number }; data(): { nodes: { id: string; t: string; role?: string; g?: string; foundation?: boolean }[] } };
 
-const canvas = (page: Page) => page.locator(".peaks-map canvas");
+const canvas = (page: Page) => page.locator(".peaks-map canvas[role=application]");
 const drawn = (page: Page) => expect(canvas(page)).toHaveAttribute("data-ready", "true", { timeout: 15_000 });
 const errorsOf = (page: Page) => {
   const errors: string[] = [];
@@ -43,7 +47,7 @@ test("finished_and_unfinished_stones_differ_in_outline", async ({ page }) => {
   await page.addInitScript(() => {
     const paint = CanvasRenderingContext2D.prototype, { fill, setLineDash } = paint;
     const seen = Object.assign(window, { marks: { bodies: {} as Record<string, number>, dotted: 0 } }).marks;
-    const ours = (context: CanvasRenderingContext2D) => context.canvas.parentElement?.className === "peaks-map";
+    const ours = (context: CanvasRenderingContext2D) => context.canvas.matches(".peaks-map canvas[role=application]");
     paint.fill = function (this: CanvasRenderingContext2D, ...rest: unknown[]) {
       if (ours(this) && this.globalAlpha < 1) seen.bodies[this.globalAlpha.toFixed(2)] = (seen.bodies[this.globalAlpha.toFixed(2)] ?? 0) + 1;
       return (fill as (...all: unknown[]) => void).apply(this, rest);
@@ -189,4 +193,1166 @@ test("a_story_that_is_no_stone_says_so", async ({ page }) => {
   await page.evaluate(() => VizzerTestDriver.open(0));
   await expect(page.locator(".peaks")).toContainText("No delivery stories in this project.");
   await expect(page.locator(".peaks")).toContainText("“House rules” is not on a peak, because it is not a delivery story.");
+});
+
+/** The camera of the last drawing, and the place it turns about in the window. */
+const view = (page: Page) => canvas(page).evaluate(async (sheet: HTMLCanvasElement) => {
+  for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
+  const [turn, tilt, scale] = sheet.dataset.camera!.split(" ").map(Number), [x, y] = sheet.dataset.held!.split(" ").map(Number);
+  const { left, top } = sheet.getBoundingClientRect();
+  return { turn: turn!, tilt: tilt!, scale: scale!, held: [left + x!, top + y!] as [number, number] };
+});
+const apart = (a: readonly [number, number], b: readonly [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const row = (page: Page, name: string) => page.locator(".peaks-list > li > button").filter({ hasText: name });
+const inside = (page: Page) => page.locator('.peaks-list [aria-current="true"] .peaks-name').allInnerTexts();
+const openStone = (page: Page, which: number) => page.evaluate((nth) => {
+  const delivery = VizzerTestDriver.data().nodes.flatMap((node, index) => !node.foundation && (node.role || "delivery") === "delivery" ? [index] : []);
+  VizzerTestDriver.open(delivery.at(nth)!);
+}, which);
+const dragBy = async (page: Page, across: number, down: number) => {
+  const box = (await canvas(page).boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + across, y + down, { steps: 5 });
+  await page.mouse.up();
+};
+
+/** Counts the actual numbers and stone bodies painted in the last frame. */
+const watchPeaks = (page: Page) => page.addInitScript(() => {
+  const paint = CanvasRenderingContext2D.prototype, { clearRect, fill, fillText } = paint;
+  const seen = Object.assign(window, { peaksDrawn: { numbers: {} as Record<string, [number, number]>, strengths: [] as number[] } }).peaksDrawn;
+  const ours = (context: CanvasRenderingContext2D) => context.canvas.matches(".peaks-map canvas[role=application]");
+  paint.clearRect = function (...box) {
+    if (ours(this)) { seen.numbers = {}; seen.strengths = []; }
+    clearRect.apply(this, box);
+  };
+  paint.fill = function (this: CanvasRenderingContext2D, ...rest: unknown[]) {
+    if (ours(this) && this.globalAlpha < 1 && this.globalAlpha > 0) seen.strengths.push(this.globalAlpha);
+    return (fill as (...all: unknown[]) => void).apply(this, rest);
+  } as typeof fill;
+  paint.fillText = function (text, x, y, ...rest) {
+    if (ours(this)) seen.numbers[text] = [x, y - (this.font.includes("10.5px") ? 3.7 : 4.2)];
+    fillText.call(this, text, x, y, ...rest);
+  };
+});
+const shown = async (page: Page) => {
+  await view(page);
+  return page.evaluate(() => (window as unknown as { peaksDrawn: { numbers: Record<string, [number, number]>; strengths: number[] } }).peaksDrawn);
+};
+const pressDisc = async (page: Page, no: number) => {
+  const { numbers } = await shown(page), box = (await canvas(page).boundingBox())!, [x, y] = numbers[no]!;
+  await page.mouse.click(box.x + x, box.y + y);
+};
+
+test("dragging_turns_and_tilts_the_range", async ({ page }) => {
+  await open(page);
+  await drawn(page);
+  const start = await view(page), picture = await pixels(page);
+  await dragBy(page, 2, 1);
+  expect(await view(page)).toEqual(start);
+  await dragBy(page, 120, 0);
+  const turned = await view(page);
+  expect(turned.turn).toBeGreaterThan(start.turn);
+  expect(turned.tilt).toBe(start.tilt);
+  expect(await pixels(page)).not.toBe(picture);
+  const side = await pixels(page);
+  await dragBy(page, 0, 90);
+  const tilted = await view(page);
+  expect(tilted.turn).toBe(turned.turn);
+  expect(tilted.tilt).toBeGreaterThan(turned.tilt);
+  expect(await pixels(page)).not.toBe(side);
+  await page.mouse.move(500, 400);
+  expect(await view(page)).toEqual(tilted);
+});
+
+test("the_wheel_zooms_at_the_pointer", async ({ page }) => {
+  await open(page);
+  await drawn(page);
+  const first = await view(page), before = await pixels(page), box = (await canvas(page).boundingBox())!;
+  const pointer: [number, number] = [Math.round(box.x + box.width * 0.35), Math.round(box.y + box.height * 0.4)];
+  const stays = (old: Awaited<ReturnType<typeof view>>, next: Awaited<ReturnType<typeof view>>) => {
+    const ratio = next.scale / old.scale, expected: [number, number] = [
+      pointer[0] + (old.held[0] - pointer[0]) * ratio, pointer[1] + (old.held[1] - pointer[1]) * ratio,
+    ];
+    expect(apart(expected, next.held)).toBeLessThan(0.01);
+  };
+  await page.mouse.move(...pointer);
+  await page.mouse.wheel(0, -450);
+  await expect.poll(async () => (await view(page)).scale).toBeGreaterThan(first.scale * 1.5);
+  const near = await view(page);
+  stays(first, near);
+  expect(await pixels(page)).not.toBe(before);
+  // Chrome's trackpad pinch and Safari's gesture both use the same pointer anchor.
+  for (const kind of ["wheel", "gesture"]) {
+    const old = await view(page);
+    const prevented = await canvas(page).evaluate((sheet, [how, clientX, clientY]) => {
+      const say = (type: string, scale: number) => !sheet.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { scale, clientX, clientY }));
+      if (how === "wheel") return !sheet.dispatchEvent(new WheelEvent("wheel", { deltaY: -25, ctrlKey: true, clientX, clientY, bubbles: true, cancelable: true }));
+      return [say("gesturestart", 1), say("gesturechange", 1.2), say("gestureend", 1.2)].every(Boolean);
+    }, [kind, ...pointer] as const);
+    expect(prevented).toBe(true);
+    const next = await view(page);
+    expect(next.scale).toBeGreaterThan(old.scale);
+    stays(old, next);
+  }
+  const pinched = await view(page);
+  await page.mouse.wheel(0, 200);
+  await expect.poll(async () => (await view(page)).scale).toBeLessThan(pinched.scale);
+  expect(await page.evaluate(() => [scrollY, document.querySelector("#viewpanel")!.scrollTop])).toEqual([0, 0]);
+});
+
+test("keyboard_turns_tilts_and_zooms", async ({ page }) => {
+  await open(page);
+  await drawn(page);
+  const map = page.getByRole("application", { name: "Map of 7 peaks with cairns. Left and right arrows turn it, up and down arrows tilt it, plus and minus zoom." });
+  for (let step = 0; step < 100 && !(await map.evaluate((sheet) => sheet === document.activeElement)); step += 1) await page.keyboard.press("Tab");
+  await expect(map).toBeFocused();
+  expect(await map.evaluate((sheet) => [getComputedStyle(sheet).outlineStyle, getComputedStyle(sheet).outlineWidth])).toEqual(["solid", "2px"]);
+  const first = await view(page), pictures = new Set([await pixels(page)]);
+  // Before any turn: the whole range is the furthest view, and from another angle it can be a little nearer.
+  await page.keyboard.press("+");
+  expect((await view(page)).scale).toBeCloseTo(first.scale * 1.2, 5);
+  pictures.add(await pixels(page));
+  await page.keyboard.press("-");
+  expect((await view(page)).scale).toBeCloseTo(first.scale, 5);
+  await page.keyboard.press("ArrowRight");
+  const turned = await view(page);
+  expect(turned.turn).toBeGreaterThan(first.turn);
+  pictures.add(await pixels(page));
+  await page.keyboard.press("ArrowUp");
+  expect((await view(page)).tilt).toBeGreaterThan(turned.tilt);
+  pictures.add(await pixels(page));
+  expect(pictures.size).toBe(4);
+  await page.keyboard.press("Tab");
+  const last = await view(page);
+  await page.keyboard.press("ArrowRight");
+  expect(await view(page)).toEqual(last);
+});
+
+test("one_finger_turns_and_two_fingers_zoom", async ({ browser }) => {
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 820, height: 1100 } }), page = await context.newPage();
+  try {
+    await noLoadBar(page);
+    await open(page);
+    await drawn(page);
+    const first = await view(page), before = await pixels(page), box = (await canvas(page).boundingBox())!, touch = await context.newCDPSession(page);
+    const say = (type: "touchStart" | "touchMove" | "touchEnd", fingers: readonly (readonly [number, number])[]) =>
+      touch.send("Input.dispatchTouchEvent", { type, touchPoints: fingers.map(([x, y], id) => ({ x: box.x + box.width / 2 + x, y: box.y + box.height / 2 + y, id })) });
+    await say("touchStart", [[0, 0]]);
+    for (let step = 1; step <= 5; step += 1) await say("touchMove", [[step * 12, step * 8]]);
+    await say("touchEnd", []);
+    const turned = await view(page);
+    expect(turned.turn).toBeGreaterThan(first.turn);
+    expect(turned.tilt).toBeGreaterThan(first.tilt);
+    expect(await pixels(page)).not.toBe(before);
+    await say("touchStart", [[-40, 0]]);
+    await say("touchStart", [[-40, 0], [40, 0]]);
+    for (const reach of [50, 65, 80]) await say("touchMove", [[-reach, 0], [reach, 0]]);
+    const near = await view(page);
+    expect(near.scale / turned.scale).toBeCloseTo(2, 1);
+    expect(near.turn).toBe(turned.turn);
+    expect(near.tilt).toBe(turned.tilt);
+    await say("touchEnd", []);
+    expect(await page.evaluate(() => [scrollX, scrollY, document.querySelector("#viewpanel")!.scrollTop])).toEqual([0, 0, 0]);
+    expect(await inside(page)).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test("turning_and_tilting_keep_the_selected_stone_in_place_and_size", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await drawn(page);
+  await row(page, "Archive").click();
+  const peak = await view(page);
+  await openStone(page, 5);
+  await expect(page.locator("#dossier")).toHaveClass(/open/);
+  const stone = await view(page);
+  expect(apart(stone.held, peak.held)).toBeGreaterThan(1);
+  expect(stone.scale).toBe(peak.scale);
+  await canvas(page).focus();
+  await page.keyboard.press("+");
+  const zoomed = await view(page);
+  expect(zoomed.scale).toBeGreaterThan(stone.scale);
+  const picture = await pixels(page);
+  const stays = async () => {
+    const now = await view(page);
+    expect(apart(now.held, zoomed.held)).toBeLessThan(0.01);
+    expect(now.scale).toBe(zoomed.scale);
+  };
+  await dragBy(page, 80, 50);
+  await stays();
+  expect(await pixels(page)).not.toBe(picture);
+  for (const key of ["ArrowLeft", "ArrowUp"]) { await canvas(page).focus(); await page.keyboard.press(key); await stays(); }
+  for (const [name, tilt] of [["From above", Math.PI / 2], ["From the side", 0.16]] as const) { await button(page, name).click(); await stays(); expect((await view(page)).tilt).toBe(tilt); }
+  expect(await inside(page)).toEqual(["Archive"]);
+});
+
+test("without_a_selection_the_view_turns_about_its_own_centre", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await drawn(page);
+  const land = await view(page);
+  await dragBy(page, 100, 50);
+  expect(apart((await view(page)).held, land.held)).toBeLessThan(0.01);
+  await row(page, "Reservations").click();
+  const peak = await view(page);
+  expect(apart(peak.held, land.held)).toBeGreaterThan(1);
+  await dragBy(page, 100, -50);
+  const turned = await view(page);
+  expect(turned.turn).not.toBe(peak.turn);
+  expect(apart(turned.held, peak.held)).toBeLessThan(0.01);
+  await openStone(page, 5);
+  await expect(page.locator("#dossier")).toHaveClass(/open/);
+  await page.locator("#close").click();
+  expect(apart((await view(page)).held, peak.held)).toBeLessThan(0.01);
+});
+
+test("list_and_disc_go_to_the_same_peak", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await watchPeaks(page);
+  await open(page);
+  await drawn(page);
+  const names = await page.locator(".peaks-list .peaks-name").allInnerTexts();
+  expect(Object.keys((await shown(page)).numbers)).toHaveLength(7);
+  const range = await view(page);
+  for (const no of [1, 4, 7]) {
+    await row(page, names[no - 1]!).focus();
+    await page.keyboard.press("Enter");
+    const chosen = await shown(page), fromList = await pixels(page);
+    expect((await view(page)).scale).toBeGreaterThan(range.scale);
+    expect(await inside(page)).toEqual([names[no - 1]]);
+    expect(Object.keys(chosen.numbers)).toEqual([String(no)]);
+    const total = Number((await row(page, names[no - 1]!).locator(".peaks-done").innerText()).split(" of ")[1]);
+    expect(chosen.strengths.filter((alpha) => alpha === 0.62 || alpha === 0.4)).toHaveLength(total);
+    expect(chosen.strengths.some((alpha) => alpha < 0.2)).toBe(true);
+    if (no === 1) await expect(page.locator(".peaks-text")).toHaveText("“Archive”: 8 of 17 stories are finished.");
+    await button(page, "Whole range").click();
+    await pressDisc(page, no);
+    expect(await inside(page)).toEqual([names[no - 1]]);
+    await view(page);
+    expect(await pixels(page)).toBe(fromList);
+    await button(page, "Whole range").click();
+  }
+  const { numbers } = await shown(page), box = (await canvas(page).boundingBox())!, [x, y] = numbers[4]!;
+  await page.mouse.move(box.x + x, box.y + y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + x + 60, box.y + y, { steps: 3 });
+  await page.mouse.up();
+  expect(await inside(page)).toEqual([]);
+});
+
+test("escape_closes_the_story_before_it_leaves_the_peak", async ({ page }) => {
+  await open(page);
+  await drawn(page);
+  await row(page, "Archive").click();
+  await page.waitForTimeout(800);
+  await openStone(page, 5);
+  await expect(page.locator("#dossier")).toHaveClass(/open/);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#dossier")).not.toHaveClass(/open/);
+  expect(await inside(page)).toEqual(["Archive"]);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => inside(page)).toEqual([]);
+});
+
+test("whole_range_returns_to_the_start", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await drawn(page);
+  const start = await view(page), picture = await pixels(page);
+  for (const motion of ["reduce", "no-preference"] as const) {
+    await page.emulateMedia({ reducedMotion: motion });
+    await row(page, "Archive").click();
+    await page.waitForTimeout(700);
+    await dragBy(page, 100, 50);
+    await canvas(page).focus();
+    await page.keyboard.press("+");
+    expect(await pixels(page)).not.toBe(picture);
+    await button(page, "Whole range").click();
+    await expect.poll(() => pixels(page)).toBe(picture);
+    expect(await view(page)).toEqual(start);
+    expect(await inside(page)).toEqual([]);
+  }
+});
+
+test("reduced_motion_jumps", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await drawn(page);
+  const start = await pixels(page);
+  for (const name of ["From above", "From the side", "Whole range", "Archive"]) {
+    await (name === "Archive" ? row(page, name) : button(page, name)).click();
+    const there = await view(page), picture = await pixels(page);
+    await page.waitForTimeout(650);
+    expect(await view(page)).toEqual(there);
+    expect(await pixels(page)).toBe(picture);
+    if (name === "From above") expect(there.tilt).toBe(Math.PI / 2);
+    if (name === "From the side") expect(there.tilt).toBeCloseTo(0.16, 6);
+    if (name === "Whole range") expect(picture).toBe(start);
+    if (name === "Archive") expect(picture).not.toBe(start);
+  }
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const moving = await page.evaluate(async () => {
+    const sheet = document.querySelector<HTMLCanvasElement>(".peaks-map canvas")!, seen = new Set<string>();
+    [...document.querySelectorAll("button")].find((one) => one.textContent === "Whole range")!.click();
+    for (let i = 0; i < 5; i += 1) { await new Promise(requestAnimationFrame); seen.add(sheet.dataset.camera!); }
+    return seen.size;
+  });
+  expect(moving).toBeGreaterThan(1);
+});
+
+test("angle_zoom_and_peak_survive_theme_window_and_new_land", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await watchPeaks(page);
+  await open(page);
+  await drawn(page);
+  await row(page, "Archive").click();
+  await dragBy(page, 100, 30);
+  const fitted = await view(page);
+  await canvas(page).focus();
+  await page.keyboard.press("+");
+  const near = await view(page);
+  expect(near.scale).toBeGreaterThan(fitted.scale);
+  const stays = async () => {
+    const now = await view(page);
+    expect(now.turn).toBe(near.turn);
+    expect(now.tilt).toBe(near.tilt);
+    expect(await inside(page)).toEqual(["Archive"]);
+    expect(Object.keys((await shown(page)).numbers)).toEqual(["1"]);
+    return now;
+  };
+  await openStone(page, 5);
+  await expect(page.locator("#dossier")).toHaveClass(/open/);
+  expect((await stays()).scale).toBe(near.scale);
+  await page.locator("#close").click();
+  expect((await stays()).scale).toBe(near.scale);
+  const before = await pixels(page);
+  const theme = await page.evaluate(() => document.documentElement.dataset.theme ?? "");
+  await page.evaluate((name) => { document.documentElement.dataset.theme = name === "slate" ? "orange" : "slate"; }, theme);
+  await expect.poll(() => pixels(page)).not.toBe(before);
+  expect((await stays()).scale).toBe(near.scale);
+  await page.evaluate((name) => { if (name) document.documentElement.dataset.theme = name; else delete document.documentElement.dataset.theme; }, theme);
+  await page.setViewportSize({ width: 1100, height: 700 });
+  expect((await stays()).scale).toBeLessThanOrEqual(near.scale);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  expect((await stays()).scale).toBeCloseTo(near.scale, 5);
+  for (const name of ["New land", "New stones"]) {
+    const old = await pixels(page);
+    await button(page, name).click();
+    await drawn(page);
+    await expect.poll(() => pixels(page)).not.toBe(old);
+    await stays();
+  }
+});
+
+test("every_button_fits_beside_or_below_the_text", async ({ page }) => {
+  await open(page);
+  for (const width of [390, 820, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [text, ...buttons] = await page.evaluate(() => [...document.querySelectorAll(".peaks-text, .peaks-buttons button")].map((part) => {
+      const { left, right, top, bottom, height } = part.getBoundingClientRect();
+      return { left, right, top, bottom, height, name: part.textContent };
+    }));
+    expect(buttons.map(({ name }) => name)).toEqual(["From above", "From the side", "Whole range", "New land", "New stones"]);
+    for (const part of buttons) {
+      expect(part.left).toBeGreaterThanOrEqual(0);
+      expect(part.right).toBeLessThanOrEqual(width);
+      expect(part.left >= text!.right - 0.5 || part.top >= text!.bottom - 0.5).toBe(true);
+    }
+    expect(text!.height).toBeLessThan(60);
+  }
+});
+
+test("what_the_owner_does_last_wins_before_the_next_drawing", async ({ page }) => {
+  await open(page);
+  await drawn(page);
+  // All in one go, before the browser can draw: a button, then a key or a story.
+  const hurry = (then: "key" | "story") => page.evaluate(async (what) => {
+    const sheet = document.querySelector<HTMLCanvasElement>(".peaks-map canvas")!;
+    sheet.focus();
+    [...document.querySelectorAll("button")].find((one) => one.textContent === "From above")!.click();
+    if (what === "key") sheet.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    else VizzerTestDriver.open(VizzerTestDriver.data().nodes.findIndex((node) => !node.foundation && (node.role || "delivery") === "delivery"));
+    await new Promise((done) => setTimeout(done, 800));
+  }, then);
+  const start = await view(page);
+  await hurry("key");
+  const turned = await view(page);
+  expect(turned.turn).toBeCloseTo(start.turn + 0.12, 6);
+  expect(turned.tilt).toBe(start.tilt);
+  await hurry("story");
+  expect((await view(page)).tilt).toBe(start.tilt);
+  // Without a flight the button has done its work at once, and the key goes on from there.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.locator("#close").click();
+  await hurry("key");
+  const above = await view(page);
+  expect(above.tilt).toBe(Math.PI / 2);
+  expect(above.turn).toBeCloseTo(0.12, 6);
+});
+
+test("a_button_pressed_while_new_land_is_made_stays_in_the_peak", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await drawn(page);
+  await row(page, "Archive").click();
+  await openStone(page, 5);
+  await expect(page.locator("#dossier")).toHaveClass(/open/);
+  const wasReady = await page.evaluate(async () => {
+    const press = (name: string) => [...document.querySelectorAll("button")].find((one) => one.textContent === name)!.click(), sheet = document.querySelector<HTMLCanvasElement>(".peaks-map canvas")!;
+    press("New land");
+    while (sheet.dataset.ready) await new Promise((done) => setTimeout(done));
+    press("From above");
+    return sheet.dataset.ready ?? null;
+  });
+  expect(wasReady).toBeNull();
+  await drawn(page);
+  const now = await view(page);
+  expect(now.tilt).toBe(Math.PI / 2);
+  expect(await inside(page)).toEqual(["Archive"]);
+  await page.locator("#close").click();
+  const { held: [x, y] } = await view(page), box = (await canvas(page).boundingBox())!;
+  expect(x > box.x && x < box.x + box.width && y > box.y && y < box.y + box.height, "the middle of the peak is on the map").toBe(true);
+  await button(page, "Whole range").click();
+  await button(page, "From above").click();
+  expect(now.scale).toBeGreaterThan((await view(page)).scale * 1.5);
+});
+
+test("moving_the_land_while_new_land_is_made_wins_over_the_button_before_it", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await drawn(page);
+  await row(page, "Archive").click();
+  const before = await view(page);
+  await page.evaluate(async () => {
+    const press = (name: string) => [...document.querySelectorAll("button")].find((one) => one.textContent === name)!.click(), sheet = document.querySelector<HTMLCanvasElement>(".peaks-map canvas")!;
+    press("New land");
+    while (sheet.dataset.ready) await new Promise((done) => setTimeout(done));
+    press("From above");
+    sheet.dispatchEvent(new WheelEvent("wheel", { deltaY: -40, clientX: 800, clientY: 400, bubbles: true, cancelable: true }));
+  });
+  await drawn(page);
+  const after = await view(page);
+  expect([after.turn, after.tilt]).toEqual([before.turn, before.tilt]);
+  expect(await inside(page)).toEqual(["Archive"]);
+});
+
+/* ---- Reading stones ---- */
+
+const CHOSEN = "story:archive-09", OPEN = "story:lending-04", DONE = "story:catalogue-01", BY = "story:reservations-05", OTHER = "story:events-12";
+const card = (page: Page) => page.locator(".peaks-card");
+const over = (page: Page) => page.locator(".peaks-over");
+const selectedId = (page: Page) => page.evaluate(() => VizzerTestDriver.data().nodes[VizzerTestDriver.scope.sel]?.id ?? "none");
+const select = async (page: Page, id: string) => {
+  await page.evaluate((wanted) => VizzerTestDriver.open(VizzerTestDriver.data().nodes.findIndex((node) => node.id === wanted)), id);
+  await expect(page.locator("#dossier")).toHaveClass(/open/);
+  return (await view(page)).held;
+};
+const stoneOf = async (page: Page, id: string) => {
+  const at = await select(page, id);
+  await page.locator("#close").click();
+  await view(page);
+  return at;
+};
+const ground = async (page: Page): Promise<[number, number]> => {
+  const box = (await canvas(page).boundingBox())!;
+  return [box.x + 4, box.y + 4];
+};
+
+interface ReadingNode { id: string; t: string; role?: string; ek?: string; e?: string; group?: string; c?: string; g?: string; st?: string; foundation?: boolean; oq?: { id: string; text: string }[] }
+/** Keep a handful of separate cairns, with known dependencies in both directions. */
+const readingFixture = async (page: Page, extra: string[] = [], edges: [string, string][] = [[OPEN, CHOSEN], [DONE, CHOSEN], [CHOSEN, BY], [OPEN, OTHER]], change?: (nodes: ReadingNode[]) => void) => {
+  await page.route("**/map-forest.html", async (route) => {
+    const body = await (await route.fetch()).text();
+    await route.fulfill({ contentType: "text/html", body: body.replace(/^const DATA=(\{.*\});$/m, (_all, json: string) => {
+      const data = JSON.parse(json) as { nodes: ReadingNode[]; edges: [number, number][] };
+      const delivery = new Set([CHOSEN, OPEN, DONE, BY, OTHER, ...extra]);
+      for (const node of data.nodes) {
+        node.role = delivery.has(node.id) ? "delivery" : "reference";
+        if (delivery.has(node.id)) node.ek = "epic:fixture-" + node.id;
+        if (node.id === CHOSEN) { node.g = "ready"; node.st = "ready"; }
+      }
+      change?.(data.nodes);
+      const at = (id: string) => data.nodes.findIndex((node) => node.id === id);
+      data.edges = edges.map(([need, by]) => [at(need), at(by)]);
+      return `const DATA=${JSON.stringify(data)};`;
+    }) });
+  });
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+  // The same address again would only follow the part after #, and keep the old page.
+  await page.goto("about:blank");
+  await open(page);
+  await drawn(page);
+  await button(page, "From above").click();
+  await view(page);
+};
+
+interface Link { from: [number, number]; to: [number, number]; color: string; width: number; dash: number[] }
+interface PaintLog {
+  lines: Link[]; names: string[]; /** Names on a plate of their own, painted after the last line. */ clear: string[]; dots: { at: [number, number]; color: string }[];
+  arrows: { points: [number, number][]; color: string }[];
+  rings: { at: [number, number]; color: string }[];
+  outlines: string[];
+  bodies: { left: number; right: number; rightY: number; top: number; bottom: number; alpha: number }[];
+  landDraws: number;
+}
+
+/** Observe the actual pen, separating one curved link from a many-cornered stone. */
+const watchReading = (page: Page) => page.addInitScript(() => {
+  const paint = CanvasRenderingContext2D.prototype, { beginPath, clearRect, moveTo, lineTo, quadraticCurveTo, stroke, fill, arc, fillText, fillRect } = paint;
+  const seen: PaintLog = { lines: [], names: [], clear: [], dots: [], arrows: [], rings: [], outlines: [], bodies: [], landDraws: 0 };
+  let plate: { left: number; top: number; right: number; bottom: number } | null = null;
+  Object.assign(window, { readingPaint: seen });
+  type XY = [number, number];
+  const paths = new WeakMap<CanvasRenderingContext2D, { points: XY[]; moves: number; straight: number; curves: number; dot?: XY; ring?: XY }>();
+  const layer = (context: CanvasRenderingContext2D) => context.canvas.matches(".peaks-over");
+  const base = (context: CanvasRenderingContext2D) => context.canvas.matches(".peaks-map canvas[role=application]");
+  paint.beginPath = function () { paths.set(this, { points: [], moves: 0, straight: 0, curves: 0 }); beginPath.call(this); };
+  paint.clearRect = function (...args) {
+    if (layer(this)) { seen.lines = []; seen.names = []; seen.clear = []; plate = null; seen.dots = []; seen.arrows = []; seen.rings = []; seen.outlines = []; seen.bodies = []; }
+    if (base(this)) seen.landDraws += 1;
+    clearRect.apply(this, args);
+  };
+  paint.moveTo = function (x, y) { const path = paths.get(this); if (path) { path.moves += 1; path.points.push([x, y]); } moveTo.call(this, x, y); };
+  paint.lineTo = function (x, y) { const path = paths.get(this); if (path) { path.straight += 1; path.points.push([x, y]); } lineTo.call(this, x, y); };
+  paint.quadraticCurveTo = function (a, b, x, y) { const path = paths.get(this); if (path) { path.curves += 1; path.points.push([a, b], [x, y]); } quadraticCurveTo.call(this, a, b, x, y); };
+  paint.arc = function (x, y, radius, start, end, reverse) {
+    const path = paths.get(this); if (path) path[radius === 3.2 ? "dot" : "ring"] = [x, y];
+    arc.call(this, x, y, radius, start, end, reverse);
+  };
+  paint.stroke = function (this: CanvasRenderingContext2D, ...args: []) {
+    const path = paths.get(this);
+    if (layer(this) && path) {
+      if (path.ring) seen.rings.push({ at: path.ring, color: String(this.strokeStyle) });
+      if (path.moves === 1 && !path.straight && path.curves === 1) seen.clear = [], plate = null, seen.lines.push({ from: path.points[0]!, to: path.points.at(-1)!, color: String(this.strokeStyle), width: Math.round(this.lineWidth * 100) / 100, dash: this.getLineDash() });
+      else if (path.curves > 2 || path.straight > 3) seen.outlines.push(String(this.strokeStyle));
+    }
+    stroke.apply(this, args);
+  };
+  paint.fill = function (this: CanvasRenderingContext2D, ...args: unknown[]) {
+    const path = paths.get(this);
+    if (layer(this) && path) {
+      if (path.dot) seen.dots.push({ at: path.dot, color: String(this.fillStyle) });
+      if (path.moves === 1 && path.straight === 2 && !path.curves) seen.arrows.push({ points: path.points, color: String(this.fillStyle) });
+      if (this.globalAlpha < 1 && path.points.length) {
+        const xs = path.points.map(([x]) => x), ys = path.points.map(([, y]) => y);
+        seen.bodies.push({ left: Math.min(...xs), right: Math.max(...xs), rightY: path.points[xs.indexOf(Math.max(...xs))]![1], top: Math.min(...ys), bottom: Math.max(...ys), alpha: this.globalAlpha });
+      } else if (path.curves > 2) seen.outlines.push(String(this.fillStyle));
+    }
+    return (fill as (...all: unknown[]) => void).apply(this, args);
+  } as typeof fill;
+  paint.fillRect = function (x, y, width, height) {
+    if (layer(this)) plate = this.globalAlpha === 1 && /^#\w{6}$/.test(String(this.fillStyle)) ? { left: x, top: y, right: x + width, bottom: y + height } : null;
+    fillRect.call(this, x, y, width, height);
+  };
+  paint.fillText = function (name, x, y, ...more) {
+    if (layer(this)) {
+      seen.names.push(name);
+      const { width, actualBoundingBoxAscent: up, actualBoundingBoxDescent: down } = this.measureText(name);
+      if (plate && plate.left <= x && plate.right >= x + width && plate.top <= y - up && plate.bottom >= y + down) seen.clear.push(name);
+    }
+    fillText.call(this, name, x, y, ...more);
+  };
+});
+const reading = async (page: Page) => {
+  await view(page);
+  return page.evaluate(() => (window as unknown as { readingPaint: PaintLog }).readingPaint);
+};
+const themeColors = (page: Page) => page.evaluate(() => {
+  const paint = document.createElement("canvas").getContext("2d")!, theme = getComputedStyle(document.documentElement);
+  paint.fillStyle = theme.getPropertyValue("--ink").trim();
+  const ink = paint.fillStyle;
+  paint.fillStyle = ["--red", "--owner-override", "--accent"].map((name) => theme.getPropertyValue(name).trim()).find(Boolean)!;
+  return { ink: String(ink), attention: String(paint.fillStyle) };
+});
+const local = async (page: Page, [x, y]: [number, number]): Promise<[number, number]> => {
+  const box = (await canvas(page).boundingBox())!;
+  return [x - box.x, y - box.y];
+};
+
+test("pointing_at_a_stone_names_what_it_needs", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await readingFixture(page, [], [[OPEN, CHOSEN], [DONE, CHOSEN], [OPEN, DONE]]);
+  await page.mouse.move(...await stoneOf(page, CHOSEN));
+  await expect(card(page).locator("strong")).toHaveText("Archive story 09");
+  await expect(card(page)).toContainText("Waiting. Archive, Archive basics. Status: ready.");
+  await expect(card(page).locator(".peaks-needs")).toHaveText("Needs first: Lending story 04 (Lending)");
+  await expect(page.locator("#dossier")).not.toHaveClass(/open/);
+  await page.mouse.move(...await stoneOf(page, OPEN));
+  await expect(card(page)).toContainText("Unfinished, with nothing in its way");
+  await page.mouse.move(...await stoneOf(page, DONE));
+  await expect(card(page)).toContainText("Finished");
+  await expect(card(page).locator(".peaks-needs")).toHaveText("It needs, still unfinished: Lending story 04 (Lending)");
+
+  // A short map counts the needs that cannot be read, just like the forest card.
+  await page.unroute("**/map-forest.html");
+  await page.setViewportSize({ width: 900, height: 460 });
+  const many = await page.evaluate((own) => VizzerTestDriver.data().nodes.filter((node) => node.id.startsWith("story:") && node.id !== own && node.g !== "shipped").map((node) => node.id), CHOSEN);
+  await readingFixture(page, [], many.map((id) => [id, CHOSEN]));
+  await row(page, "Archive").click();
+  await page.mouse.move(...await stoneOf(page, CHOSEN));
+  const needs = card(page).locator(".peaks-needs");
+  await expect(needs).toHaveText(/; and \d+ more$/);
+  const shown = await needs.locator("span").count();
+  await expect(needs).toContainText(`and ${many.length - shown} more`);
+  expect(await card(page).evaluate((box) => box.scrollHeight - box.clientHeight)).toBeLessThanOrEqual(0);
+});
+
+test("pointing_draws_lines_and_moving_away_restores_the_range", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await watchReading(page);
+  await readingFixture(page);
+  const own = await stoneOf(page, CHOSEN), needs = [await stoneOf(page, OPEN), await stoneOf(page, DONE)];
+  await page.mouse.move(...await ground(page));
+  const base = await pixels(page), blank = await over(page).evaluate((sheet: HTMLCanvasElement) => sheet.toDataURL()), before = await reading(page);
+  await page.mouse.move(...own);
+  await expect(card(page)).toBeVisible();
+  const pointed = await reading(page), from = await local(page, own), ends = await Promise.all(needs.map((at) => local(page, at)));
+  expect(pointed.lines).toHaveLength(2);
+  for (const line of pointed.lines) expect(apart(line.from, from)).toBeLessThan(1);
+  expect(pointed.lines.map((line) => line.dash)).toEqual([[7, 5], []]);
+  for (const end of ends) expect(pointed.lines.some((line) => apart(line.to, end) < 1)).toBe(true);
+  expect(pointed.bodies.map((body) => body.alpha).sort()).toEqual([0.4, 0.4, 0.62]);
+  expect(Number(await canvas(page).evaluate((sheet) => getComputedStyle(sheet).opacity))).toBeLessThan(0.5);
+  expect(await pixels(page)).toBe(base);
+  expect(pointed.landDraws).toBe(before.landDraws);
+  for (const end of ["ground", "outside"]) {
+    await page.mouse.move(...(end === "ground" ? await ground(page) : [1, 1] as [number, number]));
+    await expect(card(page)).toHaveCount(0);
+    expect(await canvas(page).evaluate((sheet) => getComputedStyle(sheet).opacity)).toBe("1");
+    expect(await over(page).evaluate((sheet: HTMLCanvasElement) => sheet.toDataURL())).toBe(blank);
+    expect((await reading(page)).landDraws).toBe(before.landDraws);
+    if (end === "ground") { await page.mouse.move(...own); await expect(card(page)).toBeVisible(); }
+  }
+  // Turning and zooming clear pointing even without leaving the map.
+  for (const key of ["ArrowRight", "+"]) {
+    await page.mouse.move(...await stoneOf(page, CHOSEN));
+    await expect(card(page)).toBeVisible();
+    await canvas(page).focus();
+    await page.keyboard.press(key);
+    await expect(card(page)).toHaveCount(0);
+  }
+});
+
+test("in_a_peak_only_its_own_stones_answer", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await readingFixture(page);
+  await page.mouse.move(...await stoneOf(page, OPEN));
+  await expect(card(page).locator("strong")).toHaveText("Lending story 04");
+  await row(page, "Archive").click();
+  await button(page, "From above").click();
+  // Turn the two peaks to lie along the wide map, then zoom out without leaving the peak.
+  const own = await stoneOf(page, CHOSEN), other = await stoneOf(page, OPEN);
+  await dragBy(page, Math.atan2(other[1] - own[1], other[0] - own[0]) / 0.0065, 0);
+  await canvas(page).focus();
+  for (let i = 0; i < 10; i += 1) await page.keyboard.press("-");
+  const at = await stoneOf(page, OPEN), box = (await canvas(page).boundingBox())!;
+  expect(at[0]).toBeGreaterThan(box.x + 20);
+  expect(at[0]).toBeLessThan(box.x + box.width - 20);
+  expect(at[1]).toBeGreaterThan(box.y + 20);
+  expect(at[1]).toBeLessThan(box.y + box.height - 20);
+  await page.mouse.move(...at);
+  await expect(card(page)).toHaveCount(0);
+  await page.mouse.click(...at);
+  await expect(page.locator("#dossier")).not.toHaveClass(/open/);
+  await page.mouse.move(...await stoneOf(page, CHOSEN));
+  await expect(card(page).locator("strong")).toHaveText("Archive story 09");
+  expect(await inside(page)).toEqual(["Archive"]);
+});
+
+test("clicking_a_stone_opens_the_story_panel_and_does_not_move_the_view", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await readingFixture(page);
+  await row(page, "Archive").click();
+  const at = await stoneOf(page, CHOSEN), before = await view(page), land = await pixels(page);
+  await page.mouse.move(...at);
+  await expect(card(page)).toBeVisible();
+  await page.mouse.click(...at);
+  await expect(page.locator("#dossier h2").first()).toHaveText("Archive story 09");
+  await expect(card(page)).toHaveCount(0);
+  const { held, ...camera } = await view(page);
+  expect(apart(held, at)).toBeLessThan(0.01);
+  expect(camera).toEqual({ turn: before.turn, tilt: before.tilt, scale: before.scale });
+  await page.locator("#close").click();
+  await expect(canvas(page)).toBeFocused();
+  expect(await view(page)).toEqual(before);
+  expect(await pixels(page)).toBe(land);
+});
+
+test("a_tap_on_a_stone_opens_its_story", async ({ browser }) => {
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 1180, height: 900 } }), page = await context.newPage();
+  try {
+    await noLoadBar(page);
+    await watchReading(page);
+    await readingFixture(page);
+    await row(page, "Archive").click();
+    await button(page, "From above").click();
+    const at = await select(page, CHOSEN), [x, y] = await local(page, at), body = (await reading(page)).bodies.find((one) => x >= one.left && x <= one.right && y >= one.top && y <= one.bottom)!;
+    expect(body).toBeDefined();
+    const beside: [number, number] = [at[0] + body.right - x + 12, at[1] + body.rightY - y];
+    await page.locator("#close").click();
+    await view(page);
+    // A mouse would be too far away; the finger has twenty pixels of reach.
+    await page.mouse.move(...beside);
+    await expect(card(page)).toHaveCount(0);
+    await page.touchscreen.tap(...beside);
+    await expect(page.locator("#dossier h2").first()).toHaveText("Archive story 09");
+  } finally { await context.close(); }
+});
+
+test("clicking_the_stone_again_or_bare_ground_lets_go", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await readingFixture(page);
+  await row(page, "Archive").click();
+  const at = await stoneOf(page, CHOSEN), start = await view(page);
+  for (const target of [at, await ground(page)]) {
+    await page.mouse.click(...at);
+    await expect(page.locator("#dossier")).toHaveClass(/open/);
+    await page.mouse.click(...target);
+    await expect(page.locator("#dossier")).not.toHaveClass(/open/);
+    expect(await selectedId(page)).toBe("none");
+    expect(await view(page)).toEqual(start);
+  }
+  await page.mouse.click(...at);
+  await dragBy(page, 60, 0);
+  expect(await selectedId(page)).toBe(CHOSEN);
+  await expect(page.locator("#dossier")).toHaveClass(/open/);
+  expect((await view(page)).turn).not.toBe(start.turn);
+});
+
+test("links_of_the_selected_story_stay_while_turning_and_zooming", async ({ page }) => {
+  await page.setViewportSize({ width: 3000, height: 820 });
+  await watchReading(page);
+  await readingFixture(page);
+  const ends: [number, number][] = [];
+  for (const id of [OPEN, DONE, BY]) ends.push(await stoneOf(page, id));
+  const own = await select(page, CHOSEN), { attention, ink } = await themeColors(page);
+  const first = await reading(page), from = await local(page, own);
+  expect(first.lines).toHaveLength(3);
+  expect(first.outlines).toContain(attention);
+  expect(first.rings).toHaveLength(1);
+  expect(first.rings[0]!.color).toBe(attention);
+  expect(apart(first.rings[0]!.at, from)).toBeLessThan(1);
+  const places = await Promise.all(ends.map((at) => local(page, at)));
+  expect(first.lines.map(({ width, color, dash }) => ({ width, color, dash }))).toEqual([
+    { width: 1.8, color: attention, dash: [7, 5] }, { width: 1.8, color: attention, dash: [] }, { width: 1, color: ink, dash: [7, 5] },
+  ]);
+  first.lines.forEach((line, i) => { expect(apart(line.from, from)).toBeLessThan(1); expect(apart(line.to, places[i]!)).toBeLessThan(1); });
+  expect(first.dots).toEqual(first.lines.slice(0, 2).map(({ to }) => ({ at: to, color: attention })));
+  await canvas(page).focus();
+  await page.keyboard.press("ArrowRight");
+  const turned = await reading(page);
+  expect(turned.lines).not.toEqual(first.lines);
+  await page.keyboard.press("+");
+  const zoomed = await reading(page);
+  expect(zoomed.lines).not.toEqual(turned.lines);
+  for (const frame of [turned, zoomed]) {
+    expect(frame.lines.map(({ width, color, dash }) => ({ width, color, dash }))).toEqual(first.lines.map(({ width, color, dash }) => ({ width, color, dash })));
+    expect(frame.outlines).toContain(attention);
+    for (const line of frame.lines) expect(apart(line.from, from)).toBeLessThan(1);
+  }
+});
+
+test("a_link_that_leaves_the_view_names_its_other_end", async ({ page }) => {
+  await page.setViewportSize({ width: 1800, height: 900 });
+  await watchReading(page);
+  const lending = [OPEN, "story:lending-05", "story:lending-06"];
+  await readingFixture(page, lending.slice(1), [...lending, DONE].map((id) => [id, CHOSEN]));
+  await row(page, "Archive").click();
+  await select(page, CHOSEN);
+  await canvas(page).focus();
+  for (let i = 0; i < 5; i += 1) await page.keyboard.press("+");
+  const { names, clear, arrows, lines, dots } = await reading(page);
+  expect(clear, "no line runs through a name").toEqual(names);
+  expect(names.sort()).toEqual(["3 in Lending", "Catalogue story 01"]);
+  expect(arrows).toHaveLength(2);
+  expect(dots).toEqual([]);
+  const box = (await canvas(page).boundingBox())!;
+  for (const { to: [x, y] } of lines) expect(Math.min(x, y, box.width - x, box.height - y)).toBeCloseTo(12, 0);
+  for (const { points } of arrows) expect(points).toHaveLength(3);
+});
+
+test("another_peak_keeps_the_selected_story_and_its_links", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await watchReading(page);
+  await readingFixture(page);
+  await select(page, CHOSEN);
+  await row(page, "Events").click();
+  const before = await reading(page), held = (await view(page)).held;
+  expect(await selectedId(page)).toBe(CHOSEN);
+  expect(await inside(page)).toEqual(["Events"]);
+  expect(before.names).toContain("Archive story 09");
+  expect(before.lines.filter(({ width }) => width === 1.8)).toHaveLength(2);
+  expect(before.lines.filter(({ width }) => width === 1)).toHaveLength(1);
+  await canvas(page).focus();
+  await page.keyboard.press("ArrowRight");
+  expect(apart((await view(page)).held, held)).toBeLessThan(0.01);
+  expect((await reading(page)).lines).not.toEqual(before.lines);
+});
+
+test("pointing_elsewhere_keeps_the_links", async ({ page }) => {
+  await page.setViewportSize({ width: 3000, height: 820 });
+  await watchReading(page);
+  await readingFixture(page);
+  const other = await stoneOf(page, OTHER);
+  await select(page, CHOSEN);
+  const before = await reading(page);
+  expect(before.lines).toHaveLength(3);
+  await page.mouse.move(...other);
+  await expect(card(page).locator("strong")).toHaveText("Events story 12");
+  const during = await reading(page);
+  expect(during.lines).toHaveLength(4);
+  for (const line of before.lines) expect(during.lines).toContainEqual(line);
+  expect(during.landDraws).toBe(before.landDraws);
+  await page.mouse.move(...await ground(page));
+  expect((await reading(page)).lines).toEqual(before.lines);
+});
+
+test("selection_is_shared_with_the_other_drawings", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await watchReading(page);
+  await readingFixture(page);
+  const go = (hash: string) => page.evaluate((view) => { location.hash = view; }, hash);
+  await go("constellation");
+  await expect(page.locator("#cv")).toBeVisible();
+  await page.evaluate((id) => VizzerTestDriver.open(VizzerTestDriver.data().nodes.findIndex((node) => node.id === id)), CHOSEN);
+  await expect(page.locator("#dossier")).toHaveClass(/open/);
+  await go("peaks");
+  await drawn(page);
+  expect(await selectedId(page)).toBe(CHOSEN);
+  const first = await reading(page);
+  expect(first.lines.length).toBeGreaterThan(0);
+  await select(page, OTHER);
+  const changed = await reading(page);
+  expect(changed.lines).not.toEqual(first.lines);
+  expect(changed.landDraws).toBe(first.landDraws);
+  await page.locator("#close").click();
+  await button(page, "From above").click();
+  const other = await stoneOf(page, OTHER);
+  await page.mouse.click(...other);
+  await expect.poll(() => selectedId(page)).toBe(OTHER);
+  await go("forest");
+  await expect(page.locator(".forest-map canvas[role=application]")).toHaveAttribute("data-ready", "true");
+  expect(await selectedId(page)).toBe(OTHER);
+  await expect(page.locator("#dossier h2").first()).toHaveText("Events story 12");
+});
+
+test("links_to_what_has_no_stone_are_named_below_the_map", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await readingFixture(page, [], [["story:archive-16", CHOSEN], [CHOSEN, "story:archive-15"], [OPEN, CHOSEN]]);
+  await select(page, CHOSEN);
+  await expect(page.locator(".peaks-text")).toContainText("Linked to it without a stone: it needs “Archive story 16”; it is needed by “Archive story 15”.");
+  await page.locator("#close").click();
+  await expect(page.locator(".peaks-text")).not.toContainText("Linked to it");
+});
+
+/* ---- The list ---- */
+
+const entries = (page: Page) => page.locator(".peaks-stories li button");
+const entry = (page: Page, name: string) => page.locator(".peaks-stories").getByRole("button", { name, exact: true });
+const storyBox = (page: Page) => page.locator(".peaks-story-box");
+
+test("a_capability_opens_to_epics_and_stories_unfinished_first", async ({ page }) => {
+  const extra = ["00", "01", "02", "03", "04", "05", "06", "07"].map((no) => "story:archive-" + no);
+  await watchPeaks(page);
+  await readingFixture(page, extra, [[extra[6]!, extra[7]!]], (nodes) => {
+    const setup = [
+      ["Z epic", "Story 10", "ready"], ["Z epic", "Story 2", "ready"], ["Z epic", "Story 1", "shipped"],
+      ["B epic", "Open", "ready"], ["A epic", "Done", "shipped"], ["C epic", "Done too", "shipped"],
+      ["", "Loose 2", "ready"], ["", "Loose 10", "ready"], ["", "Loose 1", "shipped"],
+    ];
+    [...extra, CHOSEN].forEach((id, index) => {
+      const [epic, t, g] = setup[index]!;
+      Object.assign(nodes.find((node) => node.id === id)!, { ek: epic ? "epic:" + epic : undefined, e: epic, group: undefined, t, g, st: g });
+    });
+    Object.assign(nodes.find((node) => node.id === OPEN)!, { ek: undefined, group: undefined, e: undefined });
+  });
+  await expect(entries(page)).toHaveCount(0);
+  await row(page, "Archive").click();
+  await expect(page.locator(".peaks-stories h3")).toHaveText(["B epic, 0 of 1", "Z epic, 1 of 3", "A epic, 1 of 1", "C epic, 1 of 1", "Without an epic"]);
+  await expect(entries(page)).toHaveText(["Open", "Story 2", "Story 10", "Story 1", "Done", "Done too", "Loose 2", "Loose 10", "Loose 1"]);
+  const group = storyBox(page).getByRole("group", { name: "Z epic, 1 of 3", exact: true });
+  await expect(group.getByRole("button")).toHaveCount(3);
+  await button(page, "Stories").click();
+  await expect(entries(page)).toHaveCount(0);
+  await row(page, "Lending").click();
+  await expect(button(page, "Stories")).toHaveAttribute("aria-expanded", "false");
+  await button(page, "Stories").click();
+  await expect(entries(page)).toHaveText(["Lending story 04"]);
+  await expect(page.locator(".peaks-stories h3")).toHaveCount(0);
+  await row(page, "Archive").click();
+  await expect(entries(page)).toHaveCount(9);
+  await expect(page.locator(".peaks-stories")).toHaveCount(1);
+  const no = Number(await row(page, "Archive").locator(".peaks-no").innerText());
+  await button(page, "Whole range").click();
+  await pressDisc(page, no);
+  await expect(entries(page)).toHaveCount(9);
+});
+
+test("list_entries_and_stones_mark_each_other", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await watchReading(page);
+  const extra = Array.from({ length: 17 }, (_, i) => "story:archive-" + String(i).padStart(2, "0")).filter((id) => id !== CHOSEN);
+  await readingFixture(page, extra, [[OPEN, CHOSEN], [DONE, CHOSEN]], (nodes) => {
+    for (const node of nodes.filter((node) => node.id.startsWith("story:archive-"))) {
+      Object.assign(node, { ek: undefined, group: undefined, e: undefined, g: "ready", st: "ready" });
+      if (node.id === CHOSEN) node.t = "Z story";
+    }
+  });
+  await row(page, "Archive").click();
+  await button(page, "From above").click();
+  const at = await stoneOf(page, CHOSEN), target = entry(page, "Z story, waiting");
+  await page.mouse.move(...await ground(page));
+  const original = await pixels(page), before = await reading(page), camera = await view(page);
+  await target.hover();
+  await expect(canvas(page)).toHaveAttribute("data-faded", "true");
+  await expect(card(page)).toHaveCount(0);
+  const marked = await reading(page);
+  expect(marked.lines).toHaveLength(2);
+  const from = await local(page, at);
+  for (const line of marked.lines) expect(apart(line.from, from)).toBeLessThan(1);
+  expect(marked.bodies).toHaveLength(3);
+  await page.mouse.move(...await ground(page));
+  await expect(canvas(page)).not.toHaveAttribute("data-faded", "true");
+  // Back from the next peak's row, the way the keyboard gets there. A click alone does not mark.
+  await row(page, "Catalogue").focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(target).toBeFocused();
+  await expect(canvas(page)).toHaveAttribute("data-faded", "true");
+  await expect(card(page)).toHaveCount(0);
+  expect((await reading(page)).lines).toEqual(marked.lines);
+  // The mouse comes first while it is on an entry. Without it the entry with the keyboard counts again.
+  await entry(page, "Archive story 16, open").hover();
+  expect((await reading(page)).lines).toHaveLength(0);
+  await page.mouse.move(...await ground(page));
+  expect((await reading(page)).lines).toEqual(marked.lines);
+  await canvas(page).focus();
+  await expect(canvas(page)).not.toHaveAttribute("data-faded", "true");
+  await storyBox(page).evaluate((box) => { box.scrollTop = 0; });
+  expect(await storyBox(page).evaluate((box) => box.scrollHeight - box.clientHeight)).toBeGreaterThan(0);
+  await expect(target).not.toBeInViewport();
+  const scroll = () => page.evaluate(() => [window.scrollX, window.scrollY, document.querySelector(".peaks-list")!.scrollTop]);
+  const outer = await scroll();
+  await page.mouse.move(...at);
+  await expect(card(page).locator("strong")).toHaveText("Z story");
+  await expect(target).toHaveAttribute("data-marked", "true");
+  await expect(target).toHaveCSS("text-decoration-line", "underline");
+  await expect(target).toBeInViewport();
+  expect(await storyBox(page).evaluate((box) => box.scrollTop)).toBeGreaterThan(0);
+  expect(await scroll()).toEqual(outer);
+  expect((await reading(page)).lines).toEqual(marked.lines);
+  expect((await reading(page)).landDraws).toBe(before.landDraws);
+  expect(await pixels(page)).toBe(original);
+  expect(await view(page)).toEqual(camera);
+  await page.mouse.move(...await ground(page));
+  await expect(target).not.toHaveAttribute("data-marked", "true");
+  await expect(canvas(page)).not.toHaveAttribute("data-faded", "true");
+  // Once its story is open, the stone has its ring and the land comes back, though the mouse is still on the entry.
+  await target.click();
+  await expect(page.locator("#dossier")).toHaveClass(/open/);
+  await expect(canvas(page)).not.toHaveAttribute("data-faded", "true");
+  await page.mouse.move(...await ground(page));
+  await page.locator("#close").click();
+  await expect(target).toBeFocused();
+  await expect(canvas(page)).not.toHaveAttribute("data-faded", "true");
+});
+
+test("every_story_opens_from_the_keyboard", async ({ page }) => {
+  await readingFixture(page);
+  const expected = [
+    ["Archive", "Archive story 09, waiting", CHOSEN], ["Catalogue", "Catalogue story 01, finished", DONE],
+    ["Events", "Events story 12, waiting", OTHER], ["Lending", "Lending story 04, open", OPEN], ["Reservations", "Reservations story 05, waiting", BY],
+  ];
+  for (const [peak, name, id] of expected) {
+    await row(page, peak!).focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await expect(button(page, "Stories")).toBeFocused();
+    await page.keyboard.press("Tab");
+    const current = entry(page, name!);
+    await expect(current).toBeFocused();
+    const dot = await current.evaluate((element) => {
+      const style = getComputedStyle(element, "::before");
+      return { filled: style.backgroundColor === style.color, border: style.borderTopStyle };
+    });
+    expect(dot).toEqual({ filled: name!.endsWith(", finished"), border: name!.endsWith(", waiting") ? "dotted" : "solid" });
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#dossier")).toHaveClass(/open/);
+    expect(await selectedId(page)).toBe(id);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#dossier")).not.toHaveClass(/open/);
+    await expect(entry(page, name!)).toBeFocused();
+  }
+  await page.keyboard.press("Enter");
+  await button(page, "Stories").click();
+  await page.locator("#close").click();
+  await expect(row(page, "Reservations")).toBeFocused();
+});
+
+test("escape_in_the_stories_goes_to_the_row_of_the_peak", async ({ page }) => {
+  await readingFixture(page);
+  await row(page, "Archive").click();
+  await entry(page, "Archive story 09, waiting").focus();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".peaks-stories")).toHaveCount(0);
+  await expect(row(page, "Archive")).toBeFocused();
+  expect(await inside(page)).toEqual([]);
+});
+
+test("the_chosen_peak_has_a_bracket_to_each_peak_it_needs", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await readingFixture(page, ["story:reading-room-00", "story:childrens-corner-00"], [[DONE, CHOSEN], [BY, CHOSEN], ["doc:rules", CHOSEN]], (nodes) => {
+    Object.assign(nodes.find((node) => node.id === BY)!, { g: "ready", st: "ready" });
+    Object.assign(nodes.find((node) => node.id === "doc:rules")!, { c: "cap:ground" });
+  });
+  const bracket = page.locator(".peaks-bracket"), list = page.locator(".peaks-list");
+  await expect(bracket).toHaveCount(0);
+  await row(page, "Archive").click();
+  await expect(bracket).toHaveAccessibleName("“Archive” needs “Catalogue” (finished), “Reservations” (not finished)");
+  await expect(page.locator(".peaks-text")).toContainText("It also needs work that has no peak here: “cap:ground”.");
+  await expect(bracket.locator("[data-ring]")).toHaveCount(1);
+  const arm = async (name: string) => bracket.locator(`[data-arm~="${await row(page, name).locator(".peaks-no").innerText()}"]`);
+  const catalogue = await arm("Catalogue"), reservations = await arm("Reservations");
+  await expect(catalogue).toHaveCSS("stroke-dasharray", "none");
+  await expect(reservations).toHaveCSS("stroke-dasharray", "4px, 3px");
+  const aligned = async (name: string) => {
+    const [a, r] = [(await (await arm(name)).boundingBox())!, (await row(page, name).boundingBox())!];
+    return Math.abs(a.y - (r.y + r.height / 2)) < 2;
+  };
+  await expect.poll(() => aligned("Reservations")).toBe(true);
+  await button(page, "Stories").click();
+  await expect.poll(() => aligned("Reservations")).toBe(true);
+  await page.setViewportSize({ width: 1100, height: 330 });
+  await expect(reservations).toHaveAttribute("data-edge", "below");
+  const edge = await reservations.evaluate((path) => path.getBoundingClientRect().y);
+  const bottom = await list.evaluate((box) => box.getBoundingClientRect().bottom);
+  expect(bottom - edge).toBeGreaterThanOrEqual(0);
+  expect(bottom - edge).toBeLessThan(20);
+  await list.evaluate((box) => { box.scrollTop = box.scrollHeight; });
+  await expect(reservations).not.toHaveAttribute("data-edge", "below");
+  await expect.poll(() => aligned("Reservations")).toBe(true);
+  await page.setViewportSize({ width: 700, height: 900 });
+  await expect.poll(async () => {
+    const [a, b] = [(await list.boundingBox())!, (await bracket.boundingBox())!];
+    return Math.abs(b.x - (a.x + a.width)) < 2;
+  }).toBe(true);
+  await button(page, "Whole range").click();
+  await expect(bracket).toHaveCount(0);
+});
+
+/* ---- filters and search ---- */
+
+/** Count the paper-filled stone bodies on the land, not the overlay. */
+const stonesShown = async (page: Page) => {
+  const { strengths } = await shown(page);
+  const near = (value: number, target: number) => Math.abs(value - target) < 0.00001;
+  return {
+    full: strengths.filter((a) => near(a, 0.4) || near(a, 0.62)).length,
+    faint: strengths.filter((a) => near(a, 0.4 * 0.16) || near(a, 0.62 * 0.16)).length,
+  };
+};
+
+test("filters_and_counters_fade_stones_and_keep_counts", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await watchPeaks(page);
+  await watchReading(page);
+  await readingFixture(page, [], undefined, (nodes) => {
+    for (const node of nodes.filter(({ id }) => id === CHOSEN || id === OTHER)) node.oq = [{ id: `q-${node.id}`, text: "Which one?" }];
+  });
+  const list = await page.locator(".peaks-list").innerText(), camera = await view(page), before = await reading(page);
+  expect(await stonesShown(page)).toEqual({ full: 5, faint: 0 });
+  const shipped = await page.evaluate(() => VizzerTestDriver.data().nodes.filter((node) => node.role === "delivery" && node.g === "shipped").length);
+  expect(shipped).toBeGreaterThan(0);
+  await page.evaluate(() => document.querySelector<HTMLElement>('#chips .chip[data-group="shipped"]')!.click());
+  await expect.poll(() => stonesShown(page)).toEqual({ full: 5 - shipped, faint: shipped });
+  expect((await reading(page)).landDraws).toBe(before.landDraws + 1);
+  expect(await view(page)).toEqual(camera);
+  expect(await page.locator(".peaks-list").innerText()).toBe(list);
+  await page.evaluate(() => document.querySelector<HTMLElement>('#chips .chip[data-group="shipped"]')!.click());
+  await expect.poll(() => stonesShown(page)).toEqual({ full: 5, faint: 0 });
+  await page.locator("#counters").getByRole("button", { name: /Questions/ }).click();
+  await expect.poll(() => stonesShown(page)).toEqual({ full: 2, faint: 3 });
+  expect(await page.locator(".peaks-list").innerText()).toBe(list);
+  expect(await view(page)).toEqual(camera);
+});
+
+test("search_fades_stones_and_without_a_match_all_are_faint", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await watchPeaks(page);
+  await watchReading(page);
+  await readingFixture(page);
+  const list = await page.locator(".peaks-list").innerText(), camera = await view(page);
+  await page.locator("#searchinput").fill("archive");
+  await expect.poll(() => stonesShown(page)).toEqual({ full: 1, faint: 4 });
+  expect(await page.locator(".peaks-list").innerText()).toBe(list);
+  const draws = (await reading(page)).landDraws;
+  await page.locator("#searchinput").fill("archive story");
+  await expect(page.locator("#searchinput")).toHaveValue("archive story");
+  await view(page);
+  expect((await reading(page)).landDraws).toBe(draws);
+  await page.locator("#searchinput").fill("no such story");
+  await expect.poll(() => stonesShown(page)).toEqual({ full: 0, faint: 5 });
+  await expect(canvas(page)).toBeVisible();
+  expect(await view(page)).toEqual(camera);
+  expect(await page.locator(".peaks-list").innerText()).toBe(list);
+});
+
+test("an_excluded_stone_cannot_be_pointed_at", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await readingFixture(page);
+  const out = await stoneOf(page, OPEN), kept = await stoneOf(page, CHOSEN);
+  await page.mouse.move(...out);
+  await expect(card(page).locator("strong")).toHaveText("Lending story 04");
+  await page.locator("#searchinput").fill("archive");
+  await expect(card(page)).toHaveCount(0);
+  await page.mouse.move(out[0] + 1, out[1]);
+  await page.mouse.move(...out);
+  await expect(card(page)).toHaveCount(0);
+  await page.mouse.click(...out);
+  expect(await selectedId(page)).toBe("none");
+  await page.mouse.move(...kept);
+  await expect(card(page).locator("strong")).toHaveText("Archive story 09");
+});
+
+test("a_filter_keeps_the_selected_story_and_its_links", async ({ page }) => {
+  await page.setViewportSize({ width: 3000, height: 820 });
+  await watchReading(page);
+  await readingFixture(page);
+  await select(page, CHOSEN);
+  const before = await reading(page), colors = await themeColors(page);
+  expect(before.lines).toHaveLength(3);
+  expect(before.rings).toHaveLength(1);
+  expect(before.outlines).toContain(colors.attention);
+  await page.locator("#searchinput").fill("lending");
+  await expect.poll(async () => (await reading(page)).landDraws).toBeGreaterThan(before.landDraws);
+  const after = await reading(page);
+  expect(await selectedId(page)).toBe(CHOSEN);
+  await expect(page.locator("#dossier")).toHaveClass(/open/);
+  expect(after.lines).toEqual(before.lines);
+  expect(after.rings).toEqual(before.rings);
+  expect(after.outlines).toContain(colors.attention);
+  expect(after.bodies).toEqual(before.bodies);
+});
+
+test("excluded_stories_stay_in_the_list_and_say_so", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await watchReading(page);
+  await readingFixture(page, ["story:archive-10"]);
+  await row(page, "Archive").click();
+  const count = await page.locator(".peaks-stories li").count();
+  expect(count).toBe(2);
+  await page.locator("#searchinput").fill("archive story 09");
+  const out = page.locator(".peaks-stories").getByRole("button", { name: /, filtered out$/ });
+  await expect(page.locator(".peaks-stories li")).toHaveCount(count);
+  await expect(out).toHaveCount(1);
+  await expect(out).toContainText("filtered out");
+  await expect(out).toHaveAttribute("data-out", "true");
+  await out.hover();
+  await expect(canvas(page)).toHaveAttribute("data-faded", "true");
+  expect((await reading(page)).bodies.some(({ alpha }) => alpha === 0.4 || alpha === 0.62)).toBe(true);
+  await out.click();
+  expect(await selectedId(page)).toBe("story:archive-10");
+  await expect(out).toHaveAttribute("aria-current", "true");
+  await expect(out).toContainText("filtered out");
 });

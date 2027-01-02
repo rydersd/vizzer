@@ -1,4 +1,5 @@
-import { buildForest } from "../forest/model";
+import { buildForest, type GroveNeed, type LeafState } from "../forest/model";
+import type { StoryLinks } from "../land-links";
 import type { ConstellationData } from "../model";
 
 /** A project as mountains: clusters are peaks, epics are cairns, stories are stones. */
@@ -12,6 +13,7 @@ export interface Stone {
 }
 
 export interface Cairn {
+  isEpic: boolean;
   id: string;
   title: string;
   /** In the order they are laid, the lowest first. */
@@ -23,11 +25,14 @@ export interface Peak {
   id: string;
   title: string;
   cairns: Cairn[];
+  needs: GroveNeed[];
+  needsElsewhere: string[];
   total: number;
   done: number;
 }
 
-export interface Peaks {
+export interface Peaks extends StoryLinks {
+  states: ReadonlyMap<number, LeafState>;
   peaks: Peak[];
   /** The peak with the most unfinished stories, or null when everything is finished. */
   mostLeft: Peak | null;
@@ -36,7 +41,7 @@ export interface Peaks {
 const goesBefore = (a: Stone, b: Stone) => Number(b.done) - Number(a.done) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /** Lays what a story needs before the story; where that leaves a choice, finished stories first and then by id. */
-function inLayingOrder(stones: Stone[], needs: Map<number, number[]>): Stone[] {
+function inLayingOrder(stones: Stone[], needs: ReadonlyMap<number, readonly number[]>): Stone[] {
   const left = [...stones].sort(goesBefore), here = new Map(left.map((stone) => [stone.index, stone]));
   const unmet = new Map(left.map(({ index }) => [index, new Set((needs.get(index) ?? []).filter((needed) => needed !== index && here.has(needed)))]));
   const laid: Stone[] = [];
@@ -60,17 +65,17 @@ function inLayingOrder(stones: Stone[], needs: Map<number, number[]>): Stone[] {
 }
 
 export function buildPeaks(data: ConstellationData, peakName: (cluster: string) => string): Peaks {
-  const needs = new Map<number, number[]>();
-  for (const [needed, dependent] of data.edges ?? []) needs.set(dependent, [...(needs.get(dependent) ?? []), needed]);
+  const { groves, needs, neededBy } = buildForest(data, peakName);
+  const states = new Map(groves.flatMap((grove) => grove.trees.flatMap((tree) => tree.leaves.map(({ index, state }) => [index, state] as const))));
   // The forest divides a project the same way: a grove is a peak, a tree a cairn, and a leaf a stone.
-  const peaks = buildForest(data, peakName).groves.map(({ no, id, title, trees, total, done }): Peak => ({
-    no, id, title, total, done,
+  const peaks = groves.map(({ no, id, title, trees, total, done, needs: peakNeeds, needsElsewhere }): Peak => ({
+    no, id, title, total, done, needs: peakNeeds, needsElsewhere,
     cairns: trees.map((tree) => ({
-      id: tree.id, title: tree.title,
+      id: tree.id, title: tree.title, isEpic: !tree.leaves.some((leaf) => leaf.id === tree.id),
       stones: inLayingOrder(tree.leaves.map((leaf) => ({ index: leaf.index, id: leaf.id, title: leaf.title, done: leaf.state === "done" })), needs),
     })),
   }));
   let mostLeft: Peak | null = null;
   for (const peak of peaks) if (peak.total - peak.done > (mostLeft ? mostLeft.total - mostLeft.done : 0)) mostLeft = peak;
-  return { peaks, mostLeft };
+  return { peaks, mostLeft, needs, neededBy, states };
 }

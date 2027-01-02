@@ -146,7 +146,7 @@ function updateViewStatus(){
     if(searchMatches[i])matchingCount++;
   });
   const count=searchTerms.length
-    ?`${matchingCount} search result${matchingCount===1?'':'s'} within ${visibleCount} visible item${visibleCount===1?'':'s'}`
+    ?`${matchingCount} of ${visibleCount} match`
     :questionOnly&&chosenCounters.size<=1
       ?`${visibleQuestionCount} owner question${visibleQuestionCount===1?'':'s'} across ${visibleCount} visible stor${visibleCount===1?'y':'ies'}`
       :`${visibleCount} items`;

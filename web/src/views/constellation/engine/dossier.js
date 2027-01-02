@@ -119,8 +119,8 @@ addEventListener('resize',()=>{
   if(innerWidth<=DOSSIER_COMPACT)return;
   applyDossierWidth(dossierUserSized?(preferredDossierWidth||dossierWidth):defaultDossierWidth(),{remember:false});
 });
-// A drawing says when it does not hold the selected story.
-function showSelection(){if(currentView==='forest'||currentView==='peaks')renderCurrentView();}
+// The other drawings show the selected story, or say that they do not hold it.
+function showSelection(){if(['forest','garden','peaks'].includes(currentView))renderCurrentView();}
 function dismissDossier({focusCanvas=true}={}){
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
   if(!closeReaderForSelection())return false;
@@ -135,7 +135,9 @@ function dismissDossier({focusCanvas=true}={}){
   syncQuestionFocus();
   window.VizzerReact?.clearPanel?.();
   showSelection();
-  if(focusCanvas)(currentView==='forest'&&document.querySelector('.forest-map canvas')||cv).focus({preventScroll:true});
+  // The list may have closed in the meantime. Then the grove the owner is in takes the keyboard.
+  const opener=storyOpener?.isConnected?storyOpener:storyOpener&&document.querySelector('.forest-list>li>[aria-current],.peaks-list>li>[aria-current]');storyOpener=null;
+  if(focusCanvas)(opener||['forest','peaks'].includes(currentView)&&document.querySelector('.'+currentView+'-map canvas')||cv).focus({preventScroll:!opener});
 }
 document.getElementById('close').onclick = ()=>dismissDossier();
 addEventListener('keydown',event=>{
@@ -179,14 +181,18 @@ async function queueTestDesignRequest(i,button){
     catch(error){if(typeof toast==='function')toast('Test review was queued, but the prompt could not be copied.',true);}
   }
 }
-function openNode(i,{inPlace=false}={}){
+// What a view opened the story from, or null for its map. Another story on the way, without an opener of its own, leaves it.
+let storyOpener=null;
+function openNode(i,{inPlace=false,opener}={}){
   activePlanningArea=null;areaRequest++;
   if(typeof questionEditor!=='undefined'&&questionEditor)return false;
   if(!Number.isInteger(i)||i<0||i>=DATA.nodes.length)return;
   // Fresh data is drawn under the reader. A choice closes it, unless it shows that very story.
   if(!inPlace){
-    if(sel===i&&readerShows(DATA.nodes[i].id))return true;
-    if(!closeReaderForSelection())return false;
+    const isRead=sel===i&&readerShows(DATA.nodes[i].id);
+    if(!isRead&&!closeReaderForSelection())return false;
+    if(opener!==undefined)storyOpener=opener;
+    if(isRead)return true;
   }
   const transfer=sel!==i&&zoomReturn&&zoomReturn.cluster===clusterFocus&&!dependencyFocus;
   if(sel!==i&&!transfer)leaveNodeZoom();

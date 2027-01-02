@@ -1,0 +1,73 @@
+/* The sand garden: a numbered list of capabilities in the place of the story list, the bed beside it, a text below. */
+:root[data-view="garden"] body{background:var(--bg)}
+/* The active-work box would cover islands, so it stays away here, as in Journeys. */
+:root[data-view="garden"] :is(#rail,#railcollapsed,#railresize,#workqueue){display:none}
+:root[data-view="garden"] #viewpanel{left:0;bottom:var(--attention-space,0px);overflow:hidden;scrollbar-gutter:auto;padding:0;background:none}
+.garden{position:relative;display:grid;grid-template-columns:max(236px,var(--rail-width)) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;height:100%;container:garden/inline-size;background:var(--bg);color:var(--ink)}
+.garden-list{grid-row:1/3;overflow-y:auto;margin:8px 0 0 12px;padding:0 14px 20px 0;list-style:none;scrollbar-width:thin}
+.garden-list::before{content:"";display:block;height:4px;background:var(--ink)}
+.garden-list li{position:relative;background:radial-gradient(circle,var(--line) .8px,transparent 1.1px) 0 100%/5px 2px repeat-x}
+.garden-list button{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:baseline;width:100%;min-height:36px;padding:7px 0 8px;border:0;background:none;color:var(--ink);font-family:inherit;text-align:left;cursor:pointer}
+.garden-list button:focus-visible,.garden-buttons button:focus-visible,.garden-key button:focus-visible,.garden-over:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.garden-no{font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+.garden-name{padding-right:10px;font-size:14px;line-height:1.25;overflow-wrap:anywhere}
+.garden-done{color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.garden-list button:is(:hover,[data-marked]) .garden-name{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.garden-list button[aria-current] :is(.garden-no,.garden-name){color:var(--buggap);font-weight:700}
+/* The bracket: one line beside everything from the capability that is close to those it needs, with a tick at each. */
+.garden-list li[data-span]::after{content:"";position:absolute;right:-9px;top:0;bottom:0;border-right:2px solid var(--ink)}
+.garden-list li[data-span="first"]::after{top:50%}
+.garden-list li[data-span="last"]::after{bottom:50%}
+.garden-list li:is([data-need],:has([aria-current]))[data-span]::before{content:"";position:absolute;right:-9px;top:50%;width:8px;margin-top:-1px;border-top:2px solid var(--ink)}
+.garden-list li[data-need="open"]::before{border-top-style:dashed}
+.garden-list li:has([aria-current])[data-span]::before{border-color:var(--buggap)}
+.garden-map{position:relative;min-width:0;min-height:0;overflow:hidden}
+.garden-map canvas{position:absolute;inset:0;width:100%;height:100%}
+.garden-base{position:absolute;inset:0;transition:opacity .12s}
+.garden-base[data-dimmed="true"]{opacity:.8}
+.garden-over{outline:none;touch-action:none;cursor:grab}
+.garden-over[data-over="story"]{cursor:pointer}
+.garden-over[data-held="true"]{cursor:grabbing}
+.garden-map[data-hidden] *{visibility:hidden}
+.garden-wait{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 14px;background:var(--bg);color:var(--mut);font-size:14px;text-align:center;pointer-events:none}
+.garden-foot{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;height:120px;padding:10px 16px 12px 28px}
+.garden-text{min-width:0;max-height:100%;overflow-y:auto;scrollbar-width:thin}
+.garden-text h2{margin:0 0 3px;font-size:16px;font-weight:600;line-height:1.25;text-wrap:balance}
+.garden-text p{max-width:84ch;margin:0;color:var(--mut);font-size:13px;line-height:1.4;text-wrap:pretty}
+.garden-text .garden-first{color:var(--buggap)}
+.garden-buttons{display:flex;flex:none;flex-wrap:wrap;justify-content:flex-end;gap:8px;max-width:232px}
+.garden-buttons button,.garden-key button{min-height:32px;padding:4px 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font-family:inherit;font-size:12px;font-weight:500;line-height:1.2;cursor:pointer}
+.garden-buttons button:hover,.garden-key button:hover{border-color:var(--accent)}
+/* The strip below has one height, so that opening the key moves nothing. */
+.garden-key{display:flex;flex:none;align-items:flex-start;gap:16px}
+.garden-key dl{display:grid;grid-template-columns:repeat(3,auto);gap:9px 20px;margin:0}
+.garden-key dl>div{display:grid;grid-template-columns:26px minmax(0,17ch);grid-template-rows:auto 1fr;column-gap:8px}
+.garden-key svg{grid-row:1/3;width:24px;height:28px;overflow:visible;fill:none;stroke-linecap:round}
+.garden-key dt{font-size:13px;font-weight:600}
+.garden-key dd{margin:0;color:var(--mut);font-size:11px;line-height:1.2}
+.garden-line{stroke:var(--ink);stroke-width:1.3}
+.garden-dots{stroke:var(--ink);stroke-width:1.6;stroke-dasharray:.01 3.2}
+.garden-pebble{fill:var(--mut);stroke:var(--ink);stroke-width:1.3}
+.garden-moss{fill:var(--line);opacity:.5}
+.garden-tuft{stroke:var(--ink);stroke-width:1}
+.garden-none{grid-column:1/3;align-self:center;justify-self:center;padding:28px;color:var(--mut);font-size:14px}
+/* Without room beside the text the key lies over the corner of the map. */
+@container garden (max-width:1300px){
+  .garden-key{display:block}
+  .garden-key dl{position:absolute;right:16px;bottom:128px;grid-template-columns:repeat(2,auto);padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+  .garden-key dl>div{grid-template-columns:26px minmax(0,20ch)}
+}
+@media(max-width:760px){
+  .garden{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto minmax(0,30%)}
+  .garden-map{grid-row:1}
+  .garden-foot{grid-row:2;flex-direction:column;gap:6px;height:150px;padding:6px 12px 8px}
+  .garden-text{flex:1}
+  .garden-buttons{justify-content:flex-start;max-width:none}
+  .garden-list{grid-row:3;margin:0 0 0 12px}
+  .garden-key{position:absolute;right:12px;bottom:calc(30% + 8px)}
+  .garden-key dl{right:0;bottom:150px}
+  .garden-none{grid-column:1;padding:14px}
+}
+@media(prefers-reduced-motion:reduce){.garden-base{transition:none}}
+/* The garden has its own words for a project without stories. */
+:root[data-view="garden"]:has(.garden-none) #viewempty{display:none}

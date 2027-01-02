@@ -5,6 +5,10 @@ history; downstream changes enter here only after comparison.
 
 | Integrated change | Commit or PR | Contract / evidence |
 | --- | --- | --- |
+| Peaks: filters, counters and search fade stones and keep them | This change | [Filters](stories/peaks-filters.md) |
+| Peaks: the list opens to epics and Stories, and a chosen peak has a bracket to each peak it needs | [PR #177](https://github.com/rydersd/vizzer/pull/177) | [List](stories/peaks-list-of-stories.md), [bracket](stories/peaks-what-a-peak-needs.md) |
+| Peaks: point at a stone, open its Story, and keep its links in view | [PR #176](https://github.com/rydersd/vizzer/pull/176) | [Point](stories/peaks-point-at-a-stone.md), [open](stories/peaks-select-a-story.md) |
+| Turn, tilt and zoom Peaks, and go into one peak, with the same controls as the forest | This change | [Turn and zoom the range](stories/peaks-turn-and-zoom.md) |
 | Peaks: a project as cairns on mountain peaks, one more drawing in the submenu under Constellation | This change | [Peaks](stories/peaks-map.md) |
 | Forest: a project as groves of trees, in a submenu under Constellation; each project opens on the view last used | This change | [Forest](stories/forest-map.md), [submenu](stories/constellation-submenu.md) |
 | Slim header with waiting-work counters and folded filters | This change | [Story](stories/header-counters-and-folded-filters.md) |

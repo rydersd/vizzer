@@ -876,6 +876,8 @@ function knockBack(context,keep=questionPanelActive()?0:QUESTION_KNOCKBACK){
   context.fillRect(0,0,W,H);context.restore();
 }
 function draw(){
+  // Another view lies over the map. It is painted in the first frame it is shown again.
+  if(cv.hidden)return;
   bgctx.clearRect(0,0,W,H);nodeCtx.clearRect(0,0,W,H);ctx=bgctx;
   const bounds=canvasInteractionBounds();
   const paint=glassPaintBounds(bounds);
@@ -1317,12 +1319,16 @@ const cameraSettling=()=>Math.abs(vx)+Math.abs(vy)>1e-5
 function frame(now=performance.now()){
   const idle=!pointerDown&&!nodeFlight&&!cameraSettling()&&now-lastInteractionAt>IDLE_AFTER_MS;
   if(idle&&now-lastPaintAt<IDLE_FRAME_MS){requestAnimationFrame(frame);return;}
-  lastPaintAt=now;
+  // Behind another view nobody sees the map. Its camera still settles, and it is painted in the first frame it is shown again.
+  lastPaintAt=cv.hidden?-Infinity:now;
   ry+=vy; rx+=vx; vx*=.9; vy*=.9;
   const e = snapCam ? 1 : .07; // ease the camera centre toward the visible centroid
   cc.x += (ct.x-cc.x)*e; cc.y += (ct.y-cc.y)*e; cc.z += (ct.z-cc.z)*e;
   stepClusterSpread();stepNodeFlight(now);
-  project(); if(pointerActive&&!orbiting)updatePointerAt(pointerX,pointerY); draw(); requestAnimationFrame(frame); }
+  if(!cv.hidden){project(); if(pointerActive&&!orbiting)updatePointerAt(pointerX,pointerY); draw();}
+  // Another story, or none, ends the list of related stories there too.
+  else if(linkList&&linkList.of!==sel)linkList=null;
+  requestAnimationFrame(frame); }
 // ---- input ----
 // Turn the map about the selected story, or about the map's own centre when nothing is
 // selected. The camera centre moves so the pivot keeps its exact place and depth on screen.
@@ -1680,6 +1686,6 @@ function setPanY(value){return panY=value;}
 export {
   H, P, W, advertisedNodeAt, applyCyberDepth, cancelCanvasPress, canvasInteractionBounds, capabilityTitle,
   clearPointerState, ctx, cv, draw, frame, hullLabelFont, leaveNodeZoom, markInteraction, nodeRadius, panX,
-  panY, questionGlyphRadius, restZoom, rx, ry, selectedLinkItems, setPanX, setPanY, setZoom, syncDependencyPeriphery,
+  panY, project, questionGlyphRadius, restZoom, rx, ry, selectedLinkItems, setPanX, setPanY, setZoom, syncDependencyPeriphery,
   updatePointerState, zoom, zoomPickedNode, zoomReturn,
 };

@@ -3,20 +3,30 @@
 /* The active-work box would cover peaks, so it stays away here, as in Journeys. */
 :root[data-view="peaks"] :is(#rail,#railcollapsed,#railresize,#workqueue){display:none}
 :root[data-view="peaks"] #viewpanel{left:0;bottom:var(--attention-space,0px);overflow:hidden;scrollbar-gutter:auto;padding:0;background:none}
-.peaks{display:grid;grid-template-columns:max(236px,var(--rail-width)) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;height:100%;background:var(--bg);color:var(--ink)}
-.peaks-list{grid-row:1/3;overflow-y:auto;margin:8px 0 0 12px;padding:0 0 20px;border-top:4px solid var(--ink);list-style:none;scrollbar-width:thin}
-.peaks-list li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:baseline;padding:7px 0 8px;
-  background-image:radial-gradient(circle,var(--line) .8px,transparent 1.1px);background-position:0 100%;background-size:5px 2px;background-repeat:repeat-x}
+/* The gutter keeps the land off the list's numbers, as in the forest, where it holds the brackets. */
+.peaks{--bracket:34px;position:relative;display:grid;grid-template-columns:calc(max(236px,var(--rail-width)) + var(--bracket)) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;height:100%;background:var(--bg);color:var(--ink)}
+.peaks-list{grid-row:1/3;overflow-y:auto;margin:8px var(--bracket) 0 12px;padding:0 0 20px;border-top:4px solid var(--ink);list-style:none;scrollbar-width:thin}
+.peaks-list>li{background-image:radial-gradient(circle,var(--line) .8px,transparent 1.1px);background-position:0 100%;background-size:5px 2px;background-repeat:repeat-x}
+.peaks-list>li>button{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:baseline;width:100%;padding:7px 0 8px;border:0;background:none;color:inherit;font-family:inherit;text-align:left;cursor:pointer}
+.peaks-list>li>button:hover .peaks-name{text-decoration:underline;text-underline-offset:3px}
+.peaks-list button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.peaks-list>li>button[aria-current] .peaks-name{font-weight:700}
+.peaks-list>li>button[aria-current] .peaks-no{justify-self:start;min-width:20px;margin-block:-4px;border-radius:10px;background:var(--ink);color:var(--bg);line-height:20px;text-align:center}
 .peaks-no{font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
 .peaks-name{padding-right:10px;font-size:14px;line-height:1.25;overflow-wrap:anywhere}
 .peaks-done{color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .peaks-map{position:relative;min-width:0;min-height:0;overflow:hidden}
-.peaks-map canvas{position:absolute;inset:0;width:100%;height:100%}
+.peaks-map canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.peaks-map canvas[data-number],.peaks-map canvas[data-stone]{cursor:pointer}
+.peaks-map canvas[data-faded]{opacity:.38}
+.peaks-map .peaks-over{pointer-events:none}
+.peaks-map canvas[data-dragging]{cursor:grabbing}
+.peaks-map canvas:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .peaks-map[data-hidden] *{visibility:hidden}
 .peaks-wait{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 14px;background:var(--bg);color:var(--mut);font-size:14px;text-align:center}
-.peaks-foot{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;padding:10px 16px 14px 28px}
-.peaks-text{max-width:70ch;padding-top:7px;color:var(--mut);font-size:14px;line-height:1.4;text-wrap:pretty}
-.peaks-buttons{display:flex;flex:none;gap:8px}
+.peaks-foot{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:4px 20px;padding:10px 16px 14px 28px}
+.peaks-text{flex:1 1 34ch;max-width:70ch;padding-top:7px;color:var(--mut);font-size:14px;line-height:1.4;text-wrap:pretty}
+.peaks-buttons{display:flex;flex-wrap:wrap;gap:8px}
 .peaks-buttons button{min-height:32px;padding:4px 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font-family:inherit;font-size:12px;font-weight:500;line-height:1.2;cursor:pointer}
 .peaks-buttons button:hover{border-color:var(--accent)}
 .peaks-buttons button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -25,7 +35,8 @@
   .peaks{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto minmax(0,34%)}
   .peaks-map{grid-row:1}
   .peaks-foot{grid-row:2;flex-wrap:wrap;gap:4px 12px;padding:6px 12px 10px}
-  .peaks-list{grid-row:3;margin:0 12px}
+  .peaks-buttons button{padding:4px 8px}
+  .peaks-list{grid-row:3;margin:0 var(--bracket) 0 12px}
   .peaks-none{grid-column:1;padding:14px}
 }
 /* Peaks has its own words for a project without stories. */

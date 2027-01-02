@@ -1,8 +1,8 @@
-/** Fitting and painting the forest. Story: product-spec/stories/forest-map.md */
+/** Fitting and painting the forest. Stories: product-spec/stories/forest-map.md, forest-filters.md */
 import { expect, test } from "vitest";
 
-import { fitCamera, project, START, type Angle, type Size } from "../src/views/constellation/forest/camera";
-import { drawForest, TINT } from "../src/views/constellation/forest/draw";
+import { fitCamera, project, START, type Angle, type Camera, type Size } from "../src/views/constellation/forest/camera";
+import { drawForest, joined, TINT } from "../src/views/constellation/forest/draw";
 import type { LeafState } from "../src/views/constellation/forest/model";
 import { finish } from "../src/views/constellation/forest/numbers";
 import { plant, type Planted } from "../src/views/constellation/forest/plant";
@@ -24,14 +24,14 @@ function painted(sizes: number[], state?: LeafState, size = SIZE, colors = COLOR
   return paintedFrom(finish(plant(forest, { land: "a", trees: "a" }, roughness)), START, size, colors);
 }
 
-function paintedFrom(planted: Planted, angle: Angle, size = SIZE, colors = COLORS) {
+function paintedFrom(planted: Planted, angle: Angle, size = SIZE, colors = COLORS, excluded?: ReadonlySet<number>, camera: Camera = fitCamera(planted, size, angle), quick = false) {
   const calls: unknown[][] = [];
   const now: Record<string, unknown> = {};
   const context = new Proxy({}, {
-    get: (_, name: string) => (name in now ? now[name] : (...args: unknown[]) => { calls.push([name, ...args, name.startsWith("fill") ? now.globalAlpha : null]); }),
+    get: (_, name: string) => (name in now ? now[name] : (...args: unknown[]) => { calls.push([name, ...args, name.startsWith("fill") || name === "stroke" ? now.globalAlpha : null]); }),
     set: (_, name: string, value) => { now[name] = value; calls.push(["=", name, value]); return true; },
   }) as CanvasRenderingContext2D;
-  const discs = drawForest(context, planted, fitCamera(planted, size, angle), size, 2, { theme: themeOf(colors), labelFont: "sans-serif" });
+  const discs = drawForest(context, planted, camera, size, 2, { theme: themeOf(colors), labelFont: "sans-serif", excluded, quick });
   return { planted, calls, discs };
 }
 
@@ -84,6 +84,32 @@ test("leaves_and_banks_take_their_colors_and_nothing_takes_the_attention_color",
   const banks = Array.from({ length: 101 }, (_, i) => css(fade(theme, "water", i / 100)));
   expect(banks.some((color) => used.has(color))).toBe(true);
   expect(used).not.toContain(css(theme.attention));
+});
+
+test("a_willow_strand_fades_unless_it_carries_a_leaf_that_stays", () => {
+  // The fourth grove has willows.
+  const planted = finish(plant(sampleForest([1, 1, 1, 25]), { land: "a", trees: "a" }, 0.5)), fitted = fitCamera(planted, SIZE, START);
+  const willow = planted.trees.find(({ grown }) => grown.kind === "willow")!, strands = willow.grown.limbs.filter((limb) => limb.carries);
+  expect(strands.length).toBeGreaterThan(6);
+  expect(strands.flatMap((limb) => limb.carries!).sort((a, b) => a - b), "each story hangs on one, or on another story there").toEqual(Array.from({ length: 25 }, (_, index) => index));
+  const strengths = (excluded?: ReadonlySet<number>, camera = fitted) => {
+    const { calls } = paintedFrom(planted, START, SIZE, COLORS, excluded, camera), view = project(camera, SIZE);
+    return strands.map(({ path: [[x, y, z]] }) => {
+      const [px, py] = [view.x(willow.x + x, willow.y + y), view.y(willow.x + x, willow.y + y, willow.z + z)];
+      const start = calls.findIndex(([name, a, b]) => name === "moveTo" && a === px && b === py);
+      return calls.slice(start).find(([name]) => name === "stroke")![1];
+    });
+  };
+  const full = strengths()[0] as number;
+  expect(new Set(strengths())).toEqual(new Set([full]));
+  const shown = strengths(new Set(Array.from({ length: 25 }, (_, index) => index).filter((index) => index !== 11)));
+  strands.forEach(({ carries }, i) => { if (carries!.includes(11)) expect(shown[i]).toBe(full); else expect(shown[i]).toBeLessThan(full * 0.3); });
+  expect(new Set(strengths(new Set([99]))), "a filter that leaves this tree alone").toEqual(new Set([full]));
+  // Close by, a strand is thick enough to have two sides. Nothing of it is drawn in full then either.
+  const near = { ...fitted, scale: 8, x: willow.x, y: willow.y, z: willow.z + willow.grown.height / 2, shiftX: 0, shiftY: 0 };
+  const all = new Set(Array.from({ length: 25 }, (_, index) => index)), strokes = (excluded?: ReadonlySet<number>) => paintedFrom(planted, START, SIZE, COLORS, excluded, near).calls.filter(([name, strength]) => name === "stroke" && (strength as number) < full * 0.3).length;
+  expect(strokes()).toBe(0);
+  expect(strokes(all)).toBeGreaterThanOrEqual(strands.length * 2);
 });
 
 test("roughness_changes_the_lines_and_moves_nothing", () => {
@@ -146,4 +172,42 @@ test("drawing_twice_gives_the_same_calls", () => {
 
 test("an_empty_window_draws_nothing_and_does_not_fail", () => {
   expect(painted([5], undefined, { width: 0, height: 0 }).discs).toEqual([]);
+});
+
+test("a_quick_drawing_keeps_every_leaf_disc_and_limb_in_place", () => {
+  const { planted } = painted([40, 25, 30, 12, 20, 9, 16]), excluded = new Set([1, 2, 3]), near = fitCamera(planted, SIZE, START);
+  // As far away as a forest of 1,500 stories is.
+  const camera = { ...near, scale: near.scale * 0.35 };
+  type Calls = Pick<ReturnType<typeof paintedFrom>, "calls">;
+  const both = (from: Camera) => [false, true].map((quick) => paintedFrom(planted, START, SIZE, COLORS, excluded, from, quick)) as [ReturnType<typeof paintedFrom>, ReturnType<typeof paintedFrom>];
+  const [full, quick] = both(camera);
+  expect(quick.discs).toEqual(full.discs);
+  // Small leaves share a path, in which each starts at its own twig. Each is turned and scaled on its own in the full drawing.
+  const twigs = ({ calls }: Calls) => calls.filter(([name, scale]) => name === "setTransform" && scale !== 2).map(([, , , , , x, y]) => [x as number / 2, y as number / 2] as const);
+  const starts = quick.calls.filter(([name]) => name === "moveTo").map(([, x, y]) => [x as number, y as number] as const);
+  expect(twigs(full)).toHaveLength(152);
+  expect(twigs(quick)).toEqual([]);
+  for (const [x, y] of twigs(full)) expect(Math.min(...starts.map(([a, b]) => Math.hypot(a - x, b - y)))).toBeLessThan(0.5);
+  // Large ones are drawn as they are at rest.
+  const [nearFull, nearQuick] = both({ ...near, scale: near.scale * 3 }), leaves = ({ calls }: Calls) => calls.filter(([name, path]) => name === "fill" && path instanceof TextPath);
+  expect(leaves(nearFull).length).toBeGreaterThan(0);
+  expect(leaves(nearQuick)).toEqual(leaves(nearFull));
+  // Every limb ends where it did.
+  const ends = ({ calls }: Calls) => calls.filter(([name], i) => name === "quadraticCurveTo" && calls[i + 1]?.[0] !== name).map(([, , , x, y]) => [x as number, y as number] as const);
+  const found = ends(quick), missing = ends(full).filter(([x, y]) => !found.some(([a, b]) => Math.hypot(a - x, b - y) < 0.01));
+  expect(found.length).toBeGreaterThan(200);
+  expect(missing.length, "only the hatching on thick limbs is left out").toBeLessThan(ends(full).length * 0.25);
+  const marks = ({ calls }: Calls) => calls.filter(([name]) => name === "stroke" || name === "fill").length;
+  expect(marks(quick)).toBeLessThan(marks(full) * 0.65);
+});
+
+test("pieces_of_ground_lines_join_only_where_they_touch", () => {
+  type Piece = Parameters<typeof joined>[0][number];
+  const piece = (x1: number, y1: number, x2: number, y2: number, z = 5): Piece => [x1, y1, z, x2, y2, z, 6];
+  // In any order and direction: one line of three pieces, a ring, a fork, and a line at another height over the same place.
+  const pieces = [piece(1, 0, 2, 0), piece(1, 0, 0, 0), piece(3, 0, 2, 0), piece(10, 0, 11, 0), piece(11, 1, 11, 0), piece(11, 1, 10, 0), piece(20, 0, 21, 0), piece(21, 0, 22, 1), piece(21, 0, 22, -1), piece(3, 0, 4, 0, 9)];
+  const lines = joined(pieces), key = (a: readonly number[], b: readonly number[]) => [a.join(), b.join()].sort().join(" ");
+  const sides = lines.flatMap((line) => line.slice(1).map((point, i) => key(line[i]!, point)));
+  expect(sides.sort(), "every piece once and nothing else").toEqual(pieces.map(([x1, y1, z1, x2, y2, z2]) => key([x1, y1, z1], [x2, y2, z2])).sort());
+  expect(lines.map((line) => line.length).sort()).toEqual([2, 2, 3, 4, 4]);
 });
