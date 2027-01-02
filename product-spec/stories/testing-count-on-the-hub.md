@@ -52,6 +52,8 @@ Testing pages for projects with their own copy of the engine (next step of the d
 - `tests/test_hub_testing.py::test_the_source_a_row_is_pinned_to_changes_the_count`
 - `tests/test_testing_page_rewrite.py::test_a_served_verdict_rewrites_the_testing_page`
 - `tests/test_testing_page_rewrite.py::test_recorded_results_rewrite_the_testing_page`
+- `tests/test_testing_page_rewrite.py::test_a_verdict_during_a_refresh_is_not_undone_by_it`
+- `tests/test_testing_page_rewrite.py::test_the_rewritten_page_is_the_refreshed_page`
 - `tests/test_testing_page_rewrite.py::test_a_page_that_cannot_be_written_never_fails_the_record`
 - `tests/test_hub_testing.py::test_a_list_without_the_count_is_accepted`
 - `web/tests/hub-one-screen.spec.ts::a_card_leads_to_the_checks_that_wait`

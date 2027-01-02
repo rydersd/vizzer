@@ -10,11 +10,11 @@ import pytest
 from test_hub_testing import project_with_checks
 from test_review_service import _request
 from test_results_record import case, junit
-from vizzer import testing_page
+from vizzer import cli, testing_page
 from vizzer.cli import _make_serve_server, _read_graph, main
 from vizzer.config import Config
 from vizzer.review_contract import plan_fingerprint
-from vizzer.review_service import load_review_plans, review_testing_state
+from vizzer.review_service import append_review_event, load_review_plans, review_testing_state
 
 
 @pytest.fixture
@@ -73,14 +73,14 @@ def test_a_served_verdict_rewrites_the_testing_page(project, monkeypatch):
     assert testing_page.rewrite(root) and ready(root) == 3
     assert not testing_page.rewrite(root), "nothing changed, so nothing is written"
     entered, release = threading.Event(), threading.Event()
-    real = testing_page.render
+    real = testing_page.render_all
 
-    def slow(*args):
+    def slow(*args, **kwargs):
         entered.set()
         assert release.wait(20)
-        return real(*args)
+        return real(*args, **kwargs)
 
-    monkeypatch.setattr(testing_page, "render", slow)
+    monkeypatch.setattr(testing_page, "render_all", slow)
     try:
         status, answer = serve_verdict(root, owner_event(root))
         assert status == 200 and answer["revision"] == 4, "the answer does not wait for the page"
@@ -116,16 +116,45 @@ def test_a_page_that_cannot_be_written_never_fails_the_record(project, monkeypat
 
 def test_facts_that_change_meanwhile_are_read_again(project, monkeypatch):
     root, _ = project
-    real, graph = testing_page.render, root / "vizzer/vizzer-graph.json"
+    real, graph = testing_page.render_all, root / "vizzer/vizzer-graph.json"
     calls = []
 
-    def changing(*args):
+    def changing(*args, **kwargs):
         calls.append(1)
-        text = real(*args)
+        text = real(*args, **kwargs)
         if len(calls) == 1:
             graph.write_text(graph.read_text() + "\n")
             os.utime(graph, ns=(1, 1))
         return text
 
-    monkeypatch.setattr(testing_page, "render", changing)
+    monkeypatch.setattr(testing_page, "render_all", changing)
     assert testing_page.rewrite(root) and len(calls) == 2 and ready(root) == 3
+
+
+def test_a_verdict_during_a_refresh_is_not_undone_by_it(project, monkeypatch):
+    root, _ = project
+    with (root / "vizzer/vizzer.toml").open("a") as settings:
+        settings.write('\n[sources.spec_tree]\nenabled = true\nglob = "draw.md"\nlevels = []\n')
+    assert main(["refresh", "--root", str(root)]) == 0
+    before, real = ready(root), cli._refresh_entries
+    assert before
+
+    def verdict_meanwhile(*args):
+        prepared = real(*args)
+        cfg = Config.load(root)
+        append_review_event(cfg, root, "jobs", owner_event(root), expected_revision=3, allow_owner=True)
+        return prepared
+
+    monkeypatch.setattr(cli, "_refresh_entries", verdict_meanwhile)
+    assert main(["refresh", "--root", str(root)]) == 0
+    assert ready(root) == before - 1
+
+
+def test_the_rewritten_page_is_the_refreshed_page(project):
+    root, _ = project
+    with (root / "vizzer/vizzer.toml").open("a") as settings:
+        settings.write('\n[sources.spec_tree]\nenabled = true\nglob = "draw.md"\nlevels = []\n')
+    for _ in range(2):  # the first one records since when a check is ready, the next one shows it
+        assert main(["refresh", "--root", str(root)]) == 0
+    refreshed = page(root).read_text()
+    assert testing_page.rewrite(root) and page(root).read_text() == refreshed

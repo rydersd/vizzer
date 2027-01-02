@@ -2070,6 +2070,13 @@ def _prepare_developer_store(cfg: Config, graph: Graph, root: Path) -> None:
         print(f"refresh: warning: developer query cache unavailable: {exc}")
 
 
+def _testing_records(cfg: Config, root: Path):
+    try:
+        return testing_page.records(cfg, root)
+    except (OSError, ValueError):
+        return None  # the testing page itself reports records that cannot be read
+
+
 def _refresh(root: Path, guard=nullcontext) -> int:
     """Synchronize then render the graph built in this invocation.
 
@@ -2107,6 +2114,7 @@ def _refresh(root: Path, guard=nullcontext) -> int:
         if result is None:
             return 2
         cfg, graph, progress = result
+    recorded = _testing_records(cfg, root)
     prepared = _refresh_entries(root, cfg, graph, progress)
     if prepared is None:
         return 2
@@ -2114,6 +2122,9 @@ def _refresh(root: Path, guard=nullcontext) -> int:
     _prepare_developer_store(cfg, graph, root)
     if not _write_artifacts(entries, "refresh"):
         return 2
+    if _testing_records(cfg, root) != recorded:
+        # A verdict or new results arrived while this refresh was rendering.
+        testing_page.try_rewrite(root, "refresh")
     _record_local_session_touches(cfg, root)
     _report_sync(
         cfg, graph, root, "refresh", include_question_attention=False,
@@ -2923,8 +2934,8 @@ def _reviews(root: Path, args: argparse.Namespace) -> int:
                 cfg, root, plan_id=args.plan, row_id=args.row, actor_id=args.agent,
                 guard=lambda: _mutation_guard(root), identity=identity,
             )
+            print(json.dumps(recorded, indent=2), flush=True)
             testing_page.try_rewrite(root, "review")
-            print(json.dumps(recorded, indent=2))
             return 0 if recorded["event"]["verdict"] == "pass" else 1
         event = _read_request_file(args.file, "review event")
         for field, value in identity.items():
@@ -2942,12 +2953,12 @@ def _reviews(root: Path, args: argparse.Namespace) -> int:
                 expected_revision=args.expected_revision,
                 allow_owner=False,
             )
-        testing_page.try_rewrite(root, "review")
         print(json.dumps({
             "planId": args.plan,
             "revision": ledger["revision"],
             "event": ledger["events"][-1],
-        }, indent=2))
+        }, indent=2), flush=True)
+        testing_page.try_rewrite(root, "review")
         return 0
     except ReviewContractError as exc:
         print(f"review: {exc}")

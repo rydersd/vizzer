@@ -9,7 +9,7 @@ import threading
 from .config import Config
 from .hub_registry import atomic_write
 from .model import Graph
-from .render.testing import render
+from .render import render_all
 from .review_service import review_paths
 from .test_results import RECORD
 
@@ -27,10 +27,15 @@ def _identity(path):
     return info.st_mtime_ns, info.st_size, info.st_ino
 
 
-def _inputs(cfg, root):
+def records(cfg, root):
+    """What a verdict or new results change, to see whether one arrived while a refresh was working."""
     paths = review_paths(cfg, root)
     return tuple((path, _identity(path)) for path in (
-        root / GRAPH, root / RECORD, *sorted(paths.plans.glob("*.json")), *sorted(paths.runs.glob("*/*.json"))))
+        root / RECORD, *sorted(paths.plans.glob("*.json")), *sorted(paths.runs.glob("*/*.json"))))
+
+
+def _inputs(cfg, root):
+    return _identity(root / GRAPH), records(cfg, root)
 
 
 def rewrite(root: Path) -> bool:
@@ -47,7 +52,7 @@ def rewrite(root: Path) -> bool:
             if _written.get(page) == (inputs, _identity(page)):
                 return False
             graph = Graph.from_dict(json.loads((root / GRAPH).read_text(encoding="utf-8")))
-            text = render(graph, cfg, root)["testing.html"]
+            text = render_all(graph, cfg, root, only={"testing"})["testing.html"]
             # A refresh or another record that finished meanwhile must not be replaced by older facts.
             if _inputs(cfg, root) == inputs:
                 atomic_write(page, text.encode("utf-8"))
@@ -64,8 +69,11 @@ def try_rewrite(root: Path, command: str) -> None:
         print(f"{command}: recorded, but the testing page was not updated: {error}", file=sys.stderr)
 
 
-def rewrite_later(root: Path) -> threading.Thread:
+def rewrite_later(root: Path) -> None:
     """Beside the answer to the browser: a large project takes about a second."""
-    worker = threading.Thread(target=try_rewrite, args=(root, "serve"), name="vizzer-testing-page")
-    worker.start()
-    return worker
+    # A server that is stopped right after the verdict finishes the page first.
+    worker = threading.Thread(target=try_rewrite, args=(root, "serve"), name="vizzer-testing-page", daemon=False)
+    try:
+        worker.start()
+    except RuntimeError as error:
+        print(f"serve: recorded, but the testing page was not updated: {error}", file=sys.stderr)

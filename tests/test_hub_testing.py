@@ -246,6 +246,7 @@ def test_a_list_without_the_count_is_accepted(tmp_path, served):
         with pytest.raises(ValueError):
             hub_computers.checked_list(invalid)
     for impossible in ({"ready": 0, "held": 0, "minutes": 5, "error": ""},
+                       {"ready": 3, "held": 0, "minutes": 2, "error": ""},
                        {"ready": 3, "held": 0, "minutes": None, "error": "Broken."},
                        {"ready": 0, "held": 1, "minutes": None, "error": "Broken."}):
         invalid = deepcopy(document)
