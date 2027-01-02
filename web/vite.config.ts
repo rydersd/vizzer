@@ -11,6 +11,7 @@ const viewEntries = {
   copy: fileURLToPath(new URL("./src/views/copy/entry.tsx", import.meta.url)),
   "developer-flow": fileURLToPath(new URL("./src/views/developer-flow/entry.tsx", import.meta.url)),
   "release-guide": fileURLToPath(new URL("./src/views/release-guide/entry.tsx", import.meta.url)),
+  testing: fileURLToPath(new URL("./src/views/testing/entry.tsx", import.meta.url)),
   constellation: fileURLToPath(new URL("./src/views/constellation/entry.tsx", import.meta.url)),
   "constellation-engine": fileURLToPath(new URL("./src/views/constellation/engine/bootstrap.js", import.meta.url)),
   "constellation-boot": fileURLToPath(new URL("./src/views/constellation/boot.ts", import.meta.url)),
