@@ -41,7 +41,7 @@ from .activity import (
     unresolved_blocker_records,
 )
 from .config import Config, ConfigError, is_automated_reviewer
-from . import hub_address, story_chat
+from . import hub_address, story_chat, testing_page
 from .friction import friction_signals
 from .friction_patterns import friction_patterns, record_patterns, unavailable_signals
 from .session_history import HISTORY_DATABASE, history_cache_dir
@@ -2923,6 +2923,7 @@ def _reviews(root: Path, args: argparse.Namespace) -> int:
                 cfg, root, plan_id=args.plan, row_id=args.row, actor_id=args.agent,
                 guard=lambda: _mutation_guard(root), identity=identity,
             )
+            testing_page.try_rewrite(root, "review")
             print(json.dumps(recorded, indent=2))
             return 0 if recorded["event"]["verdict"] == "pass" else 1
         event = _read_request_file(args.file, "review event")
@@ -2941,6 +2942,7 @@ def _reviews(root: Path, args: argparse.Namespace) -> int:
                 expected_revision=args.expected_revision,
                 allow_owner=False,
             )
+        testing_page.try_rewrite(root, "review")
         print(json.dumps({
             "planId": args.plan,
             "revision": ledger["revision"],

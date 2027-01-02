@@ -32,7 +32,7 @@ from .review_service import (
     ReviewServiceError, append_review_event, resolve_evidence, review_state,
 )
 from .story_sidebar import object_detail_providers
-from . import checks, runner_status, story_chat
+from . import checks, runner_status, story_chat, testing_page
 from .session_history import instance as session_history
 
 
@@ -243,6 +243,7 @@ class ReviewHttpExtension:
                     expected_revision=body["expectedRevision"],
                     allow_owner=True,
                 )
+            testing_page.rewrite_later(ctx.root)
             ctx.send_json(200, {
                 "revision": ledger["revision"],
                 "event": ledger["events"][-1],

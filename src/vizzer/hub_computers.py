@@ -248,6 +248,9 @@ def wire_row(row):
         "url": None}
     if testing is not None:
         _bounded_names(result["testing"], "error")
+        shown = result["testing"]
+        _need(shown["minutes"] is None or shown["ready"])
+        _need(not shown["error"] or not (shown["ready"] or shown["held"]))
     _within(result["shipped"], result["total"])
     if result["release"] is not None:
         _bounded_names(result["release"], "label")

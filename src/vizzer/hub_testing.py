@@ -42,9 +42,8 @@ def _count(graph, cfg, root, today):
     lists = review["lists"]
     ready = sum(len(group["rows"]) + group["waiting"] for group in lists)
     held = sum(sum(group["held"].values()) for group in lists)
-    timed = all(not group["waiting"] and (not group["rows"] or group["minutes"] is not None)
-                for group in lists)
-    minutes = sum(group["minutes"] or 0 for group in lists) if ready and timed else None
+    timed = all(not group["rows"] or group["allMinutes"] is not None for group in lists)
+    minutes = sum(group["allMinutes"] or 0 for group in lists) if ready and timed else None
     return {"ready": ready, "minutes": minutes, "held": held, "error": ""}
 
 
@@ -64,6 +63,16 @@ def _git_dirs(root):
         git = (root / link[8:]).resolve()
     common = _text(git / "commondir") if git.is_dir() else ""
     return git, (git / common).resolve() if common else git
+
+
+def _plan_sources(root, path):
+    """The files whose bytes a plan's rows are pinned to; a broken plan is reported by the count itself."""
+    try:
+        rows = json.loads(_read_file(path, 1 << 24))["rows"]
+        named = {row["source"].get("path") for row in rows}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return []
+    return sorted(source for name in named if (source := _inside(root, name)) is not None)
 
 
 class Reader:
@@ -150,8 +159,8 @@ class Reader:
         if merges_id[1] is not None and not stat.S_ISREG(merges_id[1][-1]):
             return _error()
         ref = self._cached((root, "merge-ref"), merges_id, lambda: read_merge_ledger(merges_path)[1])
-        records = [root / RECORD, root / READY_PATH, *sorted(paths.plans.glob("*.json")),
-                   *sorted(paths.runs.glob("*/*.json"))]
+        plans = sorted(paths.plans.glob("*.json"))
+        records = [root / RECORD, root / READY_PATH, *plans, *sorted(paths.runs.glob("*/*.json"))]
         adapters = _inside(root, cfg.get("reviews.adapters_path"))
         if adapters is not None:
             records.append(adapters)
@@ -166,7 +175,9 @@ class Reader:
             return [path for item in graph.items
                     if (path := _inside(root, item.source.get("path"))) is not None]
 
-        sources = self._cached((root, "sources"), graph_id, source_paths)
+        sources = list(self._cached((root, "sources"), graph_id, source_paths))
+        for path in plans:
+            sources += self._cached((root, "plan", path), _identity(path), lambda: _plan_sources(root, path))
         today = date.today()
         identity = (config_id, graph_id, merges_id, self._git(root, ref), today,
                     directories, record_ids,

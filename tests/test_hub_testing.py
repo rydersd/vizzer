@@ -1,6 +1,8 @@
 """The hub reads the testing page's queue without refreshing a project."""
 from copy import deepcopy
+import hashlib
 import json
+import shutil
 import subprocess
 import threading
 import time
@@ -70,7 +72,7 @@ def test_the_count_is_the_testing_pages_own(tmp_path, served, monkeypatch):
     ready = sum(len(group["rows"]) + group["waiting"] for group in groups)
     held = sum(sum(group["held"].values()) for group in groups)
     assert (ready, held) == (23, 1)
-    assert scan(made) == {"ready": ready, "held": held, "minutes": None, "error": "", "url": None}
+    assert scan(made) == {"ready": ready, "held": held, "minutes": 46, "error": "", "url": None}
     summary = made.payload()["summary"]
     monkeypatch.setattr(made.supervisor, "status", lambda _: hub_servers.ServerStatus(
         "running", "http://127.0.0.1:9000/constellation.html"))
@@ -139,6 +141,23 @@ def test_a_verdict_or_new_results_change_the_count_and_nothing_is_written(tmp_pa
     assert len(calls) == 7 and snapshot(root) == before
     scan(made)
     assert len(calls) == 7
+
+
+def test_the_source_a_row_is_pinned_to_changes_the_count(tmp_path, served):
+    made, _ = served
+    root, _, _ = project_with_checks(tmp_path, manual=1)
+    pinned = root / "pinned.txt"
+    pinned.write_text("It works.\n")
+    path = root / "vizzer/reviews/plans/jobs.json"
+    plan = json.loads(path.read_text())
+    del plan["mainJobs"]  # main jobs follow their story and pin nothing
+    for row in plan["rows"]:
+        row["source"].update(path="pinned.txt", fingerprint=hashlib.sha256(pinned.read_bytes()).hexdigest())
+    path.write_text(json.dumps(plan))
+    shutil.rmtree(root / "vizzer/reviews/runs")  # they belong to the plan as it was
+    assert not scan(made)["error"]
+    pinned.write_text("It works differently.\n")
+    assert scan(made)["error"] == hub_testing.ERROR, "the testing page cannot use that plan any more either"
 
 
 def test_off_unreadable_and_empty_are_different(tmp_path, served, monkeypatch):
@@ -224,6 +243,13 @@ def test_a_list_without_the_count_is_accepted(tmp_path, served):
                      ("url", "http://127.0.0.1:9000/testing.html")):
         invalid = deepcopy(document)
         invalid["projects"][0]["testing"][key] = bad
+        with pytest.raises(ValueError):
+            hub_computers.checked_list(invalid)
+    for impossible in ({"ready": 0, "held": 0, "minutes": 5, "error": ""},
+                       {"ready": 3, "held": 0, "minutes": None, "error": "Broken."},
+                       {"ready": 0, "held": 1, "minutes": None, "error": "Broken."}):
+        invalid = deepcopy(document)
+        invalid["projects"][0]["testing"] = impossible
         with pytest.raises(ValueError):
             hub_computers.checked_list(invalid)
     del document["projects"][0]["testing"]
