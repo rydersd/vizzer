@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
-// Stories: product-spec/stories/forest-map.md, forest-themes.md, forest-turn.md, forest-zoom.md, forest-enter-a-grove.md, forest-point-at-a-leaf.md, forest-select-a-story.md, forest-what-a-grove-needs.md, forest-filters.md, forest-list-of-stories.md, forest-leaf-sizes.md
+// Stories: product-spec/stories/forest-map.md, forest-themes.md, forest-turn.md, forest-zoom.md, forest-enter-a-grove.md, forest-point-at-a-leaf.md, forest-select-a-story.md, forest-what-a-grove-needs.md, forest-filters.md, forest-list-of-stories.md, forest-leaf-sizes.md, forest-large-projects.md
 test.use({ viewport: { width: 1440, height: 900 }, actionTimeout: 4_000 });
 
 const canvas = (page: Page) => page.locator(".forest-map canvas[role]");
@@ -1780,6 +1780,58 @@ test("leaving_before_it_is_drawn_stops_the_work", async ({ page }) => {
   await expect(canvas(page)).toHaveCount(0);
   expect(await page.locator("#viewpanel").innerText()).toBe(shown);
   expect(errors).toEqual([]);
+});
+
+test("a_newer_choice_replaces_a_drawing_in_progress", async ({ page }) => {
+  await page.addInitScript(() => {
+    const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint, seen = Object.assign(window, { shown: [] as string[] });
+    // What a drawing leaves on the sheet is there once the code that made it has ended.
+    paint.clearRect = function (...box) {
+      if (this.canvas.matches(".forest-map canvas[role]")) queueMicrotask(() => seen.shown.push(this.canvas.toDataURL()));
+      clearRect.apply(this, box);
+    };
+  });
+  await open(page, "/constellation.html");
+  await drawn(page);
+  const first = await pixels(page);
+  await page.evaluate(async () => {
+    (window as unknown as { shown: string[] }).shown = [];
+    const press = (name: string) => [...document.querySelectorAll<HTMLButtonElement>(".forest-buttons button")].find((one) => one.textContent === name)!.click();
+    press("New land");
+    // The first drawing is being made when the second choice comes.
+    await new Promise((done) => setTimeout(done, 120));
+    if (document.querySelector(".forest-map canvas[data-ready]")) throw new Error("the first drawing was already done");
+    press("New trees");
+  });
+  await expect(page.locator(".forest-wait")).toHaveCount(0, { timeout: 15_000 });
+  await drawn(page);
+  const last = await pixels(page), shown = await page.evaluate(() => (window as unknown as { shown: string[] }).shown);
+  expect(last).not.toBe(first);
+  expect(shown.length).toBeGreaterThan(0);
+  expect(shown.filter((picture) => picture !== first && picture !== last), "the older one never appears").toEqual([]);
+  await page.reload();
+  await drawn(page);
+  expect(await pixels(page), "the land and the trees of both choices").toBe(last);
+});
+
+test("nothing_is_drawn_before_the_view_is_opened", async ({ page }) => {
+  await page.addInitScript(() => {
+    // Long work runs in pieces that are started by a message, or in a worker.
+    const seen = Object.assign(window, { started: { channels: 0, workers: 0 } }).started;
+    window.MessageChannel = class extends MessageChannel { constructor() { super(); seen.channels += 1; } };
+    window.Worker = class extends Worker { constructor(...from: ConstructorParameters<typeof Worker>) { super(...from); seen.workers += 1; } };
+  });
+  await page.goto("/constellation.html#constellation");
+  const started = () => page.evaluate(() => ({ ...(window as unknown as { started: { channels: number; workers: number } }).started }));
+  await expect(page.locator("#cv")).toBeVisible();
+  await page.waitForTimeout(1_500);
+  const before = await started();
+  expect(before.workers).toBe(0);
+  expect(before.channels, "only the one React has").toBeLessThanOrEqual(1);
+  await expect(canvas(page)).toHaveCount(0);
+  await page.evaluate(() => { location.hash = "#forest"; });
+  await drawn(page);
+  expect((await started()).channels, "the forest's own work is counted").toBeGreaterThan(before.channels);
 });
 
 test("a_story_outside_the_forest_says_so", async ({ page }) => {
