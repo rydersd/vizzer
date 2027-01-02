@@ -5,7 +5,7 @@ import { resize } from "./resize";
 const LONG = "Published artwork keeps its identity and coordinate frame across every source edit and every later export";
 const step = (n: number) => ({ id: `story:${n}`, title: n % 4 ? `Story ${n}` : `Story ${n}: ${LONG}`, reason: `Reason ${n}`, unblocks: n, url: `/opened#${n}`, placed: false });
 const steps = Array.from({ length: 12 }, (_, n) => step(n));
-type TestingCount = { ready: number; minutes: number | null; held: number; error: string; url: string | null };
+type TestingCount = { ready: number; minutes: number | null; held: number; error: string; url: string | null; page?: string | null };
 
 function project(n: number) {
   const testing: TestingCount | null = n === 1 ? { ready: 3, minutes: 12, held: 2, error: "", url: "/testing.html" } : null;
@@ -163,6 +163,27 @@ test("a_card_leads_to_the_checks_that_wait", async ({ page }) => {
   await page.keyboard.press("Escape");
   await testing.click();
   await expect(page).toHaveURL(/\/testing\.html$/);
+});
+
+test("the_sidebar_leads_to_the_testing_page_of_an_own_copy", async ({ page }) => {
+  const hub = await setup(page, 5), side = page.getByLabel("Project details");
+  Object.assign(hub.projects[2], { state: "stopped", url: null, testing: { ready: 1, minutes: 2, held: 0, error: "", url: null, page: "/testing/p2" } });
+  Object.assign(hub.projects[3], { state: "stopped", url: null, testing: { ready: 0, minutes: null, held: 0, error: "", url: null, page: "/testing/p3" } });
+  await page.route("**/testing/p3", route => route.fulfill({ contentType: "text/html", body: "<h1>Testing</h1>" }));
+  await resize(page, { width: 1900, height: 1100 });
+  await page.reload();
+  const count = card(page, 2).getByRole("link", { name: "1 to test in Project 2" });
+  await expect(count).toHaveAttribute("href", "/testing/p2");
+  expect(await count.evaluate(node => parseFloat(getComputedStyle(node).paddingLeft))).toBeGreaterThanOrEqual(8);
+  await openCard(page, 2);
+  await expect(side.getByRole("link", { name: "Testing page" })).toHaveAttribute("href", "/testing/p2");
+  await page.keyboard.press("Escape");
+  await openCard(page, 3);
+  const link = side.getByRole("link", { name: "Testing page" });
+  await expect(link).toHaveAttribute("href", "/testing/p3");
+  expect(await link.evaluate(node => parseFloat(getComputedStyle(node).paddingLeft))).toBeGreaterThanOrEqual(8);
+  await link.click();
+  await expect(page).toHaveURL(/\/testing\/p3$/);
 });
 
 test("a_refresh_keeps_the_sidebar_and_a_drag", async ({ page }) => {

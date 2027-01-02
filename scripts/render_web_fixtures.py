@@ -24,7 +24,7 @@ from vizzer.hub_page import render_page  # noqa: E402
 from vizzer.release_guide import record_staged  # noqa: E402
 from vizzer.render.radar import render as render_radar, render_legacy as render_radar_legacy  # noqa: E402
 from vizzer.render.release_guide import render as render_release_guide  # noqa: E402
-from vizzer.render.testing import render as render_testing
+from vizzer.render.testing import collect as collect_testing, render as render_testing
 from vizzer.test_results import RECORD as TEST_RECORD
 from vizzer import process_render_id
 from vizzer.review_contract import plan_fingerprint
@@ -77,7 +77,7 @@ def fixture_config() -> Config:
     return Config(data=data)
 
 
-def testing_fixture(root: Path) -> tuple[str, str, str, str, dict]:
+def testing_fixture(root: Path) -> tuple[str, str, str, str, str, dict]:
     """A large finished project, with one area large enough to stress expansion."""
     root.mkdir()
     subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
@@ -146,12 +146,14 @@ def testing_fixture(root: Path) -> tuple[str, str, str, str, dict]:
     record.parent.mkdir(parents=True, exist_ok=True)
     record.write_text(json.dumps({"schema": 1, "results": [{**entry, "commit": sha} for entry in records]}))
     recorded = render_testing(graph, cfg, root)["testing.html"]
+    hub_props, _ = collect_testing(graph, cfg, root, refresh=False, from_hub=True)
+    hub_page = render_testing(graph, cfg, root, props=hub_props)["testing.html"]
     disabled_data = copy.deepcopy(data)
     disabled_data["reviews"]["enabled"] = False
     disabled = render_testing(graph, Config(data=disabled_data), root)["testing.html"]
     (root / data["reviews"]["runs_dir"] / "jobs" / f"{fingerprint}.json").write_text("{broken", encoding="utf-8")
     unreadable = render_testing(graph, cfg, root)["testing.html"]
-    return recorded, empty, unreadable, disabled, context
+    return recorded, empty, unreadable, disabled, hub_page, context
 
 
 # The map page before any of it moved to React (story: react-migration-constellation).
@@ -413,7 +415,7 @@ def main() -> int:
         })
         release_legacy = render_release_guide_legacy(release_graph, release_cfg, root)["release-guide.html"]
         release_migrated = render_release_guide(release_graph, release_cfg, root)["release-guide.html"]
-        testing_page, testing_empty, testing_unreadable, testing_disabled, testing_context = testing_fixture(root / "testing-fixture")
+        testing_page, testing_empty, testing_unreadable, testing_disabled, testing_hub, testing_context = testing_fixture(root / "testing-fixture")
 
         ledger = root / "ops" / "lanes.jsonl"
         ledger.parent.mkdir()
@@ -471,6 +473,7 @@ def main() -> int:
     (output_dir / "testing-empty.html").write_text(scale_page(testing_empty), encoding="utf-8")
     (output_dir / "testing-unreadable.html").write_text(scale_page(testing_unreadable), encoding="utf-8")
     (output_dir / "testing-disabled.html").write_text(scale_page(testing_disabled), encoding="utf-8")
+    (output_dir / "testing-hub.html").write_text(scale_page(testing_hub), encoding="utf-8")
     (output_dir / "testing-reviews.json").write_text(json.dumps(testing_context), encoding="utf-8")
     (legacy_dir / "agent-ops.html").write_text(agent_ops_legacy, encoding="utf-8")
     (output_dir / "agent-ops.html").write_text(agent_ops, encoding="utf-8")

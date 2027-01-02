@@ -32,6 +32,7 @@ interface Story {
   id: string;
   title: string;
   href: string;
+  file?: string;
   machine: string;
   machineTargets: Record<string, { state: string; detail: string }>;
   machineWithoutResult: string;
@@ -59,6 +60,7 @@ interface Area {
 
 export interface TestingProps {
   projectName: string;
+  fromHub?: boolean;
   targets: string[];
   ownerTargets?: string[];
   nextReview?: { message: string; lists: NextList[] };
@@ -127,7 +129,8 @@ function StoryRow({ story, reviews, under, resultGroups }: { story: Story; revie
       })}</ul>}
       {reviews && story.verdicts.length > 0 && <ul>{story.verdicts.map((verdict, index) => <li key={index}>{sentence(verdict.verdict)} on {verdict.at.slice(0, 10)}, {buildLabel(verdict)}{verdict.target ? ` on ${verdict.target}` : ", target not recorded"}.</li>)}</ul>}
       {story.uncertainReasons.length > 0 && <p>Cannot tell whether: {story.uncertainReasons.join("; ")}</p>}
-      <a href={story.href}>Open story in map</a>
+      {story.file === undefined ? <a href={story.href}>Open story in map</a> :
+        <p>{story.file ? <code>{story.file}</code> : "Source file unavailable."}</p>}
     </div>}
   </li>;
 }
@@ -195,7 +198,7 @@ function AreaRow({ area, stories, reviews, targets, ownerTargets, resultGroups }
   </Fragment>;
 }
 
-function NextForYou({ next }: { next: NonNullable<TestingProps["nextReview"]> }) {
+function NextForYou({ next, fromHub }: { next: NonNullable<TestingProps["nextReview"]>; fromHub?: boolean }) {
   return <section aria-label="Next for you">
     <Heading level={2}>Next for you</Heading>
     {next.message && <p>{next.message}</p>}
@@ -203,8 +206,8 @@ function NextForYou({ next }: { next: NonNullable<TestingProps["nextReview"]> })
       {(list.target || next.lists.length > 1) && <h3>{targetLabel(list.target)}</h3>}
       <p>{isNamed(list.newest) ? `The newest build is ${buildLabel(list.newest)}.` : "No build is recorded yet."} {isNamed(list.lastTested) ? `You last tested ${buildLabel(list.lastTested)}.` : "You have not tested a recorded build yet."}</p>
       {list.rows.length === 0 ? <p>There is nothing ready for you to test.</p> : <>
-        <p>{checks(list.rows.length, "is", "are")} ready for you{list.minutes !== null ? `, about ${list.minutes} ${list.minutes === 1 ? "minute" : "minutes"}` : ""}. {list.waiting > 0 && `${list.waiting} more wait behind them.`} <a href={list.rows[0].href}>Start testing</a></p>
-        <ol>{list.rows.map(row => <li key={row.href}><a href={row.href}>{row.title}</a>{list.minutes !== null && ` (${row.minutes} min)`}{row.machineCheck && <p>No machine check. {row.machineCheck}</p>}</li>)}</ol>
+        <p>{checks(list.rows.length, "is", "are")} ready for you{list.minutes !== null ? `, about ${list.minutes} ${list.minutes === 1 ? "minute" : "minutes"}` : ""}. {list.waiting > 0 && `${list.waiting} more wait behind them.`} {!fromHub && <a href={list.rows[0].href}>Start testing</a>}</p>
+        <ol>{list.rows.map(row => <li key={row.href}>{fromHub ? row.title : <a href={row.href}>{row.title}</a>}{list.minutes !== null && ` (${row.minutes} min)`}{row.machineCheck && <p>No machine check. {row.machineCheck}</p>}</li>)}</ol>
       </>}
       {Object.entries(list.held).map(([reason, count]) => <p key={reason}>{checks(count, "waits", "wait")}. {reason}</p>)}
     </section>)}
@@ -220,14 +223,14 @@ export function TestingView(props: TestingProps) {
   const empty = props.blindGroups.filter(group => group.stories.length === 0 && group.also === 0);
   const unknown = empty.filter(group => group.unknown), clear = empty.filter(group => !group.unknown);
   return <main className="testing-page">
-    <nav aria-label="Breadcrumb"><a href="constellation.html">{props.projectName}</a> / Testing</nav>
+    <nav aria-label="Breadcrumb">{props.fromHub ? <><a href="/">All projects</a> / {props.projectName}</> : <a href="constellation.html">{props.projectName}</a>} / Testing</nav>
     <Heading level={1}>Testing</Heading>
     {!reviews ? <p>{finished(all.length, "is", "are")} listed, {blind} with a blind spot. This project keeps no record of what you tested.</p>
       : <p>{props.unchecked === null ? "The records of your tests cannot be read, so it is unknown which stories nobody has checked." :
         <><button type="button" aria-expanded={unchecked} onClick={() => setUnchecked(!unchecked)}>{unchecked ? "▾" : "▸"} {finished(props.unchecked.length, "has", "have")} no recorded check by you</button>{props.unknownChecks > 0 && <span> {props.unknownChecks} more cannot be told.</span>}</>}
-        {!props.nextReview && <> {" "}<a href={props.start}>Start testing</a></>}</p>}
+        {!props.nextReview && !props.fromHub && <> {" "}<a href={props.start}>Start testing</a></>}</p>}
     {unchecked && props.unchecked && <StoryList ids={props.unchecked} stories={stories} reviews={reviews} resultGroups={resultGroups} />}
-    {props.nextReview && <NextForYou next={props.nextReview} />}
+    {props.nextReview && <NextForYou next={props.nextReview} fromHub={props.fromHub} />}
     <Heading level={2}>Blind spots</Heading>
     {props.resultStatus === "empty" && <p className="testing-muted">No results are recorded yet, so unaddressed fails and tests without a run are not listed.</p>}
     {props.resultStatus === "unknown" && <p className="testing-muted">Test results cannot be read.</p>}

@@ -139,3 +139,20 @@ test("nothing_to_test_and_no_records_say_different_things", async ({ page }) => 
   await expect(next.getByText("Reviews are switched off.")).toBeVisible();
   await expect(next.getByRole("link", { name: "Start testing" })).toHaveCount(0);
 });
+
+test("a_page_from_the_hub_names_files_instead_of_links", async ({ page }) => {
+  await page.goto("/testing-hub.html");
+  const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
+  await expect(breadcrumb.getByRole("link", { name: "All projects" })).toHaveAttribute("href", "/");
+  await expect(breadcrumb.getByRole("link")).toHaveCount(1);
+  await expect(breadcrumb).toHaveText("All projects / project / Testing");
+  const next = page.getByRole("region", { name: "Next for you" });
+  await expect(next.getByText("Review a line", { exact: false }).first()).toBeVisible();
+  await expect(next.getByRole("link")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Start testing" })).toHaveCount(0);
+  const areas = page.getByRole("table");
+  await areas.getByRole("button", { name: /Drawing/ }).click();
+  await areas.getByRole("button", { name: /Draw 0000/ }).click();
+  await expect(areas.getByText("story-0000.md", { exact: true })).toBeVisible();
+  await expect(areas.getByRole("link", { name: "Open story in map" })).toHaveCount(0);
+});

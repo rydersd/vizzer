@@ -1,17 +1,21 @@
-"""One read-only worker for the hub's testing counts."""
+"""One read-only worker for the hub's testing counts and pages."""
 from __future__ import annotations
 
+import base64
 from datetime import date
+import hashlib
 import json
 from pathlib import Path
 import re
 import stat
 import time
+from urllib.parse import quote
 
 from .config import Config
 from .hub import _inside, _read_file
 from .model import Graph
-from .render.testing import READY_PATH, collect
+from .render import _with_view_titles, scale_page
+from .render.testing import READY_PATH, collect, render
 from .render.velocity import _merges_path
 from .review_service import review_paths
 from .test_results import RECORD
@@ -34,8 +38,7 @@ def _identity(path):
     return info.st_mtime_ns, info.st_size, info.st_ino, info.st_ctime_ns, info.st_mode
 
 
-def _count(graph, cfg, root, today):
-    props, _ = collect(graph, cfg, root, refresh=False, today=today)
+def _count(props):
     review = props["nextReview"]
     if props["resultStatus"] == "unknown" or review["message"] == "Review records cannot be read.":
         return _error()
@@ -45,6 +48,17 @@ def _count(graph, cfg, root, today):
     timed = all(not group["rows"] or group["allMinutes"] is not None for group in lists)
     minutes = sum(group["allMinutes"] or 0 for group in lists) if ready and timed else None
     return {"ready": ready, "minutes": minutes, "held": held, "error": ""}
+
+
+def _page_policy(body):
+    """Allow just the executable scripts and stylesheet of this rendered page."""
+    hashes = {b"script": [], b"style": []}
+    for element in re.finditer(rb"<(script|style)([^>]*)>(.*?)</\1>", body, re.S):
+        if not element[2]:  # the JSON props script is data
+            digest = base64.b64encode(hashlib.sha256(element[3]).digest()).decode("ascii")
+            hashes[element[1]].append("'sha256-" + digest + "'")
+    return ("default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; "
+            "script-src " + " ".join(hashes[b"script"]) + "; style-src " + " ".join(hashes[b"style"]))
 
 
 def _text(path):
@@ -76,13 +90,21 @@ def _plan_sources(root, path):
 
 
 class Reader:
-    def __init__(self):
+    def __init__(self, clock=time.monotonic):
+        self._clock = clock
         self._files = {}
         self._counts = {}
-        self._values = {}  # published by the worker, read without disk access
+        self._values = {}  # (count, page) published together by the worker
+        self._due = {}
 
     def value(self, root):
-        return self._values.get(root)
+        value = self._values.get(root)
+        return value[0] if value is not None else None
+
+    def page(self, root, project_id):
+        value = self._values.get(root)
+        address = "/testing/" + quote(project_id, safe="")
+        return value[1] if value is not None and value[0].get("page") == address else None
 
     def _cached(self, key, identity, read):
         cached = self._files.get(key)
@@ -134,13 +156,17 @@ class Reader:
                     break
         return resolve("HEAD"), merged, _identity(git / "index"), _identity(common / "shallow")
 
-    def _read(self, root):
+    def _read(self, project):
+        root = project.root
         config_path = root / "vizzer/vizzer.toml"
         config_id = _identity(config_path)
         cfg = self._cached((root, "config"), config_id, lambda: Config.load(root))
         page = _inside(root, str(cfg.get("render.output_dir", "vizzer/views")) + "/testing.html")
-        # A project with an older engine keeps reviews and has no testing page to lead to.
-        if not cfg.get("reviews.enabled", False) or page is None or not page.is_file():
+        if not cfg.get("reviews.enabled", False) or page is None:
+            self._counts.pop(root, None)
+            return None
+        from_hub = not page.is_file()
+        if from_hub and project.engine != "own":
             self._counts.pop(root, None)
             return None
         graph_path = root / "vizzer/vizzer-graph.json"
@@ -153,11 +179,13 @@ class Reader:
         paths = review_paths(cfg, root)
         directories = (_identity(paths.plans), _identity(paths.runs))
         if any(identity is not None and not stat.S_ISDIR(identity[-1]) for identity in directories):
-            return _error()
+            self._counts.pop(root, None)
+            return _error(), None
         merges_path = _merges_path(cfg, root)
         merges_id = (merges_path, _identity(merges_path))
         if merges_id[1] is not None and not stat.S_ISREG(merges_id[1][-1]):
-            return _error()
+            self._counts.pop(root, None)
+            return _error(), None
         ref = self._cached((root, "merge-ref"), merges_id, lambda: read_merge_ledger(merges_path)[1])
         plans = sorted(paths.plans.glob("*.json"))
         records = [root / RECORD, root / READY_PATH, *plans, *sorted(paths.runs.glob("*/*.json"))]
@@ -167,7 +195,8 @@ class Reader:
         record_ids = tuple((path, _identity(path)) for path in records)
         # The page's readers assume review records are files, which could otherwise block this worker.
         if any(identity is not None and not stat.S_ISREG(identity[-1]) for _, identity in record_ids):
-            return _error()
+            self._counts.pop(root, None)
+            return _error(), None
 
         def source_paths():
             nonlocal graph
@@ -179,39 +208,54 @@ class Reader:
         for path in plans:
             sources += self._cached((root, "plan", path), _identity(path), lambda: _plan_sources(root, path))
         today = date.today()
-        identity = (config_id, graph_id, merges_id, self._git(root, ref), today,
+        identity = (project.id, from_hub, config_id, graph_id, merges_id, self._git(root, ref), today,
                     directories, record_ids,
                     tuple((path, _identity(path)) for path in sources))
         previous = self._counts.get(root)
         if previous is None or previous[0] != identity:
             try:
-                value = _count(graph if graph is not None else read_graph(), cfg, root, today)
+                graph = graph if graph is not None else read_graph()
+                props, _ = collect(graph, cfg, root, refresh=False, today=today, from_hub=from_hub)
+                count = _count(props)
+                body = None
+                if from_hub and not count["error"]:
+                    output = _with_view_titles(render(graph, cfg, root, props=props), cfg)
+                    html = scale_page(output["testing.html"]).encode("utf-8")
+                    body = html, _page_policy(html)
+                    count["page"] = "/testing/" + quote(project.id, safe="")
+                value = count, body
             except Exception:
-                value = _error()
+                value = _error(), None
             self._counts[root] = (identity, value)
         return self._counts[root][1]
 
     def scan(self, projects, stop):
         roots = {project.root for project in projects}
+        self._values = {root: value for root, value in self._values.items() if root in roots}
+        self._counts = {root: count for root, count in self._counts.items() if root in roots}
+        self._files = {key: entry for key, entry in self._files.items() if key[0] in roots}
+        self._due = {root: due for root, due in self._due.items() if root in roots}
         for project in projects:
             if stop.is_set():
                 return
             root = project.root
+            started = self._clock()
+            if started < self._due.get(root, started):
+                continue
             try:
-                value = self._read(root)
+                value = self._read(project)
             except Exception:
                 self._counts.pop(root, None)
-                value = _error()
+                value = _error(), None
+            finished = self._clock()
+            self._due[root] = max(started + INTERVAL, finished + 10 * (finished - started))
             self._values[root] = value
-        self._values = {root: value for root, value in self._values.items() if root in roots}
-        self._counts = {root: count for root, count in self._counts.items() if root in roots}
-        self._files = {key: entry for key, entry in self._files.items() if key[0] in roots}
 
     def run(self, stop, projects):
         while not stop.is_set():
-            started = time.monotonic()
+            started = self._clock()
             try:
                 self.scan(projects(), stop)
             except Exception:
                 pass
-            stop.wait(max(0, INTERVAL - (time.monotonic() - started)))
+            stop.wait(max(0, INTERVAL - (self._clock() - started)))

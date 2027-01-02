@@ -243,6 +243,7 @@ def wire_row(row):
     release = row["release"]
     result["release"] = None if release is None else _fields(release, strings=("label",), counts=("total", "shipped"))
     testing = row.get("testing")
+    # Both testing addresses are local to the sending hub. Keep the peer format unchanged.
     result["testing"] = None if testing is None else {
         **_fields(testing, counts=("ready", "held"), nullable_counts=("minutes",), strings=("error",)),
         "url": None}
@@ -310,8 +311,12 @@ def list_body(payload):
 
 def _checked_rows(projects):
     rows = _list(projects, wire_row, MAX_PROJECTS)
-    _need(len({row["id"] for row in rows}) == len(rows) and
-          [{**row, "testing": row.get("testing")} for row in projects] == rows)
+    supplied = [{**row, "testing": row.get("testing")} for row in projects]
+    for row in supplied:
+        testing = row["testing"]
+        if testing is not None and "page" in testing and testing["page"] is None:
+            row["testing"] = {key: value for key, value in testing.items() if key != "page"}
+    _need(len({row["id"] for row in rows}) == len(rows) and supplied == rows)
     return rows
 
 
@@ -409,6 +414,7 @@ def remote_id(node_id, project_id):
 
 def remote_rows(records):
     return [{**row, "id": remote_id(node_id, row["id"]), "computer": short_name(record["name"]),
+             "testing": {**row["testing"], "page": None} if row.get("testing") is not None else None,
              "remote": True, "off": bool(record["reason"]), "asOf": record["asOf"],
              "computerError": record["reason"], "hidden": False}
             for node_id, record in records.items() for row in record["projects"]]

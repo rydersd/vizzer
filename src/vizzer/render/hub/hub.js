@@ -151,8 +151,8 @@
     control.append(element("strong", String(project.openQuestions)), element("span", "for you"));
     return control;
   }
-  function testingControl(project, label, key) {
-    const url = !project.remote && project.state === "running" && project.testing.url;
+  function testingControl(project, label, key, address) {
+    const url = !project.remote && (address || (project.state === "running" && project.testing.url) || project.testing.page);
     const control = element(url ? "a" : "span", label);
     if (url) {
       control.href = url;
@@ -553,6 +553,11 @@
       parts.push(control);
     }
     if (testing.held) parts.push(element("p", (testing.ready ? testing.held + " more" : counted(testing.held, "check")) + (testing.held === 1 ? " waits." : " wait."), "meta"));
+    if (!project.remote && testing.page) {
+      const control = testingControl(project, "Testing page", "side-testing-page", testing.page);
+      control.className = "testing-detail";
+      parts.push(control);
+    }
     return parts;
   }
   function todoList(project) {

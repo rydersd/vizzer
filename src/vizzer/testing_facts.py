@@ -139,6 +139,8 @@ class TestIndex:
         self.texts = files or {}
         self.parsed = {}
         self.held = {}
+        self.words = None
+        self.vocabulary = ""
         self.basenames = defaultdict(list)
         for path in self.texts:
             self.basenames[PurePosixPath(path).name].append(path)
@@ -158,9 +160,30 @@ class TestIndex:
     def holders(self, *words: str) -> list[str]:
         """Files that hold all words, and the ones that cannot be read."""
         if words not in self.held:
-            paths = self.holders(*words[:-1]) if len(words) > 1 else self.texts
-            self.held[words] = [path for path in paths if self.texts[path] is None or words[-1] in self.texts[path]]
+            if len(words) == 1 and re.fullmatch(r"\w+", words[0]):
+                within = self._within(words[0])
+                self.held[words] = [path for path in self.texts if path in within]
+            else:
+                paths = self.holders(*words[:-1]) if len(words) > 1 else self.texts
+                self.held[words] = [path for path in paths if self.texts[path] is None or words[-1] in self.texts[path]]
         return self.held[words]
+
+    def _within(self, part: str) -> set[str]:
+        """Files with the part anywhere in a word: a large project names thousands, too many to search every text for each."""
+        if self.words is None:
+            self.words = defaultdict(list)
+            for path, text in self.texts.items():
+                for word in set(re.findall(r"\w+", text or "")):
+                    self.words[word].append(path)
+            self.vocabulary = "\n".join(self.words)
+        found = {path for path, text in self.texts.items() if text is None}
+        at = self.vocabulary.find(part)
+        while at >= 0:
+            end = self.vocabulary.find("\n", at)
+            end = len(self.vocabulary) if end < 0 else end
+            found.update(self.words[self.vocabulary[self.vocabulary.rfind("\n", 0, at) + 1:end]])
+            at = self.vocabulary.find(part, end)
+        return found
 
     def selection(self, selector: str):
         """Return the declaration state, candidate files and name for result matching."""

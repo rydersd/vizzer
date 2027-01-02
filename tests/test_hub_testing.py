@@ -56,9 +56,15 @@ def project_with_checks(tmp_path, manual=11):
     return root, commit, graph
 
 
+def scan_testing(made):
+    now = made.testing._clock() + hub_testing.INTERVAL
+    made.testing._clock = lambda: now
+    made.testing.scan(hub_registry.load(), threading.Event())
+
+
 def scan(made):
     made.scan_facts()
-    made.testing.scan(hub_registry.load(), threading.Event())
+    scan_testing(made)
     return made.payload()["projects"][0]["testing"]
 
 
@@ -72,7 +78,7 @@ def test_the_count_is_the_testing_pages_own(tmp_path, served, monkeypatch):
     ready = sum(len(group["rows"]) + group["waiting"] for group in groups)
     held = sum(sum(group["held"].values()) for group in groups)
     assert (ready, held) == (23, 1)
-    assert scan(made) == {"ready": ready, "held": held, "minutes": 46, "error": "", "url": None}
+    assert scan(made) == {"ready": ready, "held": held, "minutes": 46, "error": "", "url": None, "page": None}
     summary = made.payload()["summary"]
     monkeypatch.setattr(made.supervisor, "status", lambda _: hub_servers.ServerStatus(
         "running", "http://127.0.0.1:9000/constellation.html"))
@@ -94,7 +100,7 @@ def test_a_verdict_or_new_results_change_the_count_and_nothing_is_written(tmp_pa
 
     monkeypatch.setattr(hub_testing, "collect", counted)
     before = snapshot(root)
-    assert scan(made) == {"ready": 3, "held": 1, "minutes": 6, "error": "", "url": None}
+    assert scan(made) == {"ready": 3, "held": 1, "minutes": 6, "error": "", "url": None, "page": None}
     assert scan(made)["ready"] == 3
     assert calls == [root] and snapshot(root) == before
     with monkeypatch.context() as quiet:
@@ -102,7 +108,7 @@ def test_a_verdict_or_new_results_change_the_count_and_nothing_is_written(tmp_pa
             pytest.fail("an unchanged testing count started a process")
 
         quiet.setattr(subprocess, "run", unexpected_git)
-        made.testing.scan(hub_registry.load(), threading.Event())
+        scan_testing(made)
     assert made.testing.value(root)["ready"] == 3 and calls == [root]
     plan, = load_review_plans(cfg, root)
     state = review_testing_state(cfg, root)
@@ -114,13 +120,13 @@ def test_a_verdict_or_new_results_change_the_count_and_nothing_is_written(tmp_pa
         "basedOnAgentEventId": agent["eventId"], "evidence": [], "verdict": "pass",
         "stepResults": [{"stepId": "try", "outcome": "pass"}]}, expected_revision=3, allow_owner=True)
     before = snapshot(root)
-    assert scan(made) == {"ready": 2, "held": 1, "minutes": 4, "error": "", "url": None}
+    assert scan(made) == {"ready": 2, "held": 1, "minutes": 4, "error": "", "url": None, "page": None}
     assert len(calls) == 2 and snapshot(root) == before
     failed = junit(tmp_path, "failed.xml", cases=case("test_save", "<failure/>", classname="tests.test_draw.TestDraw"),
                    stamp="2027-01-01T12:00:00Z")
     test_results.add(root, [failed], commit, "desktop")
     before = snapshot(root)
-    assert scan(made) == {"ready": 1, "held": 2, "minutes": 2, "error": "", "url": None}
+    assert scan(made) == {"ready": 1, "held": 2, "minutes": 2, "error": "", "url": None, "page": None}
     assert len(calls) == 3 and snapshot(root) == before
 
     # Replacing a plan, advancing HEAD and moving a packed main-line ref each invalidate it.
@@ -173,7 +179,7 @@ def test_off_unreadable_and_empty_are_different(tmp_path, served, monkeypatch):
     cfg.write_text(cfg.read_text() + "\n[reviews]\nenabled = true\n")
     assert scan(made) is None and not calls, "an older engine has no testing page"
     add_page(root)
-    assert scan(made) == {"ready": 0, "held": 0, "minutes": None, "error": "", "url": None}
+    assert scan(made) == {"ready": 0, "held": 0, "minutes": None, "error": "", "url": None, "page": None}
     assert len(calls) == 1
     record = root / test_results.RECORD
     record.parent.mkdir(parents=True, exist_ok=True)
