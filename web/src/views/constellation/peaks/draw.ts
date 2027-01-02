@@ -314,7 +314,7 @@ function drawGround(scene: Scene, { byRow, down, across, order, place, faces, st
 type Lot<Line> = [pen: GroundLine, lines: Line[]];
 const wholeLots = remembered<Contour[], Lot<Point3[]>[]>(), lots = remembered<Contour[], Map<number, Lot<Float64Array>[]>>();
 /** In one drawing of a moving range, this many strips get the points of a new zoom. All of them at once would hold up the page. */
-const NEW_STRIPS = 20;
+const NEW_STRIPS = 10;
 function byPen(lines: Contour[], quick: boolean, scale: number, budget = { strips: Infinity }): Lot<Float64Array>[] {
   const reach = reachOf(quick ? SLACK.moving : SLACK.lines, scale), known = lots(lines, `${quick}`, () => new Map()), ready = known.get(reach);
   if (ready) return ready;
@@ -331,14 +331,15 @@ function byPen(lines: Contour[], quick: boolean, scale: number, budget = { strip
   known.set(reach, made);
   return made;
 }
+/** The ground is worked out for this many doublings of the first scale, which is as close as one peak brings it. */
+const CLOSER = 4;
 /** Works out lines and ground ahead of the first drawing at a scale, in short pieces, so that no press waits for it. */
 export function* prepareLines({ land }: Raised, quick: boolean, scale: number): Generator<void, void> {
-  const reach = reachOf(SLACK.ground, scale);
   for (const [byRow, strips] of [[true, land.byRow], [false, land.byColumn]] as const) {
     for (let strip = 0; strip < strips.length; strip += 1) {
       byPen(strips[strip]!, false, scale);
       if (quick) byPen(strips[strip]!, true, scale);
-      stopsAlong(land, byRow, strip, reach);
+      for (let closer = 0; closer <= CLOSER; closer += 1) stopsAlong(land, byRow, strip, reachOf(SLACK.ground, scale * 2 ** closer));
       yield;
     }
   }

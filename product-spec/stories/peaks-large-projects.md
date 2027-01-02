@@ -53,6 +53,11 @@ Measured on the 1,500-story test project, as the forest is:
 - Lines and ground are drawn with the points that show at the current zoom. A point that would move a line by less than about
   an eighth of a pixel, or the ground by less than a quarter, is left out. While the range moves, a height line may run up to
   0.6 pixels beside its place.
+- A new zoom needs new points. While the range moves, ten strips get theirs in each frame, and the others use the points of
+  the nearest zoom meanwhile. At rest they are worked out before the bands are painted, 8 ms in each frame.
+- Measured with 1,500 Stories on a shared Mac, one run: every action shows its result within 33 ms, and the longest pause is
+  51 ms, when a peak is chosen. The middle frame while turning takes 17 ms in WebKit, 95 of 100 stay under 18 ms, and
+  returning takes 34 to 46 ms. Safari itself and an iPad were not measured.
 - The last range made is kept until the page is closed, so that returning to it does not make it again.
 - The pointer finds what is painted, also while a new filter is on its way to the sheet.
 
