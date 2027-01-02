@@ -41,6 +41,7 @@ What is missing:
   command was running. Two agents at work for 10 minutes are 20 agent minutes and 10 minutes of work.
 - Work counts for a story by its branch, its worktree or the files an agent changed there, also when the session itself was started elsewhere.
   Work that fits no story is kept as "not tied to a story", and its share is shown. It is never spread over the stories.
+- Work in other clones and in deleted worktrees counts when the records name the repository, the branch or the worktree.
 - Time without work has one reason where the records show it: device, build queue, review, question for the owner. Else it says "unknown".
 - The story's size, the three ratings and its text's fingerprint are kept as they were when work began.
 - Only times, counts, model names, branches and pull request numbers are kept. Nothing from a conversation is read into the records.
@@ -66,6 +67,21 @@ Cost in tokens or money, comparing people, and human hours.
 - `tests/test_agent_time.py::test_two_agents_at_once_count_twice_as_work_and_once_as_time`
 - `tests/test_agent_time.py::test_a_long_pause_is_waiting_and_a_running_command_is_work`
 - `tests/test_agent_time.py::test_work_from_another_folder_counts_for_the_story_it_changed`
+- `tests/test_agent_time.py::test_work_in_a_second_clone_and_its_worktrees_counts`
+- `tests/test_agent_time.py::test_a_clone_of_another_repository_does_not_count`
+- `tests/test_agent_time.py::test_codex_work_in_a_deleted_folder_counts_by_repository_and_branch`
+- `tests/test_agent_time.py::test_claude_work_in_a_deleted_folder_counts_by_its_pull_request_branch`
+- `tests/test_agent_time.py::test_a_branch_known_to_two_projects_ties_nothing`
+- `tests/test_agent_time.py::test_a_recorded_worktree_add_names_a_deleted_folder`
+- `tests/test_agent_time.py::test_shell_expansion_in_a_worktree_command_is_ignored`
+- `tests/test_agent_time.py::test_a_reused_folder_counts_for_the_branch_of_its_time`
+- `tests/test_agent_time.py::test_the_order_of_files_does_not_matter`
+- `tests/test_agent_time.py::test_the_store_holds_no_path_or_address`
+- `tests/test_agent_time.py::test_a_repository_without_an_origin_does_not_identify_another_checkout`
+- `tests/test_agent_time.py::test_detached_worktrees_count_as_untied_and_do_not_claim_earlier_work`
+- `tests/test_agent_time.py::test_a_later_codex_session_identifies_earlier_work_in_a_deleted_folder`
+- `tests/test_agent_time.py::test_unknown_work_expires_but_later_identified_work_survives`
+- `tests/test_agent_time.py::test_relative_worktree_command_can_resume_from_a_private_subdirectory`
 - `tests/test_agent_time.py::test_work_without_a_story_is_shown_and_never_spread`
 - `tests/test_agent_time.py::test_records_survive_deleted_sessions_and_hold_no_conversation`
 - `tests/test_agent_time.py::test_the_size_before_work_began_is_kept`

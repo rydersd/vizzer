@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
 import threading
 from types import SimpleNamespace
 
@@ -112,6 +113,320 @@ def call(tool, command=None, key="call-id", **args):
 
 def returned(key="call-id"):
     return [{"type": "tool_result", "tool_use_id": key, "content": "private-tool-output"}]
+
+
+REPOSITORY = "https://example.invalid/team/sample.git"
+
+
+def real_git(root, *args):
+    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def real_repository(root, remote=REPOSITORY):
+    real_git(root, "init", "-b", "main")
+    real_git(root, "config", "user.name", "Example")
+    real_git(root, "config", "user.email", "example@example.invalid")
+    (root / "sample.txt").write_text("sample\n")
+    real_git(root, "add", "sample.txt")
+    real_git(root, "commit", "-m", "initial")
+    if remote:
+        real_git(root, "remote", "add", "origin", remote)
+
+
+def real_fixture(tmp_path):
+    f = Fixture(tmp_path)
+    real_repository(f.root)
+    f.git = agent_time.git
+    return f
+
+
+def clone(f, path, remote):
+    real_git(f.root, "clone", "--no-local", str(f.root), str(path))
+    real_git(path, "remote", "set-url", "origin", remote)
+    return path
+
+
+def deleted_worktree(f, path, branch):
+    real_git(f.root, "worktree", "add", "-b", branch, str(path))
+    real_git(f.root, "worktree", "remove", str(path))
+    real_git(f.root, "branch", "-D", branch)
+    return path
+
+
+def codex_place(f, filename, identity, cwd, branch, repository, start=0, end=10):
+    f.codex(filename, {"type": "session_meta", "timestamp": at(start), "payload": {
+        "id": identity, "cwd": str(cwd), "git": {"branch": branch, "repository_url": repository}}},
+        {"type": "turn_context", "timestamp": at(start), "payload": {"cwd": str(cwd), "model": "model-c"}},
+        {"type": "turn_context", "timestamp": at(end), "payload": {"cwd": str(cwd), "model": "model-c"}})
+
+
+def test_work_in_a_second_clone_and_its_worktrees_counts(tmp_path):
+    f = real_fixture(tmp_path)
+    second = clone(f, tmp_path / "other checkout", "ssh://git@EXAMPLE.INVALID/Team/Sample/")
+    real_git(second, "checkout", "-b", "feature")
+    linked = tmp_path / "linked checkout"
+    real_git(second, "worktree", "add", "-b", "second", str(linked))
+    f.prs.append(f.pr(2, "second", "two"))
+    f.claude("clone.jsonl", f.event(0, cwd=second), f.event(10, cwd=second))
+    f.claude("tree.jsonl", f.event(0, cwd=linked, branch="second"), f.event(10, cwd=linked, branch="second"))
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    f.claude("command.jsonl", f.event(0, cwd=outside, branch="main"),
+             f.event(5, cwd=outside, branch="main", content=call("Bash", f'cd "{linked}" && make')),
+             f.event(10, cwd=outside, branch="main", content=returned()))
+    calls = []
+    def git(root, *args):
+        if args == ("remote", "get-url", "origin"):
+            calls.append(root)
+        return agent_time.git(root, *args)
+    f.git = git
+    f.collect()
+    assert f.story()["agent_minutes"] == 10
+    assert f.story("two")["agent_minutes"] == 20
+    assert f.show()["not_tied"]["agent_minutes"] == 0
+    assert set(calls) <= {f.root.resolve(), second.resolve(), linked.resolve()}
+    assert len(calls) == len(set(calls)) == 2
+
+
+def test_a_clone_of_another_repository_does_not_count(tmp_path):
+    f = real_fixture(tmp_path)
+    foreign = clone(f, tmp_path / "sample", "git@example.invalid:other/sample.git")
+    real_git(foreign, "checkout", "-b", "feature")
+    nested = f.root / "nested"
+    nested.mkdir()
+    real_repository(nested, "https://elsewhere.invalid/team/sample.git")
+    f.claude("foreign.jsonl", f.event(0, cwd=foreign), f.event(10, cwd=foreign))
+    f.claude("nested.jsonl", f.event(0, cwd=nested), f.event(10, cwd=nested))
+    codex_place(f, "foreign-codex.jsonl", "foreign-session", foreign, "feature", REPOSITORY)
+    f.collect()
+    assert f.story()["agent_minutes"] == 0
+    assert f.show()["not_tied"]["agent_minutes"] == 0
+
+
+def test_codex_work_in_a_deleted_folder_counts_by_repository_and_branch(tmp_path):
+    f = real_fixture(tmp_path)
+    gone = deleted_worktree(f, tmp_path / "deleted checkout", "feature")
+    codex_place(f, "a.jsonl", "session-a", gone, "feature", "git@EXAMPLE.INVALID:Team/Sample.git/")
+    codex_place(f, "b.jsonl", "session-b", gone, "feature", "https://example.invalid/other/sample.git")
+    f.collect()
+    assert f.story()["agent_minutes"] == 10
+    assert f.story()["models"] == {"model-c": 10}
+    assert f.show()["not_tied"]["agent_minutes"] == 0
+
+
+def test_claude_work_in_a_deleted_folder_counts_by_its_pull_request_branch(tmp_path):
+    f = real_fixture(tmp_path)
+    gone = deleted_worktree(f, tmp_path / "deleted checkout", "feature")
+    f.claude("a.jsonl", f.event(0, cwd=gone), f.event(10, cwd=gone))
+    f.claude("main.jsonl", f.event(0, cwd=tmp_path / "unknown", branch="main"),
+             f.event(10, cwd=tmp_path / "unknown", branch="main"))
+    f.collect()
+    assert f.story()["agent_minutes"] == 10
+    assert f.show()["not_tied"]["agent_minutes"] == 0
+
+
+def test_a_branch_known_to_two_projects_ties_nothing(tmp_path):
+    f = real_fixture(tmp_path)
+    other = tmp_path / "another"
+    other.mkdir()
+    real_repository(other, "https://example.invalid/team/other.git")
+    gone = deleted_worktree(f, tmp_path / "deleted checkout", "feature")
+    f.claude("a.jsonl", f.event(0, cwd=gone), f.event(10, cwd=gone))
+    def gh(root, args, deadline):
+        return f.prs if root == f.root.resolve() else [f.pr(2, "feature", "two")]
+    agent_time.collect([f.root, other], home=f.home, registry=f.registry, run_git=agent_time.git,
+                       gh=gh, clock=lambda: f.now)
+    assert f.story()["agent_minutes"] == 0
+    report = agent_time.show(other, registry=f.registry)
+    assert report["stories"]["story:two"]["agent_minutes"] == 0
+    assert report["not_tied"]["agent_minutes"] == f.show()["not_tied"]["agent_minutes"] == 0
+
+
+@pytest.mark.parametrize("style", ["absolute", "relative", "-C", "&&", ";", "newline", "branch", "home", "nested"])
+def test_a_recorded_worktree_add_names_a_deleted_folder(tmp_path, style):
+    f = real_fixture(tmp_path)
+    gone = tmp_path / "gone checkout" if style != "home" else f.home / "gone checkout"
+    if style == "nested":
+        gone = f.root / "gone checkout"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    commands = {
+        "absolute": f'git worktree add -b feature "{gone}"',
+        "relative": 'git worktree add -B feature "../gone checkout"',
+        "-C": f'git -C "{f.root}" worktree add -b feature "../gone checkout"',
+        "&&": f'cd "{f.root}" && echo ready && git worktree add -b feature "{gone}"',
+        ";": f'cd "{f.root}"; git worktree add -b feature "{gone}"',
+        "newline": f'cd "{f.root}"\ngit worktree add -b feature "{gone}"',
+        "branch": f'git worktree add "{gone}" feature',
+        "home": 'git worktree add -b feature "~/gone checkout"',
+        "nested": 'git worktree add -b feature "gone checkout"',
+    }
+    cwd = outside if style in ("-C", "&&", ";", "newline") else f.root
+    f.claude("creator.jsonl", f.event(0, cwd=cwd, branch="main", content=call("Bash", commands[style])))
+    f.claude("worker.jsonl", f.event(5, cwd=outside, branch="main", content=call("Bash", f'cd "{gone}" && make')),
+             f.event(15, cwd=outside, branch="main", content=returned()))
+    f.claude("editor.jsonl", f.event(5, cwd=outside, branch="main"),
+             f.event(10, cwd=outside, branch="main", content=call("Edit", file_path=str(gone / "sub" / "file.txt"))),
+             f.event(15, cwd=outside, branch="main", content=returned()))
+    f.collect()
+    assert f.story()["agent_minutes"] == 20
+    assert f.story()["peak_agents"] == 2
+    assert f.show()["not_tied"]["agent_minutes"] == 0
+
+
+@pytest.mark.parametrize("word", ["$TREE", "`pwd`", "*", "?", "[ab]", "~someone", "$(pwd)", "{a,b}"])
+def test_shell_expansion_in_a_worktree_command_is_ignored(tmp_path, word):
+    f = real_fixture(tmp_path)
+    gone = tmp_path / word
+    other = tmp_path / "gone checkout"
+    f.claude("creator.jsonl", f.event(0, branch="main", content=call("Bash", f'git worktree add -b feature "{gone}"')),
+             f.event(0, branch="main", content=call("Bash", f'git worktree add -b "{word}" "{other}"', key="other")))
+    for filename, cwd in (("worker.jsonl", gone), ("other.jsonl", other)):
+        f.claude(filename, f.event(5, cwd=cwd, branch="main"), f.event(15, cwd=cwd, branch="main"))
+    f.collect()
+    assert f.story()["agent_minutes"] == 0
+    assert f.show()["not_tied"]["agent_minutes"] == 0
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_a_reused_folder_counts_for_the_branch_of_its_time(tmp_path, live):
+    f = real_fixture(tmp_path)
+    f.prs.append(f.pr(2, "second", "two"))
+    gone = tmp_path / "reused checkout"
+    if live:
+        real_git(f.root, "worktree", "add", "-b", "second", str(gone))
+    f.claude("creator.jsonl", f.event(0, branch="main", content=call("Bash", f'git worktree add -b feature "{gone}"')),
+             f.event(20, branch="main", content=call("Bash", f'git worktree add -b second "{gone}"')),
+             f.event(40, branch="main", content=call("Bash", f'git worktree add -b second "{gone}"')),
+             f.event(40, branch="main", content=call("Bash", f'git worktree add -b feature "{gone}"')))
+    for filename, start in (("early.jsonl", 5), ("late.jsonl", 25), ("conflict.jsonl", 45)):
+        f.claude(filename, f.event(start, cwd=gone, branch="main"), f.event(start + 10, cwd=gone, branch="main"))
+    f.collect()
+    assert f.story()["agent_minutes"] == f.story("two")["agent_minutes"] == 10
+    assert f.show()["not_tied"]["branches"][""]["agent_minutes"] == 10
+
+
+def test_the_order_of_files_does_not_matter(tmp_path, monkeypatch):
+    def records(root, creator_first, later=False):
+        root.mkdir()
+        f = real_fixture(root)
+        gone = root / "gone checkout"
+        work = "z-work.jsonl" if creator_first else "a-work.jsonl"
+        creator = "a-create.jsonl" if creator_first else "z-create.jsonl"
+        f.claude(work, f.event(5, cwd=gone, branch="main"), f.event(15, cwd=gone, branch="main"))
+        if later:
+            f.collect()
+            assert f.story()["agent_minutes"] == 0
+        f.claude(creator, f.event(0, branch="main", content=call("Bash", f'git worktree add -b feature "{gone}"')))
+        decoded = []
+        original = agent_time._record
+        def record(line, provider):
+            decoded.append(line)
+            return original(line, provider)
+        with monkeypatch.context() as patch:
+            patch.setattr(agent_time, "_record", record)
+            f.collect()
+        if later:
+            assert len(decoded) == 1
+        assert f.story()["agent_minutes"] == 10
+        return f.show()
+    assert records(tmp_path / "first", True) == records(tmp_path / "second", False) == records(tmp_path / "later", False, True)
+
+
+def test_the_store_holds_no_path_or_address(tmp_path):
+    f = real_fixture(tmp_path)
+    gone = tmp_path / "private-checkout-path"
+    f.collect()
+    with agent_time.store(f.folder) as reader:
+        reader.execute("SELECT count(*) FROM work").fetchone()
+        codex_place(f, "private-session.jsonl", "session-a", gone, "feature", REPOSITORY)
+        f.claude("creator.jsonl", f.event(0, branch="main", content=call("Bash", f'git worktree add --detach "{gone}"')))
+        unknown = tmp_path / "private-unknown-location"
+        f.claude("unknown.jsonl", f.event(0, cwd=unknown, branch="unknown"), f.event(10, cwd=unknown, branch="unknown"))
+        f.collect()
+        database = f.folder / "work.sqlite3"
+        wal = f.folder / "work.sqlite3-wal"
+        assert wal.exists()
+        for stored in (database, wal):
+            data = stored.read_bytes()
+            for secret in (str(tmp_path), REPOSITORY, "example.invalid", gone.name, unknown.name, "git worktree add"):
+                assert secret.encode() not in data
+
+
+def test_a_repository_without_an_origin_does_not_identify_another_checkout(tmp_path):
+    f = real_fixture(tmp_path)
+    real_git(f.root, "remote", "remove", "origin")
+    other = clone(f, tmp_path / "other checkout", REPOSITORY)
+    real_git(other, "remote", "remove", "origin")
+    f.claude("other.jsonl", f.event(0, cwd=other), f.event(10, cwd=other))
+    f.collect()
+    assert f.story()["agent_minutes"] == f.show()["not_tied"]["agent_minutes"] == 0
+
+
+def test_detached_worktrees_count_as_untied_and_do_not_claim_earlier_work(tmp_path):
+    f = real_fixture(tmp_path)
+    commit = real_git(f.root, "rev-parse", "HEAD")
+    for index, option in enumerate(("--detach", "")):
+        gone = tmp_path / f"checkout-{index}"
+        f.claude(f"creator-{index}.jsonl", f.event(10, branch="main",
+                 content=call("Bash", f'git worktree add {option} "{gone}" {commit}')))
+        f.claude(f"before-{index}.jsonl", f.event(0, cwd=gone, branch="main"), f.event(5, cwd=gone, branch="main"))
+        f.claude(f"after-{index}.jsonl", f.event(15, cwd=gone, branch="main"), f.event(25, cwd=gone, branch="main"))
+    f.collect()
+    assert f.story()["agent_minutes"] == 0
+    assert f.show()["not_tied"]["branches"][""]["agent_minutes"] == 20
+    assert f.show()["not_tied"]["agent_minutes"] == 20
+
+
+def test_a_later_codex_session_identifies_earlier_work_in_a_deleted_folder(tmp_path, monkeypatch):
+    f = real_fixture(tmp_path)
+    gone = deleted_worktree(f, tmp_path / "gone checkout", "feature")
+    f.claude("work.jsonl", f.event(5, cwd=gone, branch="main"), f.event(15, cwd=gone, branch="main"))
+    f.collect()
+    assert f.story()["agent_minutes"] == 0
+    codex_place(f, "meta.jsonl", "session-a", gone, "feature", REPOSITORY, start=0, end=0)
+    original = agent_time._record
+    def record(line, provider):
+        assert provider == "codex"
+        return original(line, provider)
+    monkeypatch.setattr(agent_time, "_record", record)
+    f.collect()
+    assert f.story()["agent_minutes"] == 10
+
+
+def test_unknown_work_expires_but_later_identified_work_survives(tmp_path):
+    f = real_fixture(tmp_path)
+    unknown = tmp_path / "unknown checkout"
+    known = tmp_path / "known checkout"
+    f.claude("unknown.jsonl", f.event(0, cwd=unknown, branch="unrelated"), f.event(10, cwd=unknown, branch="unrelated"))
+    f.claude("known.jsonl", f.event(0, cwd=known, branch="main"), f.event(10, cwd=known, branch="main"))
+    f.collect()
+    codex_place(f, "meta.jsonl", "session-a", known, "feature", REPOSITORY, start=0, end=0)
+    f.collect()
+    assert f.story()["agent_minutes"] == 10
+    f.now += 91 * 86400
+    f.collect()
+    with sqlite3.connect(f.folder / "work.sqlite3") as db:
+        assert db.execute("SELECT count(*) FROM work").fetchone()[0] == 1
+        assert db.execute("SELECT count(*) FROM locations").fetchone()[0] == 1
+        assert db.execute("SELECT count(*) FROM places WHERE branch='unrelated'").fetchone()[0] == 0
+    assert f.story()["agent_minutes"] == 10
+
+
+def test_relative_worktree_command_can_resume_from_a_private_subdirectory(tmp_path):
+    f = real_fixture(tmp_path)
+    subdirectory = f.root / "subdirectory"
+    subdirectory.mkdir()
+    f.codex("creator.jsonl", codex_meta(f), {"type": "turn_context", "timestamp": at(0),
+                                             "payload": {"cwd": str(subdirectory), "model": "model-c"}})
+    f.collect()
+    f.codex("creator.jsonl", codex_event(0, "function_call", name="exec_command", call_id="create",
+            arguments=json.dumps({"cmd": 'git worktree add -b feature "../../gone checkout"'})))
+    gone = tmp_path / "gone checkout"
+    f.claude("worker.jsonl", f.event(5, cwd=gone, branch="main"), f.event(15, cwd=gone, branch="main"))
+    f.collect()
+    assert f.story()["agent_minutes"] == 10
+    assert f.show()["not_tied"]["agent_minutes"] == 0
 
 
 def test_two_agents_at_once_count_twice_as_work_and_once_as_time(tmp_path):
