@@ -127,6 +127,9 @@ def configure(action, name, off):
         raise hub_registry.HubError("A computer name is required")
     elif off:
         name = name.lower().rstrip(".")
+        # The hub shows a renamed computer under its present name; the settings hold the earlier one.
+        shown = [key for key, record in load_cache()[0].items() if name in (record["name"], short_name(record["name"]))]
+        node_id = shown[0] if len(shown) == 1 else None
     else:
         _, peers = network(tailscale_program())
         peer = resolve_computer(name, peers)

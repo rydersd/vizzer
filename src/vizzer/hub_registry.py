@@ -173,7 +173,8 @@ def configure_computer(action: str, name: str | None, off: bool, node_id=None) -
         else:
             computers = settings["gather"]
             if off:
-                matches = [c for c in computers if name in (c["name"], c["name"].split(".")[0])]
+                matches = ([c for c in computers if c["id"] == node_id] or
+                           [c for c in computers if name in (c["name"], c["name"].split(".")[0])])
                 if len(matches) != 1:
                     raise HubError("unknown or ambiguous gathered computer; configured: " +
                                    ", ".join(c["name"] for c in computers))

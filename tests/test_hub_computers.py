@@ -509,6 +509,12 @@ def test_computer_identity_survives_a_rename_and_rejects_a_replacement(gathering
         status_file.write_text(json.dumps(status))
         renamed_row = wait_for(lambda: gathered(made).get("renamed"), 3)
         assert renamed_row["id"] == original["id"] and not renamed_row["off"]
+        before = hub_registry.computer_settings()["gather"]
+        north = next(c for c in before if c["id"] == "node-north")
+        assert north["name"] == NORTH  # the settings still hold the earlier name
+        assert hub_computers.configure("gather", "renamed", True) == "renamed"
+        assert hub_registry.computer_settings()["gather"] == [c for c in before if c != north]
+        hub_registry.configure_computer("gather", north["name"], False, north["id"])
         assert ask(published_port, "/projects.json",
                    headers=sharing_headers(**{"X-Forwarded-For": "127.0.0.2"}))[0] == 403
         assert ask(published_port, "/projects.json",
