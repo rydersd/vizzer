@@ -86,3 +86,23 @@ test("an_excluded_stone_does_not_hide_the_one_behind_it", () => {
   expect(stoneAt(sheet, 20, 20, { excluded: new Set([2]) })).toBe(5);
   expect(stoneAt(sheet, 20, 20, { excluded: new Set([2, 5]) })).toBe(-1);
 });
+
+test("only_an_excluded_stone_is_faint_and_its_outline_too", () => {
+  const nodes = ["a", "b", "c", "d"].map((id, i) => ({ id, t: id, g: i % 2 ? "shipped" : "ready", c: "peak" }));
+  const raised = finish(raise(buildPeaks({ nodes, edges: [] }, (id) => id), { land: "one", stones: "two" })), size = { width: 900, height: 700 };
+  const bodies = [VEIL.open, VEIL.done].flatMap((veil) => [veil, veil * 0.16]), seen: { body: number; line?: number }[] = [];
+  const ink = (alpha: number) => {
+    const last = seen.at(-1);
+    if (bodies.some((body) => Math.abs(body - alpha) < 1e-9)) seen.push({ body: alpha });
+    else if (last) last.line ??= alpha;
+  };
+  const context = new Proxy({ globalAlpha: 1, fill() { ink(this.globalAlpha); }, stroke() { ink(this.globalAlpha); } },
+    { get(target, key) { return Reflect.get(target, key) ?? (() => {}); } }) as unknown as CanvasRenderingContext2D;
+  const { stones } = drawPeaks(context, raised, { ...fitPeak(raised, 0, size, { turn: 0.7, tilt: 0.9 }), scale: 5 }, size, 1, { paper: "#fff", ink: "#000", labelFont: "sans-serif", excluded: new Set([1, 2]) });
+  expect(seen).toHaveLength(4);
+  const painted = new Map(stones.map(({ index }, i) => [index, seen[i]!]));
+  for (const [index, strength] of [[0, 1], [1, 0.16], [2, 0.16], [3, 1]] as const) {
+    expect(painted.get(index)!.body).toBeCloseTo((index % 2 ? VEIL.done : VEIL.open) * strength, 9);
+    expect(painted.get(index)!.line).toBeCloseTo(strength, 9);
+  }
+});

@@ -101,6 +101,7 @@ Filters:
 - `web/tests/peaks.spec.ts::a_filter_keeps_the_selected_story_and_its_links`
 - `web/tests/peaks.spec.ts::excluded_stories_stay_in_the_list_and_say_so`
 - `web/tests/peaks-point.test.ts::an_excluded_stone_does_not_hide_the_one_behind_it`
+- `web/tests/peaks-point.test.ts::only_an_excluded_stone_is_faint_and_its_outline_too`
 
 The rest, planned:
 
