@@ -53,15 +53,23 @@ function inLayingOrder(stones: Stone[], needs: ReadonlyMap<number, readonly numb
   const left = [...stones].sort(goesBefore), here = new Map(left.map((stone) => [stone.index, stone]));
   const unmet = new Map(left.map(({ index }) => [index, new Set((needs.get(index) ?? []).filter((needed) => needed !== index && here.has(needed)))]));
   const laid: Stone[] = [];
-  /** When every story left waits for another, some form a circle. The first of those goes next. */
+  /** All that a story waits for, directly or not. */
+  const waitsFor = (index: number): Set<number> => {
+    const found = new Set<number>(), open = [index];
+    while (open.length) for (const needed of unmet.get(open.pop()!)!) if (!found.has(needed)) { found.add(needed); open.push(needed); }
+    return found;
+  };
+  /** When every story left waits for another, some form a circle. The first story of a circle that waits for nothing else goes next. */
   const fromCircle = (): Stone => {
-    const path: Stone[] = [];
-    let at = left[0]!;
-    while (!path.includes(at)) {
-      path.push(at);
-      at = [...unmet.get(at.index)!].map((index) => here.get(index)!).sort(goesBefore)[0]!;
+    let all = waitsFor(left[0]!.index);
+    for (let isWaiting = true; isWaiting;) {
+      isWaiting = false;
+      for (const index of all) {
+        const next = waitsFor(index);
+        if (next.size < all.size) { all = next; isWaiting = true; break; }
+      }
     }
-    return path.slice(path.indexOf(at)).sort(goesBefore)[0]!;
+    return left.find(({ index }) => all.has(index))!;
   };
   while (left.length) {
     const next = left.find(({ index }) => !unmet.get(index)!.size) ?? fromCircle();

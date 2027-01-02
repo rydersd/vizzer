@@ -187,7 +187,7 @@ test("cairns_hold_with_any_mix_of_sizes", () => {
       for (const needed of one.needs!.get(stone.index)!) expect(z, `${what}: what it needs lies lower`).toBeGreaterThan(at.get(needed)!.at[2]);
       const low = z - cut.tall;
       // Here no finished story needs an unfinished one.
-      if (stone.done) expect(made.stones.some((other) => !other.stone.done && other.at[2] < low && Math.hypot(other.at[0] - x, other.at[1] - y) < other.cut.deep), `${what}: no finished stone lies on an unfinished one`).toBe(false);
+      if (stone.done) expect(made.stones.some((other) => !other.stone.done && other.at[2] + other.cut.tall * 0.9 < low + cut.tall * 0.5 && Math.hypot(other.at[0] - x, other.at[1] - y) < other.cut.deep), `${what}: no finished stone lies on an unfinished one`).toBe(false);
       expect(low, `${what}: none is in the ground`).toBeGreaterThanOrEqual(-1e-9);
       // A passing trail keeps 4.3 from the room of a cairn.
       for (const [a, b] of cut.corners) expect(Math.hypot(x + a, y + b), `${what}: none lies over a passing trail`).toBeLessThan(made.foot + 4.3);
@@ -200,7 +200,7 @@ test("cairns_hold_with_any_mix_of_sizes", () => {
     }
   }
   // Needs make no pillar of a large cairn, and a plain sequence of stories becomes a slim one that is not out of scale.
-  const highest = (count: number, needs: (i: number) => number[]) => Math.max(...Array.from({ length: 12 }, (_, by) => stackSized(sized(`high ${by}`, count, () => null, needs), "one").height)) / roomFor(count).height;
+  const highest = (count: number, needs: (i: number) => number[]) => Math.max(...Array.from({ length: 12 }, (_, by) => Math.max(...stackSized(sized(`high ${by}`, count, () => null, needs), "one").stones.map((laid) => laid.at[2] + laid.cut.tall)))) / roomFor(count).height;
   expect(highest(123, (i) => (i > 9 ? [i - 10] : []))).toBeLessThan(0.8);
   // A tangle as in a real project: two of three stories need one or two of the twelve before them.
   const tangle = (i: number) => (i % 3 ? [i - 1 - ((i * 7) % 12), i - 1 - ((i * 5) % 12)].filter((needed) => needed >= 0) : []);

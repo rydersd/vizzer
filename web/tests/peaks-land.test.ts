@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 import { heightAt } from "../src/views/constellation/forest/land";
 import { finish } from "../src/views/constellation/forest/numbers";
 import type { ConstellationData } from "../src/views/constellation/model";
-import { fitPeaks } from "../src/views/constellation/peaks/camera";
+import { fitPeaks, START } from "../src/views/constellation/peaks/camera";
 import { roomFor, stack, type LaidStone } from "../src/views/constellation/peaks/cairn";
 import { buildPeaks, type Cairn } from "../src/views/constellation/peaks/model";
 import { raise, type Raised, type Seeds } from "../src/views/constellation/peaks/raise";
@@ -117,6 +117,7 @@ test("sizes_move_neither_land_nor_trails", () => {
     expect(made.land, "not even the first size moves the land").toEqual(bare.land);
     expect(standing(made)).toEqual(standing(bare));
     expect(made.trails).toEqual(bare.trails);
+    for (const angle of [START, { turn: 1, tilt: 0.05 }]) expect(fitPeaks(made, { width: 1200, height: 800 }, angle), "the land stays where it is on the screen").toEqual(fitPeaks(bare, { width: 1200, height: 800 }, angle));
   }
   const widths = (made: Raised) => made.cairns.map(({ stones }) => stones.map(({ cut }) => cut.wide));
   expect(widths(one), "the stones do change").not.toEqual(widths(other));

@@ -1,6 +1,6 @@
 import { heightAt } from "../forest/land";
 import { add, clamp, hash, random, TAU, type Point3, type Random } from "../forest/numbers";
-import { stack, stackSized, type LaidStone, type StackedCairn } from "./cairn";
+import { laySized, stack, type LaidStone, type StackedCairn } from "./cairn";
 import { makeTerrain, type Range } from "./land";
 import type { Peak, Peaks } from "./model";
 import { CLEAR, findTrails, type Trails } from "./trails";
@@ -82,7 +82,7 @@ export function* raise({ peaks }: Peaks, seeds: Seeds): Generator<void, Raised> 
   for (const peak of peaks) {
     const stacked: StackedCairn[] = [];
     for (const cairn of peak.cairns) {
-      stacked.push((cairn.needs ? stackSized : stack)(cairn, peak.id + seeds.stones));
+      stacked.push(cairn.needs ? yield* laySized(cairn, peak.id + seeds.stones) : stack(cairn, peak.id + seeds.stones));
       yield;
     }
     sites.push(yield* settle(peak, stacked));
