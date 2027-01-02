@@ -63,6 +63,8 @@ Measured on the 1,500-story test project, as the forest is:
 - Measured again with [trails](peaks-trails.md), one run on a quiet shared Mac: every action shows its result within 32 ms, no
   pause is longer than 50 ms, the middle frame while turning takes 17 ms and 95 of 100 stay under 19 ms, returning takes 32 to
   39 ms. The range is drawn about half a second after opening. Turning has no time to spare for more marks.
+- Measured again with [the key](peaks-key.md) open, as on a first visit, one run: the list, counts and text show within 18 ms of
+  opening. Actions take up to 24 ms, returning 32 to 44 ms, turning is as before, and the longest pause is 56 ms, when a peak is chosen.
 
 ## Owner check
 

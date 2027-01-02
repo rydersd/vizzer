@@ -1,6 +1,6 @@
 # Hiking trails between the peaks
 
-> Status: building
+> Status: shipped
 > Deps: [peaks-map](peaks-map.md), [peaks-read](peaks-read.md)
 > Release: R3
 > Tags: constellation, peaks, dependencies
@@ -60,3 +60,8 @@ Ryder, 31 Dec 2026: "there should be hiking trails between them. paths' cutting 
 ## Owner check
 
 Turn the land to a low angle: do the trails look cut into the slope, not drawn on it?
+
+## Closed 2027-01-02
+
+Every named test passed in the full check round of 2027-01-02, and the work was merged as
+[PR #187](https://github.com/rydersd/vizzer/pull/187). Safari itself and an iPad were not tried. The owner check above is still open.
