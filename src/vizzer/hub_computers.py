@@ -242,6 +242,12 @@ def wire_row(row):
           and result["data"] in ("fresh", "old", "none", "unreadable"))
     release = row["release"]
     result["release"] = None if release is None else _fields(release, strings=("label",), counts=("total", "shipped"))
+    testing = row.get("testing")
+    result["testing"] = None if testing is None else {
+        **_fields(testing, counts=("ready", "held"), nullable_counts=("minutes",), strings=("error",)),
+        "url": None}
+    if testing is not None:
+        _bounded_names(result["testing"], "error")
     _within(result["shipped"], result["total"])
     if result["release"] is not None:
         _bounded_names(result["release"], "label")
@@ -301,7 +307,8 @@ def list_body(payload):
 
 def _checked_rows(projects):
     rows = _list(projects, wire_row, MAX_PROJECTS)
-    _need(len({row["id"] for row in rows}) == len(rows) and projects == rows)
+    _need(len({row["id"] for row in rows}) == len(rows) and
+          [{**row, "testing": row.get("testing")} for row in projects] == rows)
     return rows
 
 
@@ -315,7 +322,7 @@ def checked_list(document):
         checked_summary[key] = _fields(summary[key], counts=("projects",), nullable_counts=("value",))
     _need(checked_summary == hub_facts.summary([row for row in rows if not row["hidden"]]))
     # A different wire format or unexpected nested field is an incompatible answer.
-    _need(document == {"schema": 1, "projects": rows, "ordered": document["ordered"], "summary": checked_summary})
+    _need(document == {"schema": 1, "projects": document["projects"], "ordered": document["ordered"], "summary": checked_summary})
     return rows
 
 

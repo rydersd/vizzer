@@ -100,9 +100,9 @@ footer .fold>:not(summary){bottom:100%;left:0;width:max-content;max-width:min(40
 .figures>*{display:inline-flex;align-items:baseline;gap:4px;white-space:nowrap;min-height:1.5rem}
 .figures strong{font-size:1.125rem;color:var(--ink);font-variant-numeric:tabular-nums}
 .figures .bugs strong{color:var(--buggap)}
-.figures .you{min-height:32px;align-items:center;color:var(--ink)}
-.figures .you:is(a,button){border:1px solid var(--owner-override);border-radius:6px;padding:0 8px;text-decoration:none;font-size:.75rem}
-.figures .you strong{color:var(--owner-override)}
+.figures :is(.you,.to-test){min-height:32px;align-items:center;color:var(--ink)}
+.figures :is(.you,.to-test):is(a,button){border:1px solid var(--owner-override);border-radius:6px;padding:0 8px;text-decoration:none;font-size:.75rem}
+.figures :is(.you,.to-test) strong{color:var(--owner-override)}
 .old .figures strong{color:var(--mut)}
 .card-next{flex:1;min-height:0;overflow:hidden;border-top:1px solid var(--line);padding-top:4px;font-size:.8125rem;counter-reset:step}
 .card-next.none{border-color:transparent}
@@ -139,6 +139,7 @@ progress::-moz-progress-bar{background:var(--progress-fill)}
 #side>*{flex:none}
 #side h2{font-size:1.125rem;overflow-wrap:anywhere}
 #side h3{font-size:.8125rem;font-weight:650}
+a.testing-detail{align-self:flex-start;max-width:100%;padding:0 8px;overflow-wrap:anywhere}
 .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .row>:first-child{flex:1;min-width:0}
 .todos{display:flex;flex-direction:column;align-items:flex-start}
@@ -208,7 +209,8 @@ nav button{border:0;padding:0 8px;margin:0 -8px;color:var(--active);text-decorat
   .project.located .figures{height:auto;margin-left:0;justify-content:flex-start}
   #projects:has(.located){grid-auto-rows:minmax(8rem,1fr)}
   .figures>*,.figures .you{min-height:44px;align-items:center}
-  .figures .you:is(a,button){min-height:44px;border:0}
+  .figures :is(.you,.to-test):is(a,button){min-height:44px;border:0}
+  a.testing-detail{min-height:44px}
   .figures strong{font-size:1rem}
   #side{position:fixed;inset:0;z-index:5;width:auto;border:0;border-radius:0}
   #side .figures{height:auto;justify-content:flex-start}

@@ -16,7 +16,7 @@ import webbrowser
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 from . import (__version__, hub_address, hub_computers, hub_facts, hub_questions,
                hub_registry, hub_share, local_themes, planning)
@@ -113,6 +113,8 @@ def command(*words: str) -> str:
 
 class Hub:
     def __init__(self, supervisor, watcher, projects=hub_registry.load):
+        from .hub_testing import Reader
+
         self.supervisor = supervisor
         self.watcher = watcher
         self._projects = projects
@@ -124,6 +126,7 @@ class Hub:
         self._reading = set()  # ids whose facts are being read now
         self._themes = (None, {})  # (signature, served name -> content)
         self._question_reader = hub_questions.QuestionReader()
+        self.testing = Reader()
         self._fact_versions = {}
         self._computer_lock = threading.Lock()  # registry operations, never taken by payload()
         self._computer_settings = {"gather": [], "remoteProjects": {}}
@@ -413,6 +416,7 @@ class Hub:
             data, age = hub_facts.freshness(
                 fact.get("hasGraph", False), fact.get("readable", False), refreshed, now)
             url = server.url if state == "running" else None
+            testing = self.testing.value(project.root)
             questions = []
             for source_question in fact.get("questions", []):
                 question = dict(source_question)
@@ -440,6 +444,7 @@ class Hub:
                 "engineVersion": fact.get("engineVersion"), "state": state,
                 "url": url, "detail": detail,
                 **{key: fact.get(key) for key in hub_facts.FIGURES},
+                "testing": None if testing is None else {**testing, "url": urljoin(url, "testing.html") if url else None},
                 "data": data, "ageDays": age,
                 # Old data must never read as this week's.
                 "shippedRecently": (hub_facts.shipped_recently(fact.get("ledger"), now)
@@ -706,6 +711,7 @@ def _serve_alone(port: int, open_browser: bool) -> int:
         threading.Thread(target=hub_sizes.run, args=(stop, size_projects, sizes_ready, shared.for_root(hub_registry.load)),
                          daemon=True),
         threading.Thread(target=hub_agent_time.run, args=(stop, hub_registry.load), daemon=True),
+        threading.Thread(target=made.testing.run, args=(stop, made._projects), daemon=True),
     ]
 
     def facts() -> None:

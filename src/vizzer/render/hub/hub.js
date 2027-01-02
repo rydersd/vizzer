@@ -151,6 +151,22 @@
     control.append(element("strong", String(project.openQuestions)), element("span", "for you"));
     return control;
   }
+  function testingControl(project, label, key) {
+    const url = !project.remote && project.state === "running" && project.testing.url;
+    const control = element(url ? "a" : "span", label);
+    if (url) {
+      control.href = url;
+      control.dataset.focus = project.id + ":" + key;
+    }
+    return control;
+  }
+  function testingFigure(project) {
+    const control = testingControl(project, "", "testing");
+    control.className = "to-test";
+    control.append(element("strong", String(project.testing.ready)), " ", element("span", "to test"));
+    control.setAttribute("aria-label", project.testing.ready + " to test in " + project.name);
+    return control;
+  }
 
   // Cards
   function card(project) {
@@ -184,6 +200,7 @@
     }
     const figures = element("div", "", "figures");
     if (project.openQuestions) figures.append(questionFigure(project));
+    if (project.testing?.ready && !project.testing.error) figures.append(testingFigure(project));
     if (project.failingChecks) figures.append(figureLine(project.failingChecks, "checks failing", "bugs"));
     if (hasData(project)) {
       if (project.bugs) figures.append(figureLine(project.bugs, project.bugs === 1 ? "bug" : "bugs", "bugs"));
@@ -200,7 +217,7 @@
       node.append(next);
     }
     node.addEventListener("click", event => {
-      if (!event.target.closest(".you,.card-more")) choose(project.id);
+      if (!event.target.closest(".you,a.to-test,.card-more")) choose(project.id);
     });
     draggable(node, {kind: "project", id: project.id});
     return node;
@@ -436,7 +453,7 @@
   let drag = null, skipClick = false;
   function draggable(node, what) {
     node.addEventListener("pointerdown", event => {
-      if (event.button || event.target.closest(".moves,.you,.card-more,select")) return;
+      if (event.button || event.target.closest(".moves,.you,a.to-test,.card-more,select")) return;
       drag = {...what, node, x: event.clientX, y: event.clientY, touch: event.pointerType === "touch", active: false, ready: false, over: null};
       if (drag.touch) { const mine = drag; setTimeout(() => { if (drag === mine) { mine.ready = true; startDrag(); } }, 350); }
     });
@@ -523,6 +540,21 @@
   window.addEventListener("blur", () => { if (!menu) { endDrag(false); release(); } });
 
   // Details
+  function testingDetails(project) {
+    const testing = project.testing;
+    if (!testing) return [];
+    if (testing.error) return [element("p", "The records of your tests cannot be read.", "error")];
+    const parts = [];
+    if (testing.ready) {
+      const words = counted(testing.ready, "check") + (testing.ready === 1 ? " is" : " are") + " ready for you";
+      const minutes = testing.minutes == null ? "" : ", about " + counted(testing.minutes, "minute");
+      const control = testingControl(project, words + minutes + ".", "side-testing");
+      control.className = "testing-detail";
+      parts.push(control);
+    }
+    if (testing.held) parts.push(element("p", (testing.ready ? testing.held + " more" : counted(testing.held, "check")) + (testing.held === 1 ? " waits." : " wait."), "meta"));
+    return parts;
+  }
   function todoList(project) {
     const place = element("div", "", "todos"), todos = project.todos || [];
     place.append(element("h3", "Your to-dos"));
@@ -564,7 +596,7 @@
       figures.append(figureLine(project.inProgress, "in progress"), figureLine(project.bugs, project.bugs === 1 ? "bug" : "bugs", project.bugs ? "bugs" : ""),
         figureLine(project.blocked, "blocked"), figureLine(project.shippedRecently, "shipped in 7 days"));
     }
-    parts.push(figures);
+    parts.push(figures, ...testingDetails(project));
     if (hasData(project)) {
       const progress = element("div");
       if (project.release) bar(progress, "Toward " + project.release.label, project.release.shipped, project.release.total);

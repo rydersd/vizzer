@@ -24,6 +24,7 @@ says nothing about what is ready to be tried.
 - Pressing it opens the project's testing page. A project that is not running shows the number without a link.
 - A new verdict, newly recorded test results, a changed plan or a new build change the number within a minute, without a refresh of the
   project. The hub writes nothing into the project for it.
+- A project whose engine has no testing page shows nothing.
 - No checks: no figure on the card. Reviews switched off: nothing anywhere. Records that cannot be read: the sidebar says so, and the card
   shows no number.
 - The header's totals stay as they are.
