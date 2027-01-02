@@ -1,6 +1,7 @@
-import { expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { BANKS, banksBehind, bankStrip, gather, OVER_CAIRN, shapeCloud, spotOver, THINNING, tiltStrength, whereabouts, type Spot } from "../src/views/constellation/peaks/mist";
+import { MistSheet, type Resting } from "../src/views/constellation/peaks/mist-sheet";
 import { random, type Point } from "../src/views/constellation/forest/numbers";
 
 // Story: product-spec/stories/peaks-mist.md
@@ -76,4 +77,83 @@ test("the_same_land_has_the_same_weather_and_another_land_another", () => {
   expect(gather("a", LAND, 7, 6)).not.toEqual(gather("b", LAND, 7, 6));
   for (const { z } of gather("a", LAND, 7, 6)) { expect(z).toBeGreaterThanOrEqual(20); expect(z).toBeLessThanOrEqual(50); }
   expect(shapeCloud(1)).toEqual(shapeCloud(1));
+});
+
+/* ---- work that is interrupted ---- */
+
+vi.mock("../src/views/constellation/land-theme", () => ({ readTheme: () => ({ paper: [255, 255, 255], ink: [0, 0, 0] }) }));
+
+/** A sheet without a browser: it takes every call and paints nothing. */
+function bareSheet(): HTMLCanvasElement {
+  const shown = new Set<string>(), gradient = { addColorStop() { /* No color. */ } };
+  const context: unknown = new Proxy({}, { get: (_, name) => (name === "canvas" ? sheet : () => gradient), set: () => true });
+  const sheet = { width: 0, height: 0, style: {}, getContext: () => context, hasAttribute: (name: string) => shown.has(name), toggleAttribute: (name: string, on: boolean) => { if (on) shown.add(name); else shown.delete(name); } };
+  return sheet as unknown as HTMLCanvasElement;
+}
+const settled = () => new Promise((done) => setTimeout(done, 120));
+/** Land at rest, which counts how often its outlines are asked for and how far they are read. */
+function restingLand(pieces: number, fail = () => false, each: (piece: number) => void = () => undefined) {
+  const read = { begun: 0, pieces: 0 };
+  const drawing = { discs: [], stones: [], covers: [], *outlines() {
+    read.begun += 1;
+    for (let strip = 0; strip < pieces; strip += 1) {
+      if (fail()) throw new Error("no room for a sheet");
+      read.pieces += 1;
+      each(read.pieces);
+      for (const until = performance.now() + 1; performance.now() < until;);
+      yield { strip, strips: pieces, polygon: [[0, 0], [9, 0], [9, 9]] as Point[] };
+    }
+  } };
+  const camera = { turn: 0, tilt: 0.4, scale: 1, x: 0, y: 0, z: 0, shiftX: 0, shiftY: 0 };
+  return { read, resting: { raised: { land: { ...LAND, byRow: [], byColumn: [] }, peaks: [], cairns: [] }, camera, size: { width: 300, height: 200 }, inside: -1, seed: "a", paper: "#fff", ink: "#000", drawing } as unknown as Resting };
+}
+beforeEach(() => {
+  vi.stubGlobal("document", { createElement: bareSheet });
+  vi.stubGlobal("requestAnimationFrame", () => 1);
+  vi.stubGlobal("cancelAnimationFrame", () => undefined);
+  vi.stubGlobal("window", globalThis);
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+test("mist_that_failed_once_gathers_when_it_is_wanted_again", async () => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => undefined), state = { wanted: true, away: false, still: true };
+  let broken = true;
+  const { resting } = restingLand(5, () => broken), sheet = bareSheet(), mist = new MistSheet(sheet, () => state);
+  mist.rest(resting);
+  await settled();
+  expect(errors).toHaveBeenCalledTimes(1);
+  expect(sheet.hasAttribute("data-shown")).toBe(false);
+  broken = false;
+  for (const wanted of [false, true]) { state.wanted = wanted; mist.update(); }
+  await settled();
+  expect(sheet.hasAttribute("data-shown")).toBe(true);
+  mist.lift();
+});
+
+test.each(["wanted", "away"] as const)("gathering_stops_at_once_when_nobody_sees_it_%s", async (which) => {
+  const state = { wanted: true, away: false, still: true }, sheet = bareSheet(), mist = new MistSheet(sheet, () => state);
+  const change = () => { state[which] = !state[which]; mist.update(); };
+  const { read, resting } = restingLand(60, undefined, (piece) => { if (piece === 20) change(); });
+  mist.rest(resting);
+  await settled();
+  expect(read.pieces).toBe(20);
+  expect(sheet.hasAttribute("data-shown")).toBe(false);
+  change();
+  await vi.waitFor(() => expect(sheet.hasAttribute("data-shown")).toBe(true));
+  expect(read).toEqual({ begun: 2, pieces: 80 });
+  mist.lift();
+});
+
+test("mist_of_another_land_never_shows", async () => {
+  const state = { wanted: true, away: false, still: true }, next = restingLand(5), sheet = bareSheet(), mist = new MistSheet(sheet, () => state);
+  const old = restingLand(60, undefined, (piece) => { if (piece === 20) mist.land(next.resting); });
+  mist.rest(old.resting);
+  await settled();
+  expect(old.read.pieces).toBe(20);
+  expect(sheet.hasAttribute("data-shown")).toBe(false);
+  mist.rest(next.resting);
+  await settled();
+  expect(sheet.hasAttribute("data-shown")).toBe(true);
+  mist.land(old.resting);
+  expect(sheet.hasAttribute("data-shown")).toBe(false);
 });

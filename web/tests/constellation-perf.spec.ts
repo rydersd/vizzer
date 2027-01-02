@@ -453,8 +453,10 @@ async function landSample(page: Page, land: Land, action: (typeof LAND_ACTIONS)[
     // Long enough for a flight, and for a theme to ask for other lines.
     await pause(800);
     await until("the drawing", () => sheet.dataset.ready === "true" && !document.querySelector(`.${land}-wait`));
-    // A large land is drawn in full once it has rested for a moment.
+    // A large land is drawn in full once it has rested for a moment, and then mist gathers over the peaks.
     await pause(250);
+    const mist = document.querySelector(`.${land}-mist`);
+    if (mist) await until("the mist", () => mist.hasAttribute("data-shown"));
     pauses.push(...watcher.takeRecords().map((entry) => entry.duration));
     watcher.disconnect();
     if (panel()) document.querySelector<HTMLElement>("#close")!.click();
@@ -681,6 +683,7 @@ test("peaks_mist_uses_a_sixth_of_the_time_at_most", async ({ page }) => {
   expect(result.mist).toBeGreaterThan(10);
   expect(result.land).toBe(0);
   expect(result.ms / result.elapsed).toBeLessThanOrEqual(1 / 6);
+  expect(result.longest).toBeLessThanOrEqual(60);
   const { shownMs } = await landSample(page, "peaks", "group", 0);
   console.log(`click during mist: ${shownMs.toFixed(1)} ms`);
   expect(shownMs).toBeLessThanOrEqual(60);

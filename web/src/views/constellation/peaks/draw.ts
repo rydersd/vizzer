@@ -19,7 +19,7 @@ interface Marks { stones: StoneMark[]; covers: GroundCover[] }
 /** The stones and the ground are outlined for the finder when it first asks: a range that turns never needs them. */
 export interface Drawing extends Readonly<Marks> { discs: Disc[]; /** Everything that hides what is behind it, in the order it was painted. */ outlines(): Generator<Outline, void> }
 /** A piece of ground, or a stone of a cairn, in the strip it was painted with. Strips count from far to near. */
-export interface Outline { strip: number; strips: number; polygon: Point[]; cairn?: StandingCairn; laid?: LaidStone }
+export interface Outline { strip: number; strips: number; polygon: Point[]; cairn?: StandingCairn; laid?: LaidStone; /** A cut side of the land, in front of everything. */ isSide?: boolean }
 
 /** The same quieting of the other peaks and ground as the forest. */
 const FAINT = { behind: 0.14, before: 0.09, lines: 0.6, excluded: 0.16 };
@@ -181,6 +181,8 @@ function* outlines(scene: Scene, { order, faces, standing }: Ground): Generator<
     for (const polygon of faces(order[strip]!)) yield { strip, strips, polygon };
     for (const cairn of standing[order[strip]!]!) for (const laid of fromBehind(scene, cairn)) yield { strip, strips, polygon: smooth(shapeOf(scene, cairn, laid)), cairn, laid };
   }
+  // From straight above, the cut sides have no surface.
+  for (const { polygon } of slabSides(scene)) if (polygon) yield { strip: strips - 1, strips, polygon, isSide: true };
 }
 
 /** The outlines of all ground and stones, in the order they were painted. */
@@ -191,8 +193,6 @@ function findMarks(scene: Scene, ground: Ground): Marks {
     if (cairn && laid) stones.push({ index: laid.stone.index, peak: cairn.peak, polygon, bounds: bounds(polygon), after: covers.length });
     else cover(polygon);
   }
-  // From straight above, the cut sides have no surface.
-  for (const { polygon } of slabSides(scene)) if (polygon) cover(polygon);
   return marks;
 }
 

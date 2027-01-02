@@ -566,18 +566,94 @@ test("no_mist_before_the_open_peak_or_from_above", async ({ page }) => {
   await expect(mist(page)).toHaveAttribute("data-shown", "");
   const whole = await mistSeen(page);
   expect(whole.all / 255 / (whole.width * whole.height)).toBeGreaterThan(0.01);
+  const amounts: number[] = [];
   for (const at of [0, 3, 6]) {
     await page.locator(".peaks-list>li>button").nth(at).click();
     // It lifts with the first picture of the moving land and comes back once the land rests.
     await expect(mist(page)).not.toHaveAttribute("data-shown", "");
     await expect(mist(page)).toHaveAttribute("data-shown", "");
     const [x, y] = (await canvas(page).getAttribute("data-held"))!.split(" ").map(Number) as [number, number];
-    expect((await mistSeen(page, { x, y })).below).toBe(0);
+    const { all, below } = await mistSeen(page, { x, y });
+    expect(below).toBe(0);
+    amounts.push(all);
   }
+  // Behind a peak in front there still is some.
+  expect(Math.max(...amounts)).toBeGreaterThan(0);
   await button(page, "From above").click();
   await expect(mist(page)).not.toHaveAttribute("data-shown", "");
   await expect(mist(page)).toHaveAttribute("data-shown", "");
   expect((await mistSeen(page)).all).toBe(0);
+});
+
+test("the_thickest_mist_leaves_every_stone_and_the_cut_sides_readable", async ({ page }) => {
+  await page.addInitScript(() => {
+    const paint = CanvasRenderingContext2D.prototype, { drawImage, beginPath, moveTo, lineTo, quadraticCurveTo, fill, clearRect } = paint;
+    const seen = Object.assign(window, { stones: [] as [number, number][][] });
+    let path: [number, number][] = [];
+    const ours = (context: CanvasRenderingContext2D) => context.canvas.matches(".peaks-map canvas[role=application]");
+    // Every cloud becomes solid mist over the whole map, so that only what the land takes away is left to see.
+    paint.drawImage = function (this: CanvasRenderingContext2D, ...rest: unknown[]) {
+      if (this.canvas.matches(".peaks-mist") && this.globalCompositeOperation === "source-over") {
+        this.save();
+        this.globalAlpha = 1;
+        this.setTransform(1, 0, 0, 1, 0, 0);
+        this.fillRect(0, 0, this.canvas.width, this.canvas.height);
+        this.restore();
+      } else (drawImage as (...all: unknown[]) => void).apply(this, rest);
+    } as typeof drawImage;
+    paint.clearRect = function (...box) { if (ours(this)) seen.stones = []; clearRect.apply(this, box); };
+    paint.beginPath = function () { path = []; beginPath.call(this); };
+    paint.moveTo = function (x, y) { path.push([x, y]); moveTo.call(this, x, y); };
+    paint.lineTo = function (x, y) { path.push([x, y]); lineTo.call(this, x, y); };
+    paint.quadraticCurveTo = function (a, b, x, y) { path.push([x, y]); quadraticCurveTo.call(this, a, b, x, y); };
+    // Only the bodies of stones are see-through.
+    paint.fill = function (this: CanvasRenderingContext2D, ...rest: unknown[]) {
+      if (ours(this) && this.globalAlpha < 1) seen.stones.push(path);
+      (fill as (...all: unknown[]) => void).apply(this, rest);
+    } as typeof fill;
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await drawn(page);
+  for (const look of ["Whole range", "From the side"]) {
+    await button(page, look).click();
+    await page.waitForTimeout(100);
+    await expect(mist(page)).toHaveAttribute("data-shown", "");
+    const left = await mist(page).evaluate((sheet: HTMLCanvasElement) => {
+      const { width, height } = sheet, { data } = sheet.getContext("2d")!.getImageData(0, 0, width, height);
+      const at = (x: number, y: number) => (x < 0 || y < 0 || x >= width || y >= height ? 0 : data[(Math.floor(y) * width + Math.floor(x)) * 4 + 3]! / 255);
+      let over = 0, points = 0, most = 0;
+      for (const stone of (window as unknown as { stones: [number, number][][] }).stones) {
+        const x = stone.reduce((sum, [px]) => sum + px, 0) / stone.length, y = stone.reduce((sum, [, py]) => sum + py, 0) / stone.length;
+        // The outline is drawn on both sides of its path.
+        for (const [px, py] of stone) { const far = Math.hypot(px - x, py - y) || 1; over = Math.max(over, at(px + (px - x) / far * 1.5, py + (py - y) / far * 1.5)); points += 1; }
+      }
+      for (let i = 3; i < data.length; i += 4) most = Math.max(most, data[i]! / 255);
+      // The lower half of the map's middle column: near ground and the cut side, which hide every bank.
+      let front = 0;
+      for (let y = Math.round(height * 0.75); y < height; y += 1) front = Math.max(front, at(width / 2, y));
+      return { over, points, most, front };
+    });
+    expect(left.points).toBeGreaterThan(300);
+    expect(left.most).toBeGreaterThan(0.95);
+    expect(left.over).toBeLessThanOrEqual(0.3);
+    if (look === "Whole range") expect(left.front).toBeLessThan(0.02);
+  }
+});
+
+test("new_land_keeps_its_own_weather", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await drawn(page);
+  const gathered = async () => { await page.waitForTimeout(100); await expect(mist(page)).toHaveAttribute("data-shown", ""); return mistPicture(page); };
+  await gathered();
+  await button(page, "New land").click();
+  await drawn(page);
+  const first = await gathered();
+  await button(page, "From the side").click();
+  expect(await gathered()).not.toBe(first);
+  await button(page, "Whole range").click();
+  expect(await gathered()).toBe(first);
 });
 
 test("mist_button_choice_is_kept", async ({ page }) => {

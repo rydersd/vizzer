@@ -96,6 +96,8 @@ export function PeaksMap({ peaks, seeds, hidden, mist, selected, excluded, insid
   /** The timer that gives a large range all its marks once it rests, and the frame of the band that is next. */
   const settling = useRef(0), nextBand = useRef(0);
   const mistCanvas = useRef<HTMLCanvasElement>(null), mistSheet = useRef<MistSheet | null>(null), wantsMist = useRef(mist);
+  /** The seed of the land on the sheet. */
+  const weather = useRef(seeds.land);
   wantsMist.current = mist && !hidden;
   /** Another range or other stones were made, and the chosen peak is not shown on them yet. */
   const isNew = useRef(false);
@@ -159,7 +161,7 @@ export function PeaksMap({ peaks, seeds, hidden, mist, selected, excluded, insid
   /** What mist needs to know of the land on the sheet. */
   const place = () => {
     const { camera, frame: { width, height }, paint: { inside = -1, paper, ink } } = last.current!;
-    return { raised: raised.current!, camera, size: { width, height }, inside, seed: seeds.land, paper, ink };
+    return { raised: raised.current!, camera, size: { width, height }, inside, seed: weather.current, paper, ink };
   };
   /** The land has come to rest, with all its marks. */
   const gatherMist = () => { if (last.current && drawing.current && !nextFrame.current) mistSheet.current?.rest({ ...place(), drawing: drawing.current }); };
@@ -327,6 +329,7 @@ export function PeaksMap({ peaks, seeds, hidden, mist, selected, excluded, insid
     const show = (land: Raised) => {
       raised.current = land;
       raisedFrom.current = peaks;
+      weather.current = seeds.land;
       kept = { peaks, seeds, raised: land };
       last.current = null;
       drawing.current = null;

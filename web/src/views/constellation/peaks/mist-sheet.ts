@@ -21,6 +21,8 @@ const SHAPES = 6;
 const THICKEST = 0.84;
 /** Towards the edge of the map it fades out over this many pixels. */
 const EDGE = 48;
+/** So far, in pixels, the pen reaches past the outline of a hill and of a stone. Mist stays behind that too. */
+const INK = { ground: 0.75, stone: 3 };
 
 /** Mist is a little lighter than the paper, and in a dark theme far darker than the text. */
 function mistColors(): { mist: Rgb; ink: Rgb } {
@@ -30,9 +32,16 @@ function mistColors(): { mist: Rgb; ink: Rgb } {
 /** Every stop of a gradient has the same color, or its clear end would turn grey. */
 const see = (color: Rgb, cover: number) => `rgba(${color.map(Math.round).join(",")},${cover})`;
 
-function sheetOf({ width, height }: Size): CanvasRenderingContext2D {
-  const context = Object.assign(document.createElement("canvas"), { width: Math.max(1, Math.round(width)), height: Math.max(1, Math.round(height)) }).getContext("2d");
+/** Mist is soft, so its sheets have no more pixels than this. There are six besides the one that shows. */
+const PIXELS = 1_600_000;
+const shareFor = ({ width, height }: Size) => Math.min(1, Math.sqrt(PIXELS / Math.max(1, width * height)));
+const pixelsOf = ({ width, height }: Size, share: number) => ({ width: Math.max(1, Math.round(width * share)), height: Math.max(1, Math.round(height * share)) });
+
+/** An empty sheet on which one unit is a pixel of the page. */
+function sheetOf(size: Size, share = 1): CanvasRenderingContext2D {
+  const context = Object.assign(document.createElement("canvas"), pixelsOf(size, share)).getContext("2d");
   if (!context) throw new Error("No canvas for the mist");
+  context.scale(share, share);
   return context;
 }
 
@@ -74,9 +83,9 @@ function* paintShapes({ mist, ink }: { mist: Rgb; ink: Rgb }): Generator<void, H
 interface Cuts { layers: HTMLCanvasElement[]; thin: HTMLCanvasElement }
 
 function* cutOut({ size, drawing }: Resting): Generator<void, Cuts> {
-  const layers = Array.from({ length: BANKS }, () => sheetOf(size)), thin = sheetOf(size);
-  // A hill's own outline is drawn half outside it, and mist stays behind that too.
-  for (const layer of layers) { layer.lineWidth = 1.5; layer.lineJoin = "round"; }
+  const share = shareFor(size), layers: CanvasRenderingContext2D[] = [];
+  for (let i = 0; i < BANKS; i += 1) { layers.push(sheetOf(size, share)); layers[i]!.lineJoin = "round"; yield; }
+  const thin = sheetOf(size, share);
   const path = (context: CanvasRenderingContext2D, points: readonly Point[]) => {
     points.forEach(([x, y], i) => { if (i) context.lineTo(x, y); else context.moveTo(x, y); });
     context.closePath();
@@ -84,14 +93,21 @@ function* cutOut({ size, drawing }: Resting): Generator<void, Cuts> {
   // All ground of a layer is one path. Filled strip by strip, mist would show in the seams.
   const grounds = layers.map(() => [] as Point[][]), cairns = new Map<object, Point[]>();
   let layer = -1;
-  for (const { strip, strips, polygon, cairn } of drawing.outlines()) {
+  for (const { strip, strips, polygon, cairn, isSide } of drawing.outlines()) {
     while (layer + 1 < BANKS && strip >= bankStrip(layer + 1, strips)) layer += 1;
     if (cairn) {
       const points = cairns.get(cairn);
       if (points) points.push(...polygon); else cairns.set(cairn, [...polygon]);
     }
     if (layer >= 0) {
-      if (cairn) { const context = layers[layer]!; context.beginPath(); path(context, polygon); context.fill(); }
+      if (cairn || isSide) {
+        const context = layers[layer]!;
+        context.beginPath();
+        path(context, polygon);
+        context.fill();
+        context.lineWidth = 2 * (cairn ? INK.stone : INK.ground);
+        context.stroke();
+      }
       else grounds[layer]!.push(polygon);
     }
     yield;
@@ -101,12 +117,13 @@ function* cutOut({ size, drawing }: Resting): Generator<void, Cuts> {
     context.beginPath();
     for (const polygon of grounds[i]!) path(context, polygon);
     context.fill();
+    context.lineWidth = 2 * INK.ground;
     context.stroke();
     yield;
   }
   for (const points of cairns.values()) {
-    const { x, y, wide, tall } = spotOver(points);
-    thin.setTransform(wide, 0, 0, tall, x, y);
+    const { x, y, wide, tall } = spotOver(points, INK.stone);
+    thin.setTransform(wide * share, 0, 0, tall * share, x * share, y * share);
     const spot = thin.createRadialGradient(0, 0, 0, 0, 0, 1);
     for (const [at, taken] of THINNING) spot.addColorStop(at, `rgba(0,0,0,${taken})`);
     thin.fillStyle = spot;
@@ -114,7 +131,7 @@ function* cutOut({ size, drawing }: Resting): Generator<void, Cuts> {
     yield;
   }
   // No cloud ends at the edge of the map as if it were cut.
-  thin.setTransform(1, 0, 0, 1, 0, 0);
+  thin.setTransform(share, 0, 0, share, 0, 0);
   const { width, height } = size, across = Math.min(EDGE, width / 4), down = Math.min(EDGE, height / 4);
   for (const [x, y, toX, toY, w, h] of [[0, 0, across, 0, across, height], [width, 0, width - across, 0, across, height], [0, 0, 0, down, width, down], [0, height, 0, height - down, width, down]] as const) {
     const edge = thin.createLinearGradient(x, y, toX, toY);
@@ -168,6 +185,7 @@ export class MistSheet {
   /** Brings the sheet in line with what is wanted now. */
   update(): void {
     const { wanted, away, still } = this.state();
+    if (this.work && (!wanted || away)) { this.work.abort(); this.work = null; }
     if (wanted && !away && this.resting && !this.ready && !this.work) void this.gather(this.resting);
     const isShown = wanted && !!this.ready;
     this.sheet.toggleAttribute("data-shown", isShown);
@@ -184,15 +202,15 @@ export class MistSheet {
       work.signal.throwIfAborted();
       this.ready = { ...resting, key: keyOf(resting), cuts, shapes: this.shapes.pictures, clouds: gather(seed, raised.land, raised.peaks.length, SHAPES) };
       this.work = null;
-      this.sheet.width = Math.max(1, Math.round(size.width));
-      this.sheet.height = Math.max(1, Math.round(size.height));
+      Object.assign(this.sheet, pixelsOf(size, shareFor(size)));
       this.sheet.style.width = `${size.width}px`;
       this.sheet.style.height = `${size.height}px`;
       this.paint();
       this.update();
     } catch (error) {
       if (work.signal.aborted) return;
-      // The land is whole without it.
+      // The land is whole without it, and the next time it is wanted it may work.
+      this.work = null;
       console.error("Vizzer peaks, mist:", error);
     }
   }
@@ -202,6 +220,8 @@ export class MistSheet {
     if (!context || !now) return;
     const { raised: { land, peaks }, camera, size, inside, cuts, clouds, shapes } = now, view = project(camera, size), face = facing(camera.turn);
     const tilt = tiltStrength(camera.tilt), banks = tilt ? banksBehind(peaks[inside], land, face) : 0;
+    const share = shareFor(size);
+    context.setTransform(share, 0, 0, share, 0, 0);
     context.globalCompositeOperation = "source-over";
     context.globalAlpha = 1;
     context.clearRect(0, 0, size.width, size.height);

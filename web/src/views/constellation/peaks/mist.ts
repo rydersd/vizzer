@@ -66,12 +66,12 @@ export function banksBehind(peak: { x: number; y: number; top: number } | undefi
 /** A soft-edged ellipse. Mist is thin in its core and has its full strength at its rim. */
 export interface Spot { x: number; y: number; wide: number; tall: number }
 const CORE = 0.66;
-/** The spot whose core holds all these points. */
-export function spotOver(points: readonly Point[]): Spot {
+/** The spot whose core holds all these points, with so much room around each. */
+export function spotOver(points: readonly Point[], room = 0): Spot {
   let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
   for (const [x, y] of points) { left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y); }
   const x = (left + right) / 2, y = (top + bottom) / 2, wide = Math.max(1, (right - left) / 2), tall = Math.max(1, (bottom - top) / 2);
-  const reach = points.reduce((far, [px, py]) => Math.max(far, Math.hypot((px - x) / wide, (py - y) / tall)), 1) / CORE;
+  const reach = points.reduce((far, [px, py]) => Math.max(far, Math.hypot((Math.abs(px - x) + room) / wide, (Math.abs(py - y) + room) / tall)), 1) / CORE;
   return { x, y, wide: wide * reach, tall: tall * reach };
 }
 /** How much of the mist a spot takes away: at the middle, at the end of the core, at the rim. */
