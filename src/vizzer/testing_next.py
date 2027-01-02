@@ -5,7 +5,8 @@ from collections import Counter, defaultdict, deque
 from datetime import datetime, timezone
 from urllib.parse import urlencode
 
-from .testing_facts import machine_selectors, machine_targets, passed_on, target_runs
+from .review_offer import ACTOR
+from .testing_facts import machine_selectors, machine_targets, passed_on, target_runs, unseen_merges
 from .velocity import parse_stamp
 
 
@@ -23,6 +24,19 @@ def same_build(left, right):
     return bool(common) and all(left[field] == right[field] for field in common)
 
 
+def newest_build(agent, result):
+    """The build of the newest agent run or test run. A verdict of the owner is about a build, and makes none newer."""
+    told = identity(agent)
+    if not result:
+        return told
+    tested = identity(result)
+    # An offer only repeats recorded results, so the results say which build is the newest.
+    repeats = agent.get("actor", {}).get("id") == ACTOR
+    if not told or not same_build(tested, told) and (repeats or parse_stamp(result["at"]) > event_time(agent)):
+        return tested
+    return told
+
+
 def build_facts(state, result_index):
     """One pass over the per-row latest runs and machine results."""
     latest = {}
@@ -33,14 +47,13 @@ def build_facts(state, result_index):
     for group in run_groups:
         for target, runs in group.items():
             for actor, event in runs.items():
-                if target not in latest or event_time(event) >= event_time(latest[target]):
-                    latest[target] = event
-                if actor == "owner" and (target not in owners or event_time(event) >= event_time(owners[target])):
-                    owners[target] = event
-    targets = sorted((set(latest) | result_index.targets) - {""})
-    if not targets or "" in latest:
+                known = owners if actor == "owner" else latest
+                if target not in known or event_time(event) >= event_time(known[target]):
+                    known[target] = event
+    targets = sorted((set(latest) | set(owners) | result_index.targets) - {""})
+    if not targets or "" in latest or "" in owners:
         targets.append("")
-    return [{"target": target, "newest": identity(latest.get(target, {})) or identity(result_index.newest.get(target, {})),
+    return [{"target": target, "newest": newest_build(latest.get(target, {}), result_index.newest.get(target)),
              "lastTested": identity(owners.get(target, {}))} for target in targets]
 
 
@@ -129,7 +142,7 @@ def next_lists(state, reviews, known, builds, stories, items, done, by_story, in
             story = stories.get(story_id)
             if is_main:
                 candidates.append((True, None, plan, row))
-            elif story and story.get("visible", True):
+            elif story.get("visible", True) if story else story_id in items and items[story_id].status not in done:
                 changed = max((merge.at for merge in by_story.get(story_id, []) if merge.visible), default=None)
                 if changed is not None:
                     candidates.append((False, changed, plan, row))
@@ -148,7 +161,7 @@ def next_lists(state, reviews, known, builds, stories, items, done, by_story, in
             if owner:
                 if is_main and owner["verdict"] == "pass" and same_build(newest, identity(owner)):
                     continue
-                if not is_main and event_time(owner) >= changed:
+                if not is_main and not unseen_merges([merge for merge in by_story[story_id] if merge.visible], owner, covered):
                     continue
             reason = held_reason(row, stories.get(story_id), items.get(story_id), target, newest,
                                  done, NOTHING_BEHIND if is_main else behind, index, results, by_story.get(story_id, []), covered, blobs)

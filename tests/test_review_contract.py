@@ -251,6 +251,17 @@ def test_owner_run_requires_and_preserves_agent_lineage():
         parse_run_event(agent, plan())
 
 
+def test_a_full_ledger_takes_no_more_and_stays_readable(tmp_path: Path, monkeypatch):
+    review_plan = materialized_plan(tmp_path)
+    ledger_path = tmp_path / "review" / "runs.json"
+    monkeypatch.setattr("vizzer.review_contract._MAX_LEDGER_EVENTS", 1)
+    append_run(ledger_path, review_plan, run_event(review_plan=review_plan), project_root=tmp_path, expected_revision=0)
+    with pytest.raises(ReviewContractError, match="full"):
+        append_run(ledger_path, review_plan, dict(run_event(review_plan=review_plan), eventId="agent-run-2"),
+                   project_root=tmp_path, expected_revision=1)
+    assert json.loads(ledger_path.read_text())["revision"] == 1
+
+
 def test_append_is_cas_and_preserves_agent_and_owner_runs(tmp_path: Path):
     review_plan = materialized_plan(tmp_path)
     ledger_path = tmp_path / "review" / "runs.json"

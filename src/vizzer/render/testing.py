@@ -254,7 +254,7 @@ def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None
             story["uncertainReasons"] = [reason for reason in story["uncertainReasons"] if reason != facts.REASONS[4]]
             for target in owner_targets:
                 target_rows = facts.rows_on_target(row_group, target)
-                owner, detail, at, target_verdicts = facts.owner_state(target_rows, by_story[item.id], oldest, known)
+                owner, detail, at, target_verdicts = facts.owner_state(target_rows, by_story[item.id], oldest, known, covered)
                 if text is None or not known or any(row["key"] in recorded and not row["latest"] for row in target_rows):
                     owner, detail = "unknown", "Review records are unavailable."
                 if owner in {"ready", "held"} and at is None:

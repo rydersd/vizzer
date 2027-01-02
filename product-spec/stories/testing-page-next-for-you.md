@@ -58,6 +58,9 @@ verdict does not say which build it was about, so an old pass looks like a new o
   a story file, and would otherwise make the whole list invalid. A changed list starts again with the next recorded run.
 - A main job is offered even if its story still waits for another story or an open question: the owner named the job, and its tests passed
   on that build. Product changes wait for both, as the design says.
+- The newest build is the one tested or run last. A verdict of the owner is about a build and never makes an older one the newest.
+- A verdict that names its commit covers exactly the changes inside that commit, whenever it was given.
+- An offer never replaces a later run of a real agent, and results of an older commit offer nothing.
 - A row is held when an agent's run on the newest build failed or was blocked.
 
 ## What could surprise
@@ -81,5 +84,8 @@ The count on the hub, projects with their own copy of the engine, the main jobs 
 - `tests/test_testing_next.py::test_two_main_job_plans_are_said_and_not_used`
 - `tests/test_testing_next.py::test_vizzers_own_main_jobs_plan_is_valid`
 - `tests/test_testing_next.py::test_recorded_results_offer_the_rows_and_a_story_edit_changes_nothing`
+- `tests/test_testing_next.py::test_a_newer_failed_run_and_a_verdict_on_an_older_build_are_noticed`
+- `tests/test_testing_next.py::test_a_class_with_an_unrun_test_has_not_passed`
+- `tests/test_testing_next.py::test_an_offer_hides_no_agents_run_and_survives_another_writer`
 - `web/tests/testing-page.spec.ts::the_next_list_opens_the_review_at_its_row`
 - `web/tests/testing-page.spec.ts::nothing_to_test_and_no_records_say_different_things`

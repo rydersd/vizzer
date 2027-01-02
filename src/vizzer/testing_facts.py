@@ -236,6 +236,12 @@ class ResultIndex:
         return [entry for path in files for entry in self.by_name.get((path, name), ())]
 
 
+def _whole_class(test, entries):
+    """A selector that names a class needs a result for each of its tests."""
+    return not test["classMethods"] or set(test["classMethods"]).issubset(
+        (entry["file"], alias) for entry in entries for alias in result_aliases(entry["file"], entry["name"]))
+
+
 def _target_state(tests, target, merges, covered, blobs, available):
     if not tests:
         return "not checked", ""
@@ -252,10 +258,8 @@ def _target_state(tests, target, merges, covered, blobs, available):
             continue
         actual = {(entry["file"], entry["name"]) for entry in group}
         expected = {(entry["file"], entry["name"]) for entry in test["results"]}
-        actual_aliases = {(entry["file"], alias) for entry in group
-                          for alias in result_aliases(entry["file"], entry["name"])} if test["classMethods"] else set()
         if (not group or actual != expected or any(entry["result"] == "skipped" for entry in group)
-                or not set(test["classMethods"]).issubset(actual_aliases)):
+                or not _whole_class(test, group)):
             return "not run", ""
     if "unknown" in states:
         return "unknown", "a named test cannot be identified"
@@ -311,8 +315,10 @@ def machine_selectors(selectors, index, results, merges=(), covered=None, blobs=
 def passed_on(tests, target, commit):
     """Every test passed on this very commit, so what changed since does not matter to who judges that build."""
     found = [[entry for entry in test["results"] if entry["target"] == target] for test in tests]
-    return bool(commit and found) and all(entries and all(
-        entry["commit"] == commit and entry["result"] == "passed" for entry in entries) for entries in found)
+    return bool(commit and found) and all(
+        test["state"] == "named" and entries and _whole_class(test, entries)
+        and all(entry["commit"] == commit and entry["result"] == "passed" for entry in entries)
+        for test, entries in zip(tests, found))
 
 
 def machine_targets(tests, merges, covered, blobs, available, targets=None):
@@ -359,8 +365,17 @@ def recorded_rows(rows: dict[str, list[dict]], previous: set[str]) -> set[str]:
     return {row["key"] for group in rows.values() for row in group if row["latest"] or row["key"] in previous}
 
 
+def unseen_merges(merges, event, covered):
+    """The merges this verdict did not see: not in the build it names, or later if the build says nothing."""
+    inside = (covered or {}).get(event.get("commit"))
+    if inside is None or isinstance(inside, str):
+        at = parse_stamp(event["recordedAt"])
+        return [merge for merge in merges if merge.at > at]
+    return [merge for merge in merges if merge.number not in inside]
+
+
 def owner_state(rows: list[dict], merges: list[Merge], oldest: datetime | None,
-                available: bool) -> tuple[str, str, datetime | None, list[dict]]:
+                available: bool, covered=None) -> tuple[str, str, datetime | None, list[dict]]:
     events = [row["latest"]["owner"] for row in rows if row["latest"].get("owner")
               and row["latest"]["owner"]["actor"]["kind"] == "owner"]
     verdicts = [{"verdict": event["verdict"], "at": event["recordedAt"],
@@ -378,7 +393,7 @@ def owner_state(rows: list[dict], merges: list[Merge], oldest: datetime | None,
         if verdict == "fail":
             return "failed", f"you recorded a fail on {at:%d %b}", at, verdicts
         if verdict == "pass":
-            later = [merge.at for merge in merges if merge.at > at]
+            later = [merge.at for merge in unseen_merges(merges, newest, covered)]
             if later:
                 return "out of date", f"changed on {max(later):%d %b}, you judged it on {at:%d %b}", at, verdicts
             if oldest is None or oldest > at:
@@ -440,7 +455,7 @@ def story_facts(item, text: str | None, index: TestIndex, rows: list[dict],
     checked = None
     visible = text is None or not re.search(r"(?:^\s*>?\s*|·\s*)Visible:\s*no\s*(?:$|·)", text, re.I | re.M)
     if reviews and visible:
-        owner, detail, at, verdicts = owner_state(rows, merges, oldest, reviews_known)
+        owner, detail, at, verdicts = owner_state(rows, merges, oldest, reviews_known, covered)
         if text is not None:
             checked = any(row.get("ownerChecked", False) for row in rows) or any(
                 verdict["verdict"] in {"pass", "fail"} for verdict in verdicts)

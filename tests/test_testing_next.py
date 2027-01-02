@@ -11,7 +11,8 @@ from vizzer.model import Graph, Item
 from vizzer.render.testing import collect
 from vizzer.review_contract import plan_fingerprint
 from vizzer.review_service import append_review_event, load_review_plans, review_state
-from vizzer.testing_facts import ResultIndex, TestIndex as Index, owner_state, rows_on_target
+from vizzer.testing_facts import ResultIndex, TestIndex as Index, machine_selectors, owner_state, passed_on, rows_on_target
+from vizzer.review_offer import offer
 from vizzer.testing_next import build_facts, next_lists, unfinished_dependencies
 from vizzer.velocity import Merge
 
@@ -54,7 +55,7 @@ def plan(name, rows, *, main=False):
 
 
 def queue(plans, *, entries=(), changes=None, items=None, visible=None, covered=None, blobs=None,
-          questions=(), known=True, reviews=True):
+          questions=(), known=True, reviews=True, unread=()):
     state = {"plans": plans}
     results = ResultIndex(entries)
     builds = build_facts(state, results)
@@ -62,7 +63,7 @@ def queue(plans, *, entries=(), changes=None, items=None, visible=None, covered=
         items = {r["source"]["itemId"]: Item(id=r["source"]["itemId"], title=r["title"], status="shipped")
                  for p in plans for r in p["rows"]}
     stories = {key: {"visible": key not in (visible or set()), "machineTargets": {}, "machineWithoutResult": "not checked"}
-               for key in items}
+               for key in items if key not in unread}
     return next_lists(state, reviews, known, builds, stories, items, DONE, changes or {}, INDEX, results,
                       {COMMIT: {1}} if covered is None else covered,
                       {FILE: BLOB} if blobs is None else blobs, unfinished_dependencies(items, DONE, questions))
@@ -116,6 +117,9 @@ def test_each_held_reason_and_its_near_miss():
         answer = queue([plan("changes", [passing])], entries=recorded, changes=changed, **kwargs)["lists"][0]
         assert not answer["rows"] and answer["held"] == {reason: 1}
     check_change("A story it needs is not finished.", items={item.id: item})
+    # The page knows nothing about the tests of an unfinished story, and still says why its change is held.
+    started = Item(id="story:draw", title="Draw", status="ready")
+    check_change("The story is not finished.", items={started.id: started}, unread={started.id})
     # The owner named the main jobs: what else those stories wait for does not hold them.
     assert queue([plan("jobs", [passing], main=True)], entries=recorded, items={item.id: item})["lists"][0]["rows"]
     dep = Item(id="story:dep", title="Dependency", status="shipped")
@@ -147,6 +151,35 @@ def test_targets_have_their_own_verdicts_and_lists():
     # A machine commit is the fallback for a target without any recorded review build.
     assert build_facts({"plans": []}, ResultIndex([result()])) == [
         {"target": "mac", "newest": {"commit": COMMIT}, "lastTested": {}}]
+
+
+def test_a_newer_failed_run_and_a_verdict_on_an_older_build_are_noticed():
+    newer = "b" * 40
+    old = {**event(build=None), "commit": COMMIT}
+    passed = {**event("owner", build=None, at=CHANGE + timedelta(hours=1)), "commit": COMMIT}
+    candidate = row("draw", tests=[SELECTOR], runs={"mac": {"agent": old, "owner": passed}})
+    later = {**result(outcome="failed", commit=newer), "at": (CHANGE + timedelta(minutes=5)).isoformat()}
+    answer = queue([plan("jobs", [candidate], main=True)], entries=[later])["lists"][0]
+    assert answer["newest"] == {"commit": newer} and answer["lastTested"] == {"commit": COMMIT}
+    assert answer["held"] == {"A named test failed on this target.": 1}
+    # The owner judged a build without the change, after the change was merged.
+    agent = {**event(build=None, at=CHANGE + timedelta(hours=2)), "commit": newer}
+    candidate = row("draw", runs={"mac": {"agent": agent, "owner": passed}})
+    changes = {"story:draw": [Merge(2, CHANGE, True)]}
+    shown = lambda covered: queue([plan("changes", [candidate])], changes=changes, covered=covered)["lists"][0]["rows"]
+    assert shown({COMMIT: {1}}) and not shown({COMMIT: {1, 2}}) and not shown({COMMIT: "unavailable"})
+    rows = rows_on_target([candidate], "mac")
+    assert owner_state(rows, changes["story:draw"], OLD, True, {COMMIT: {1}})[0] == "out of date"
+    assert owner_state(rows, changes["story:draw"], OLD, True, {COMMIT: {1, 2}})[0] == "passed"
+
+
+def test_a_class_with_an_unrun_test_has_not_passed():
+    index = Index({FILE: "class TestDraw:\n    def test_line(self): pass\n    def test_save(self): pass\n"})
+    def passed(*names):
+        results = ResultIndex([result(name) for name in names])
+        return passed_on(machine_selectors([f"{FILE}::TestDraw"], index, results)[1], "mac", COMMIT)
+    assert not passed("TestDraw::test_line")
+    assert passed("TestDraw::test_line", "TestDraw::test_save")
 
 
 def test_two_main_job_plans_are_said_and_not_used():
@@ -229,3 +262,67 @@ def test_recorded_results_offer_the_rows_and_a_story_edit_changes_nothing(tmp_pa
     assert not page()["rows"]
     assert "2 review rows" in record(case(), failed)
     assert [row["title"] for row in page()["rows"]] == ["line", "feel"]
+
+
+def test_an_offer_hides_no_agents_run_and_survives_another_writer(tmp_path, monkeypatch):
+    from vizzer import review_offer
+    root, commit = repository(tmp_path)
+    plans = root / "vizzer/reviews/plans"
+    plans.mkdir(parents=True)
+    (root / "vizzer/vizzer.toml").write_text("[reviews]\nenabled = true\n")
+    (plans / "jobs.json").write_text(json.dumps({"schema": 1, "id": "jobs", "title": "Jobs", "mainJobs": True, "rows": [
+        {"id": name, "title": name, "source": {"itemId": "story:draw"}, "definitionOfDone": ["It feels right."],
+         "steps": [{"id": "try", "instruction": "Draw.", "expected": "It feels right.", "mode": "manual"}],
+         "evidenceRequirements": [], "machineCheck": "Only a person feels it."} for name in ("one", "two")]}))
+    cfg = Config.load(root)
+    plan, = load_review_plans(cfg, root)
+
+    def agent(name, target, at, revision):
+        append_review_event(cfg, root, "jobs", {
+            "eventId": name, "recordedAt": at, "actor": {"kind": "agent", "id": "tester"}, "planId": "jobs", "rowId": "one",
+            "planFingerprint": plan_fingerprint(plan), "evidence": [], "verdict": "fail", "target": target, "build": 7,
+            "stepResults": [{"stepId": "try", "outcome": "fail"}]}, expected_revision=revision, allow_owner=False)
+
+    def latest():
+        return {row["id"]: {target: runs["agent"]["actor"]["id"] for target, runs in row["latestByTarget"].items()}
+                for row in review_state(cfg, root)["plans"][0]["rows"]}
+
+    record = root / ".vizzer/runtime/test-results.json"
+    record.parent.mkdir(parents=True, exist_ok=True)
+    def results(*runs):
+        record.write_text(json.dumps({"schema": 1, "results": [
+            {**result(f"test_{n}", commit=sha, target=target), "file": "tests/test_draw.py", "at": at}
+            for n, (sha, target, at) in enumerate(runs)]}))
+
+    agent("real", "mac", "2026-12-20T12:00:00Z", 0)
+    results((commit, "mac", "2026-12-19T12:00:00+00:00"))
+    assert offer(root, commit, "mac") == 1
+    assert latest() == {"one": {"mac": "tester"}, "two": {"mac": "test-run"}}, "older results hide no later run of an agent"
+    results((commit, "mac", "2026-12-19T12:00:00+00:00"), ("f" * 40, "mac", "2026-12-21T12:00:00+00:00"))
+    assert offer(root, commit, "mac") == 0, "a newer commit was tested since"
+
+    # Somebody else writes between reading the records and writing the offer.
+    results((commit, "ipad", "2026-12-22T12:00:00+00:00"))
+    real, calls = review_offer.append_run, []
+    def interrupted(*args, **kwargs):
+        if not calls:
+            calls.append(1)
+            agent("meanwhile", "linux", "2026-12-22T13:00:00Z", kwargs["expected_revision"])
+        return real(*args, **kwargs)
+    monkeypatch.setattr(review_offer, "append_run", interrupted)
+    assert offer(root, commit, "ipad") == 2
+    assert latest()["one"] == {"mac": "tester", "linux": "tester", "ipad": "test-run"}
+
+
+def test_a_commit_made_during_the_recording_is_not_the_one_offered(tmp_path, monkeypatch, capsys):
+    from vizzer import review_offer, test_results
+    root, commit = repository(tmp_path)
+    real, offered = test_results.add, []
+    def add(*args, **kwargs):
+        recorded = real(*args, **kwargs)
+        monkeypatch.setattr(test_results, "tested_commit", lambda *_: "e" * 40)
+        return recorded
+    monkeypatch.setattr(test_results, "add", add)
+    monkeypatch.setattr(review_offer, "offer", lambda _, sha, target: offered.append((sha, target)) or 0)
+    assert main(["results", "add", str(junit(tmp_path, cases=case())), "--commit", "HEAD", "--target", "mac", "--root", str(root)]) == 0
+    assert offered == [(commit, "mac")]

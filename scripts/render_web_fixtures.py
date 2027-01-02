@@ -124,10 +124,8 @@ def testing_fixture(root: Path) -> tuple[str, str, str, str, dict]:
                          capture_output=True, text=True).stdout.strip()
     graph = Graph(items=items, groups=[Group("capability:drawing", "capability", "Drawing")])
     graph._velocity_staged_merges = ([Merge(1, datetime(2026, 12, 1, tzinfo=timezone.utc), False)], "HEAD")
-    source = root / "story-0014.md"
     row = {"id": "line", "title": "Review a line",
-           "source": {"itemId": "story:draw-0014", "path": source.name,
-                      "fingerprint": hashlib.sha256(source.read_bytes()).hexdigest()},
+           "source": {"itemId": "story:draw-0014"},
            "definitionOfDone": ["A line is drawn."],
            "steps": [{"id": "draw", "instruction": "Draw a line.", "expected": "A line is visible.", "mode": "manual"}],
            "evidenceRequirements": [], "tests": ["tests/test_draw_0014.py::test_line_0"], "minutes": 3}

@@ -460,7 +460,7 @@ def _offer(args):
     from .review_offer import offer
     try:
         root = _project_root(Path(args.root))
-        offered = offer(record_root(root, args.project), tested_commit(root, args.commit), args.target)
+        offered = offer(record_root(root, args.project), args.commit, args.target)
     except (OSError, ValueError, TypeError, AttributeError, RuntimeError) as error:
         print(f"results: recorded, but no review row was offered: {error}")
         return
@@ -470,6 +470,8 @@ def _offer(args):
 
 def command(args):
     try:
+        # Named once: a commit made meanwhile must not change what the offer is about.
+        args.commit = tested_commit(_project_root(Path(args.root)), args.commit)
         counts, unmatched = add(args.root, args.files, args.commit, args.target, args.project)
     except (OSError, ValueError, TypeError, AttributeError, OverflowError, RuntimeError) as error:
         print(f"results: {error}")

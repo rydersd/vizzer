@@ -32,6 +32,10 @@ class ReviewContractError(ValueError):
     """Raised when a review plan, run, or ledger violates the contract."""
 
 
+class StaleRevision(ReviewContractError):
+    """Somebody else wrote to the ledger after it was read."""
+
+
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _STEP_MODES = {"manual", "browser", "local-app", "http", "command"}
@@ -863,7 +867,7 @@ def append_run(path: Path, plan: dict, event: dict, *, project_root: Path,
         else:
             current = empty_run_ledger()
         if current["revision"] != expected_revision:
-            raise ReviewContractError(
+            raise StaleRevision(
                 f"expectedRevision {expected_revision} is stale; current revision is "
                 f"{current['revision']}"
             )
@@ -873,6 +877,8 @@ def append_run(path: Path, plan: dict, event: dict, *, project_root: Path,
         _verify_owner_lineage(normalized_event, {_agent_key(event): event for event in agents},
                               {event["eventId"]: event for event in agents}, inherit=True)
         revision = current["revision"] + 1
+        if revision > _MAX_LEDGER_EVENTS:  # One more would make all of them unreadable.
+            raise ReviewContractError(f"review run ledger is full with {_MAX_LEDGER_EVENTS} events")
         appended = dict(normalized_event, revision=revision)
         updated = {"schema": 1, "revision": revision,
                    "events": [*current["events"], appended]}
