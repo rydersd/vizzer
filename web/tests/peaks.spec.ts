@@ -660,7 +660,7 @@ const ground = async (page: Page): Promise<[number, number]> => {
   return [box.x + 4, box.y + 4];
 };
 
-interface ReadingNode { id: string; t: string; role?: string; ek?: string; e?: string; group?: string; c?: string; g?: string; st?: string; foundation?: boolean }
+interface ReadingNode { id: string; t: string; role?: string; ek?: string; e?: string; group?: string; c?: string; g?: string; st?: string; foundation?: boolean; oq?: { id: string; text: string }[] }
 /** Keep a handful of separate cairns, with known dependencies in both directions. */
 const readingFixture = async (page: Page, extra: string[] = [], edges: [string, string][] = [[OPEN, CHOSEN], [DONE, CHOSEN], [CHOSEN, BY], [OPEN, OTHER]], change?: (nodes: ReadingNode[]) => void) => {
   await page.route("**/map-forest.html", async (route) => {
@@ -690,7 +690,7 @@ const readingFixture = async (page: Page, extra: string[] = [], edges: [string, 
 
 interface Link { from: [number, number]; to: [number, number]; color: string; width: number; dash: number[] }
 interface PaintLog {
-  lines: Link[]; names: string[]; dots: { at: [number, number]; color: string }[];
+  lines: Link[]; names: string[]; /** Names on a plate of their own, painted after the last line. */ clear: string[]; dots: { at: [number, number]; color: string }[];
   arrows: { points: [number, number][]; color: string }[];
   rings: { at: [number, number]; color: string }[];
   outlines: string[];
@@ -700,8 +700,9 @@ interface PaintLog {
 
 /** Observe the actual pen, separating one curved link from a many-cornered stone. */
 const watchReading = (page: Page) => page.addInitScript(() => {
-  const paint = CanvasRenderingContext2D.prototype, { beginPath, clearRect, moveTo, lineTo, quadraticCurveTo, stroke, fill, arc, fillText } = paint;
-  const seen: PaintLog = { lines: [], names: [], dots: [], arrows: [], rings: [], outlines: [], bodies: [], landDraws: 0 };
+  const paint = CanvasRenderingContext2D.prototype, { beginPath, clearRect, moveTo, lineTo, quadraticCurveTo, stroke, fill, arc, fillText, fillRect } = paint;
+  const seen: PaintLog = { lines: [], names: [], clear: [], dots: [], arrows: [], rings: [], outlines: [], bodies: [], landDraws: 0 };
+  let plate: { left: number; top: number; right: number; bottom: number } | null = null;
   Object.assign(window, { readingPaint: seen });
   type XY = [number, number];
   const paths = new WeakMap<CanvasRenderingContext2D, { points: XY[]; moves: number; straight: number; curves: number; dot?: XY; ring?: XY }>();
@@ -709,7 +710,7 @@ const watchReading = (page: Page) => page.addInitScript(() => {
   const base = (context: CanvasRenderingContext2D) => context.canvas.matches(".peaks-map canvas[role=application]");
   paint.beginPath = function () { paths.set(this, { points: [], moves: 0, straight: 0, curves: 0 }); beginPath.call(this); };
   paint.clearRect = function (...args) {
-    if (layer(this)) { seen.lines = []; seen.names = []; seen.dots = []; seen.arrows = []; seen.rings = []; seen.outlines = []; seen.bodies = []; }
+    if (layer(this)) { seen.lines = []; seen.names = []; seen.clear = []; plate = null; seen.dots = []; seen.arrows = []; seen.rings = []; seen.outlines = []; seen.bodies = []; }
     if (base(this)) seen.landDraws += 1;
     clearRect.apply(this, args);
   };
@@ -724,7 +725,7 @@ const watchReading = (page: Page) => page.addInitScript(() => {
     const path = paths.get(this);
     if (layer(this) && path) {
       if (path.ring) seen.rings.push({ at: path.ring, color: String(this.strokeStyle) });
-      if (path.moves === 1 && !path.straight && path.curves === 1) seen.lines.push({ from: path.points[0]!, to: path.points.at(-1)!, color: String(this.strokeStyle), width: Math.round(this.lineWidth * 100) / 100, dash: this.getLineDash() });
+      if (path.moves === 1 && !path.straight && path.curves === 1) seen.clear = [], plate = null, seen.lines.push({ from: path.points[0]!, to: path.points.at(-1)!, color: String(this.strokeStyle), width: Math.round(this.lineWidth * 100) / 100, dash: this.getLineDash() });
       else if (path.curves > 2 || path.straight > 3) seen.outlines.push(String(this.strokeStyle));
     }
     stroke.apply(this, args);
@@ -741,7 +742,18 @@ const watchReading = (page: Page) => page.addInitScript(() => {
     }
     return (fill as (...all: unknown[]) => void).apply(this, args);
   } as typeof fill;
-  paint.fillText = function (name, ...args) { if (layer(this)) seen.names.push(name); fillText.call(this, name, ...args); };
+  paint.fillRect = function (x, y, width, height) {
+    if (layer(this)) plate = this.globalAlpha === 1 && /^#\w{6}$/.test(String(this.fillStyle)) ? { left: x, top: y, right: x + width, bottom: y + height } : null;
+    fillRect.call(this, x, y, width, height);
+  };
+  paint.fillText = function (name, x, y, ...more) {
+    if (layer(this)) {
+      seen.names.push(name);
+      const { width, actualBoundingBoxAscent: up, actualBoundingBoxDescent: down } = this.measureText(name);
+      if (plate && plate.left <= x && plate.right >= x + width && plate.top <= y - up && plate.bottom >= y + down) seen.clear.push(name);
+    }
+    fillText.call(this, name, x, y, ...more);
+  };
 });
 const reading = async (page: Page) => {
   await view(page);
@@ -951,7 +963,8 @@ test("a_link_that_leaves_the_view_names_its_other_end", async ({ page }) => {
   await select(page, CHOSEN);
   await canvas(page).focus();
   for (let i = 0; i < 5; i += 1) await page.keyboard.press("+");
-  const { names, arrows, lines, dots } = await reading(page);
+  const { names, clear, arrows, lines, dots } = await reading(page);
+  expect(clear, "no line runs through a name").toEqual(names);
   expect(names.sort()).toEqual(["3 in Lending", "Catalogue story 01"]);
   expect(arrows).toHaveLength(2);
   expect(dots).toEqual([]);
@@ -1226,4 +1239,120 @@ test("the_chosen_peak_has_a_bracket_to_each_peak_it_needs", async ({ page }) => 
   }).toBe(true);
   await button(page, "Whole range").click();
   await expect(bracket).toHaveCount(0);
+});
+
+/* ---- filters and search ---- */
+
+/** Count the paper-filled stone bodies on the land, not the overlay. */
+const stonesShown = async (page: Page) => {
+  const { strengths } = await shown(page);
+  const near = (value: number, target: number) => Math.abs(value - target) < 0.00001;
+  return {
+    full: strengths.filter((a) => near(a, 0.4) || near(a, 0.62)).length,
+    faint: strengths.filter((a) => near(a, 0.4 * 0.16) || near(a, 0.62 * 0.16)).length,
+  };
+};
+
+test("filters_and_counters_fade_stones_and_keep_counts", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await watchPeaks(page);
+  await watchReading(page);
+  await readingFixture(page, [], undefined, (nodes) => {
+    for (const node of nodes.filter(({ id }) => id === CHOSEN || id === OTHER)) node.oq = [{ id: `q-${node.id}`, text: "Which one?" }];
+  });
+  const list = await page.locator(".peaks-list").innerText(), camera = await view(page), before = await reading(page);
+  expect(await stonesShown(page)).toEqual({ full: 5, faint: 0 });
+  const shipped = await page.evaluate(() => VizzerTestDriver.data().nodes.filter((node) => node.role === "delivery" && node.g === "shipped").length);
+  expect(shipped).toBeGreaterThan(0);
+  await page.evaluate(() => document.querySelector<HTMLElement>('#chips .chip[data-group="shipped"]')!.click());
+  await expect.poll(() => stonesShown(page)).toEqual({ full: 5 - shipped, faint: shipped });
+  expect((await reading(page)).landDraws).toBe(before.landDraws + 1);
+  expect(await view(page)).toEqual(camera);
+  expect(await page.locator(".peaks-list").innerText()).toBe(list);
+  await page.evaluate(() => document.querySelector<HTMLElement>('#chips .chip[data-group="shipped"]')!.click());
+  await expect.poll(() => stonesShown(page)).toEqual({ full: 5, faint: 0 });
+  await page.locator("#counters").getByRole("button", { name: /Questions/ }).click();
+  await expect.poll(() => stonesShown(page)).toEqual({ full: 2, faint: 3 });
+  expect(await page.locator(".peaks-list").innerText()).toBe(list);
+  expect(await view(page)).toEqual(camera);
+});
+
+test("search_fades_stones_and_without_a_match_all_are_faint", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await watchPeaks(page);
+  await watchReading(page);
+  await readingFixture(page);
+  const list = await page.locator(".peaks-list").innerText(), camera = await view(page);
+  await page.locator("#searchinput").fill("archive");
+  await expect.poll(() => stonesShown(page)).toEqual({ full: 1, faint: 4 });
+  expect(await page.locator(".peaks-list").innerText()).toBe(list);
+  const draws = (await reading(page)).landDraws;
+  await page.locator("#searchinput").fill("archive story");
+  await expect(page.locator("#searchinput")).toHaveValue("archive story");
+  await view(page);
+  expect((await reading(page)).landDraws).toBe(draws);
+  await page.locator("#searchinput").fill("no such story");
+  await expect.poll(() => stonesShown(page)).toEqual({ full: 0, faint: 5 });
+  await expect(canvas(page)).toBeVisible();
+  expect(await view(page)).toEqual(camera);
+  expect(await page.locator(".peaks-list").innerText()).toBe(list);
+});
+
+test("an_excluded_stone_cannot_be_pointed_at", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await readingFixture(page);
+  const out = await stoneOf(page, OPEN), kept = await stoneOf(page, CHOSEN);
+  await page.mouse.move(...out);
+  await expect(card(page).locator("strong")).toHaveText("Lending story 04");
+  await page.locator("#searchinput").fill("archive");
+  await expect(card(page)).toHaveCount(0);
+  await page.mouse.move(out[0] + 1, out[1]);
+  await page.mouse.move(...out);
+  await expect(card(page)).toHaveCount(0);
+  await page.mouse.click(...out);
+  expect(await selectedId(page)).toBe("none");
+  await page.mouse.move(...kept);
+  await expect(card(page).locator("strong")).toHaveText("Archive story 09");
+});
+
+test("a_filter_keeps_the_selected_story_and_its_links", async ({ page }) => {
+  await page.setViewportSize({ width: 3000, height: 820 });
+  await watchReading(page);
+  await readingFixture(page);
+  await select(page, CHOSEN);
+  const before = await reading(page), colors = await themeColors(page);
+  expect(before.lines).toHaveLength(3);
+  expect(before.rings).toHaveLength(1);
+  expect(before.outlines).toContain(colors.attention);
+  await page.locator("#searchinput").fill("lending");
+  await expect.poll(async () => (await reading(page)).landDraws).toBeGreaterThan(before.landDraws);
+  const after = await reading(page);
+  expect(await selectedId(page)).toBe(CHOSEN);
+  await expect(page.locator("#dossier")).toHaveClass(/open/);
+  expect(after.lines).toEqual(before.lines);
+  expect(after.rings).toEqual(before.rings);
+  expect(after.outlines).toContain(colors.attention);
+  expect(after.bodies).toEqual(before.bodies);
+});
+
+test("excluded_stories_stay_in_the_list_and_say_so", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await watchReading(page);
+  await readingFixture(page, ["story:archive-10"]);
+  await row(page, "Archive").click();
+  const count = await page.locator(".peaks-stories li").count();
+  expect(count).toBe(2);
+  await page.locator("#searchinput").fill("archive story 09");
+  const out = page.locator(".peaks-stories").getByRole("button", { name: /, filtered out$/ });
+  await expect(page.locator(".peaks-stories li")).toHaveCount(count);
+  await expect(out).toHaveCount(1);
+  await expect(out).toContainText("filtered out");
+  await expect(out).toHaveAttribute("data-out", "true");
+  await out.hover();
+  await expect(canvas(page)).toHaveAttribute("data-faded", "true");
+  expect((await reading(page)).bodies.some(({ alpha }) => alpha === 0.4 || alpha === 0.62)).toBe(true);
+  await out.click();
+  expect(await selectedId(page)).toBe("story:archive-10");
+  await expect(out).toHaveAttribute("aria-current", "true");
+  await expect(out).toContainText("filtered out");
 });

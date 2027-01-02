@@ -48,6 +48,7 @@ interface Props {
   seeds: Seeds;
   hidden: boolean;
   selected: number;
+  excluded: ReadonlySet<number>;
   inside: number;
   marked: number;
   onPeak(peak: number): void;
@@ -58,14 +59,14 @@ interface Props {
 }
 
 /** The land with its cairns. The canvas is painted here and never by React. */
-export function PeaksMap({ peaks, seeds, hidden, selected, inside, marked, onPeak, onStone, onStory, children, controls }: Props) {
+export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, marked, onPeak, onStone, onStory, children, controls }: Props) {
   const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), raised = useRef<Raised | null>(null);
   const over = useRef<HTMLCanvasElement>(null), pointed = useRef(-1), raisedFrom = useRef<Peaks>(null);
   const attention = useRef<string>(null);
   attention.current ??= css(readTheme().attention);
   const drawing = useRef<Drawing | null>(null), last = useRef<{ camera: Camera; frame: Frame; ratio: number; paint: Paint; attention: string } | null>(null);
   const [state, setState] = useState<"drawing" | "drawn" | "failed">("drawing");
-  const view = useRef<View<Raised>>(null), story = useRef(selected), within = useRef(inside), nextFrame = useRef(0), ready = useRef(false);
+  const view = useRef<View<Raised>>(null), story = useRef(selected), within = useRef(inside), without = useRef(excluded), nextFrame = useRef(0), ready = useRef(false);
   // Entering or leaving changes the text below the map, so fit after the new layout is on the page.
   const nextLook = useRef<(() => void) | null>(null);
   /** Another range or other stones were made, and the chosen peak is not shown on them yet. */
@@ -75,6 +76,7 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, marked, onPea
   entry.current = marked;
   story.current = selected;
   within.current = inside;
+  without.current = excluded;
 
   const room = (): Frame => {
     const { left, top } = box.current!.getBoundingClientRect();
@@ -138,7 +140,7 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, marked, onPea
     sheet.style.width = `${frame.width}px`;
     sheet.style.height = `${frame.height}px`;
     const page = getComputedStyle(document.documentElement);
-    const paint = { paper: page.getPropertyValue("--bg").trim(), ink: page.getPropertyValue("--ink").trim(), labelFont: getComputedStyle(box.current).fontFamily, inside: within.current };
+    const paint = { paper: page.getPropertyValue("--bg").trim(), ink: page.getPropertyValue("--ink").trim(), labelFont: getComputedStyle(box.current).fontFamily, inside: within.current, excluded: without.current };
     drawing.current = drawPeaks(context, raised.current, camera, frame, ratio, paint);
     last.current = { camera, frame, ratio, paint, attention: attention.current! };
     drawOver();
@@ -216,7 +218,7 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, marked, onPea
     const away = (disc: Disc) => Math.hypot(disc.x - x, disc.y - y);
     const disc = drawing.current?.discs.filter((disc) => away(disc) <= (touch ? PRESS.touch : PRESS.mouse)).sort((a, b) => away(a) - away(b))[0];
     if (disc && away(disc) <= disc.radius + 3.5) return { disc, stone: -1, y };
-    const stone = drawing.current ? stoneAt(drawing.current, x, y, { inside: within.current, reach: touch ? 20 : 8 }) : -1;
+    const stone = drawing.current ? stoneAt(drawing.current, x, y, { inside: within.current, reach: touch ? 20 : 8, excluded: without.current }) : -1;
     return { disc: stone < 0 ? disc : undefined, stone, y };
   };
   const landControls = useLandControls(canvas, {
@@ -245,6 +247,7 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, marked, onPea
 
   // A flight goes about one place; another selected story takes over where it is now.
   useEffect(() => { settle(); view.current!.stop(); leave(); drawOver(); }, [selected]);
+  useEffect(() => { if (excluded.has(pointed.current)) leave(); drawSoon(); }, [excluded]);
 
   useEffect(() => {
     const work = new AbortController();
