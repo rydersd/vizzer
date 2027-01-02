@@ -10,7 +10,7 @@ import { useLandControls, type Point } from "../land-controls";
 import { ABOVE } from "../land-movement";
 import { createView, type Frame, type View } from "../land-view";
 import { fitPeak, fitPeaks, START } from "./camera";
-import { drawBand, drawPeaks, drawLinks, prepareLines, type Disc, type Drawing, type Paint } from "./draw";
+import { drawBand, drawPeaks, drawLinks, prepareFinish, prepareLines, type Disc, type Drawing, type Paint } from "./draw";
 import { stoneAt } from "./point";
 import type { Peaks } from "./model";
 import { raise, stonePlace, type Raised, type Seeds } from "./raise";
@@ -34,6 +34,8 @@ const isLarge = (peaks: Peaks | null) => !!peaks && peaks.states.size > LARGE;
 const SETTLED = 140;
 /** That drawing is painted in this many bands, one in each frame, so that the page stays free. */
 const BANDS = 4;
+/** Before that, its points are worked out for this long in each frame, in milliseconds. */
+const PIECE = 8;
 
 /** The last range that was drawn in this visit. Coming back to it shows it at once. */
 let kept: { peaks: Peaks; seeds: Seeds; raised: Raised } | null = null;
@@ -143,15 +145,18 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
   };
   const leave = () => { delete canvas.current!.dataset.number; delete canvas.current!.dataset.stone; point(-1); };
   const pauseBands = () => { clearTimeout(settling.current); cancelAnimationFrame(nextBand.current); settling.current = nextBand.current = 0; };
-  /** Paints the drawing that is on the sheet again, band by band, now with all its marks. */
-  const finish = (part = 0) => {
+  /** Paints the drawing that is on the sheet again, band by band, now with all its marks. A new zoom needs new points first. */
+  const finish = (part = 0, points = raised.current && last.current && prepareFinish(raised.current, last.current.camera)) => {
     nextBand.current = 0;
     const context = canvas.current?.getContext("2d"), drawn = last.current;
-    if (!context || !drawn || !raised.current) return;
+    if (!context || !drawn || !raised.current || !points) return;
+    const next = (to: number) => { nextBand.current = requestAnimationFrame(() => finish(to, points)); };
     // The drawing that is on its way stops this one. If there is no room for it, the one on the sheet is finished after all.
     if (nextFrame.current) { nextBand.current = requestAnimationFrame(() => finish()); return; }
+    const until = performance.now() + PIECE;
+    while (!points.next().done) if (performance.now() > until) { next(part); return; }
     drawBand(context, raised.current, drawn.camera, drawn.frame, drawn.ratio, { ...drawn.paint, quick: false }, { part, of: BANDS });
-    if (part + 1 < BANDS) nextBand.current = requestAnimationFrame(() => finish(part + 1));
+    if (part + 1 < BANDS) next(part + 1);
   };
   const draw = () => {
     cancelAnimationFrame(nextFrame.current);

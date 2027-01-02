@@ -52,6 +52,8 @@ interface Scene {
   /** Only what shows between these heights is painted. */
   top: number;
   bottom: number;
+  /** How many strips may still get new points in this drawing. */
+  budget: { strips: number };
 }
 
 function trace(context: CanvasRenderingContext2D, points: readonly (Point | Corner)[]): void {
@@ -127,6 +129,7 @@ function setScene(context: CanvasRenderingContext2D, raised: Raised, camera: Cam
   const scene: Scene = {
     context, raised, view, camera, size, paint,
     top: of > 1 ? edge(part) / ratio : 0, bottom: of > 1 ? edge(part + 1) / ratio : size.height,
+    budget: { strips: paint.quick ? NEW_STRIPS : Infinity },
     flat: { xx: view.x(1, 0) - x0, xy: view.x(0, 1) - x0, x0, yx: view.y(1, 0, 0) - y0, yy: view.y(0, 1, 0) - y0, yz: view.y(0, 0, 1) - y0, y0 },
     pen: clamp(Math.sqrt(camera.scale), 0.75, 2),
     away: (px, py) => (view.far(px, py) / reach + 1) / 2,
@@ -243,8 +246,11 @@ const stopsAlong = (land: Range, byRow: boolean, strip: number, reach: number) =
   return [...new Set([...edge(strip), ...edge(strip + 1)])].sort((a, b) => a - b);
 });
 
+/** Whether the strips, from far to near, are the land's rows or its columns. */
+const runsByRow = (turn: number) => Math.abs(Math.cos(turn)) >= Math.abs(Math.sin(turn));
+
 function layGround({ raised: { land, cairns, peaks }, view, camera }: Scene): Ground {
-  const { sin, cos } = view.turn, byRow = Math.abs(cos) >= Math.abs(sin), down = (byRow ? cos : sin) > 0;
+  const { sin, cos } = view.turn, byRow = runsByRow(camera.turn), down = (byRow ? cos : sin) > 0;
   const strips = byRow ? land.rows : land.columns, across = byRow ? land.columns : land.rows;
   const sx = cellX(land), sy = cellY(land), line = land.columns + 1, places = Array<Point | undefined>(line * (land.rows + 1));
   const place = (i: number, j: number): Point => {
@@ -306,13 +312,24 @@ function drawGround(scene: Scene, { byRow, down, across, order, place, faces, st
 
 /** The lines of a strip by the pen that draws them. They stay the same while the land turns. */
 type Lot<Line> = [pen: GroundLine, lines: Line[]];
-const wholeLots = remembered<Contour[], Lot<Point3[]>[]>(), lots = remembered<Contour[], Lot<Float64Array>[]>();
-function byPen(lines: Contour[], quick: boolean, scale: number): Lot<Float64Array>[] {
-  const reach = reachOf(quick ? SLACK.moving : SLACK.lines, scale);
-  return lots(lines, `${quick} ${reach}`, () => wholeLots(lines, `${quick}`, () => (quick ? QUICK_LINES : GROUND_LINES)
+const wholeLots = remembered<Contour[], Lot<Point3[]>[]>(), lots = remembered<Contour[], Map<number, Lot<Float64Array>[]>>();
+/** In one drawing of a moving range, this many strips get the points of a new zoom. All of them at once would hold up the page. */
+const NEW_STRIPS = 20;
+function byPen(lines: Contour[], quick: boolean, scale: number, budget = { strips: Infinity }): Lot<Float64Array>[] {
+  const reach = reachOf(quick ? SLACK.moving : SLACK.lines, scale), known = lots(lines, `${quick}`, () => new Map()), ready = known.get(reach);
+  if (ready) return ready;
+  if (known.size && budget.strips <= 0) {
+    // For a few frames, the points of the nearest zoom do.
+    const off = (other: number) => Math.abs(Math.log2(other / reach));
+    return known.get([...known.keys()].reduce((best, one) => (off(one) < off(best) ? one : best)))!;
+  }
+  budget.strips -= 1;
+  const made = wholeLots(lines, `${quick}`, () => (quick ? QUICK_LINES : GROUND_LINES)
     .map((pen): Lot<Point3[]> => [pen, joined(lines.filter((one) => pen.styles.includes(one[6])))]).filter(([, lot]) => lot.length))
     // A line stays at one height, so its way over the land tells which points it needs.
-    .map(([pen, lot]) => [pen, lot.map((line) => Float64Array.from(needed(line.length, (i) => line[i]![0], (i) => line[i]![1], reach).flatMap((i) => line[i]!)))]));
+    .map(([pen, lot]): Lot<Float64Array> => [pen, lot.map((line) => Float64Array.from(needed(line.length, (i) => line[i]![0], (i) => line[i]![1], reach).flatMap((i) => line[i]!)))]);
+  known.set(reach, made);
+  return made;
 }
 /** Works out lines and ground ahead of the first drawing at a scale, in short pieces, so that no press waits for it. */
 export function* prepareLines({ land }: Raised, quick: boolean, scale: number): Generator<void, void> {
@@ -326,9 +343,13 @@ export function* prepareLines({ land }: Raised, quick: boolean, scale: number): 
     }
   }
 }
+/** The same for the lines that a finished drawing from this side needs. */
+export function* prepareFinish({ land }: Raised, { turn, scale }: Camera): Generator<void, void> {
+  for (const lines of runsByRow(turn) ? land.byRow : land.byColumn) { byPen(lines, false, scale); yield; }
+}
 
-function drawLines({ context, flat: { xx, xy, x0, yx, yy, yz, y0 }, camera, pen, tone, paint, top, bottom }: Scene, lines: Contour[], away: number): void {
-  for (const [{ weight, strength }, lot] of byPen(lines, !!paint.quick, camera.scale)) {
+function drawLines({ context, flat: { xx, xy, x0, yx, yy, yz, y0 }, camera, pen, tone, paint, top, bottom, budget }: Scene, lines: Contour[], away: number): void {
+  for (const [{ weight, strength }, lot] of byPen(lines, !!paint.quick, camera.scale, budget)) {
     context.beginPath();
     let shown = 0;
     for (const line of lot) {
