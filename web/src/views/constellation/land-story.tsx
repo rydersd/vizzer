@@ -9,7 +9,7 @@ const STATE = { done: "Finished", open: "Unfinished, with nothing in its way", w
 const NAMED = 3;
 
 /** What a story is and what it waits for, beside its mark. */
-export function StoryCard({ story, low, state, needs, snapshot: { data, groveName }, kind }: { story: number; low: boolean; state: LeafState; needs: readonly number[]; snapshot: Snapshot; kind: "forest" | "peaks" }) {
+export function StoryCard({ story, low, state, size, needs, snapshot: { data, groveName }, kind }: { story: number; low: boolean; state: LeafState; size?: number | null; needs: readonly number[]; snapshot: Snapshot; kind: "forest" | "peaks" }) {
   const card = useRef<HTMLDivElement>(null), [room, setRoom] = useState(Infinity);
   // The pointer cannot reach the card to scroll it. What does not fit is counted, on a last line kept free for that.
   useLayoutEffect(() => {
@@ -29,7 +29,7 @@ export function StoryCard({ story, low, state, needs, snapshot: { data, groveNam
   });
   return <div className={`${kind}-card`} ref={card} data-top={low || undefined}>
     <strong>{node.t}</strong>
-    <p>{STATE[state]}. {[groveName(node.c ?? ""), ...(node.e ? [node.e] : [])].join(", ")}.{node.st && ` Status: ${node.st}.`}</p>
+    <p>{STATE[state]}. {[groveName(node.c ?? ""), ...(node.e ? [node.e] : [])].join(", ")}.{size !== undefined && (size ? ` Size ${size} of 5.` : " Size not recorded.")}{node.st && ` Status: ${node.st}.`}</p>
     {first.length > 0 && <p className={`${kind}-needs`}>Needs first: {first.slice(0, room).map((need, place) => <span key={place}>{place > 0 && "; "}{need}</span>)}
       {first.length > room && `; and ${first.length - room} more`}</p>}
   </div>;

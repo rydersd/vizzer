@@ -101,7 +101,7 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
       </li>)}
     </ol>
     <ForestMap forest={forest} seeds={seeds} hidden={snapshot.allFiltered} selected={selected} excluded={excluded} inside={inside} onGrove={enter} onNumber={mark} onDrawn={(drawn) => { discs.current = drawn; drawJoin(); }} onLeaf={(story, low) => point({ story, low })} onStory={(story) => openNode(story)} controls={map}>
-      {leaf && <StoryCard key={pointed.story} {...pointed} state={leaf.state} needs={forest.needs.get(pointed.story) ?? []} snapshot={snapshot} kind="forest" />}
+      {leaf && <StoryCard key={pointed.story} {...pointed} state={leaf.state} size={leaf.size} needs={forest.needs.get(pointed.story) ?? []} snapshot={snapshot} kind="forest" />}
     </ForestMap>
     {grove && rows && grove.needs.length > 0 && <Bracket forest={forest} inside={inside} rows={rows} />}
     {marked >= 0 && !snapshot.allFiltered && <svg className="forest-join" ref={join} data-grove={marked} aria-hidden="true"><path /><circle /><text /></svg>}
