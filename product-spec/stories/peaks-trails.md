@@ -1,6 +1,6 @@
 # Hiking trails between the peaks
 
-> Status: backlog
+> Status: building
 > Deps: [peaks-map](peaks-map.md), [peaks-read](peaks-read.md)
 > Release: R3
 > Tags: constellation, peaks, dependencies
@@ -24,14 +24,34 @@ Ryder, 31 Dec 2026: "there should be hiking trails between them. paths' cutting 
 - Trails go round cairns. In the mockup some still pass under a loose stone where stones are crowded; here none does.
 - A changed status moves no trail.
 
-## Named tests (planned)
+## Named tests
 
 - `web/tests/peaks-trails.test.ts::every_peak_and_cairn_can_be_reached`
-- `web/tests/peaks-trails.test.ts::contours_stop_at_the_trail_edges`
 - `web/tests/peaks-trails.test.ts::no_trail_passes_under_a_stone`
+- `web/tests/peaks-trails.test.ts::trails_stay_on_the_land_and_bend_gently`
+- `web/tests/peaks-trails.test.ts::a_trail_goes_round_steep_ground`
+- `web/tests/peaks-trails.test.ts::a_new_trail_joins_an_older_one`
 - `web/tests/peaks-trails.test.ts::every_needed_capability_has_a_way`
 - `web/tests/peaks-trails.test.ts::a_status_change_moves_no_trail`
+- `web/tests/peaks-trails.test.ts::the_way_to_what_a_peak_needs_is_drawn_from_cairn_to_cairn`
+- `web/tests/peaks-dig.test.ts::contours_stop_at_the_trail_edges`
+- `web/tests/peaks-dig.test.ts::a_trail_is_a_level_bed_with_short_steep_banks`
+- `web/tests/peaks-dig.test.ts::the_ground_under_a_cairn_is_not_dug`
+- `web/tests/peaks-dig.test.ts::the_edges_of_a_trail_open_where_trails_meet`
+- `web/tests/peaks-dig.test.ts::ticks_mark_the_bank_on_the_higher_side`
+- `web/tests/peaks-dig.test.ts::every_mark_lies_in_the_strips_of_its_place`
 - `web/tests/peaks.spec.ts::the_way_is_solid_when_finished_and_dashed_when_not`
+
+## Notes from the build, 2027-01-01
+
+- All of the acceptance is built except one line: that the key says what a trail by itself means. It waits for
+  [the key](peaks-key.md).
+- The way is colored for the peak that is pointed at, on the land, in the list or with the keyboard, and otherwise for the
+  chosen peak. Where a solid and a dashed way share a stretch, the stretch is dashed.
+- For a chosen peak the text below says what the colored trails are, so the meaning does not rest on color alone.
+- Cairns stand a little further apart than before, so that a trail fits between two of them.
+- A single stone, loose or the whole of its cairn, has no trail. The one exception: a peak with nothing but single stones
+  has a trail to the one on its summit.
 
 ## Owner check
 

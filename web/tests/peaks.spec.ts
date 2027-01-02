@@ -1282,6 +1282,12 @@ test("the_way_is_solid_when_finished_and_dashed_when_not", async ({ page }) => {
   await expect(archive).toBeFocused();
   await expect.poll(ways).toEqual(both);
 
+  // Pointing at another peak and away again comes back to the one the keyboard is on.
+  await row(page, "Catalogue").hover();
+  await expect.poll(ways).toEqual([]);
+  await page.mouse.move(2, 2);
+  await expect.poll(ways).toEqual(both);
+
   // The chosen peak keeps its ways, and the text says what they are.
   await page.keyboard.press("Enter");
   await expect(text).toContainText("The colored trails lead to what it needs, dashed where that is not finished.");

@@ -51,6 +51,8 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
   const list = useRef<HTMLOListElement>(null), rows = useRows(list, peaks.peaks);
   const entries = useMemo(() => peak ? storyList(peak, peaks.states) : null, [peak, peaks]);
   const enter = (index: number) => { mark(-1); aim(-1); choose(peaks.peaks[index]!.id); map.current?.enter(index); };
+  /** When the pointer leaves, the peak that the keyboard is on counts again. */
+  const aimAt = (index: number) => aim(index >= 0 || !list.current ? index : [...list.current.children].findIndex(({ firstElementChild }) => firstElementChild?.matches(":focus-visible")));
   const leave = () => { mark(-1); choose(null); map.current?.look("whole"); };
   const [pointed, point] = useState({ story: -1, low: false });
   const isInside = inside >= 0;
@@ -75,7 +77,7 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
     <ol ref={list} className="peaks-list" aria-label="Peaks, with finished stories">
       {peaks.peaks.map((peak, index) => <li key={peak.id}>
         <button type="button" aria-current={index === inside || undefined} data-marked={index === aimed || undefined} onClick={() => enter(index)}
-          onPointerEnter={(event) => { if (event.pointerType !== "touch") aim(index); }} onPointerLeave={() => aim(-1)}
+          onPointerEnter={(event) => { if (event.pointerType !== "touch") aim(index); }} onPointerLeave={() => aimAt(-1)}
           onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) aim(index); }} onBlur={() => aim(-1)}>
           <span className="peaks-no">{peak.no}</span>
           <span className="peaks-name">{peak.title}</span>
@@ -85,7 +87,7 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
           onToggle={() => setListed(!isListed)} selected={selected} excluded={excluded} pointed={pointed.story} onMark={mark} onStory={openNode} />}
       </li>)}
     </ol>
-    <PeaksMap peaks={peaks} seeds={seeds} hidden={snapshot.allFiltered} selected={selected} excluded={excluded} inside={inside} marked={marked} aimed={aimed} onPeak={enter} onAim={aim}
+    <PeaksMap peaks={peaks} seeds={seeds} hidden={snapshot.allFiltered} selected={selected} excluded={excluded} inside={inside} marked={marked} aimed={aimed} onPeak={enter} onAim={aimAt}
       onStone={(story, low) => point({ story, low })} onStory={(story, opener) => { if (story < 0) closeNode(); else openNode(story, opener); }} controls={map}>
       {state && <StoryCard key={pointed.story} {...pointed} state={state} needs={peaks.needs.get(pointed.story) ?? []} snapshot={snapshot} kind="peaks" />}
     </PeaksMap>

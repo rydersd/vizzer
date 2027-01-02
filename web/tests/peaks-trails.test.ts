@@ -93,6 +93,8 @@ test("a_trail_goes_round_steep_ground", () => {
   // A steep round hill between the two: straight over it is the shortest way.
   const hill = slope((x, y) => 120 * Math.max(0, 1 - Math.hypot(x, y) / 110)), { runs } = find(hill, [[stop(-200, 0)], [stop(200, 0)]]);
   const walked = runs.flat(), steepest = Math.max(...runs.flatMap((run) => resample(run, 4).slice(1).map((point, i, all) => { const from = i ? all[i - 1]! : run[0]!; return Math.abs(heightAt(hill, ...point) - heightAt(hill, ...from)) / Math.max(1, away(from, point)); })));
+  const isJoined = (line: Point[]) => [stop(-200, 0), stop(200, 0)].every(({ x, y, foot }) => [line[0]!, line.at(-1)!].some((end) => away(end, [x, y]) < foot + 1.6));
+  expect(runs.map(isJoined)).toEqual([true]);
   expect(Math.max(...walked.map(([x, y]) => heightAt(hill, x, y)))).toBeLessThan(60);
   expect(steepest).toBeLessThan(0.55);
   expect(runs.reduce((sum, run) => sum + long(run), 0), "and not by a detour without end").toBeLessThan(700);
@@ -104,7 +106,11 @@ test("a_new_trail_joins_an_older_one", () => {
   // Three stops in a fork: the second way leaves the first instead of running beside it.
   const { runs } = find(slope(() => 0), [[stop(-240, 0)], [stop(200, -30)], [stop(200, 40)]], [[2, 0]]), ways = find(slope(() => 0), [[stop(-240, 0)], [stop(200, -30)], [stop(200, 40)]], [[2, 0]]).ways;
   expect(runs.reduce((sum, run) => sum + long(run), 0)).toBeLessThan(640);
-  expect(long(ways.get("2 0")!)).toBeLessThan(440 * 2.2);
+  const way = ways.get("2 0")!;
+  expect(long(way)).toBeLessThan(440 * 2.2);
+  // The way walks on trails that were there before it: on the points of other runs, for most of its length.
+  const older = find(slope(() => 0), [[stop(-240, 0)], [stop(200, -30)], [stop(200, 40)]]).runs.flat();
+  expect(way.filter((point) => older.some((one) => away(one, point) < 0.01)).length / way.length).toBeGreaterThan(0.6);
 });
 
 test("every_needed_capability_has_a_way", () => {

@@ -93,9 +93,10 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
   /** Another range or other stones were made, and the chosen peak is not shown on them yet. */
   const isNew = useRef(false);
   view.current ??= createView(fitPeaks, START);
-  const entry = useRef(marked), way = useRef(aimed);
+  /** The peak whose ways are colored, by its id: the range on the sheet may be older than the list. */
+  const entry = useRef(marked), way = useRef<string>(undefined);
   entry.current = marked;
-  way.current = aimed >= 0 ? aimed : inside;
+  way.current = peaks.peaks[aimed >= 0 ? aimed : inside]?.id;
   story.current = selected;
   within.current = inside;
   without.current = excluded;
@@ -137,7 +138,7 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
     const highlight = pointed.current >= 0 ? pointed.current : entry.current === story.current ? -1 : entry.current;
     if (highlight >= 0) land.dataset.faded = "true";
     else delete land.dataset.faded;
-    drawLinks(context, raised.current, camera, frame, ratio, paint, attention, raisedFrom.current, highlight, story.current, way.current);
+    drawLinks(context, raised.current, camera, frame, ratio, paint, attention, raisedFrom.current, highlight, story.current, raisedFrom.current.peaks.findIndex(({ id }) => id === way.current));
     const { x, y } = seen(camera, held(), frame);
     land.dataset.held = `${x} ${y}`;
   };

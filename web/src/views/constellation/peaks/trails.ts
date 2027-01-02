@@ -217,7 +217,7 @@ export function* findTrails(ground: Ground, peaks: readonly (readonly Stop[])[],
           const a = before[i - 1]!, b = before[i]!, c = before[i + 1]!, goal = arrives(i);
           let x = clamp((a[0] + 2 * b[0] + c[0]) / 4, -edgeX, edgeX), y = clamp((a[1] + 2 * b[1] + c[1]) / 4, -edgeY, edgeY);
           for (const stop of near(x, y)) {
-            const away = Math.hypot(x - stop.x, y - stop.y), least = stop.foot + (stop === goal ? BRINK : CLEAR);
+            const away = Math.hypot(x - stop.x, y - stop.y) || 1e-6, least = stop.foot + (stop === goal ? BRINK : CLEAR);
             if (away < least) { x = stop.x + ((x - stop.x) / away) * least; y = stop.y + ((y - stop.y) / away) * least; }
           }
           run[i] = [x, y];
