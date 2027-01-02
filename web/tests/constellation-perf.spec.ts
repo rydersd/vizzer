@@ -2,6 +2,10 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 import { expect, test, type PlaywrightWorkerArgs } from "@playwright/test";
+import { skipForestKey } from "./forest-key-setup";
+
+// The opening is measured with the key, as on a first visit.
+test.beforeEach(async ({ page }, info) => { if (info.title !== "forest_opens_with_list_and_counts_within_60ms") await skipForestKey(page); });
 
 type ConstellationDriver = {
   data(): { nodes: { id: string; t: string; oq?: unknown[] }[]; work: unknown[] };
@@ -492,6 +496,7 @@ async function expectShortPauses(page: Page, land: Land) {
 async function expectSmoothTurning({ webkit }: Pick<PlaywrightWorkerArgs["playwright"], "webkit">, baseURL: string | undefined, land: Land) {
   test.skip(!existsSync(webkit.executablePath()), "WebKit is not installed: npx playwright install webkit");
   const browser = await webkit.launch(), page = await browser.newPage({ baseURL, viewport: { width: 1440, height: 900 } });
+  await skipForestKey(page);
   await openLargeLand(page, land);
   const turn = () => page.evaluate(async (land) => {
     const sheet = document.querySelector<HTMLCanvasElement>(`.${land}-map canvas[role]`)!, { left, top, width, height } = sheet.getBoundingClientRect();

@@ -16,6 +16,8 @@ meanigfully / visibably collapse into it's trigger affordance."
 
 - The first time someone opens the forest in a browser, the key is open: finished, unfinished, waiting. It says that the
   kind of tree, the land, the rivers and the wind have no meaning.
+- In a project with sizes it also says that a bigger leaf is a bigger story, and that a broken outline has no size yet.
+  Without any size it says "Sizes not recorded".
 - After nine seconds it folds: its leaves move into the **Show key** button and become its icon. The count stops while
   the pointer or the keyboard focus is in it, and while the page is hidden. A key opened by hand stays open until it is
   closed by hand.
@@ -37,6 +39,18 @@ A help page for the forest.
 - `web/tests/forest.spec.ts::opening_the_key_moves_nothing_on_the_map`
 - `web/tests/forest.spec.ts::a_key_opened_by_hand_stays_open`
 - `web/tests/forest.spec.ts::the_count_stops_while_the_page_is_hidden`
+- `web/tests/forest.spec.ts::the_key_follows_a_change_of_theme`
+- `web/tests/forest.spec.ts::closing_the_key_gives_the_keyboard_to_its_button`
+- `web/tests/forest.spec.ts::the_key_arrives_at_once_when_the_view_changes_its_size`
+- `web/tests/forest.spec.ts::the_card_of_a_leaf_stays_beside_the_open_key`
+- `web/tests/forest.spec.ts::the_key_shows_sizes_only_in_a_project_with_sizes`
+
+## State
+
+2027-01-01: built, not yet merged. Decided while building, not by Ryder: the key lies over the lower right corner of the land,
+near its button, because in the line below the land it would change the height of the map. It opens by itself once in a
+browser, not once for each project, and counts as seen from the first moment it can be seen. The words about sizes follow
+[the forest epic](forest-view.md), which asked for them before leaves had sizes.
 
 ## Test plan (RC, not automated)
 
