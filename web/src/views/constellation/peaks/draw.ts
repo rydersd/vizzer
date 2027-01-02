@@ -5,7 +5,7 @@ import { joined } from "../forest/draw";
 import { drawLandLinks, type LinkPlace, type StoryLinks } from "../land-links";
 import { TRACK } from "./dig";
 import { bounds, type StoneMark, type GroundCover } from "./point";
-import type { CutStone, LaidStone } from "./cairn";
+import { pitsOf, sortOf, type CutStone, type LaidStone } from "./cairn";
 import type { Range } from "./land";
 import { stoneMiddle, type Raised, type StandingCairn } from "./raise";
 
@@ -500,12 +500,27 @@ function around(corners: readonly Corner[]): Corner[] {
   return out;
 }
 
+/** The long edges of a crag have notches, and those of lava bumps. Which edges, and how deep, belongs to the stone. */
+function broken(outline: Corner[], { sort, nib }: CutStone): Corner[] {
+  const { edge } = sortOf(sort);
+  if (!edge) return outline;
+  return outline.flatMap((from, i) => {
+    const to = outline[(i + 1) % outline.length]!, [ax, ay] = from, x = to[0] - ax, y = to[1] - ay, own = nib[(from[2] * 3 + to[2]) % nib.length]!;
+    if (edge === "lumpy") {
+      const bump = own * 0.11;
+      return [from, [ax + x * 0.3 - y * bump, ay + y * 0.3 + x * bump, -1], [ax + x * 0.62 + y * bump * 0.8, ay + y * 0.62 - x * bump * 0.8, -1]] satisfies Corner[];
+    }
+    const at = 0.2 + own * 0.3;
+    return own > 0.8 ? [from, [ax + x * at - y * own * 0.09, ay + y * at + x * own * 0.09, -1]] satisfies Corner[] : [from];
+  });
+}
+
 /** The same rounded corners for the painter and the finder. */
-function chips(points: readonly (Point | Corner)[], backwards = false): { start: Point; corner: Point; end: Point }[] {
-  const CHIP = 0.24, count = points.length, at = (i: number) => points[(i + count) % count]!;
+function chips(points: readonly (Point | Corner)[], chip: number, backwards = false): { start: Point; corner: Point; end: Point }[] {
+  const count = points.length, at = (i: number) => points[(i + count) % count]!;
   return Array.from({ length: count }, (_, j) => {
     const i = backwards ? count - 1 - j : j, step = backwards ? -1 : 1, [x, y] = at(i), corner: Point = [x, y], [ax, ay] = at(i - step), [bx, by] = at(i + step);
-    return { start: [lerp(x, ax, CHIP), lerp(y, ay, CHIP)], corner, end: [lerp(x, bx, CHIP), lerp(y, by, CHIP)] };
+    return { start: [lerp(x, ax, chip), lerp(y, ay, chip)], corner, end: [lerp(x, bx, chip), lerp(y, by, chip)] };
   });
 }
 function chipped(context: CanvasRenderingContext2D, corners: ReturnType<typeof chips>): void {
@@ -544,9 +559,11 @@ function shapeOf({ flat: { xx, xy, x0, yx, yy, yz, y0 }, camera: { scale } }: Sc
     const corner = cut.corners[i]!, x = corner[0], y = corner[1];
     seen.push([left + x * xx + y * xy, top + x * yx + y * yy + corner[2] * yz, i]);
   }
-  const outline = around(seen);
+  const hull = around(seen), isSmall = cut.wide * scale <= 6;
   // A few pixels wide, chipped corners and a heavy underside would not show.
-  return { seen, outline, chipped: cut.wide * scale <= 6 ? null : chips(outline) };
+  if (isSmall) return { seen, outline: hull, chipped: null };
+  const outline = broken(hull, cut);
+  return { seen, outline, chipped: chips(outline, sortOf(cut.sort).chip) };
 }
 /** The very curve the pen follows, in steps of less than a twentieth of a pixel. */
 const smooth = ({ outline, chipped }: Shape): Point[] => (chipped ?? []).flatMap(({ start, corner, end }) => {
@@ -592,24 +609,41 @@ function drawStone(scene: Scene, cairn: StandingCairn, laid: LaidStone, { dark, 
   }
   context.beginPath();
   chipped(context, shape.chipped);
-  chipped(context, chips(innerLine(outline, weight, cut), true));
+  chipped(context, chips(innerLine(outline, weight, cut), sortOf(cut.sort).chip, true));
   context.fillStyle = dark;
   context.fill();
 
   context.beginPath();
-  const middle = (axis: 0 | 1) => cut.rim.reduce((sum, i) => sum + cut.corners[i]![axis], 0) / cut.rim.length, mx = middle(0), my = middle(1);
-  const near = (i: number) => view.far(cut.corners[i]![0] - mx, cut.corners[i]![1] - my) / Math.max(cut.wide, cut.deep) < 0.12 + view.tilt.sin * view.tilt.sin * 0.5;
-  cut.rim.forEach((from, i) => {
-    const to = cut.rim[(i + 1) % cut.rim.length]!;
-    if (near(from) && near(to)) trace(context, [from, to].map((corner): Point => [seen[corner]![0], seen[corner]![1]]));
-  });
+  for (const { ring, below, edges, sink } of cut.rims) {
+    const middle = (axis: 0 | 1) => ring.reduce((sum, i) => sum + cut.corners[i]![axis], 0) / ring.length, mx = middle(0), my = middle(1);
+    // A part of a line shows only where it runs along the front.
+    const limit = edges < ring.length ? -0.1 : 0.12 + view.tilt.sin * view.tilt.sin * 0.5;
+    const isNear = (i: number) => view.far(cut.corners[i]![0] - mx, cut.corners[i]![1] - my) / Math.max(cut.wide, cut.deep) < limit;
+    const at = (i: number): Point => { const [ax, ay] = seen[ring[i]!]!, [bx, by] = seen[below[i]!]!; return [lerp(ax, bx, sink), lerp(ay, by, sink)]; };
+    let left = edges;
+    for (let i = 0; i < ring.length && left; i += 1) {
+      const next = (i + 1) % ring.length;
+      if (!isNear(ring[i]!) || !isNear(ring[next]!)) continue;
+      trace(context, [at(i), at(next)]);
+      left -= 1;
+    }
+  }
   for (const [from, to, length] of cut.seams) {
     const belly = cut.corners[to]!, [ax, ay] = seen[from]!, [bx, by] = seen[to]!;
     if (view.far(belly[0], belly[1]) < -0.12 * cut.deep) trace(context, [[ax, ay], [lerp(ax, bx, length), lerp(ay, by, length)]]);
   }
+  const pits = pitsOf(cut).filter(({ faces: [x, y, z] }) => z * view.tilt.sin - view.far(x, y) * view.tilt.cos > 0.46);
+  const { flat: { xx, xy, yx, yy, yz } } = scene, [cornerX, cornerY, cornerZ] = cut.corners[0]!, left = seen[0]![0] - cornerX * xx - cornerY * xy, top = seen[0]![1] - cornerX * yx - cornerY * yy - cornerZ * yz;
+  const pores = (some: typeof pits) => { for (const { ring } of some) trace(context, ring.map(([x, y, z]): Point => [left + x * xx + y * xy, top + x * yx + y * yy + z * yz])); };
+  pores(pits);
   context.lineWidth = Math.max(0.55, weight * 0.24);
   context.strokeStyle = soft;
   context.stroke();
+  if (!pits.length) return;
+  context.beginPath();
+  pores(pits.filter(({ isOpen }) => !isOpen));
+  context.fillStyle = dark;
+  context.fill();
 }
 
 /* ---- the numbers ---- */
