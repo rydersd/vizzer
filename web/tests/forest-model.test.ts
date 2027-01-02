@@ -151,3 +151,15 @@ test("a_grove_needs_what_any_of_its_stories_needs", () => {
   expect(a!.needsElsewhere).toEqual(["only ground"]);
   expect([b!.needs, c!.needs]).toEqual([[], []]);
 });
+
+// Story: product-spec/stories/forest-leaf-sizes.md
+test("sizes_come_from_the_shared_value", () => {
+  const data = project([{ id: "1" }, { id: "2" }, { id: "3" }, { id: "4", g: "shipped" }, { id: "5", g: "shipped" }]);
+  data.nodes[0]!.size = { state: "known", size: 4 };
+  data.nodes[1]!.size = { state: "cannot-tell", size: null };
+  data.nodes[3]!.size = { state: "known", size: 2 };
+  const sizes = (hasSizes: boolean) => leaves(buildForest({ ...data, hasSizes }, (cluster) => cluster)).map(({ id, size }) => [id, size]);
+  // A finished story is never estimated, so nothing is missing there.
+  expect(sizes(true)).toEqual([["1", 4], ["2", null], ["3", null], ["4", 2], ["5", undefined]]);
+  expect(sizes(false).every(([, size]) => size === undefined), "a project without any size").toBe(true);
+});

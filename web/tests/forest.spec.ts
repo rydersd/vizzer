@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
-// Stories: product-spec/stories/forest-map.md, forest-themes.md, forest-turn.md, forest-zoom.md, forest-enter-a-grove.md, forest-point-at-a-leaf.md, forest-select-a-story.md, forest-what-a-grove-needs.md, forest-filters.md, forest-list-of-stories.md
+// Stories: product-spec/stories/forest-map.md, forest-themes.md, forest-turn.md, forest-zoom.md, forest-enter-a-grove.md, forest-point-at-a-leaf.md, forest-select-a-story.md, forest-what-a-grove-needs.md, forest-filters.md, forest-list-of-stories.md, forest-leaf-sizes.md
 test.use({ viewport: { width: 1440, height: 900 }, actionTimeout: 4_000 });
 
 const canvas = (page: Page) => page.locator(".forest-map canvas[role]");
@@ -1552,6 +1552,21 @@ test("a_filter_keeps_the_selected_story_and_its_links", async ({ page }) => {
   await page.evaluate((key) => document.querySelector<HTMLElement>(`#chips .chip[data-group="${key}"]`)!.click(), status);
   await expect(page.locator(`#chips .chip[data-group="${status}"]`)).not.toHaveClass(/\bon\b/);
   await stays();
+});
+
+test("the_size_of_a_story_shows_on_its_leaf_and_in_its_text", async ({ page }) => {
+  const sizes: Record<string, number> = { "story:archive-09": 5, "story:archive-10": 1 };
+  await withData(page, (data, at) => {
+    Object.assign(data, { hasSizes: true });
+    for (const [id, size] of Object.entries(sizes)) Object.assign(data.nodes[at(id)]!, { g: "specced", size: { state: "known", size } });
+    Object.assign(data.nodes[at("story:archive-11")]!, { g: "specced" });
+  });
+  await open(page);
+  await drawn(page);
+  for (const [id, text] of [["story:archive-09", "Size 5 of 5."], ["story:archive-10", "Size 1 of 5."], ["story:archive-11", "Size not recorded."]] as const) {
+    await page.mouse.move(...await leafOf(page, id));
+    await expect(card(page)).toContainText(text);
+  }
 });
 
 /* ---- the stories of a grove, in the list ---- */
