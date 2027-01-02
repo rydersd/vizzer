@@ -350,6 +350,15 @@ def process_gone(pid):
     return result.returncode != 0 or result.stdout.strip().startswith("Z")
 
 
+def test_stopping_an_agent_that_has_just_ended_raises_nothing():
+    # Ended but not yet collected: macOS refuses to signal it instead of saying it is gone.
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+    child.kill()
+    eventually(lambda: process_gone(child.pid))
+    story_chat._kill_group(child)
+    assert child.returncode == -signal.SIGKILL
+
+
 def test_stop_kills_a_grandchild_process_as_well(project):
     project.monkeypatch.setenv("CHAT_MODE", "grandchild")
     assert project.send()[0] == 202

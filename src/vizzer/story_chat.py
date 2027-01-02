@@ -522,10 +522,14 @@ def _prompt(root, graph, story_id, story, history, message):
                       _tag("message", message["text"])))
 
 
+# macOS refuses to signal a group whose processes have all ended but are not yet collected.
+GONE = (ProcessLookupError, PermissionError)
+
+
 def _kill_group(child):
     try:
         os.killpg(child.pid, signal.SIGTERM)
-    except ProcessLookupError:
+    except GONE:
         child.wait()
         return
     deadline = time.monotonic() + 2
@@ -533,13 +537,13 @@ def _kill_group(child):
         child.poll()
         try:
             os.killpg(child.pid, 0)
-        except ProcessLookupError:
+        except GONE:
             break
         time.sleep(0.025)
     else:
         try:
             os.killpg(child.pid, signal.SIGKILL)
-        except ProcessLookupError:
+        except GONE:
             pass
     child.wait()
 
