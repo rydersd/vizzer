@@ -38,13 +38,14 @@ test("opens_within_60_ms_with_1300_stories", async ({ page }) => {
   await expect(areas.locator(".testing-story")).toHaveCount(0);
   // Every kind of reaction: an area, a figure, a story, a longer list and the next page.
   const react = async (button: Locator) => {
+    const label = await button.textContent() ?? "";  // a click may change it
     const elapsed = await button.evaluate(async element => {
       const start = performance.now();
       (element as HTMLButtonElement).click();
       await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
       return performance.now() - start;
     });
-    expect(elapsed, await button.textContent() ?? "").toBeLessThan(60);
+    expect(elapsed, label).toBeLessThan(60);
   };
   await react(areas.getByRole("button", { name: /Drawing/ }));
   await expect(areas.locator(".testing-story")).toHaveCount(50);
