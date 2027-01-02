@@ -20,7 +20,11 @@
 .peaks-map canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
 .peaks-map canvas[data-number],.peaks-map canvas[data-stone]{cursor:pointer}
 .peaks-map canvas[data-faded]{opacity:.38}
-.peaks-map .peaks-over{pointer-events:none}
+.peaks-map :is(.peaks-over,.peaks-mist){pointer-events:none}
+.peaks-map .peaks-mist{opacity:0;visibility:hidden;transition:opacity .15s,visibility 0s .15s}
+.peaks-map .peaks-mist[data-shown]{opacity:1;visibility:visible;transition:opacity .9s}
+.peaks-map canvas[data-faded]~.peaks-mist[data-shown]{opacity:.38;transition:none}
+@media (prefers-reduced-motion:reduce){.peaks-map .peaks-mist,.peaks-map .peaks-mist[data-shown]{transition:none}}
 .peaks-map canvas[data-dragging]{cursor:grabbing}
 .peaks-map canvas:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .peaks-map[data-hidden] *{visibility:hidden}
@@ -28,8 +32,10 @@
 .peaks-foot{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:4px 20px;padding:10px 16px 14px 28px}
 /* Room for two lines at all times, so that the map keeps its height when a peak is chosen. */
 .peaks-text{box-sizing:border-box;min-height:calc(2.8em + 7px);flex:1 1 34ch;max-width:70ch;padding-top:7px;color:var(--mut);font-size:14px;line-height:1.4;text-wrap:pretty}
-.peaks-buttons{display:flex;flex-wrap:wrap;gap:8px}
-.peaks-buttons button{min-height:32px;padding:4px 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font-family:inherit;font-size:12px;font-weight:500;line-height:1.2;cursor:pointer}
+/* Seven buttons in the room of six: a wider row would take a line from the text or from a low map. */
+.peaks-buttons{display:flex;flex-wrap:wrap;gap:6px}
+.peaks-buttons button{min-height:32px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font-family:inherit;font-size:12px;font-weight:500;line-height:1.2;cursor:pointer}
+.peaks-buttons button[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
 .peaks-buttons button:hover{border-color:var(--accent)}
 .peaks-buttons button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .peaks-none{grid-column:1/3;align-self:center;justify-self:center;padding:28px;color:var(--mut);font-size:14px}
@@ -37,7 +43,6 @@
   .peaks{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto minmax(0,34%)}
   .peaks-map{grid-row:1}
   .peaks-foot{grid-row:2;flex-wrap:wrap;gap:4px 12px;padding:6px 12px 10px}
-  .peaks-buttons button{padding:4px 8px}
   .peaks-list{grid-row:3;margin:0 var(--bracket) 0 12px}
   .peaks-none{grid-column:1;padding:14px}
 }
