@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 
 test("an_area_opens_to_its_stories_and_their_reasons", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -36,13 +36,24 @@ test("opens_within_60_ms_with_1300_stories", async ({ page }) => {
   expect(elapsed).toBeLessThan(60);
   const areas = page.getByRole("table");
   await expect(areas.locator(".testing-story")).toHaveCount(0);
-  const interaction = await areas.getByRole("button", { name: /Drawing/ }).evaluate(async element => {
-    const start = performance.now();
-    (element as HTMLButtonElement).click();
-    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-    return performance.now() - start;
-  });
-  expect(interaction).toBeLessThan(60);
+  // Every kind of reaction: an area, a figure, a story, a longer list and the next page.
+  const react = async (button: Locator) => {
+    const elapsed = await button.evaluate(async element => {
+      const start = performance.now();
+      (element as HTMLButtonElement).click();
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      return performance.now() - start;
+    });
+    expect(elapsed, await button.textContent() ?? "").toBeLessThan(60);
+  };
+  await react(areas.getByRole("button", { name: /Drawing/ }));
   await expect(areas.locator(".testing-story")).toHaveCount(50);
-  await expect(areas.getByRole("button", { name: "Next" })).toBeVisible();
+  await react(areas.getByRole("button", { name: "Next" }));
+  await expect(areas.getByText("51–100 of 1300")).toBeVisible();
+  await react(areas.locator(".testing-story-toggle").first());
+  await expect(areas.getByRole("link", { name: "Open story in map" })).toBeVisible();
+  await react(areas.getByRole("button", { name: /named, no results yet/ }).first());
+  await expect(areas.locator(".testing-story")).toHaveCount(50);
+  await react(page.getByRole("button", { name: "Show 3 more" }));
+  await react(page.getByRole("button", { name: /no recorded check by you/ }));
 });

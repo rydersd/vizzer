@@ -1,10 +1,12 @@
 """Facts about testing, derived from supplied records without I/O."""
 from __future__ import annotations
 
+import ast
 from collections import Counter, defaultdict
 from datetime import date, datetime
 from pathlib import PurePosixPath
 import re
+import warnings
 
 from .velocity import Merge, TEST_SEGMENT, parse_stamp
 
@@ -62,30 +64,46 @@ def is_test_file(path: str) -> bool:
                 and PurePosixPath(path).suffix in {".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".swift"}))
 
 
+def _python_tests(nodes, scopes=()):
+    """Tests at the top of a module or in its classes; text in strings is no test."""
+    for node in nodes:
+        if isinstance(node, ast.ClassDef):
+            yield from _python_tests(node.body, (*scopes, node.name))
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if node.name.startswith("test"):
+                yield {node.name} | {part for scope in scopes for part in (scope, f"{scope}::{node.name}")}
+        else:
+            for field in ("body", "orelse", "finalbody"):
+                inner = getattr(node, field, None)
+                if isinstance(inner, list):
+                    yield from _python_tests(inner, scopes)
+            for handler in getattr(node, "handlers", []):
+                yield from _python_tests(handler.body, scopes)
+
+
+# Read from left to right, so a call inside a comment or a string is consumed with it. No part can match in two ways.
+_SCRIPT = re.compile(
+    r"""//[^\n]*|/\*(?:(?!\*/)[\s\S])*(?:\*/)?"""
+    r"""|\b(?:test|it)\s*\(\s*(?:"([^"\\\n]*(?:\\.[^"\\\n]*)*)"|'([^'\\\n]*(?:\\.[^'\\\n]*)*)'|`([^`\\]*(?:\\[\s\S][^`\\]*)*)`)\s*[,)]"""
+    r"""|"[^"\\\n]*(?:\\.[^"\\\n]*)*"?|'[^'\\\n]*(?:\\.[^'\\\n]*)*'?|`[^`\\]*(?:\\[\s\S][^`\\]*)*`?""")
+
+
 def _declarations(path: str, text: str) -> tuple[list[set[str]], bool]:
     suffix = PurePosixPath(path).suffix
     names = []
     if suffix == ".py":
-        cls = None
-        for line in text.splitlines():
-            declaration = re.match(r"^(\s*)(?:async\s+)?def\s+(test_\w+)\s*\(", line)
-            class_match = re.match(r"^(\s*)class\s+(\w+)", line)
-            if class_match:
-                cls = (len(class_match[1]), class_match[2])
-            elif declaration:
-                name = declaration[2]
-                aliases = {name}
-                if cls and len(declaration[1]) > cls[0]:
-                    aliases.update((cls[1], f"{cls[1]}::{name}"))
-                else:
-                    cls = None
-                names.append(aliases)
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                names = list(_python_tests(ast.parse(text).body))
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            return [], True
         uncertain = bool(re.search(r"parametrize|(?:setattr|globals|locals|exec)\s*\(|pytest_generate_tests", text))
     elif suffix == ".swift":
         scopes = []  # (indentation, type), so a helper type inside a test class does not hide it
         pending = False
         for line in text.splitlines():
-            if not line.strip():
+            if not line.strip() or line.lstrip().startswith("//"):
                 continue
             indent = len(line) - len(line.lstrip())
             while scopes and indent <= scopes[-1][0]:
@@ -103,33 +121,42 @@ def _declarations(path: str, text: str) -> tuple[list[set[str]], bool]:
                 scopes.append((indent, scope[1]))
         uncertain = bool(re.search(r"@Test\s*\(|#(?:if|define)", text))
     else:
-        calls = re.compile(r"\b(?:test|it)\s*\(\s*(['\"`])((?:\\.|(?!\1)[^\n])*?)\1\s*[,)]")
-        matches = list(calls.finditer(text))
-        names = [{match[2]} for match in matches if "${" not in match[2]]
+        found = [match[match.lastindex] for match in _SCRIPT.finditer(text) if match.lastindex]
+        names = [{name} for name in found if "${" not in name]
         uncertain = (len(re.findall(r"\b(?:test|it)\s*(?:\(|\.)", text)) > len(names))
     return names, uncertain
 
 
 class TestIndex:
-    """One lookup per selector, even in projects with thousands of tests."""
+    """Looks a selector up. A file is parsed only when a selector could be in it."""
 
     def __init__(self, files: dict[str, str | None] | None):
         self.available = files is not None
-        self.files = {}
+        self.texts = files or {}
+        self.parsed = {}
+        self.held = {}
         self.basenames = defaultdict(list)
-        self.names = Counter()
-        self.uncertain = False
-        for path, text in (files or {}).items():
+        for path in self.texts:
+            self.basenames[PurePosixPath(path).name].append(path)
+
+    def declared(self, path: str) -> tuple[Counter, bool]:
+        if path not in self.parsed:
+            text = self.texts[path]
             declarations, uncertain = _declarations(path, text) if text is not None else ([], True)
             counts = Counter(alias for aliases in declarations for alias in aliases)
             # A class holds several tests and is still one name.
             methods = {alias.split("::")[-1] for aliases in declarations for alias in aliases if "::" in alias}
             classes = {alias.split("::")[0] for aliases in declarations for alias in aliases if "::" in alias}
             counts.update({name: 1 - counts[name] for name in classes - methods})
-            self.files[path] = (counts, uncertain)
-            self.basenames[PurePosixPath(path).name].append(path)
-            self.names.update(counts)
-            self.uncertain |= uncertain
+            self.parsed[path] = (counts, uncertain)
+        return self.parsed[path]
+
+    def holders(self, *words: str) -> list[str]:
+        """Files that hold all words, and the ones that cannot be read."""
+        if words not in self.held:
+            paths = self.holders(*words[:-1]) if len(words) > 1 else self.texts
+            self.held[words] = [path for path in paths if self.texts[path] is None or words[-1] in self.texts[path]]
+        return self.held[words]
 
     def match(self, selector: str) -> str:
         if not self.available:
@@ -141,22 +168,27 @@ class TestIndex:
             name = ""  # a line number
         if re.fullmatch(_PATH, path):
             path = PurePosixPath(path).as_posix()
-            candidates = [path] if path in self.files else [
+            candidates = [path] if path in self.texts else [
                 known for known in self.basenames.get(PurePosixPath(path).name, []) if known.endswith("/" + path)]
             if not candidates:
                 return "missing"
             if len(candidates) != 1:
                 return "unknown"
-            counts, uncertain = self.files[candidates[0]]
+            counts, uncertain = self.declared(candidates[0])
             if not name:
                 return "named" if counts else "unknown"
             count = counts[name]
         else:
             # Xcode writes target/class/test or target/class; the target is no part of the source.
             parts = re.split(r"::|[./]", selector)
-            count, uncertain = self.names["::".join(parts[-2:])], self.uncertain
-            if not count and len(parts) > 1:
-                count = self.names[parts[-1]] if re.search(r"Tests?$", parts[-1]) else 0
+            found = [self.declared(path) for path in self.holders(*parts[-2:])]
+            count = sum(counts["::".join(parts[-2:])] for counts, _ in found)
+            if not count and re.search(r"Tests?$", parts[-1]):
+                holders = self.holders(parts[-1])
+                found = [self.declared(path) for path in holders]
+                # Swift extensions may spread one class over the files of a folder.
+                count = len({PurePosixPath(path).parent for path, (counts, _) in zip(holders, found) if counts[parts[-1]]})
+            uncertain = any(unsure for _, unsure in found)
         if count == 1:
             return "named"
         return "unknown" if count > 1 or uncertain or "[" in name else "missing"
@@ -192,6 +224,11 @@ def ready_dates(rows: dict[str, list[dict]], previous: dict, today: date) -> dic
             for group in rows.values() for row in group if ready_row(row)}
 
 
+def recorded_rows(rows: dict[str, list[dict]], previous: set[str]) -> set[str]:
+    """The rows that have a record, or had one when this was last asked."""
+    return {row["key"] for group in rows.values() for row in group if row["latest"] or row["key"] in previous}
+
+
 def owner_state(rows: list[dict], merges: list[Merge], oldest: datetime | None,
                 available: bool) -> tuple[str, str, datetime | None, list[dict]]:
     events = [row["latest"]["owner"] for row in rows if row["latest"].get("owner")
@@ -208,7 +245,7 @@ def owner_state(rows: list[dict], merges: list[Merge], oldest: datetime | None,
         at = parse_stamp(newest["recordedAt"])
         verdict = newest["verdict"]
         if verdict == "fail":
-            return "failed", "you recorded a fail", at, verdicts
+            return "failed", f"you recorded a fail on {at:%d %b}", at, verdicts
         if verdict == "pass":
             later = [merge.at for merge in merges if merge.at > at]
             if later:
@@ -233,7 +270,7 @@ def blind_spots(machine: str, owner: str | None, rows: list[dict], merges: list[
         reasons.append(REASONS[1])
     if owner == "nothing to judge" and any(merge.visible and (verdict_at is None or merge.at > verdict_at) for merge in merges):
         reasons.append(REASONS[2])
-    if owner == "out of date":
+    if owner == "out of date" or owner == "failed" and any(merge.at > verdict_at for merge in merges):
         reasons.append(REASONS[3])
     if owner == "ready" and any((today - date.fromisoformat(dates[row["key"]])).days > 14
                                 for row in rows if ready_row(row) and row["key"] in dates):
@@ -251,7 +288,7 @@ def area_totals(stories: list[dict]) -> dict:
 def story_facts(item, text: str | None, index: TestIndex, rows: list[dict],
                 merges: list[Merge], oldest: datetime | None, reviews: bool,
                 reviews_known: bool, dates: dict, today: date, unknown_since=(),
-                product_known: bool = True) -> dict:
+                product_known: bool = True, recorded=()) -> dict:
     machine, tests = machine_state(text, index)
     owner = None
     detail = ""
@@ -268,6 +305,8 @@ def story_facts(item, text: str | None, index: TestIndex, rows: list[dict],
                 checked = None
         if text is None:
             owner, detail = "unknown", "story text unavailable"
+        elif owner != "unknown" and any(row["key"] in recorded and not row["latest"] for row in rows):
+            owner, detail, checked = "unknown", "its review record is gone", checked or None
         if owner == "ready":
             days = [dates[row["key"]] for row in rows if ready_row(row) and row["key"] in dates]
             detail += f"; first seen ready on {min(days)}" if days else "; not known since when"
@@ -281,6 +320,8 @@ def story_facts(item, text: str | None, index: TestIndex, rows: list[dict],
         uncertain_reasons.append(REASONS[1])
     if owner == "unknown":
         uncertain_reasons.extend(REASONS[2:])
+    if owner == "failed" and (oldest is None or oldest > at) and REASONS[3] not in reasons:
+        uncertain_reasons.append(REASONS[3])
     if owner == "nothing to judge" and (oldest is None or not product_known) and REASONS[2] not in reasons:
         uncertain_reasons.append(REASONS[2])
     if owner == "ready" and REASONS[4] not in reasons and any(

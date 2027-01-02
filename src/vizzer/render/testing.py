@@ -5,7 +5,9 @@ from collections import Counter, defaultdict
 from datetime import date
 from importlib.resources import files
 import json
+import os
 from pathlib import Path
+import stat
 import subprocess
 from urllib.parse import urlencode
 
@@ -15,15 +17,20 @@ from ..review_contract import ReviewContractError
 from .perspective_common import capability_for
 from .vision import _script_safe, _style_safe
 from .velocity import _merges
+from ..velocity import parse_stamp
 
 
 READY_PATH = Path(".vizzer/runtime/testing-ready.json")
+MAX_TEXT_BYTES = 2_000_000
 
 
-def _read_text(root: Path, relative: str) -> str | None:
+def _read_text(root: Path, relative: str | Path) -> str | None:
     try:
         path = root / relative
         if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
+            return None
+        status = path.stat()
+        if not stat.S_ISREG(status.st_mode) or status.st_size > MAX_TEXT_BYTES:
             return None
         return path.read_text(encoding="utf-8")
     except (OSError, UnicodeError, ValueError):
@@ -32,25 +39,28 @@ def _read_text(root: Path, relative: str) -> str | None:
 
 def _test_index(root: Path) -> facts.TestIndex:
     try:
-        result = subprocess.run(["git", "ls-files", "-z"], cwd=root, check=True,
+        result = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=root, check=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
         paths = result.stdout.decode("utf-8").split("\0")
     except (OSError, subprocess.SubprocessError, UnicodeError):
         return facts.TestIndex(None)
     return facts.TestIndex({path: _read_text(root, path) for path in set(paths)
-                            if facts.is_test_file(path)})
+                            if facts.is_test_file(path) and os.path.lexists(root / path)})
 
 
 def _ready_history(root: Path) -> dict | None:
     try:
-        raw = json.loads((root / READY_PATH).read_text(encoding="utf-8"))
+        raw = json.loads(_read_text(root, READY_PATH) or "")
         if raw.get("schema") != 1 or not isinstance(raw.get("rows"), dict):
             return None
         rows = {key: date.fromisoformat(value).isoformat() for key, value in raw["rows"].items()}
         unknown = raw.get("unknownSince", [])
         if not isinstance(unknown, list) or any(not isinstance(key, str) for key in unknown):
             return None
-        return {"rows": rows, "unknownSince": unknown}
+        recorded = raw.get("recorded", [])
+        if not isinstance(recorded, list) or any(not isinstance(key, str) for key in recorded):
+            return None
+        return {"rows": rows, "unknownSince": unknown, "recorded": recorded}
     except (OSError, UnicodeError, ValueError, TypeError, AttributeError):
         return None
 
@@ -82,11 +92,13 @@ def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None
     history = _ready_history(root) if reviews else None
     dates = history["rows"] if history else {}
     unknown_since = set(history["unknownSince"]) if history else set()
+    recorded = set(history["recorded"]) if history else set()
     entry = None
     if refresh and reviews and known:
         dates = facts.ready_dates(rows, dates, today)
         unknown_since = unknown_since.intersection(dates) if history else set(dates)
-        entry = (root / READY_PATH, json.dumps({"schema": 1, "rows": dates,
+        recorded = facts.recorded_rows(rows, recorded)
+        entry = (root / READY_PATH, json.dumps({"schema": 1, "rows": dates, "recorded": sorted(recorded),
                  "unknownSince": sorted(unknown_since)}, sort_keys=True) + "\n")
     merges, ref, warnings = _merges(graph, cfg, root)
     merges_known = bool(ref) and not warnings
@@ -115,7 +127,7 @@ def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None
         source = item.source.get("path")
         text = _read_text(root, source) if source else None
         story = facts.story_facts(item, text, index, rows.get(item.id, []), by_story[item.id],
-                                  oldest, reviews, known, dates, today, unknown_since, product_known)
+                                  oldest, reviews, known, dates, today, unknown_since, product_known, recorded)
         story["href"] = "constellation.html#constellation?" + urlencode({"story": item.id})
         stories[item.id] = story
         for area_id, title in _area_ids(item, configured_areas, groups):
@@ -135,13 +147,19 @@ def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None
     start = "constellation.html#reviews"
     if first_row and first_plan:
         start += "?" + urlencode({"plan": first_plan["id"], "row": first_row["id"]})
+    # A reason that is only ever the second one still is no "none found".
+    also = Counter(reason for story in stories.values() for reason in story["reasons"][1:])
+    for group in blind_groups:
+        group["also"] = also[group["reason"]]
     unchecked = [story["id"] for story in stories.values() if story["checked"] is False]
     return {"projectName": cfg.get("project.name", "Project"), "reviews": reviews,
             "stories": stories, "areas": sorted(areas.values(), key=lambda area: area["title"].casefold()),
             "blindGroups": blind_groups, "unchecked": unchecked if reviews and known else None,
             "unknownChecks": sum(story["owner"] is not None and story["checked"] is None for story in stories.values()),
             "unnamedMerges": sum(not merge.stories for merge in merges) if merges_known else None,
-            "mergeHistoryKnown": oldest is not None, "start": start}, entry
+            "mergeHistoryKnown": oldest is not None and not any(
+                (at := parse_stamp(verdict["at"])) is None or at < oldest
+                for story in stories.values() for verdict in story["verdicts"]), "start": start}, entry
 
 
 def stage_testing(graph, cfg, root: Path) -> tuple[Path, str] | None:

@@ -2,13 +2,16 @@
 from datetime import date, datetime, timezone
 import copy
 import json
+import os
+import time
 
 from vizzer.config import Config, DEFAULTS
 from vizzer.model import Graph, Group, Item
 from vizzer.render import testing
+from vizzer.review_service import review_testing_state
 from vizzer.testing_facts import (
     REASONS, TestIndex as Index, blind_spots, machine_state, named_tests,
-    owner_state, ready_dates, story_facts,
+    owner_state, ready_dates, recorded_rows, story_facts,
 )
 from vizzer.velocity import Merge
 
@@ -72,6 +75,29 @@ def test_a_missing_and_an_ambiguous_test_are_told_apart():
     assert machine_state("## Tests\nNo names", index)[0] == "not checked"
 
 
+def test_text_in_strings_and_comments_is_no_test():
+    index = Index({"tests/test_a.py": 'SAMPLE = """\ndef test_quoted(): pass\n"""\nif True:\n    def test_real(): pass\ndef helper():\n    def test_inner(): pass\n',
+                   "web/tests/a.spec.ts": '// test("in a line", () => {});\n/* test("in a block", () => {}); */\n'
+                                          'const code = `test("in a string", () => {})`;\ntest("it\'s \\"real\\"", () => {});\n',
+                   "Tests/ATests.swift": "struct ATests {\n // @Test func commented() {}\n @Test func real() {}\n}",
+                   "tests/test_broken.py": "def test_line(:"})
+    assert index.match("tests/test_a.py::test_real") == "named"
+    assert index.match("tests/test_a.py::test_quoted") == index.match("tests/test_a.py::test_inner") == "missing"
+    assert index.match("web/tests/a.spec.ts") == "named"
+    assert index.declared("web/tests/a.spec.ts")[0] == {'it\'s \\"real\\"': 1}
+    assert index.match("Tests/ATests.swift::real") == "named"
+    assert index.match("Tests/ATests.swift::commented") == "missing"
+    assert index.match("tests/test_broken.py::test_line") == "unknown"
+
+
+def test_a_hostile_test_file_is_read_in_line_with_its_length():
+    started = time.perf_counter()
+    for text in ('test("' + "\\" * 200_000, "/*" * 200_000, 'test("' * 100_000, "`" * 200_001, "test(" + " " * 200_000,
+                 "test " * 100_000, '"\\' * 100_000):
+        Index({"web/tests/a.spec.ts": text}).match("web/tests/a.spec.ts::draws")
+    assert time.perf_counter() - started < 5
+
+
 def test_xcode_names_helper_types_and_line_numbers_find_their_test():
     index = Index({"ios/PadTests/LayerTests.swift": "final class LayerTests {\n    struct Helper {\n        func make() {}\n    }\n\n"
                                                     "    @Test func keepsPaint() {}\n}\nstruct OtherTests {\n    @Test func saves() {}\n}",
@@ -84,6 +110,12 @@ def test_xcode_names_helper_types_and_line_numbers_find_their_test():
     assert index.match("OtherTests/keepsPaint") == "missing"
     assert index.match("PadTests/GoneTests") == "missing"
     assert index.match("macTests/LayerTests.swift") == "missing"
+    method = " {\n    @Test func %s() {}\n}"
+    spread = Index({"PadTests/Wet.swift": "struct WetTests" + method % "dries", "PadTests/Wet+Salt.swift": "extension WetTests" + method % "salts",
+                    "macTests/Dry.swift": "struct DryTests" + method % "dusts", "PadTests/Dry.swift": "struct DryTests" + method % "dusts"})
+    assert spread.match("PadTests/WetTests") == "named"  # one class in two files of a folder
+    assert spread.match("DryTests") == spread.match("DryTests/dusts") == "unknown"  # two classes with one name
+    assert spread.match("WetTests/salts") == "named" and spread.match("WetTests/dusts") == "missing"
 
 
 def test_planned_names_are_not_tests():
@@ -127,7 +159,9 @@ def test_each_blind_spot_and_its_near_miss():
     assert reasons(owner="nothing to judge", merges=[Merge(1, OLD, True)]) == []
     assert reasons(owner="held", rows=[row()], merges=[visible]) == []
     assert reasons(owner="out of date", merges=[visible]) == [REASONS[3]]
-    assert reasons(owner="failed", merges=[visible]) == []
+    assert reasons(owner="failed", merges=[visible]) == [REASONS[3]]
+    assert reasons(owner="failed", merges=[Merge(1, OLD, True)]) == []
+    assert reasons(owner="skipped", merges=[visible]) == []  # a skip is no check
     assert reasons(owner="ready", rows=ready, dates={key: "2026-12-15"}) == [REASONS[4]]
     assert reasons(owner="ready", rows=ready, dates={key: "2026-12-16"}) == []
     assert reasons(owner="ready", rows=ready) == []
@@ -160,6 +194,7 @@ def test_a_story_appears_once_with_all_reasons_in_order(tmp_path, monkeypatch):
     assert props["stories"][item.id]["reasons"] == [REASONS[0], REASONS[2]]
     assert [story_id for group in props["blindGroups"] for story_id in group["stories"]] == [item.id]
     assert props["areas"][0]["blindSpots"] == 1
+    assert [group["also"] for group in props["blindGroups"]] == [0, 0, 1, 0, 0]  # never "none found"
 
 
 def test_unreadable_records_say_unknown(tmp_path):
@@ -173,7 +208,56 @@ def test_unreadable_records_say_unknown(tmp_path):
     path.write_text("not json")
     assert testing._ready_history(tmp_path) is None
     path.write_text(json.dumps({"schema": 1, "rows": {"row": "2026-12-20"}}))
-    assert testing._ready_history(tmp_path) == {"rows": {"row": "2026-12-20"}, "unknownSince": []}
+    assert testing._ready_history(tmp_path) == {"rows": {"row": "2026-12-20"}, "unknownSince": [], "recorded": []}
+    outside = tmp_path.parent / "outside-ready.json"
+    outside.write_text(path.read_text())
+    path.unlink()
+    path.symlink_to(outside)
+    assert testing._ready_history(tmp_path) is None
+    path.unlink()
+    os.mkfifo(path)
+    assert testing._ready_history(tmp_path) is None  # and does not wait for a writer
+    (tmp_path / "huge.md").write_text("x" * (testing.MAX_TEXT_BYTES + 1))
+    assert testing._read_text(tmp_path, "huge.md") is None
+
+
+def test_a_record_that_is_gone_says_unknown_and_not_held():
+    item = Item(id="story:draw", title="Draw")
+    now = [{**row(), "ownerChecked": False}]
+    seen = recorded_rows({"story:a": [row("pass")]}, set())
+    assert seen == {now[0]["key"]} and recorded_rows({"story:a": now}, seen) == seen
+    assert recorded_rows({"story:a": now}, set()) == set()
+    def facts(recorded):
+        return story_facts(item, "## Tests", Index({}), now, [], OLD, True, True, {}, TODAY, recorded=recorded)
+    assert (facts(())["owner"], facts(())["checked"]) == ("held", False)
+    assert (facts(seen)["owner"], facts(seen)["checked"]) == ("unknown", None)
+
+
+def test_a_late_start_of_the_merge_record_is_said(tmp_path, monkeypatch):
+    config = copy.deepcopy(DEFAULTS)
+    config["reviews"]["enabled"] = True
+    item = Item(id="story:draw", title="Draw", status="shipped", source={"path": "draw.md"})
+    (tmp_path / "draw.md").write_text("## Tests")
+    plan = {"id": "plan", "fingerprint": "f", "rows": [{"id": "row", "source": {"itemId": item.id},
+            "latest": row("fail")["latest"], "ownerChecked": True}]}
+    monkeypatch.setattr(testing, "review_testing_state", lambda *_: {"plans": [plan], "warnings": []})
+    for first, known in ((OLD, True), (CHANGE, False)):
+        monkeypatch.setattr(testing, "_merges", lambda *_, at=first: ([Merge(2, at, True)], "main", []))
+        props, _ = testing.collect(Graph(items=[item]), Config(data=config), tmp_path, today=TODAY)
+        assert props["mergeHistoryKnown"] is known
+        assert (REASONS[3] in props["stories"][item.id]["uncertainReasons"]) is not known
+        assert props["blindGroups"][3]["unknown"] is not known
+
+
+def test_plans_that_are_gone_are_no_empty_record(tmp_path):
+    config = copy.deepcopy(DEFAULTS)
+    config["reviews"]["enabled"] = True
+    cfg = Config(data=config)
+    assert review_testing_state(cfg, tmp_path) == {"plans": [], "warnings": []}
+    runs = tmp_path / config["reviews"]["runs_dir"] / "plan"
+    runs.mkdir(parents=True)
+    (runs / "f.json").write_text("{}")
+    assert review_testing_state(cfg, tmp_path)["warnings"]
 
 
 def test_reviews_switched_off_leaves_the_machine_half(tmp_path, make_repo):
@@ -194,6 +278,8 @@ def test_reviews_switched_off_leaves_the_machine_half(tmp_path, make_repo):
     assert props["stories"][item.id]["owner"] is None
     assert props["areas"][0]["machines"] == {"named, no results yet": 1}
     assert props["areas"][0]["you"] == {}
-    assert testing._test_index(repo).match("tests/test_untracked.py::test_line") == "missing"
+    assert testing._test_index(repo).match("tests/test_untracked.py::test_line") == "named"  # written, not yet added
+    (repo / "tests/test_draw.py").unlink()
+    assert testing._test_index(repo).match("tests/test_draw.py::test_line") == "missing"
     hidden = story_facts(item, "> Visible: no\n## Tests\n", Index({}), [row("pass")], [], OLD, True, True, {}, TODAY)
     assert hidden["owner"] is None and hidden["reasons"] == [REASONS[0]]

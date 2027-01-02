@@ -29,7 +29,7 @@ export interface TestingProps {
   reviews: boolean;
   stories: Record<string, Story>;
   areas: Area[];
-  blindGroups: Array<{ reason: string; stories: string[]; unknown: boolean }>;
+  blindGroups: Array<{ reason: string; stories: string[]; also: number; unknown: boolean }>;
   unchecked: string[] | null;
   unknownChecks: number;
   unnamedMerges: number | null;
@@ -79,7 +79,7 @@ function StoryList({ ids, stories, reviews, under }: { ids: string[]; stories: T
 function BlindGroup({ group, stories, reviews }: { group: TestingProps["blindGroups"][number]; stories: TestingProps["stories"]; reviews: boolean }) {
   const [more, setMore] = useState(false);
   return <section className="testing-blind-group">
-    <h3>{sentence(group.reason)} <span className="testing-muted">{group.stories.length}{group.unknown && " or more"}</span></h3>
+    <h3>{sentence(group.reason)} <span className="testing-muted">{[group.stories.length, group.also && `${group.also} listed above`].filter(Boolean).join(", and ")}{group.unknown && "; cannot be told for every story"}</span></h3>
     <StoryList ids={more ? group.stories : group.stories.slice(0, 10)} stories={stories} reviews={reviews} under={group.reason} />
     {group.stories.length > 10 && <button type="button" aria-expanded={more} onClick={() => setMore(!more)}>
       {more ? "Show first 10" : `Show ${group.stories.length - 10} more`}
@@ -119,23 +119,23 @@ export function TestingView(props: TestingProps) {
   const all = Object.values(stories);
   const blind = all.filter(story => story.reasons.length > 0).length;
   const finished = (count: number, one: string, many: string) => `${count} finished ${count === 1 ? `story ${one}` : `stories ${many}`}`;
-  const empty = props.blindGroups.filter(group => group.stories.length === 0);
+  const empty = props.blindGroups.filter(group => group.stories.length === 0 && group.also === 0);
   const unknown = empty.filter(group => group.unknown), clear = empty.filter(group => !group.unknown);
   return <main className="testing-page">
     <nav aria-label="Breadcrumb"><a href="constellation.html">{props.projectName}</a> / Testing</nav>
     <Heading level={1}>Testing</Heading>
     {!reviews ? <p>{finished(all.length, "is", "are")} listed, {blind} with a blind spot. This project keeps no record of what you tested.</p>
       : <p>{props.unchecked === null ? "The records of your tests cannot be read, so it is unknown which stories nobody has checked." :
-        <><button type="button" aria-expanded={unchecked} onClick={() => setUnchecked(!unchecked)}>{unchecked ? "▾" : "▸"} {finished(props.unchecked.length, "has", "have")} no recorded check</button>{props.unknownChecks > 0 && <span> {props.unknownChecks} more cannot be told.</span>}</>}
+        <><button type="button" aria-expanded={unchecked} onClick={() => setUnchecked(!unchecked)}>{unchecked ? "▾" : "▸"} {finished(props.unchecked.length, "has", "have")} no recorded check by you</button>{props.unknownChecks > 0 && <span> {props.unknownChecks} more cannot be told.</span>}</>}
         {" "}<a href={props.start}>Start testing</a></p>}
     {unchecked && props.unchecked && <StoryList ids={props.unchecked} stories={stories} reviews={reviews} />}
     <Heading level={2}>Blind spots</Heading>
-    {props.blindGroups.filter(group => group.stories.length > 0).map(group =>
+    {props.blindGroups.filter(group => group.stories.length + group.also > 0).map(group =>
       <BlindGroup key={group.reason} group={group} stories={stories} reviews={reviews} />)}
     {clear.length > 0 && <p className="testing-muted">None found: {clear.map(group => group.reason).join("; ")}.</p>}
     {unknown.length > 0 && <p className="testing-muted">Cannot be told yet: {unknown.map(group => group.reason).join("; ")}.</p>}
     <p className="testing-muted">{props.unnamedMerges === null ? "It is unknown how many changes name no story." : `${props.unnamedMerges} merged ${props.unnamedMerges === 1 ? "change names" : "changes name"} no story, so this page cannot place ${props.unnamedMerges === 1 ? "it" : "them"}.`}
-      {reviews && !props.mergeHistoryKnown && " It cannot tell whether older verdicts are still current."}</p>
+      {reviews && !props.mergeHistoryKnown && " The record of changes does not reach back to every verdict, so this page cannot tell whether the older ones are still current."}</p>
     <Heading level={2}>Areas</Heading>
     <table className="testing-areas">
       <thead><tr><th scope="col">Area</th><th scope="col">Machines</th>{reviews && <th scope="col">You</th>}<th scope="col">Blind spots</th></tr></thead>

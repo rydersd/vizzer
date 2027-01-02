@@ -332,7 +332,9 @@ def review_testing_state(cfg: Config, root: Path) -> dict:
     ledger_bytes = 0
     row_count = 0
     if not paths.plans.is_dir():
-        return {"plans": [], "warnings": []}  # none written yet, so there is nothing to judge
+        # None written yet means nothing to judge; records without their plans mean that the plans are gone.
+        gone = paths.runs.is_dir() and any(paths.runs.glob("*/*.json"))
+        return {"plans": [], "warnings": ["review records exist, but their plans are gone"] if gone else []}
     for path in _plan_candidates(paths):
         try:
             plan = _load_plan_file(path, registry, root)

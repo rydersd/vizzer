@@ -43,12 +43,17 @@ Test results, machine failures, the owner's next list, builds and targets, and t
 
 - `tests/test_testing_page.py::test_names_are_read_from_test_sections_only`
 - `tests/test_testing_page.py::test_a_missing_and_an_ambiguous_test_are_told_apart`
+- `tests/test_testing_page.py::test_text_in_strings_and_comments_is_no_test`
+- `tests/test_testing_page.py::test_a_hostile_test_file_is_read_in_line_with_its_length`
 - `tests/test_testing_page.py::test_xcode_names_helper_types_and_line_numbers_find_their_test`
 - `tests/test_testing_page.py::test_planned_names_are_not_tests`
 - `tests/test_testing_page.py::test_each_owner_state_and_its_near_miss`
 - `tests/test_testing_page.py::test_each_blind_spot_and_its_near_miss`
 - `tests/test_testing_page.py::test_a_story_appears_once_with_all_reasons_in_order`
 - `tests/test_testing_page.py::test_unreadable_records_say_unknown`
+- `tests/test_testing_page.py::test_a_record_that_is_gone_says_unknown_and_not_held`
+- `tests/test_testing_page.py::test_plans_that_are_gone_are_no_empty_record`
+- `tests/test_testing_page.py::test_a_late_start_of_the_merge_record_is_said`
 - `tests/test_testing_page.py::test_reviews_switched_off_leaves_the_machine_half`
 - `web/tests/testing-page.spec.ts::an_area_opens_to_its_stories_and_their_reasons`
 - `web/tests/testing-page.spec.ts::opens_within_60_ms_with_1300_stories`
