@@ -1,11 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { Stories, type Entry, type Group } from "../land-list";
+import { Bracket, useRows } from "../land-brackets";
 import { StoryCard, unplacedLinks } from "../land-story";
 import { useViewActions } from "../parts";
 import type { Snapshot } from "../model";
 import { buildPeaks, type Peak, type Peaks as PeaksModel } from "./model";
 import { PeaksMap, type MapControls } from "./peaks-map";
 import { useSeeds } from "./seeds";
+
+/** Reading order is independent of the order in which stones are laid. */
+function storyList(peak: Peak, states: PeaksModel["states"]): { stories: Entry[]; groups?: Group[] } {
+  const byTitle = (a: Entry, b: Entry) => Number(a.state === "done") - Number(b.state === "done") || a.title.localeCompare(b.title, undefined, { numeric: true }) || a.index - b.index;
+  const storiesOf = (stones: Peak["cairns"][number]["stones"]) => stones.map(({ index, id, title }) => ({ index, id, title, state: states.get(index)! })).sort(byTitle);
+  const epics = peak.cairns.filter(({ isEpic }) => isEpic).map(({ id, title, stones }) => ({
+    id, title, stories: storiesOf(stones), done: stones.filter((stone) => stone.done).length,
+  })).sort((a, b) => Number(a.done === a.stories.length) - Number(b.done === b.stories.length) || a.title.localeCompare(b.title, undefined, { numeric: true }) || a.id.localeCompare(b.id));
+  const loose = storiesOf(peak.cairns.filter(({ isEpic }) => !isEpic).flatMap(({ stones }) => stones));
+  if (!epics.length) return { stories: loose };
+  const groups = epics.map(({ id, title, stories, done }) => ({ id: "epic " + id, title: `${title}, ${done} of ${stories.length}`, stories }));
+  if (loose.length) groups.push({ id: "loose", title: "Without an epic", stories: loose });
+  return { stories: [], groups };
+}
 
 function mostLeftText({ mostLeft }: PeaksModel): string {
   if (!mostLeft) return "Everything is finished.";
@@ -24,8 +40,11 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
   const [seeds, renew] = useSeeds(snapshot.storageScope, data.projectId ?? "");
   const map = useRef<MapControls>(null);
   const [chosen, choose] = useState<string | null>(null), inside = peaks.peaks.findIndex(({ id }) => id === chosen), peak = peaks.peaks[inside];
-  const enter = (index: number) => { choose(peaks.peaks[index]!.id); map.current?.enter(index); };
-  const leave = () => { choose(null); map.current?.look("whole"); };
+  const [isListed, setListed] = useState(true), [marked, mark] = useState(-1);
+  const list = useRef<HTMLOListElement>(null), rows = useRows(list, peaks.peaks);
+  const entries = useMemo(() => peak ? storyList(peak, peaks.states) : null, [peak, peaks]);
+  const enter = (index: number) => { mark(-1); choose(peaks.peaks[index]!.id); map.current?.enter(index); };
+  const leave = () => { mark(-1); choose(null); map.current?.look("whole"); };
   const [pointed, point] = useState({ story: -1, low: false });
   const isInside = inside >= 0;
   useEffect(() => {
@@ -35,6 +54,7 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
       const typed = event.target instanceof HTMLInputElement && event.target.value;
       if (event.key !== "Escape" || event.defaultPrevented || typed || document.getElementById("dossier")?.classList.contains("open")) return;
       event.preventDefault();
+      document.activeElement?.closest(".peaks-stories")?.parentElement?.querySelector("button")?.focus();
       leave();
     };
     document.addEventListener("keydown", escape);
@@ -45,22 +65,26 @@ export function Peaks({ snapshot }: { snapshot: Snapshot }) {
   if (!peaks.peaks.length) return <section className="peaks"><p className="peaks-none" role="status">No delivery stories in this project.{elsewhere}</p></section>;
 
   return <section className="peaks" aria-label="Peaks">
-    <ol className="peaks-list" aria-label="Peaks, with finished stories">
+    <ol ref={list} className="peaks-list" aria-label="Peaks, with finished stories">
       {peaks.peaks.map((peak, index) => <li key={peak.id}>
         <button type="button" aria-current={index === inside || undefined} onClick={() => enter(index)}>
           <span className="peaks-no">{peak.no}</span>
           <span className="peaks-name">{peak.title}</span>
           <span className="peaks-done">{peak.done} of {peak.total}</span>
         </button>
+        {index === inside && entries && <Stories kind="peaks" title={peak.title} {...entries} isOpen={isListed}
+          onToggle={() => setListed(!isListed)} selected={selected} pointed={pointed.story} onMark={mark} onStory={openNode} />}
       </li>)}
     </ol>
-    <PeaksMap peaks={peaks} seeds={seeds} hidden={!snapshot.entries.length} selected={selected} inside={inside} onPeak={enter}
+    <PeaksMap peaks={peaks} seeds={seeds} hidden={!snapshot.entries.length} selected={selected} inside={inside} marked={marked} onPeak={enter}
       onStone={(story, low) => point({ story, low })} onStory={(story, opener) => { if (story < 0) closeNode(); else openNode(story, opener); }} controls={map}>
       {state && <StoryCard key={pointed.story} {...pointed} state={state} needs={peaks.needs.get(pointed.story) ?? []} snapshot={snapshot} kind="peaks" />}
     </PeaksMap>
+    {peak && rows && peak.needs.length > 0 && <Bracket kind="peaks" items={peaks.peaks} inside={inside} rows={rows} />}
     <div className="peaks-foot">
       <p className="peaks-text" role="status">
         {peak ? peakText(peak) : mostLeftText(peaks)}
+        {peak && peak.needsElsewhere.length > 0 && ` It also needs work that has no peak here: ${peak.needsElsewhere.map((title) => `“${title}”`).join(", ")}.`}
         {elsewhere}
         {stoneless.length > 0 && ` Linked to it without a stone: ${stoneless.join("; ")}.`}
       </p>
