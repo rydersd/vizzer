@@ -1,7 +1,7 @@
 import { project, SLAB, type Camera, type Projection, type Size } from "../forest/camera";
 import { cellX, cellY, heightAt, STYLE, type Contour } from "../forest/land";
 import { clamp, lerp, TAU, type Point, type Point3 } from "../forest/numbers";
-import { joined, thinned, thinnedLine } from "../forest/draw";
+import { joined } from "../forest/draw";
 import { drawLandLinks, type LinkPlace, type StoryLinks } from "../land-links";
 import { bounds, type StoneMark, type GroundCover } from "./point";
 import type { CutStone, LaidStone } from "./cairn";
@@ -163,7 +163,7 @@ interface Ground {
   standing: StandingCairn[][];
 }
 
-function layGround({ raised: { land, cairns, peaks }, view, paint }: Scene): Ground {
+function layGround({ raised: { land, cairns, peaks }, view }: Scene): Ground {
   const { sin, cos } = view.turn, byRow = Math.abs(cos) >= Math.abs(sin), down = (byRow ? cos : sin) > 0;
   const strips = byRow ? land.rows : land.columns, across = byRow ? land.columns : land.rows;
   const sx = cellX(land), sy = cellY(land), line = land.columns + 1, places = Array<Point | undefined>(line * (land.rows + 1));
@@ -182,13 +182,12 @@ function layGround({ raised: { land, cairns, peaks }, view, paint }: Scene): Gro
     standing[clamp(down ? Math.ceil(edge) - 1 : Math.floor(edge), 0, strips - 1)]!.push(cairn);
   }
   for (const some of standing) some.sort((a, b) => view.far(b.x, b.y) - view.far(a.x, a.y));
-  const all = Array.from({ length: across + 1 }, (_, u) => u), stops = paint.quick ? thinned(all) : all;
   const faces = (strip: number): Point[][] => {
     const outlines: Point[][] = [], one = (u: number) => (byRow ? place(u, strip) : place(strip, u)), other = (u: number) => (byRow ? place(u, strip + 1) : place(strip + 1, u));
     let back = [one(0)], front = [other(0)], isForward = true;
     const close = () => outlines.push(isForward ? [...front, ...back.reverse()] : [...back, ...front.reverse()]);
-    for (let k = 1; k < stops.length; k += 1) {
-      const a = back.at(-1)!, b = front.at(-1)!, c = one(stops[k]!), d = other(stops[k]!);
+    for (let u = 1; u <= across; u += 1) {
+      const a = back.at(-1)!, b = front.at(-1)!, c = one(u), d = other(u);
       const now = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]) + (d[0] - a[0]) * (c[1] - a[1]) - (d[1] - a[1]) * (c[0] - a[0]) > 0;
       if (now !== isForward) {
         if (back.length > 1) close();
@@ -227,7 +226,7 @@ function byPen(lines: Contour[], quick: boolean): Lot[] {
   sorted.set(lines, known);
   let lots = known.get(pens);
   if (!lots) {
-    lots = pens.map((pen): Lot => [pen, joined(lines.filter((one) => pen.styles.includes(one[6]))).map((line) => Float64Array.from((quick ? thinnedLine(line) : line).flat()))]);
+    lots = pens.map((pen): Lot => [pen, joined(lines.filter((one) => pen.styles.includes(one[6]))).map((line) => Float64Array.from(line.flat()))]);
     known.set(pens, lots = lots.filter(([, lot]) => lot.length));
   }
   return lots;

@@ -420,6 +420,9 @@ async function landSample(page: Page, land: Land, action: (typeof LAND_ACTIONS)[
       if (kind === "point") {
         sheet.dispatchEvent(new PointerEvent("pointerout", { bubbles: true, pointerId: 71, pointerType: "mouse", relatedTarget: document.body }));
         await until("an empty map", () => !card());
+        // A new drawing, as after a turn: nothing that an earlier search for a story worked out is left.
+        document.fonts.dispatchEvent(new Event("loadingdone"));
+        await pause(300);
         act = () => point("pointermove", x, y);
         shows = () => !!card();
       } else {
@@ -446,7 +449,8 @@ async function landSample(page: Page, land: Land, action: (typeof LAND_ACTIONS)[
     // Long enough for a flight, and for a theme to ask for other lines.
     await pause(800);
     await until("the drawing", () => sheet.dataset.ready === "true" && !document.querySelector(`.${land}-wait`));
-    await painted();
+    // A large land is drawn in full once it has rested for a moment.
+    await pause(250);
     pauses.push(...watcher.takeRecords().map((entry) => entry.duration));
     watcher.disconnect();
     if (panel()) document.querySelector<HTMLElement>("#close")!.click();

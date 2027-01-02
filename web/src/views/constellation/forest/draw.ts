@@ -251,9 +251,9 @@ export function joined(pieces: Contour[]): Point3[][] {
   });
 }
 /** Every second point of a line, with both its ends. */
-export const thinned = <T>(line: readonly T[]): T[] => line.filter((_, i) => i % 2 === 0 || i === line.length - 1);
+const thinned = <T>(line: readonly T[]): T[] => line.filter((_, i) => i % 2 === 0 || i === line.length - 1);
 /** The same for a line on the ground. A small ring, such as the top of a hill, would fall together. */
-export const thinnedLine = (line: Point3[]): Point3[] => (line.length < 10 && line[0]!.every((value, i) => Math.abs(value - line.at(-1)![i]!) < 0.001) ? line : thinned(line));
+const thinnedLine = (line: Point3[]): Point3[] => (line.length < 10 && line[0]!.every((value, i) => Math.abs(value - line.at(-1)![i]!) < 0.001) ? line : thinned(line));
 
 /** The lines of a strip by the pen that draws them. They stay the same while the land turns. */
 const sorted = new WeakMap<Contour[], Map<readonly GroundLine[], [GroundLine, Point3[][]][]>>();

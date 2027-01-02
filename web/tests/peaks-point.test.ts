@@ -134,6 +134,7 @@ test("a_quick_drawing_keeps_every_stone_and_number_in_place", () => {
     expect(quick.bodies, "the same outlines, one behind the other, and as faint").toEqual(full.bodies);
     expect(quick.stones, "and the finder knows them").toEqual(full.stones);
     expect(quick.stones).toHaveLength(quick.bodies.length);
+    if (scale === 1) expect(quick.stones.map(({ index }) => index).sort((a, b) => a - b), "every story is there").toEqual(nodes.map((_, i) => i));
     expect(quick.calls.stroke + quick.calls.fill).toBeLessThan(full.calls.stroke + full.calls.fill);
   }
 });

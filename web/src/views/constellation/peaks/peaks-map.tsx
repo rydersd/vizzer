@@ -239,11 +239,13 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
 
   /** A number's painted disc takes precedence; its extra reach only counts when there is no stone. */
   const pick = ({ clientX, clientY, pointerType }: PointerEvent) => {
+    // What is on the sheet counts: another filter or peak may already be chosen and not drawn yet.
+    const { inside = -1, excluded } = last.current?.paint ?? {};
     const { left, top } = room(), x = clientX - left, y = clientY - top, touch = pointerType === "touch";
     const away = (disc: Disc) => Math.hypot(disc.x - x, disc.y - y);
     const disc = drawing.current?.discs.filter((disc) => away(disc) <= (touch ? PRESS.touch : PRESS.mouse)).sort((a, b) => away(a) - away(b))[0];
     if (disc && away(disc) <= disc.radius + 3.5) return { disc, stone: -1, y };
-    const stone = drawing.current ? stoneAt(drawing.current, x, y, { inside: within.current, reach: touch ? 20 : 8, excluded: without.current }) : -1;
+    const stone = drawing.current ? stoneAt(drawing.current, x, y, { inside, reach: touch ? 20 : 8, excluded }) : -1;
     return { disc: stone < 0 ? disc : undefined, stone, y };
   };
   const landControls = useLandControls(canvas, {
@@ -301,8 +303,10 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
       const made = await inPieces(raise(peaks, seeds), work.signal);
       await inPieces(prepareLines(made, isLarge(peaks)), work.signal);
       work.signal.throwIfAborted();
+      // Drawn at once, so that a newer choice never finds a range that was swapped in and not shown yet.
       show(made);
-      move();
+      hurry();
+      draw();
     };
     make().catch((error: unknown) => {
       if (work.signal.aborted) return;

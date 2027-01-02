@@ -1443,6 +1443,8 @@ test("a_large_range_has_all_its_marks_when_it_rests", async ({ page }) => {
     await page.mouse.up();
     await page.waitForTimeout(500);
     const after = (await drawings()).at(-1);
+    await page.waitForTimeout(400);
+    expect(await drawings(), "nothing is drawn while it rests").toEqual([]);
     expect(rest.bodies).toBeGreaterThan(stones * 0.5);
     for (const { bodies } of turned) expect(Math.abs(bodies - rest.bodies), "every stone on the map is there while it turns").toBeLessThan(stones * 0.1);
     if (stones > 500) {
@@ -1479,4 +1481,28 @@ test("coming_back_shows_the_range_as_it_was_made_last", async ({ page }) => {
   await button(page, "New stones").click();
   await expect(waiting(page)).toBeVisible();
   await expect(waiting(page)).toHaveCount(0, { timeout: 15_000 });
+});
+
+test("a_click_opens_the_stone_that_is_painted_while_a_filter_is_on_its_way", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  // With more than 500 stories the page answers a search first, and the land follows.
+  await readingFixture(page, [], [], (nodes) => {
+    for (let i = 0; i < 600; i += 1) nodes.push({ ...nodes.find((node) => node.id === BY)!, id: `story:many-${i}`, t: `Many ${i}`, c: "cap:many" });
+  });
+  const at = await stoneOf(page, CHOSEN);
+  const opened = await page.evaluate(async ([x, y]) => {
+    const search = document.querySelector<HTMLInputElement>("#searchinput")!, sheet = document.querySelector<HTMLCanvasElement>(".peaks-map canvas[role]")!;
+    const press = (type: string) => sheet.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerId: 73, pointerType: "mouse", button: 0, buttons: type === "pointerdown" ? 1 : 0 }));
+    let draws = 0;
+    const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint;
+    paint.clearRect = function (...box) { if (this.canvas === sheet) draws += 1; clearRect.apply(this, box); };
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "no such story");
+    search.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    await new Promise((done) => setTimeout(done));
+    const before = draws;
+    press("pointerdown");
+    press("pointerup");
+    return { before, selected: VizzerTestDriver.data().nodes[VizzerTestDriver.scope.sel]?.id };
+  }, at);
+  expect(opened).toEqual({ before: 0, selected: CHOSEN });
 });
