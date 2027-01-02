@@ -1,6 +1,6 @@
 # Constellation theme and cluster focus
 
-> Status: building
+> Status: shipped
 > Deps: []
 > Release: R1
 > Tags: constellation, accessibility, appearance
@@ -79,3 +79,16 @@ Owner correction 2026-09-13: use a 12px visible chevron, midway between the 8px 
 
 The sun, moon and computer buttons were later replaced by one selector; see
 [Named constellation themes](constellation-named-themes.md).
+
+## Named tests
+
+- `tests/test_constellation_appearance.py::test_text_and_control_palette_contrast_across_gradient`
+- `tests/test_constellation_appearance.py::test_production_node_colors_keep_contrast_for_low_contrast_tags`
+- `tests/test_constellation_appearance.py::test_theme_choice_persists_and_system_removes_override`
+- `tests/test_constellation_appearance.py::test_cluster_focus_preserves_context_but_respects_explicit_filters`
+- `tests/test_constellation_focus_spread.py::test_focus_spreads_cluster_and_restores_on_exit`
+
+## Closed 2027-01-01
+
+Every named test ran and passed on 2027-01-01, none skipped. Full accessibility conformance
+of the page stays outside this Story, as the contract says.
