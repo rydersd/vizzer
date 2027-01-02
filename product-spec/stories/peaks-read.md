@@ -1,6 +1,6 @@
 # Read any stone or peak
 
-> Status: building
+> Status: shipped
 > Deps: [peaks-turn-and-zoom](peaks-turn-and-zoom.md), [peaks-point-at-a-stone](peaks-point-at-a-stone.md), [peaks-select-a-story](peaks-select-a-story.md), [peaks-list-of-stories](peaks-list-of-stories.md), [peaks-what-a-peak-needs](peaks-what-a-peak-needs.md), [peaks-filters](peaks-filters.md), [peaks-key](peaks-key.md)
 > Release: R3
 > Tags: constellation, peaks, navigation, accessibility
@@ -39,3 +39,7 @@ garden shows how it would work.
 - 2027-01-01: Ryder chose to split it: "Split it into seven" (`question:peaks-read-split`). No acceptance wording changed. Where the
   parts are cut follows an independent assessment. Added here, not by Ryder: one planned test for what the key says, a short
   outcome and an owner check for each part, and the forest's own Stories as dependencies in place of their parents.
+
+## Closed 2027-01-02
+
+All seven children have shipped; [the key](peaks-key.md) was the last. The owner check above is still open.

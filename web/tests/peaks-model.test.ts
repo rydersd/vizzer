@@ -61,6 +61,12 @@ test("circles_missing_and_self_dependencies_still_draw_once", () => {
   expect(cairns(made)).toEqual([["1", "2", "5", "7", "8", "6"]]);
 });
 
+test("a_circle_gives_way_only_inside_itself", () => {
+  // The first circle also waits for the second, so the second goes first.
+  const made = peaks([{ id: "1", needs: ["2", "3"] }, { id: "2", needs: ["1"] }, { id: "3", needs: ["4"] }, { id: "4", needs: ["3"] }].map((story) => ({ epic: "epic:e", ...story })));
+  expect(cairns(made)).toEqual([["3", "4", "1", "2"]]);
+});
+
 test("the_peak_with_the_most_left_is_named", () => {
   const made = peaks([{ id: "1" }, { id: "2", cluster: "b" }, { id: "3", cluster: "b", done: true }]);
   expect(made.mostLeft?.title, "equal, so the first").toBe("A name");

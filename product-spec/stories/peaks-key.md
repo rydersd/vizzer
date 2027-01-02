@@ -1,6 +1,6 @@
 # A key for Peaks that folds into its button
 
-> Status: building
+> Status: shipped
 > Deps: [peaks-map](peaks-map.md), [forest-key](forest-key.md)
 > Release: R3
 > Tags: constellation, peaks, accessibility
@@ -45,3 +45,9 @@ Open Peaks in a private window after the forest, and read the key without touchi
 
 - 2026-12-31: approved as part of [read any stone or peak](peaks-read.md) (`question:peaks-view-first-build`), and moved here,
   with its wording unchanged, when that Story was split (`question:peaks-read-split`).
+
+## Closed 2027-01-02
+
+Every named test passed in the full check round of 2027-01-02, and the work was merged with
+[PR #192](https://github.com/rydersd/vizzer/pull/192). Safari itself, an iPad and VoiceOver were not tried. The owner check above
+is still open.
