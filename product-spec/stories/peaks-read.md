@@ -126,4 +126,9 @@ ground can be pointed at.
 2027-01-01: the third part is built: the list opens to epics and Stories, entries and stones mark each other, and the chosen peak
 has its bracket. Decided while building, not by Ryder: the Stories of a peak are open at first, unlike in the forest, and can be
 folded; Stories without an epic come last; a marked entry shows its stone and lines without the card; the card of a finished
-Story says "It needs, still unfinished" and not "Needs first", in the forest too. Not built yet: filters and the key.
+Story says "It needs, still unfinished" and not "Needs first", in the forest too.
+
+2027-01-01: the fourth part is built: filters, counters and search. Decided while building, not by Ryder, and as in the forest: an
+excluded stone keeps about a sixth of its strength; a search without a match leaves every stone faint; only filters that leave
+nothing hide the land. Measured once with 1,500 Stories while other checks ran: a search answers in 44 to 83 ms in WebKit, which
+is for [large projects](peaks-large-projects.md). Not built yet: the key, which waits for [the forest's](forest-key.md).
