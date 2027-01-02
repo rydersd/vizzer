@@ -5,6 +5,7 @@ history; downstream changes enter here only after comparison.
 
 | Integrated change | Commit or PR | Contract / evidence |
 | --- | --- | --- |
+| Peaks: each stone is as big as its Story | [PR #194](https://github.com/rydersd/vizzer/pull/194) | [Stones](stories/peaks-stones.md) |
 | Peaks: eight sorts of stone, from thin slate to lava with pores | [PR #191](https://github.com/rydersd/vizzer/pull/191) | [Stones](stories/peaks-stones.md) |
 | Peaks: a key that opens once, explains the marks, and folds into its button | [PR #190](https://github.com/rydersd/vizzer/pull/190) | [Key](stories/peaks-key.md) |
 | Peaks: hiking trails join cairns and peaks, cut into the land, and color the way to what a peak needs | [PR #187](https://github.com/rydersd/vizzer/pull/187) | [Trails](stories/peaks-trails.md) |
