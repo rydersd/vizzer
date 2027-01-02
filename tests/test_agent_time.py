@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -408,7 +409,7 @@ def test_unknown_work_expires_but_later_identified_work_survives(tmp_path):
     f.collect()
     with sqlite3.connect(f.folder / "work.sqlite3") as db:
         assert db.execute("SELECT count(*) FROM work").fetchone()[0] == 1
-        assert db.execute("SELECT count(*) FROM locations").fetchone()[0] == 1
+        assert db.execute("SELECT count(DISTINCT place) FROM work").fetchone()[0] == 1
         assert db.execute("SELECT count(*) FROM places WHERE branch='unrelated'").fetchone()[0] == 0
     assert f.story()["agent_minutes"] == 10
 
@@ -822,6 +823,50 @@ def test_hub_thread_survives_an_error_and_stops_promptly(caplog):
         thread.join(1)
 
 
+def test_the_hub_collects_in_a_process_of_its_own(tmp_path, monkeypatch, caplog):
+    good, broken = tmp_path / "good", tmp_path / "broken"
+    for root in (good, broken):
+        (root / "vizzer").mkdir(parents=True)
+        (root / "vizzer/vizzer.toml").write_text("")
+    (broken / "vizzer/vizzer.toml").write_text("private-config-detail = {")
+    home = tmp_path / "home"
+    (home / ".vizzer").mkdir(parents=True)
+    (home / ".vizzer/hub.json").write_text(json.dumps({"schema": 1, "projects": [
+        {"id": root.name, "root": str(root), "name": root.name} for root in (good, broken)]}))
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("VIZZER_HOME", raising=False)
+    monkeypatch.setattr(agent_time, "collect", lambda *a, **kw: pytest.fail("collected inside the hub"))
+    stop = threading.Event()
+    def one_round(roots, **kwargs):
+        try:
+            hub_agent_time.collect_apart(roots, **kwargs)
+        finally:
+            stop.set()
+    hub_agent_time.run(stop, lambda: [], collector=one_round, first_delay=0)
+    assert (home / ".vizzer/agent-time/work.sqlite3").is_file()
+    assert "skipping project broken" in caplog.text and "collection failed" not in caplog.text
+    assert "private-config-detail" not in caplog.text
+
+
+def test_stopping_the_hub_stops_the_collector(tmp_path, monkeypatch):
+    slow = tmp_path / "python"
+    slow.write_text("#!/bin/sh\necho $$ > '%s'\nsleep 60\n" % (tmp_path / "pid"))
+    slow.chmod(0o755)
+    monkeypatch.setattr(hub_agent_time.sys, "executable", str(slow))
+    stop = threading.Event()
+    thread = threading.Thread(target=hub_agent_time.run, args=(stop, lambda: []), kwargs={"first_delay": 0}, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not ((tmp_path / "pid").exists() and (tmp_path / "pid").read_text().strip()) and time.monotonic() < deadline:
+        time.sleep(.01)
+    pid = int((tmp_path / "pid").read_text())
+    stop.set()
+    thread.join(10)
+    assert not thread.is_alive()
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
 def test_newer_schema_is_refused_without_changing_store(tmp_path):
     f = Fixture(tmp_path)
     f.folder.mkdir(parents=True)
@@ -858,8 +903,10 @@ def test_codex_patch_changes_another_worktree_and_delegate_wait_is_capped(tmp_pa
                 "arguments": json.dumps({"cmd": "codex exec task"}), "call_id": "delegate"}},
             {"type": "response_item", "timestamp": at(40), "payload": {"type": "function_call_output", "call_id": "delegate"}})
     f.collect()
-    assert f.story()["agent_minutes"] == 20
-    assert f.story()["models"] == {"model-c": 20}
+    assert f.story()["agent_minutes"] == 10
+    assert f.story()["models"] == {"model-c": 10}
+    with sqlite3.connect(f.folder / "work.sqlite3") as db:
+        assert db.execute("SELECT sum(end-start) FROM work").fetchone()[0] == 1200
 
 
 def test_oversized_complete_line_is_skipped_without_losing_next_record(tmp_path, monkeypatch):
@@ -910,7 +957,7 @@ def test_selecting_one_project_does_not_advance_another_projects_cursor(tmp_path
     other.mkdir()
     f.claude("a.jsonl", f.event(0, cwd=other), f.event(10, cwd=other))
     f.collect()
-    # A second registered root has separate cursors in the shared store.
+    # Selecting another root resolves the earlier work in the shared store.
     def other_git(root, *args):
         if args == ("worktree", "list", "--porcelain"):
             return f"worktree {other}\nHEAD {COMMIT}\nbranch refs/heads/feature"
@@ -1232,8 +1279,8 @@ def test_command_location_is_used_until_its_result_even_across_collection(tmp_pa
         f.codex("a.jsonl", codex_event(35, "function_call_output", call_id="call-id"),
                 codex_event(40, "message", role="assistant"))
     f.collect()
-    assert f.story("two")["agent_minutes"] == 35
-    assert f.story("one")["agent_minutes"] == 5
+    assert f.story("two")["agent_minutes"] == 40
+    assert f.story("one")["agent_minutes"] == 0
     for stored in f.folder.iterdir():
         assert str(tree).encode() not in stored.read_bytes()
 
@@ -1378,14 +1425,14 @@ def test_work_lookups_use_project_agent_end_index_and_touching_ranges(tmp_path):
     with agent_time.store(f.folder, write=True) as db:
         queries = []
         db.set_trace_callback(queries.append)
-        agent_time._add_work(db, "project", "agent", "branch", "model", 0, 10)
-        agent_time._add_work(db, "project", "agent", "branch", "model", 20, 30)
-        agent_time._add_work(db, "project", "agent", "branch", "model", 8, 15)
+        agent_time._add_work(db, "agent", 1, 1, "branch", "", "model", 0, 10)
+        agent_time._add_work(db, "agent", 1, 1, "branch", "", "model", 20, 30)
+        agent_time._add_work(db, "agent", 1, 1, "branch", "", "model", 8, 15)
         db.set_trace_callback(None)
         assert [tuple(row) for row in db.execute("SELECT start,end FROM work ORDER BY start")] == [(0, 15), (20, 30)]
         indexes = [row[1] for row in db.execute("PRAGMA index_list(work)")]
         matching = {index for index in indexes if [row[2] for row in db.execute(
-            f"PRAGMA index_info({index})")] == ["project", "agent", "end"]}
+            f"PRAGMA index_info({index})")] == ["agent", "end"]}
         assert matching
         for query in queries:
             if query.startswith(("SELECT", "DELETE")):
@@ -1466,7 +1513,7 @@ def test_run_log_read_also_stops_at_open_size_and_checkpoints(tmp_path, monkeypa
             else:
                 assert f.story()["test_runs"] == 1
                 with agent_time.store(f.folder) as reader:
-                    assert reader.execute("SELECT offset FROM cursors").fetchone()[0] == first_size
+                    assert reader.execute("SELECT offset FROM run_cursors").fetchone()[0] == first_size
             resolved.append(args[1])
         return original(root, *args)
 
@@ -1474,7 +1521,254 @@ def test_run_log_read_also_stops_at_open_size_and_checkpoints(tmp_path, monkeypa
     f.collect()
     assert len(resolved) == 2 and f.story()["test_runs"] == 2
     with agent_time.store(f.folder) as reader:
-        assert tuple(reader.execute("SELECT size,offset FROM cursors").fetchone()) == (open_size, open_size)
+        assert tuple(reader.execute("SELECT size,offset FROM run_cursors").fetchone()) == (open_size, open_size)
     f.git = original
     f.collect()
     assert f.story()["test_runs"] == 3
+
+
+def _linked_fixture(tmp_path):
+    f = Fixture(tmp_path)
+    tree = tmp_path / "linked"
+    tree.mkdir()
+    f.trees[tree] = "second"
+    f.prs.append(f.pr(2, "second", "two"))
+    return f, tree
+
+
+def _command_records(f, provider, minute, command, key):
+    if provider == "claude":
+        return (f.event(minute, content=call("Bash", command, key=key)),
+                f.event(minute + 5, kind="user", content=returned(key)), f.event(minute + 10))
+    return (codex_event(minute, "function_call", name="exec_command", call_id=key,
+                        arguments=json.dumps({"cmd": command})),
+            codex_event(minute + 5, "function_call_output", call_id=key),
+            codex_event(minute + 10, "message", role="assistant"))
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex"])
+def test_thinking_between_commands_counts_where_the_commands_ran(tmp_path, provider):
+    f, tree = _linked_fixture(tmp_path)
+    write = getattr(f, provider)
+    write("a.jsonl", f.event(0) if provider == "claude" else codex_meta(f),
+          *_command_records(f, provider, 5, f'cd "{tree}" && make', "first"))
+    f.collect()
+    write("a.jsonl", *_command_records(f, provider, 20, f'cd "{tree}" && make', "second"))
+    f.collect()
+    assert f.story("two")["agent_minutes"] == 30
+    assert f.story("one")["agent_minutes"] == 0
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex"])
+def test_a_command_without_a_folder_returns_to_the_sessions_own(tmp_path, provider):
+    f, tree = _linked_fixture(tmp_path)
+    write = getattr(f, provider)
+    write("a.jsonl", f.event(0) if provider == "claude" else codex_meta(f),
+          *_command_records(f, provider, 5, f'cd "{tree}" && make', "first"),
+          *_command_records(f, provider, 20, "make", "second"))
+    f.collect()
+    assert f.story("two")["agent_minutes"] == 15
+    assert f.story("one")["agent_minutes"] == 15
+
+
+@pytest.mark.parametrize("provider,reason", [
+    ("claude", "end_turn"), ("claude", "stop_sequence"),
+    ("codex", "task_complete"), ("codex", "turn_aborted"),
+])
+def test_waiting_after_a_finished_turn_is_not_work(tmp_path, provider, reason):
+    f = Fixture(tmp_path)
+    if provider == "claude":
+        first, second = f.event(0), f.event(5)
+        first["message"]["stop_reason"] = second["message"]["stop_reason"] = reason
+        f.claude("a.jsonl", first, second)
+    else:
+        f.codex("a.jsonl", codex_meta(f), codex_event(5, "message", role="assistant"),
+                {"type": "event_msg", "timestamp": at(5), "payload": {"type": reason}})
+    f.collect()
+    assert f.story()["agent_minutes"] == 5
+    if provider == "claude":
+        f.claude("a.jsonl", f.event(15, kind="user"), f.event(20))
+    else:
+        f.codex("a.jsonl", {"type": "event_msg", "timestamp": at(15), "payload": {"type": "user_message"}},
+                codex_event(20, "message", role="assistant"))
+    f.collect()
+    assert f.story()["agent_minutes"] == 10
+
+
+def _another_project(f, tmp_path):
+    directory = tmp_path / "another"
+    directory.mkdir()
+    other = Fixture(directory)
+    other.home, other.registry, other.folder = f.home, f.registry, f.folder
+    return other
+
+
+def _collect_both(f, other):
+    def git(root, *args):
+        return (f if root == f.root else other).git(root, *args)
+
+    def gh(root, *args):
+        return (f if root == f.root else other).gh(root, *args)
+
+    return agent_time.collect([f.root, other.root], home=f.home, registry=f.registry,
+                              run_git=git, gh=gh, clock=lambda: f.now)
+
+
+def test_a_session_file_has_one_cursor_for_all_projects(tmp_path, monkeypatch):
+    f = Fixture(tmp_path)
+    other = _another_project(f, tmp_path)
+    f.claude("a.jsonl", f.event(0), f.event(5), f.event(10, cwd=other.root))
+    original = agent_time._event
+    calls = []
+
+    def event(*args):
+        calls.append(args[4]["timestamp"])
+        return original(*args)
+
+    monkeypatch.setattr(agent_time, "_event", event)
+    assert _collect_both(f, other)
+    assert calls == [at(0), at(5), at(10)]
+    with sqlite3.connect(f.folder / "work.sqlite3") as db:
+        assert db.execute("SELECT count(*) FROM cursors").fetchone()[0] == 1
+        assert db.execute("SELECT count(*) FROM seen").fetchone()[0] == 2
+    assert f.story()["agent_minutes"] == other.story()["agent_minutes"] == 5
+
+
+def test_work_in_an_unknown_folder_is_stored_once(tmp_path):
+    f = Fixture(tmp_path)
+    other = _another_project(f, tmp_path)
+    unknown = tmp_path / "unknown"
+    f.claude("a.jsonl", f.event(0, cwd=unknown, branch="unrelated"),
+             f.event(5, cwd=unknown, branch="unrelated"), f.event(10, cwd=unknown, branch="unrelated"))
+    assert _collect_both(f, other)
+    with sqlite3.connect(f.folder / "work.sqlite3") as db:
+        assert db.execute("SELECT count(*),sum(end-start) FROM work").fetchone() == (1, 600)
+        assert db.execute("SELECT count(*) FROM locations").fetchone()[0] == 1
+    assert f.story()["agent_minutes"] == other.story()["agent_minutes"] == 0
+
+
+def test_a_project_registered_later_gets_earlier_work_without_reading_again(tmp_path, monkeypatch):
+    f = Fixture(tmp_path)
+    other = _another_project(f, tmp_path)
+    f.claude("a.jsonl", f.event(0, cwd=other.root), f.event(10, cwd=other.root))
+    assert f.collect()
+    assert f.story()["agent_minutes"] == 0
+
+    def forbidden(*args):
+        raise AssertionError("session was read again")
+
+    monkeypatch.setattr(agent_time, "_lines", forbidden)
+    assert other.collect()
+    assert other.story()["agent_minutes"] == 10
+    assert f.story()["agent_minutes"] == 0
+    with sqlite3.connect(f.folder / "work.sqlite3") as db:
+        assert db.execute("SELECT count(*) FROM cursors").fetchone()[0] == 1
+        assert db.execute("SELECT count(*) FROM work").fetchone()[0] == 1
+
+
+def test_work_stays_known_after_its_folder_and_session_are_deleted(tmp_path):
+    f, tree = _linked_fixture(tmp_path)
+    f.reflogs[tree] = f"HEAD@{{{at(10)}}}\x00checkout: moving from feature to second"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    path = f.claude("a.jsonl", f.event(0, cwd=outside, branch="main", content=call("Bash", f'cd "{tree}" && make')),
+                    f.event(20, cwd=outside, branch="main", kind="user", content=returned()))
+    f.collect()
+    before = f.show()
+    assert f.story("one")["agent_minutes"] == f.story("two")["agent_minutes"] == 10
+    path.unlink()
+    tree.rmdir()
+    del f.trees[tree], f.reflogs[tree]
+    f.now += 91 * 86400
+    f.collect()
+    assert f.show() == before
+
+
+def test_many_pieces_of_work_are_shown_quickly(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+
+    f = Fixture(tmp_path)
+    f.claude("a.jsonl", f.event(0), f.event(1))
+    f.collect()
+    with agent_time.store(f.folder, write=True) as db:
+        evidence = tuple(db.execute("SELECT agent,place,cwd,branch,repository,model,day FROM work").fetchone())
+        db.executemany("INSERT INTO work VALUES (?,?,?,?,?,?,?,?,?,1)", (
+            (*evidence[:6], ORIGIN + 120 + i * 2, ORIGIN + 121 + i * 2, evidence[6]) for i in range(100000)))
+        db.commit()
+    queries, resolutions = [], []
+    original_store, original_destination = agent_time.store, agent_time.Places._destination
+
+    @contextmanager
+    def store(folder, *, write=False):
+        with original_store(folder, write=write) as db:
+            db.set_trace_callback(queries.append)
+            yield db
+
+    def destination(self, *args):
+        resolutions.append(args)
+        return original_destination(self, *args)
+
+    monkeypatch.setattr(agent_time, "store", store)
+    monkeypatch.setattr(agent_time.Places, "_destination", destination)
+    assert f.story()["agent_minutes"] == pytest.approx(1 + 100000 / 60)
+    assert len(queries) < 25
+    assert len(resolutions) < 10
+
+
+def test_a_person_message_keeps_the_place_and_a_changed_cwd_names_another(tmp_path):
+    f, tree = _linked_fixture(tmp_path)
+    third = tmp_path / "third"
+    third.mkdir()
+    f.trees[third] = "third"
+    f.prs.append(f.pr(3, "third", "three"))
+    f.claude("a.jsonl", f.event(0), f.event(5, content=call("Bash", f'cd "{tree}" && make')),
+             f.event(10, kind="user", content=returned()), f.event(15, kind="user"), f.event(20),
+             f.event(25, cwd=third, branch="third"), f.event(30, cwd=third, branch="third"))
+    f.collect()
+    assert f.story("one")["agent_minutes"] == 0
+    assert f.story("two")["agent_minutes"] == 20
+    assert f.story("three")["agent_minutes"] == 10
+
+
+def test_a_nested_registered_repository_owns_its_work(tmp_path):
+    f = real_fixture(tmp_path)
+    nested = f.root / "nested"
+    nested.mkdir()
+    (nested / "vizzer").mkdir()
+    real_repository(nested, "https://example.invalid/team/nested.git")
+    f.claude("a.jsonl", f.event(0), f.event(5, content=call("Edit", file_path=str(nested / "sample.txt"))), f.event(10))
+
+    def gh(root, *args):
+        return f.prs if root == f.root else [f.pr(2, "main", "two")]
+
+    agent_time.collect([f.root, nested], home=f.home, registry=f.registry,
+                       run_git=agent_time.git, gh=gh, clock=lambda: f.now)
+    assert f.story()["agent_minutes"] == f.show()["not_tied"]["agent_minutes"] == 0
+    assert agent_time.show(nested, registry=f.registry)["not_tied"]["branches"]["main"]["agent_minutes"] == 10
+
+
+def test_a_missing_nested_worktree_does_not_count_for_its_parent_before_creation(tmp_path):
+    f = Fixture(tmp_path)
+    gone = f.root / "gone"
+    f.prs.append(f.pr(2, "second", "two"))
+    f.claude("before.jsonl", f.event(0, content=call("Bash", f'cd "{gone}" && make')),
+             f.event(5, kind="user", content=returned()))
+    f.claude("create.jsonl", f.event(10, content=call("Bash", f'git worktree add -b second "{gone}"')))
+    f.claude("after.jsonl", f.event(15, content=call("Bash", f'cd "{gone}" && make')),
+             f.event(25, kind="user", content=returned()))
+    f.collect()
+    assert f.story("one")["agent_minutes"] == f.show()["not_tied"]["agent_minutes"] == 0
+    assert f.story("two")["agent_minutes"] == 10
+
+
+def test_a_foreign_address_does_not_override_a_live_checkouts_branch(tmp_path):
+    f = Fixture(tmp_path)
+    subdirectory = f.root / "subdirectory"
+    subdirectory.mkdir()
+    original = f.git
+    f.git = lambda root, *args: REPOSITORY if args == ("remote", "get-url", "origin") else original(root, *args)
+    f.prs.append(f.pr(2, "other", "two"))
+    codex_place(f, "a.jsonl", "session-a", subdirectory, "other", "https://example.invalid/other/sample.git")
+    f.collect()
+    assert f.story("one")["agent_minutes"] == 10
+    assert f.story("two")["agent_minutes"] == 0

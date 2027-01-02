@@ -9,7 +9,6 @@ import fnmatch
 from functools import lru_cache
 from itertools import groupby
 import hashlib
-from heapq import merge
 import hmac
 import json
 import os
@@ -25,7 +24,7 @@ from . import checks, hub_registry, question_answers, question_aging, story_size
 from .config import Config, ConfigError
 from .file_lock import exclusive_file_lock
 
-SCHEMA = 1
+SCHEMA = 2
 PAUSE = 600
 COMMAND_LIMIT = 7200
 READ_BATCH = 32 * 1024 * 1024
@@ -35,6 +34,7 @@ NAME = re.compile(r"[A-Za-z0-9_./@+:-]{1,512}\Z")
 SHA = re.compile(r"[0-9a-fA-F]{7,64}\Z")
 PATCH = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", re.M)
 CLAUDE_PLACE, CODEX_PLACE, CREATED_PLACE, LIVE_PLACE = range(1, 5)
+BIRTH_PLACE = 5
 BEFORE_RECORDS = -1e30
 
 
@@ -146,27 +146,27 @@ def store(folder, *, write=False):
                 CREATE TABLE secret (salt BLOB NOT NULL);
                 CREATE TABLE trees (project TEXT, tree TEXT,
                     PRIMARY KEY (project, tree));
-                CREATE TABLE places (project TEXT, tree TEXT, at REAL, kind INTEGER, branch TEXT, day INTEGER,
-                    PRIMARY KEY (project, tree, at, kind, branch)) WITHOUT ROWID;
-                CREATE INDEX places_kind ON places (project, kind, tree);
+                CREATE TABLE repositories (project TEXT, repository TEXT, PRIMARY KEY (project, repository)) WITHOUT ROWID;
+                CREATE TABLE checkouts (tree TEXT PRIMARY KEY, repository TEXT);
+                CREATE TABLE places (tree TEXT, at REAL, kind INTEGER, branch TEXT, owner TEXT, day INTEGER,
+                    PRIMARY KEY (tree, at, kind, branch, owner)) WITHOUT ROWID;
                 CREATE TABLE place_branches (project TEXT, branch TEXT, PRIMARY KEY (project, branch));
-                CREATE TABLE links (project TEXT, source TEXT, target TEXT, at REAL, branch TEXT, ref INTEGER, day INTEGER,
-                    PRIMARY KEY (project, at, target, source, branch, ref)) WITHOUT ROWID;
-                CREATE TABLE dirty_places (project TEXT PRIMARY KEY);
-                CREATE TABLE locations (project TEXT, place TEXT, chains TEXT, known INTEGER NOT NULL,
-                    PRIMARY KEY (project, place)) WITHOUT ROWID;
-                CREATE INDEX locations_known ON locations (project, known, place);
-                CREATE TABLE cursors (project TEXT, file TEXT, device INTEGER, inode INTEGER,
+                CREATE TABLE links (source INTEGER, cwd INTEGER, repository TEXT, target TEXT,
+                    at REAL, branch TEXT, ref INTEGER, day INTEGER,
+                    PRIMARY KEY (at, target, source, cwd, repository, branch, ref)) WITHOUT ROWID;
+                CREATE TABLE locations (place INTEGER PRIMARY KEY, chains TEXT UNIQUE);
+                CREATE TABLE cursors (file TEXT PRIMARY KEY, path TEXT, device INTEGER, inode INTEGER,
+                    size INTEGER, offset INTEGER, state TEXT);
+                CREATE INDEX cursor_path ON cursors (path);
+                CREATE TABLE run_cursors (project TEXT, file TEXT, device INTEGER, inode INTEGER,
                     size INTEGER, offset INTEGER, state TEXT, PRIMARY KEY (project, file));
                 -- Claude replay: about 16 bytes per occupied leaf entry today
                 -- (8-byte ID, 2-byte UTC day, ~6 bytes SQLite cell overhead).
                 -- No second index.
                 CREATE TABLE seen (event INTEGER PRIMARY KEY, day INTEGER NOT NULL) WITHOUT ROWID;
-                CREATE TABLE work (project TEXT, agent TEXT, branch TEXT, model TEXT,
-                    start REAL, end REAL, place TEXT NOT NULL DEFAULT '', day INTEGER NOT NULL DEFAULT 0,
-                    tree TEXT NOT NULL DEFAULT '', PRIMARY KEY (project, agent, branch, model, start, place, tree));
-                CREATE INDEX work_end ON work (project, agent, end);
-                CREATE INDEX work_by_place ON work (project, place, day) WHERE place<>'';
+                CREATE TABLE work (agent TEXT, place INTEGER, cwd INTEGER, branch TEXT, repository TEXT,
+                    model TEXT, start REAL, end REAL, day INTEGER, retained INTEGER DEFAULT 0);
+                CREATE INDEX work_end ON work (agent, end);
                 CREATE TABLE pr_rounds (project TEXT PRIMARY KEY);
                 CREATE TABLE prs (project TEXT, number INTEGER, branch TEXT, opened REAL,
                     merged REAL, closed REAL, stories TEXT, commits TEXT, files TEXT,
@@ -181,7 +181,7 @@ def store(folder, *, write=False):
                 CREATE TABLE questions (project TEXT, story TEXT, asked REAL, answered REAL,
                     PRIMARY KEY (project, story, asked, answered));
                 INSERT INTO secret VALUES (randomblob(32));
-                PRAGMA user_version = 1;
+                PRAGMA user_version = 2;
                 COMMIT;
             """)
         if write:
@@ -267,14 +267,14 @@ def _matches_glob(path, pattern):
     return bool(path and fnmatch.fnmatchcase(path[0], pattern[0]) and _matches_glob(path[1:], pattern[1:]))
 
 
-def _checkout(root, run_git, salt, cache, wanted=None):
+def _checkout(root, run_git, salt, cache):
     if root not in cache:
         address = run_git(root, "remote", "get-url", "origin") or ""
         repository = _repository(address)
         identity = _digest(salt, repository) if repository else ""
         cache[root] = (identity, address, None)
     identity, address, rows = cache[root]
-    if rows is None and (wanted is None or (identity and identity == wanted)):
+    if rows is None:
         rows = list(_worktree_rows(run_git(root, "worktree", "list", "--porcelain")))
         info = (identity, address, rows)
         cache[root] = info
@@ -283,71 +283,40 @@ def _checkout(root, run_git, salt, cache, wanted=None):
     return cache[root]
 
 
-def _deferred(chains, foreign=""):
-    return json.dumps([foreign, chains], separators=(",", ":"))
+class Locations:
+    """Collect path and Git evidence once, independent of registered projects."""
 
-
-@lru_cache(maxsize=4096)
-def _chains(tree):
-    return json.loads(tree)[1] if tree.startswith("[") else [[tree]]
-
-
-class Project:
-    def __init__(self, root, db, salt, run_git, cfg, hub_name="", *, checkouts=None, home=None):
-        self.root = root.resolve()
-        self.cfg = cfg
-        self.hub_name = hub_name
-        self.git = run_git
-        self.salt = salt
-        self.db = db
-        self.home = Path.home() if home is None else home
-        self.id = self.hash(str(self.root))
-        self.checkouts = {} if checkouts is None else checkouts
-        self.repository, self.remote, rows = _checkout(self.root, run_git, salt, self.checkouts)
+    def __init__(self, db, salt, run_git, home, now):
+        self.db, self.salt, self.git, self.home = db, salt, run_git, home
+        self.now = now
+        self.checkouts = {}
         self.live = {}
-        self.foreign = set()
-        self.known = {row[0] for row in db.execute("SELECT tree FROM trees WHERE project=?", (self.id,))}
-        self.dirty = bool(db.execute("SELECT 1 FROM dirty_places WHERE project=?", (self.id,)).fetchone())
-        self.branch_names = set()
-        self.resolved = lru_cache(maxsize=4096)(self._resolved)
-        self.canonical_chain = lru_cache(maxsize=4096)(self._canonical_chain)
+        self.generation = 0
         self.path_chain = lru_cache(maxsize=4096)(self._path_chain)
-        self.tree = lru_cache(maxsize=4096)(self._tree)
-        self.location = lru_cache(maxsize=4096)(self._location)
+        self.canonical_chain = lru_cache(maxsize=4096)(self._canonical_chain)
+        self.discover = lru_cache(maxsize=4096)(self._discover)
+        self.location = lru_cache(maxsize=8192)(self._location)
+        self.chains = lru_cache(maxsize=8192)(self._chains)
         self.missing = lru_cache(maxsize=4096)(lambda path: not Path(path).exists())
-        self._register_trees(rows)
-        self._read_branch_names(self.root)
-        remote = run_git(self.root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD") or ""
-        self.main = {"main", "master", cfg.get("autosync.branch", "main"), remote.removeprefix("origin/")}
 
-    def _changed_places(self):
-        if not self.dirty:
-            self.db.execute("INSERT OR IGNORE INTO dirty_places VALUES (?)", (self.id,))
-            self.dirty = True
+    def hash(self, value):
+        return _digest(self.salt, value)
 
-    def learn(self, tree, at, branch, kind, day=0):
-        if self.db.execute("INSERT OR IGNORE INTO places VALUES (?,?,?,?,?,?)",
-                           (self.id, tree, at, kind, _branch(branch), day)).rowcount:
-            self._changed_places()
+    def learn(self, tree, at, branch, kind, owner="", day=0):
+        self.db.execute("INSERT OR IGNORE INTO places VALUES (?,?,?,?,?,?)",
+                        (tree, at, kind, _branch(branch), owner, day))
 
-    def link(self, source, target, at, branch, ref, day):
-        if source and self.db.execute("INSERT OR IGNORE INTO links VALUES (?,?,?,?,?,?,?)",
-                                      (self.id, source, target, at, branch, ref, day)).rowcount:
-            self._changed_places()
-
-    def _location(self, chains):
-        key = self.hash(chains)
-        if self.db.execute("INSERT OR IGNORE INTO locations VALUES (?,?,?,0)", (self.id, key, chains)).rowcount:
-            self._changed_places()
-        return key
-
-    def _register_trees(self, rows):
-        for tree, branch in rows:
-            key = self.path_chain(str(tree))[0]
+    def register(self, root, project=None):
+        repository, address, rows = _checkout(root, self.git, self.salt, self.checkouts)
+        if project is not None:
+            self.db.execute("INSERT OR IGNORE INTO repositories VALUES (?,?)", (project, repository))
+        for tree, branch in rows or [(root, "")]:
+            key = self.canonical_chain(tree)[0]
+            if project is not None:
+                self.db.execute("INSERT OR IGNORE INTO trees VALUES (?,?)", (project, key))
             if key in self.live:
                 continue
-            history = []
-            created = None
+            history, created = [], None
             output = self.git(tree, "reflog", "show", "--date=iso-strict", "--format=%gD%x00%gs", "HEAD")
             for line in (output or "").splitlines():
                 match = re.search(r"@\{([^}]+)\}\x00checkout: moving from (\S+) to (\S+)$", line)
@@ -356,45 +325,22 @@ class Project:
                 birth = re.search(r"@\{([^}]+)\}\x00(?:clone: |commit \(initial\): |reset: moving to HEAD$)", line)
                 if birth and stamp(birth[1]) is not None:
                     created = stamp(birth[1])
-            # Git emits newest first, including checkouts sharing a timestamp.
             history = sorted(reversed(history), key=lambda entry: entry[0])
-            self.live[key] = (tree, branch, history)
-            self.branch_names.update([branch] + [ref for _, before, after in history for ref in (before, after)])
-            self.known.add(key)
-            self.db.execute("INSERT OR IGNORE INTO trees VALUES (?,?)", (self.id, key))
-            self.learn(key, BEFORE_RECORDS, history[0][1] if history else branch, LIVE_PLACE)
+            self.live[key] = (tree, branch, history, repository)
+            self.generation += 1
+            previous = self.db.execute("SELECT repository FROM checkouts WHERE tree=?", (key,)).fetchone()
+            self.db.execute("INSERT OR REPLACE INTO checkouts VALUES (?,?)", (key, repository))
+            # Preserve the oldest observed baseline when a checkout is revisited.
+            if not self.db.execute("SELECT 1 FROM places WHERE tree=? AND at=? AND kind=?",
+                                   (key, BEFORE_RECORDS, LIVE_PLACE)).fetchone():
+                self.learn(key, BEFORE_RECORDS, history[0][1] if history else branch, LIVE_PLACE, repository)
             if created is not None:
-                self.learn(key, created, history[0][1] if history else branch, LIVE_PLACE)
-            # The last checkout in a single Git timestamp is authoritative.
+                self.learn(key, created, history[0][1] if history else branch, BIRTH_PLACE, repository)
+            elif previous is not None and previous[0] != repository:
+                self.learn(key, self.now, branch, LIVE_PLACE, repository)
             for at, selected in {when: after for when, _, after in history}.items():
-                self.learn(key, at, selected, LIVE_PLACE)
-
-    def _read_branch_names(self, root):
-        refs = self.git(root, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin") or ""
-        for ref in refs.splitlines():
-            branch = ref.removeprefix("refs/heads/").removeprefix("refs/remotes/origin/")
-            if _branch(branch):
-                self.branch_names.add(branch)
-                if self.db.execute("INSERT OR IGNORE INTO branches VALUES (?,?,?,0)", (self.id, branch, "[]")).rowcount:
-                    self._changed_places()
-
-    def hash(self, value):
-        return _digest(self.salt, value)
-
-    @staticmethod
-    def _resolved(path):
-        if not isinstance(path, str) or not path or not Path(path).is_absolute():
-            return None
-        try:
-            return Path(path).resolve()
-        except (OSError, RuntimeError, ValueError):
-            return None
-
-    def _path_chain(self, path):
-        candidate = self.resolved(path)
-        if candidate is None:
-            return ()
-        return self.canonical_chain(candidate)
+                self.learn(key, at, selected, LIVE_PLACE, repository)
+        return repository, address, rows
 
     def _canonical_chain(self, path):
         if path == path.parent:
@@ -402,9 +348,26 @@ class Project:
         parent = self.canonical_chain(path.parent)
         return (self.hash("path:" + parent[0] + "/" + path.name), *parent)
 
+    def _discover(self, path):
+        if self.canonical_chain(path)[0] in self.live:
+            return
+        if (path / ".git").exists():
+            self.register(path)
+        elif path != path.parent:
+            self.discover(path.parent)
+
+    def _path_chain(self, path):
+        if not isinstance(path, str) or not path or not Path(path).is_absolute():
+            return ()
+        try:
+            candidate = Path(path).resolve()
+        except (OSError, RuntimeError, ValueError):
+            return ()
+        self.discover(candidate)
+        return self.canonical_chain(candidate)
+
     def relative_chain(self, path, base):
-        # Parent-derived hashes also let a resumed cursor name a relative path
-        # without recovering its private working directory.
+        # Parent-derived hashes name relative paths even after a cursor resumes.
         chain = list(base)
         path = Path(path)
         for part in path.parts:
@@ -417,66 +380,81 @@ class Project:
                 chain.insert(0, self.hash("path:" + chain[0] + "/" + part))
         return tuple(chain)
 
-    def tree_from_chain(self, chain, excluded=""):
-        for index, key in enumerate(chain):
-            if key in self.live:
-                return key
-            if key == excluded or key in self.foreign:
-                return ""
-            if key in self.known:
-                return _deferred([chain[:index + 1]])
-        return _deferred([chain]) if chain else ""
+    def _location(self, chains):
+        if not chains:
+            return 0
+        encoded = json.dumps(chains, separators=(",", ":"))
+        self.db.execute("INSERT OR IGNORE INTO locations(chains) VALUES (?)", (encoded,))
+        return self.db.execute("SELECT place FROM locations WHERE chains=?", (encoded,)).fetchone()[0]
 
-    def _tree(self, path, folder=False):
-        candidate = self.resolved(path)
-        if candidate is None:
-            return ""
-        chain = self.path_chain(path)
-        def live_tree(index, key):
-            if index and folder and self.missing(str(candidate)):
-                return _deferred([chain[:index]])
-            if index and not folder and self.missing(str(candidate.parent)):
-                return _deferred([chain[:index + 1]])
-            return key
-        for index, (parent, key) in enumerate(zip((candidate, *candidate.parents), chain)):
-            if key in self.live:
-                return live_tree(index, key)
-            if (parent / ".git").exists():
-                repository, _, rows = _checkout(parent, self.git, self.salt, self.checkouts, self.repository)
-                if repository and repository == self.repository:
-                    self._register_trees(rows)
-                    if key in self.live:
-                        self._read_branch_names(parent)
-                        return live_tree(index, key)
-                self.foreign.add(key)
-                return ""
-            # A known, deleted nested tree still identifies its own location.
-            if key in self.known:
-                return _deferred([chain[:index + 1]])
-        return _deferred([chain])
+    def _chains(self, place):
+        if not place:
+            return ()
+        row = self.db.execute("SELECT chains FROM locations WHERE place=?", (place,)).fetchone()
+        return tuple(tuple(chain) for chain in json.loads(row[0])) if row else ()
 
-    def branch(self, tree, at, fallback, *, recorded=False):
-        if tree not in self.live:
-            return _branch(fallback)
-        _, current, history = self.live[tree]
-        if history:
-            index = bisect_right(history, (at, "\U0010ffff"))
-            selected = history[index - 1][2] if index else (_branch(fallback) if recorded else "") or history[0][1]
-            return _branch(selected) or _branch(fallback)
-        return (_branch(fallback) if recorded else current) or current or _branch(fallback)
+    def folder(self, path, state):
+        if Path(path).is_absolute():
+            chain = self.path_chain(str(path))
+        elif state.get("_cwd_path"):
+            chain = self.path_chain(str(Path(state["_cwd_path"]) / path))
+        else:
+            chains = self.chains(state["cwd"])
+            chain = self.relative_chain(path, chains[0]) if chains else ()
+        return self.location((chain,)) if chain else 0
 
-    def branch_intervals(self, location, start, end):
-        tree = location["tree"]
-        history = self.live[tree][2] if tree in self.live else []
-        begin = bisect_right(history, (start, "\U0010ffff"))
-        finish = bisect_left(history, (end,))
-        cuts = [start] + sorted({when for when, _, _ in history[begin:finish]}) + [end]
-        for left, right in zip(cuts, cuts[1:]):
-            recorded = tree == location["cwd_tree"]
-            fallback = location["record_branch"] if recorded else location["branch"]
-            if not history and not fallback:
-                fallback = location["branch"]
-            yield self.branch(tree, left, fallback, recorded=recorded), left, right
+    def command_folder(self, chain, path):
+        # A missing subfolder may have been a separate worktree. Do not
+        # infer its repository from a still-live outer checkout.
+        if path and self.missing(str(path)):
+            index = next((i for i, key in enumerate(chain) if key in self.live), len(chain))
+            if index:
+                chain = chain[:index]
+        return self.location((chain,)) if chain else 0
+
+    def combine(self, places):
+        places = tuple(places)
+        if not all(places):
+            return 0
+        chains = {chain for place in places for chain in self.chains(place)}
+        return self.location(tuple(sorted(chains)))
+
+
+class Project:
+    def __init__(self, root, db, locations, cfg, hub_name=""):
+        self.root = root.resolve()
+        self.cfg, self.hub_name = cfg, hub_name
+        self.git, self.salt, self.db = locations.git, locations.salt, db
+        self.locations = locations
+        self.id = self.hash(str(self.root))
+        self.repository, self.remote, rows = locations.register(self.root, self.id)
+        self.live = {}
+        self.branch_names = set()
+        self.refresh_live()
+        self._read_branch_names(self.root)
+        remote = self.git(self.root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD") or ""
+        self.main = {"main", "master", cfg.get("autosync.branch", "main"), remote.removeprefix("origin/")}
+
+    def refresh_live(self):
+        explicit = {row[0] for row in self.db.execute("SELECT tree FROM trees WHERE project=?", (self.id,))}
+        for key, (tree, branch, history, repository) in self.locations.live.items():
+            if key in self.live or not (key in explicit or repository and repository == self.repository):
+                continue
+            self.live[key] = (tree, branch, history)
+            self.branch_names.update([branch] + [ref for _, before, after in history for ref in (before, after)])
+            if tree != self.root:
+                self._read_branch_names(tree)
+
+    def _read_branch_names(self, root):
+        refs = self.git(root, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin") or ""
+        for ref in refs.splitlines():
+            branch = ref.removeprefix("refs/heads/").removeprefix("refs/remotes/origin/")
+            if _branch(branch):
+                self.branch_names.add(branch)
+                self.db.execute("INSERT OR IGNORE INTO branches VALUES (?,?,?,0)", (self.id, branch, "[]"))
+
+    def hash(self, value):
+        return _digest(self.salt, value)
 
     def stories(self, paths):
         if self.cfg.get("sources.spec_tree.item_kind", "story") != "story":
@@ -498,288 +476,258 @@ class Project:
 
 
 class Places:
-    """Resolve hashed ancestry against observations at the time work happened."""
+    """Resolve each distinct place and its recorded evidence against stored history."""
 
-    def __init__(self, db, project):
-        self.db, self.project = db, project
-        self.history = lru_cache(maxsize=1024)(self._history)
-        self.decode = lru_cache(maxsize=4096)(json.loads)
-        self.overrides = lru_cache(maxsize=1024)(self._overrides)
-
-    def _observations(self, tree, minimum, condition="", arguments=(), *, tail=""):
-        query = """SELECT at,CASE WHEN min(branch)=max(branch) THEN min(branch) ELSE '' END
-            FROM places WHERE project=? AND tree=? AND kind>=? AND
-            (kind<>? OR branch IN (SELECT branch FROM place_branches WHERE project=?))"""
-        return self.db.execute(query + condition + " GROUP BY at ORDER BY at " + tail,
-                               (self.project, tree, minimum, CLAUDE_PLACE, self.project, *arguments))
-
-    def _history(self, tree, minimum):
-        # Large histories are streamed from SQLite instead of growing with a log file.
-        history = [tuple(row) for row in self._observations(tree, minimum, tail="LIMIT 257")]
-        return history if len(history) <= 256 else None
-
-    def _keys(self, place):
-        foreign, chains = self.decode(place)
-        return [[(tree, CREATED_PLACE if foreign in chain else CLAUDE_PLACE) for tree in chain]
-                for chain in chains]
-
-    def _latest(self, key, at):
-        history = self.history(*key)
-        if history is None:
-            row = self._observations(*key, " AND at<=?", (at,), tail="DESC LIMIT 1").fetchone()
-            return tuple(row) if row is not None else None
-        index = bisect_right(history, (at, "\U0010ffff"))
-        return history[index - 1] if index else None
-
-    def _changes(self, key, start, end):
-        history = self.history(*key)
-        if history is None:
-            rows = self._observations(*key, " AND at>? AND at<?", (start, end))
+    def __init__(self, db, *, chain_lookup=None):
+        if chain_lookup is None:
+            chains = {key: json.loads(value) for key, value in db.execute("SELECT place,chains FROM locations")}
+            self.chains = lambda place: chains.get(place, ())
         else:
-            rows = history[bisect_right(history, (start, "\U0010ffff")):bisect_left(history, (end,))]
-        for at, branch in rows:
-            yield at, key, branch
+            self.chains = chain_lookup
+        self.repositories = defaultdict(set)
+        for project, repository in db.execute("SELECT project,repository FROM repositories"):
+            if repository:
+                self.repositories[repository].add(project)
+        self.owners = defaultdict(set)
+        for project, tree in db.execute("SELECT project,tree FROM trees"):
+            self.owners[tree].add(project)
+        self.branches = defaultdict(set)
+        for project, branch in db.execute("SELECT project,branch FROM place_branches"):
+            self.branches[branch].add(project)
+        self.eligible = set(map(tuple, db.execute("SELECT project,branch FROM prs UNION SELECT project,branch FROM branches")))
+        self.main = {(project, branch) for project, branch in db.execute("SELECT project,branch FROM branches WHERE is_main=1")}
+        self.observations = defaultdict(list)
+        query = "SELECT tree,at,kind,branch,owner FROM places"
+        if chain_lookup is not None:
+            # Checkpoint sizes only against live checkouts. Inferred places can
+            # change when another session is read later in the round.
+            query += " WHERE kind IN (?,?) OR (kind=? AND tree IN (SELECT tree FROM checkouts))"
+            args = (LIVE_PLACE, BIRTH_PLACE, CREATED_PLACE)
+        else:
+            args = ()
+        for tree, at, kind, branch, owner in db.execute(query + " ORDER BY tree,at", args):
+            self.observations[tree].append((at, kind, branch, owner))
+        self.tree_cache = {}
+        self.timeline = lru_cache(maxsize=4096 if chain_lookup is not None else None)(self._timeline)
 
     @staticmethod
-    def _at(chains, latest):
-        destinations = set()
-        for chain in chains:
-            observations = []
-            for key in chain:
-                if latest[key] is not None:
-                    when, branch = latest[key]
-                    observations.append((when, key[0], branch))
-            if not observations:
+    def _unique(values):
+        return next(iter(values)) if len(values) == 1 else None
+
+    def _live_owners(self, tree, repository):
+        if not repository:
+            return self.owners[tree]
+        projects = self.repositories[repository]
+        return (self.owners[tree] & projects) or projects
+
+    def _tree_history(self, tree, address):
+        if tree not in self.observations:
+            return (), ()
+        cache = self.tree_cache.setdefault(tree, {})
+        if address in cache:
+            return cache[address]
+        times, values = [], []
+        strong = codex = claude = None
+        for at, group in groupby(self.observations.get(tree, ()), key=lambda row: row[0]):
+            rows = list(group)
+            live = [(branch, self._live_owners(tree, owner)) for _, kind, branch, owner in rows if kind in (LIVE_PLACE, BIRTH_PLACE)]
+            created = [(branch, {owner}) for _, kind, branch, owner in rows if kind == CREATED_PLACE]
+            if live or created:
+                candidates = live + created
+                owners = set().union(*(owner for _, owner in candidates))
+                baseline = at == BEFORE_RECORDS or not any(kind == LIVE_PLACE for _, kind, _, _ in rows)
+                strong = (at, self._unique(owners), self._unique({branch for branch, _ in candidates}) or "",
+                          bool(live) and not created and baseline)
+            recorded = [(branch, owner) for _, kind, branch, owner in rows
+                        if kind == CODEX_PLACE and (not address or owner == address)]
+            if recorded:
+                owners = set().union(*(self.repositories[owner] for _, owner in recorded))
+                codex = (at, self._unique(owners), self._unique({branch for branch, owner in recorded}) or "", False)
+            weak = [(branch, self._unique(self.branches[branch])) for _, kind, branch, _ in rows
+                    if kind == CLAUDE_PLACE and branch not in ("main", "master")]
+            weak = [(branch, owner) for branch, owner in weak
+                    if owner and (owner, branch) in self.eligible and (owner, branch) not in self.main
+                    and (not address or owner in self.repositories[address])]
+            if weak:
+                claude = (at, self._unique({owner for _, owner in weak}), self._unique({branch for branch, _ in weak}) or "", False)
+            selected = strong or codex or claude
+            if selected is None:
+                continue
+            project = selected[1]
+            compatible = [entry for entry in (strong, codex, claude) if entry and entry[1] == project]
+            latest = max(entry[0] for entry in compatible)
+            latest_entries = [entry for entry in compatible if entry[0] == latest]
+            value = (project, self._unique({entry[2] for entry in latest_entries}) or "", all(entry[3] for entry in latest_entries))
+            if not values or value != values[-1]:
+                times.append(at)
+                values.append(value)
+        cache[address] = times, values
+        return times, values
+
+    def _destination(self, place, cwd, repository, at):
+        destinations = []
+        own = next(iter(self.chains(cwd)), ())
+        for chain in self.chains(place):
+            address = repository if own and own[0] in chain else ""
+            for tree in chain:
+                times, values = self._tree_history(tree, address)
+                index = bisect_right(times, at) - 1
+                if index >= 0:
+                    project, branch, baseline = values[index]
+                    if project is None:
+                        return None
+                    destinations.append((project, tree, branch, baseline))
+                    break
+                if times:
+                    # A more specific, recorded checkout cannot claim work
+                    # before its first observation through an outer repository.
+                    return None
+            else:
                 return None
-            newest = max(when for when, _, _ in observations)
-            choices = [(tree, branch) for when, tree, branch in observations if when == newest]
-            branches = {branch for _, branch in choices}
-            destinations.add((choices[0][0], next(iter(branches)) if len(branches) == 1 else ""))
-        if len(destinations) == 1:
-            return next(iter(destinations))
-        branches = {branch for _, branch in destinations}
-        return ("", next(iter(branches)) if len(branches) == 1 else "") if destinations else None
+        if not destinations:
+            return None
+        project = self._unique({item[0] for item in destinations})
+        if project is None:
+            return None
+        tree = self._unique({item[1] for item in destinations})
+        branch = self._unique({item[2] for item in destinations}) or ""
+        return project, tree, branch, all(item[3] for item in destinations)
 
-    def at(self, place, at):
-        if not place.startswith("["):
-            return (place, "") if place else None
-        chains = self._keys(place)
-        return self._at(chains, {key: self._latest(key, at) for chain in chains for key in chain})
+    def at(self, place, cwd, branch, repository, at):
+        destination = self._destination(place, cwd, repository, at)
+        if destination is None:
+            return None
+        project, tree, selected, baseline = destination
+        if branch and baseline and tree and (not repository or project in self.repositories[repository]):
+            own = self._destination(cwd, cwd, repository, at)
+            if own and own[1] == tree:
+                selected = branch
+        return project, selected
 
-    def known(self, place):
-        return all(any(self.history(*key) != [] for key in chain) for chain in self._keys(place))
+    def _timeline(self, place, cwd, branch, repository):
+        own = next(iter(self.chains(cwd)), ())
+        cuts = {BEFORE_RECORDS}
+        for location in (place, cwd):
+            for chain in self.chains(location):
+                address = repository if own and own[0] in chain else ""
+                for tree in chain:
+                    cuts.update(self._tree_history(tree, address)[0])
+        times, values = [], []
+        for at in sorted(cuts):
+            value = self.at(place, cwd, branch, repository, at)
+            if not values or value != values[-1]:
+                times.append(at)
+                values.append(value)
+        return times, values
 
-    def intervals(self, place, start, end):
-        chains = self._keys(place)
-        keys = {key for chain in chains for key in chain}
-        latest = {key: self._latest(key, start) for key in keys}
-        destination = self._at(chains, latest)
-        branch = destination[1] if destination is not None else None
-        changes = merge(*(self._changes(key, start, end) for key in keys), key=lambda row: row[0])
-        for at, group in groupby(changes, key=lambda row: row[0]):
-            for _, key, selected in group:
-                latest[key] = (at, selected)
-            destination = self._at(chains, latest)
-            selected = destination[1] if destination is not None else None
-            if selected != branch:
-                yield branch, start, at
-                start, branch = at, selected
-        yield branch, start, end
+    def intervals(self, place, cwd, branch, repository, start, end):
+        times, values = self.timeline(place, cwd, branch, repository)
+        index = bisect_right(times, start) - 1
+        for next_index in range(index + 1, bisect_left(times, end)):
+            yield values[index], start, times[next_index]
+            index, start = next_index, times[next_index]
+        yield values[index], start, end
 
-    def _overrides(self, tree):
-        # A live tree may have been created at the same path as an older tree.
-        # A known checkout in its reflog returns control to the live branch.
-        rows = self.db.execute("""SELECT at,min(kind),max(kind),min(branch),max(branch) FROM places
-            WHERE project=? AND tree=? AND kind>=? GROUP BY at ORDER BY at""", (self.project, tree, CREATED_PLACE))
-        times, branches = [], []
-        for at, low, high, first, last in rows:
-            times.append(at)
-            branches.append(None if low == LIVE_PLACE else "" if first != last else first if high == CREATED_PLACE else None)
-        return times, branches
-
-    def live_intervals(self, tree, branch, start, end):
-        times, branches = self.overrides(tree)
-        index = bisect_right(times, start)
-        selected = branches[index - 1] if index else None
-        for cut, override in zip(times[index:bisect_left(times, end)], branches[index:]):
-            yield branch if selected is None else selected, start, cut
-            start, selected = cut, override
-        yield branch if selected is None else selected, start, end
+    def created(self, tree, at, branch, project):
+        self.observations[tree].append((at, CREATED_PLACE, branch, project))
+        self.observations[tree].sort()
+        self.tree_cache.pop(tree, None)
 
 
-def _guard(tree, foreign):
-    if tree.startswith("[") and foreign:
-        return _deferred(_chains(tree), foreign)
-    return tree
-
-
-def _resolve_links(db, project, day, stop):
-    if not project.dirty:
-        places = Places(db, project.id)
-        for row in db.execute("SELECT * FROM links WHERE project=? AND day<?", (project.id, day - REPLAY_DAYS)):
+def _resolve_links(db, day, stop):
+    db.execute("DELETE FROM places WHERE kind=?", (CREATED_PLACE,))
+    places = Places(db)
+    rows = db.execute("SELECT * FROM links ORDER BY at")
+    for at, group in groupby(rows, key=lambda row: row["at"]):
+        pending = list(group)
+        while pending:
             if stop.is_set():
                 return False
-            if places.at(row["source"], row["at"]) is None:
-                _delete_link(db, row)
-        return True
-    db.execute("DELETE FROM places WHERE project=? AND kind=?", (project.id, CREATED_PLACE))
-    places = Places(db, project.id)
-    rows = db.execute("SELECT * FROM links WHERE project=? ORDER BY at", (project.id,))
-    for at, group in groupby(rows, key=lambda row: row["at"]):
-        if stop.is_set():
-            return False
-        pending = list(group)
-        # A command can create a tree and immediately run another command there.
-        while pending:
             remaining = []
             for row in pending:
-                if places.at(row["source"], at) is None:
+                source = places.at(row["source"], row["cwd"], "", row["repository"], at)
+                if source is None:
                     remaining.append(row)
                     continue
+                project, _ = source
                 branch = row["branch"]
-                if row["ref"] and branch not in project.branch_names:
+                if row["ref"] and project not in places.branches[branch]:
                     branch = ""
-                if db.execute("INSERT OR IGNORE INTO places VALUES (?,?,?,?,?,?)",
-                              (project.id, row["target"], at, CREATED_PLACE, branch, row["day"])).rowcount:
-                    places.history.cache_clear()
+                db.execute("INSERT OR IGNORE INTO places VALUES (?,?,?,?,?,?)",
+                           (row["target"], at, CREATED_PLACE, branch, project, row["day"]))
+                places.created(row["target"], at, branch, project)
             if len(remaining) == len(pending):
                 for row in remaining:
                     if row["day"] < day - REPLAY_DAYS:
-                        _delete_link(db, row)
+                        db.execute("DELETE FROM links WHERE at=? AND target=? AND source=? AND cwd=? AND repository=? AND branch=? AND ref=?",
+                                   (at, row["target"], row["source"], row["cwd"], row["repository"], row["branch"], row["ref"]))
                 break
             pending = remaining
-    for key, chains, known in db.execute("SELECT place,chains,known FROM locations WHERE project=?", (project.id,)):
-        if stop.is_set():
-            return False
-        recognized = places.known(chains)
-        if recognized != bool(known):
-            db.execute("UPDATE locations SET known=? WHERE project=? AND place=?", (recognized, project.id, key))
-    db.execute("DELETE FROM dirty_places WHERE project=?", (project.id,))
-    project.dirty = False
     return True
 
 
-def _delete_link(db, row):
-    db.execute("DELETE FROM links WHERE project=? AND at=? AND target=? AND source=? AND branch=? AND ref=?",
-               (row["project"], row["at"], row["target"], row["source"], row["branch"], row["ref"]))
+def _work_rows(db, project=None, *, places=None, agent=None):
+    places = places if places is not None else Places(db)
+    query = "SELECT agent,place,cwd,branch,repository,model,start,end FROM work"
+    rows = db.execute(query) if agent is None else db.execute(query + " WHERE agent=?", (agent,))
+    for agent_id, place, cwd, branch, repository, model, start, end in rows:
+        for destination, left, right in places.intervals(place, cwd, branch, repository, start, end):
+            if destination is not None and (project is None or destination[0] == project):
+                yield destination[0], agent_id, destination[1], model, left, right
 
 
-def _located_rows(db, project, agent=None):
-    query = """SELECT agent,branch,model,start,end,chains FROM locations JOIN work USING (project,place)
-        WHERE locations.project=? AND locations.known=1 AND work.place<>''"""
-    args = (project,)
-    if agent is not None:
-        query += " AND agent=?"
-        args += (agent,)
-    return db.execute(query, args)
-
-
-def _work_rows(db, project, agent=None, *, direct_only=False):
-    query = "SELECT agent,branch,model,start,end,tree FROM work WHERE project=? AND place=''"
-    args = (project,)
-    if agent is not None:
-        query += " AND agent=?"
-        args += (agent,)
-    places = Places(db, project)
-    created = {row[0] for row in db.execute("SELECT DISTINCT tree FROM places WHERE project=? AND kind=?", (project, CREATED_PLACE))}
-    for agent_id, branch, model, start, end, tree in db.execute(query, args):
-        if tree in created:
-            for selected, left, right in places.live_intervals(tree, branch, start, end):
-                yield agent_id, selected, model, left, right
-        else:
-            yield agent_id, branch, model, start, end
-    if direct_only:
-        return
-    for agent, _, model, start, end, chains in _located_rows(db, project, agent):
-        for resolved, left, right in places.intervals(chains, start, end):
-            if resolved is not None:
-                yield agent, resolved, model, left, right
-
-
-def _expire_unknown_work(db, project, day, stop):
-    cutoff = day - REPLAY_DAYS
-    db.execute("""DELETE FROM work WHERE project=? AND place<>'' AND day<? AND place IN
-        (SELECT place FROM locations WHERE project=? AND known=0)""", (project, cutoff, project))
-    places = Places(db, project)
+def _expire_unknown_work(db, places, day, stop):
+    # The retention bit records that membership was established, independently
+    # of whether later evidence changes the attribution.
+    last = db.execute("SELECT max(rowid) FROM work").fetchone()[0] or 0
     after = 0
-    while not stop.is_set():
-        rows = db.execute("""SELECT work.rowid AS id,start,end,chains FROM work JOIN locations USING (project,place)
-            WHERE work.project=? AND work.place<>'' AND work.day<? AND locations.known=1 AND work.rowid>?
-            ORDER BY work.rowid LIMIT 256""", (project, cutoff, after)).fetchall()
+    while after < last:
+        rows = db.execute("SELECT rowid,* FROM work WHERE retained=0 AND rowid>? AND rowid<=? ORDER BY rowid LIMIT 256",
+                          (after, last)).fetchall()
         if not rows:
             break
-        after = rows[-1]["id"]
+        after = rows[-1]["rowid"]
         for row in rows:
-            # Membership can start partway through an interval, but it cannot
-            # disappear from the observations after it has been established.
-            first = next((left for branch, left, _ in places.intervals(row["chains"], row["start"], row["end"])
-                          if branch is not None), None)
-            if first is None:
-                db.execute("DELETE FROM work WHERE rowid=?", (row["id"],))
-            elif first > row["start"]:
-                db.execute("UPDATE work SET start=? WHERE rowid=?", (first, row["id"]))
-    if stop.is_set():
-        return False
-    db.execute("""DELETE FROM locations WHERE project=? AND NOT EXISTS
-        (SELECT 1 FROM work WHERE work.project=locations.project AND work.place=locations.place AND work.place<>'')""", (project,))
+            if stop.is_set():
+                return False
+            spans = list(places.intervals(row["place"], row["cwd"], row["branch"], row["repository"], row["start"], row["end"]))
+            known = _union((left, right) for destination, left, right in spans if destination is not None)
+            unknown = _union((left, right) for destination, left, right in spans if destination is None)
+            if not known and row["day"] >= day - REPLAY_DAYS:
+                continue
+            db.execute("DELETE FROM work WHERE rowid=?", (row["rowid"],))
+            evidence = tuple(row[field] for field in ("place", "cwd", "branch", "repository", "model", "day"))
+            for left, right in known:
+                _merge_work(db, row["agent"], evidence, left, right, retained=1)
+            if row["day"] >= day - REPLAY_DAYS:
+                db.executemany("INSERT INTO work VALUES (?,?,?,?,?,?,?,?,?,0)",
+                               ((row["agent"], *evidence[:5], left, right, row["day"]) for left, right in unknown))
+    db.execute("""DELETE FROM places WHERE kind=? AND day<? AND
+        branch NOT IN (SELECT branch FROM place_branches)
+        """, (CLAUDE_PLACE, day - REPLAY_DAYS))
     return True
+
+
+def _prune_locations(db):
+    # A cursor may still need its last place even when all its old work expired.
+    active = set()
+    for saved, in db.execute("SELECT state FROM cursors"):
+        state = json.loads(saved)
+        active.update((state["cwd"], state["cwd_place"], state["place"]))
+        for _, evidence in state["commands"].values():
+            if evidence is not None:
+                active.update(evidence[:2])
+    db.execute("CREATE TEMP TABLE active_locations (place INTEGER PRIMARY KEY)")
+    db.executemany("INSERT INTO active_locations VALUES (?)", ((place,) for place in active))
+    db.execute("""DELETE FROM locations WHERE place NOT IN (
+        SELECT place FROM work UNION SELECT cwd FROM work UNION SELECT source FROM links
+        UNION SELECT cwd FROM links UNION SELECT place FROM active_locations)""")
+    db.execute("DROP TABLE active_locations")
 
 
 def _fresh_state():
-    return {"at": None, "start": None, "cwd": "", "cwd_tree": "", "record_branch": "",
-            "cwd_depth": 0, "cwd_chain": [], "cwd_excluded": "", "tree": "", "branch": "", "model": "", "commands": {}}
-
-
-def _place(project, state, cwd, branch, at, paths):
-    # A file edit overrides a session's launch directory until a new place is
-    # observed. Persist only hashes and branch/model names, never file paths.
-    if isinstance(cwd, str) and cwd:
-        state["_cwd_path"] = cwd  # memory only, stripped before the cursor write
-        key = project.hash(cwd)
-        observed = project.tree(cwd, True)
-        chain = project.path_chain(cwd)
-        state["cwd_excluded"] = next((key for key in chain if key in project.foreign), "") if not observed else ""
-        if (key != state["cwd"] or observed != state["cwd_tree"]
-                or (branch and branch != state["record_branch"])):
-            if key != state["cwd"]:
-                state["record_branch"] = ""
-            state["cwd"] = key
-            state["cwd_tree"] = observed
-            state["cwd_chain"] = chain
-            if isinstance(branch, str) and branch:
-                state["record_branch"] = _branch(branch)
-            state["cwd_depth"] = (len(Path(cwd).resolve().relative_to(project.live[state["cwd_tree"]][0]).parts)
-                                  if state["cwd_tree"] in project.live else 0)
-            state["tree"] = state["cwd_tree"]
-            state["branch"] = project.branch(state["tree"], at, branch, recorded=True)
-    if paths:
-        trees = set()
-        for path in paths:
-            if not isinstance(path, str) or not path:
-                continue
-            if not Path(path).is_absolute():
-                if state.get("_cwd_path"):
-                    path = str(Path(state["_cwd_path"]) / path)
-                elif state["cwd_tree"] in project.live and state["cwd_depth"] == 0:
-                    path = str(project.live[state["cwd_tree"]][0] / path)
-                elif state["cwd_chain"]:
-                    trees.add(project.tree_from_chain(project.relative_chain(path, state["cwd_chain"]), state["cwd_excluded"]))
-                    continue
-                else:
-                    continue
-            trees.add(project.tree(path))
-        if trees:
-            if len(trees) == 1:
-                state["tree"] = next(iter(trees))
-            elif "" in trees:
-                state["tree"] = ""
-            else:
-                state["tree"] = _deferred([chain for tree in sorted(trees) for chain in _chains(tree)])
-            state["branch"] = project.branch(state["tree"], at, state["record_branch"], recorded=state["tree"] == state["cwd_tree"])
-    elif state["tree"]:
-        recorded = state["tree"] == state["cwd_tree"]
-        fallback = state["record_branch"] if recorded else state["branch"]
-        state["branch"] = project.branch(state["tree"], at, fallback or state["branch"], recorded=recorded)
+    return {"at": None, "start": None, "cwd": 0, "cwd_place": 0, "place": 0, "branch": "",
+            "repository": "", "model": "", "commands": {}, "finished": False}
 
 
 def _leading_cd(command):
@@ -848,14 +796,14 @@ def _absolute(value, base, home):
     return str(Path(base or "/") / value)
 
 
-def _literal_location(project, value, base, chain):
-    value = _literal(value, home=project.home)
+def _literal_location(locations, value, base, chain):
+    value = _literal(value, home=locations.home)
     if value is None:
         return None, ()
-    path = _absolute(value, base, project.home)
+    path = _absolute(value, base, locations.home)
     if path is not None:
-        return path, project.path_chain(path)
-    return None, project.relative_chain(value, chain)
+        return path, locations.path_chain(path)
+    return None, locations.relative_chain(value, chain)
 
 
 def _worktree_add(words):
@@ -896,36 +844,33 @@ def _worktree_add(words):
     return paths[0], "" if detached else _branch(branch), inferred and not detached
 
 
-def _learn_worktrees(project, command, workdir, state, at, day):
+def _learn_worktrees(locations, command, workdir, state, at, day):
     if not isinstance(command, str) or "worktree" not in command or "add" not in command:
         return
     base = workdir or state.get("_cwd_path")
-    if base is None and state["cwd_tree"] in project.live and state["cwd_depth"] == 0:
-        base = str(project.live[state["cwd_tree"]][0])
-    chain = project.path_chain(base) if base else state["cwd_chain"]
-    source = project.tree(base, True) if base else state["cwd_tree"]
+    chain = locations.path_chain(base) if base else next(iter(locations.chains(state["cwd"])), ())
     for words in _command_words(command):
         if len(words) == 2 and words[0] == "cd":
-            base, chain = _literal_location(project, words[1], base, chain)
-            source = project.tree(base, True) if base else project.tree_from_chain(chain, state["cwd_excluded"])
+            base, chain = _literal_location(locations, words[1], base, chain)
             continue
         if words[0] != "git":
             continue
-        directory, from_chain, from_tree = base, chain, source
+        directory, from_chain = base, chain
         words = words[1:]
         if len(words) >= 2 and words[0] == "-C":
-            directory, from_chain = _literal_location(project, words[1], base, chain)
-            from_tree = project.tree(directory, True) if directory else project.tree_from_chain(from_chain, state["cwd_excluded"])
+            directory, from_chain = _literal_location(locations, words[1], base, chain)
             words = words[2:]
-        if words[:2] != ["worktree", "add"] or not from_tree:
+        if words[:2] != ["worktree", "add"] or not from_chain:
             continue
         added = _worktree_add(words[2:])
         if added is None:
             continue
         path, branch, inferred = added
-        _, target = _literal_location(project, path, directory, from_chain)
+        _, target = _literal_location(locations, path, directory, from_chain)
         if target:
-            project.link(_guard(from_tree, state.get("foreign_tree", "")), target[0], at, branch, inferred, day)
+            source = locations.command_folder(from_chain, directory)
+            locations.db.execute("INSERT OR IGNORE INTO links VALUES (?,?,?,?,?,?,?,?)",
+                                 (source, state["cwd"], state["repository"], target[0], at, branch, inferred, day))
 
 
 def _claude(row):
@@ -945,14 +890,15 @@ def _claude(row):
             if item.get("name") in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
                 paths.extend([args.get("file_path"), args.get("notebook_path")])
             command = args.get("command")
-            if isinstance(command, str):
+            if isinstance(command, str) or isinstance(args.get("workdir"), str):
                 executable = item.get("name") not in ("Agent", "Task")
                 running = executable and not _delegates(command)
                 workdir = args.get("workdir")
                 starts.append((item.get("id"), running, command, workdir, executable))
         elif item.get("type") == "tool_result":
             ends.append(item.get("tool_use_id"))
-    return row.get("cwd"), row.get("gitBranch"), msg.get("model"), paths, starts, ends, row["type"] == "user" and not ends
+    finished = row["type"] == "assistant" and msg.get("stop_reason", row.get("stop_reason")) in ("end_turn", "stop_sequence")
+    return row.get("cwd"), row.get("gitBranch"), msg.get("model"), paths, starts, ends, row["type"] == "user" and not ends, finished
 
 
 def _codex(row, state, at):
@@ -964,11 +910,11 @@ def _codex(row, state, at):
         # The metadata line is the session's own start, not the parent's replay.
         state["start"] = at
         info = payload.get("git")
-        return payload.get("cwd"), info.get("branch") if isinstance(info, dict) else None, None, [], [], [], False
+        return payload.get("cwd"), info.get("branch") if isinstance(info, dict) else None, None, [], [], [], False, False
     if at < state["start"]:
         return None
     if kind == "turn_context":
-        return payload.get("cwd"), None, payload.get("model"), [], [], [], False
+        return payload.get("cwd"), None, payload.get("model"), [], [], [], False, False
     paths, starts, ends = [], [], []
     person = kind == "event_msg" and payload.get("type") == "user_message"
     if kind == "response_item":
@@ -995,230 +941,250 @@ def _codex(row, state, at):
             ends.append(payload.get("call_id"))
         elif action == "message" and payload.get("role") == "user":
             person = True
-    return None, None, None, paths, starts, ends, person
+    finished = kind == "event_msg" and payload.get("type") in ("task_complete", "turn_aborted")
+    return payload.get("cwd"), None, None, paths, starts, ends, person, finished
 
 
-def _add_work(db, project, agent, branch, model, start, end, *, place="", day=0, tree=""):
+def _add_work(db, agent, place, cwd, branch, repository, model, start, end, day=0):
     if end <= start:
         return
-    # If a replaced file introduces different metadata for already-accounted
-    # time, preserve the recorded attribution and count only new time.
-    conflicts = list(db.execute("SELECT start,end FROM work INDEXED BY work_end WHERE project=? AND agent=? AND (branch<>? OR model<>? OR place<>? OR day<>? OR tree<>?) AND end>? AND start<? ORDER BY start",
-                                (project, agent, branch, model, place, day, tree, start, end)))
+    # A replacement can replay old time with different metadata. Preserve
+    # the earlier evidence and add only intervals not already accounted for.
+    evidence = (place, cwd, branch, repository, model, day)
+    conflicts = list(db.execute("""SELECT start,end FROM work INDEXED BY work_end WHERE agent=? AND end>? AND start<?
+        AND (retained=1 OR place<>? OR cwd<>? OR branch<>? OR repository<>? OR model<>? OR day<>?) ORDER BY start""",
+                                (agent, start, end, *evidence)))
     cursor = start
     for left, right in conflicts:
         if cursor < left:
-            _merge_work(db, project, agent, branch, model, cursor, min(left, end), place, day, tree)
+            _merge_work(db, agent, evidence, cursor, min(left, end))
         cursor = max(cursor, right)
     if cursor < end:
-        _merge_work(db, project, agent, branch, model, cursor, end, place, day, tree)
+        _merge_work(db, agent, evidence, cursor, end)
 
 
-def _merge_work(db, project, agent, branch, model, start, end, place, day, tree):
-    args = (project, agent, branch, model, place, day, tree)
-    touching = db.execute("SELECT min(start), max(end) FROM work INDEXED BY work_end WHERE project=? AND agent=? AND branch=? AND model=? AND place=? AND day=? AND tree=? AND end>=? AND start<=?",
-                          (*args, start, end)).fetchone()
-    if touching[0] is not None:
-        db.execute("DELETE FROM work INDEXED BY work_end WHERE project=? AND agent=? AND branch=? AND model=? AND place=? AND day=? AND tree=? AND end>=? AND start<=?", (*args, start, end))
-        start, end = min(start, touching[0]), max(end, touching[1])
-    db.execute("INSERT INTO work VALUES (?,?,?,?,?,?,?,?,?)", (project, agent, branch, model, start, end, place, day, tree))
+def _merge_work(db, agent, evidence, start, end, retained=0):
+    where = """agent=? AND end>=? AND start<=? AND place=? AND cwd=? AND branch=? AND repository=? AND model=? AND day=? AND retained=?"""
+    args = (agent, start, end, *evidence, retained)
+    left, right = db.execute("SELECT min(start),max(end) FROM work INDEXED BY work_end WHERE " + where, args).fetchone()
+    if left is not None:
+        db.execute("DELETE FROM work INDEXED BY work_end WHERE " + where, args)
+        start, end = min(start, left), max(end, right)
+    place, cwd, branch, repository, model, day = evidence
+    db.execute("INSERT INTO work VALUES (?,?,?,?,?,?,?,?,?,?)",
+               (agent, place, cwd, branch, repository, model, start, end, day, retained))
 
 
-def _flush_located(db, project, agent, state):
+def _flush_work(db, agent, state):
     pending = state.pop("_pending", None)
     if pending is not None:
-        place, model, start, end, day = pending
-        _add_work(db, project.id, agent, "", model, start, end, place=place, day=day)
+        evidence, model, start, end, day = pending
+        _add_work(db, agent, *evidence, model, start, end, day)
 
 
-def _defer_work(db, project, agent, state, place, model, start, end, day):
-    place = project.location(place)
+def _buffer_work(db, agent, state, evidence, model, start, end, day):
     pending = state.get("_pending")
-    if pending is not None and pending[:2] == (place, model) and pending[3:] == (start, day):
-        state["_pending"] = (place, model, pending[2], end, day)
+    if pending is not None and pending[:2] == (evidence, model) and pending[3:] == (start, day):
+        state["_pending"] = (evidence, model, pending[2], end, day)
     else:
-        _flush_located(db, project, agent, state)
-        state["_pending"] = (place, model, start, end, day)
+        _flush_work(db, agent, state)
+        state["_pending"] = (evidence, model, start, end, day)
 
 
-def _event(db, project, agent, provider, row, state, day):
+def _evidence(state, place=None):
+    return (state["place"] if place is None else place, state["cwd"], state["branch"], state["repository"])
+
+
+def _command_place(locations, command, workdir, state):
+    leading = _leading_cd(command)
+    if leading:
+        base = workdir or state.get("_cwd_path")
+        chain = locations.path_chain(base) if base else next(iter(locations.chains(state["cwd"])), ())
+        raw, chain = _literal_location(locations, leading, base, chain)
+        if chain:
+            return locations.command_folder(chain, raw)
+    if workdir:
+        return locations.command_folder(locations.path_chain(workdir), workdir)
+    return state["cwd_place"]
+
+
+def _event(db, locations, agent, provider, row, state, day):
     at = stamp(row.get("timestamp"))
     if at is None:
         return
     previous = state["at"]
     metadata = provider == "codex" and state["start"] is None
-    if provider == "codex":
-        event = _codex(row, state, at)
-    else:
-        event = _claude(row)
+    event = _codex(row, state, at) if provider == "codex" else _claude(row)
     if event is None:
         return
-    cwd, branch, model, paths, starts, ends, person = event
+    cwd, branch, model, paths, starts, ends, person, finished = event
     commands = state["commands"]
-    ended = {project.hash(call) for call in ends if isinstance(call, str)}
+    ended = {locations.hash(call) for call in ends if isinstance(call, str)}
     matched = [commands[key] for key in ended if key in commands]
     if previous is not None and at < previous:
-        # A backwards clock step cannot add time. Still close a completed
-        # command so that subsequent pauses are not mistaken for running work.
         state["commands"] = {} if person else {key: value for key, value in commands.items() if key not in ended}
         return
-    prior = state.copy()
-    repository = ""
-    has_address = False
+
+    prior = _evidence(state)
+    prior_model, prior_finished = state["model"], state["finished"]
     if metadata:
         payload = row.get("payload")
         info = payload.get("git") if isinstance(payload, dict) else None
-        raw_address = info.get("repository_url") if isinstance(info, dict) else None
-        has_address = isinstance(raw_address, str) and bool(raw_address.strip())
-        address = _repository(raw_address)
-        repository = project.hash(address) if address else ""
-        if has_address and (not repository or repository != project.repository):
-            branch = None
-    _place(project, state, cwd, branch, at, paths)
-    cwd_tree = state["cwd_tree"]
-    if metadata and cwd_tree.startswith("["):
-        key = _chains(cwd_tree)[0][0]
-        if repository and repository == project.repository:
-            project.learn(key, at, branch, CODEX_PLACE)
-        elif has_address:
-            state["foreign_tree"] = key
-    elif provider == "claude" and cwd_tree.startswith("[") and isinstance(cwd, str) and cwd:
-        if _branch(branch) and branch not in project.main and project.missing(cwd):
-            project.learn(_chains(cwd_tree)[0][0], at, branch, CLAUDE_PLACE, day)
+        raw = info.get("repository_url") if isinstance(info, dict) else None
+        if isinstance(raw, str) and raw.strip():
+            address = _repository(raw)
+            state["repository"] = locations.hash(address) if address else "!"
+
+    if isinstance(cwd, str) and cwd:
+        if cwd != state.get("_cwd_path"):
+            state["_cwd_path"] = cwd  # stripped at the checkpoint
+            chain = locations.path_chain(cwd)
+            current = locations.location((chain,)) if chain else 0
+            state["cwd_place"] = locations.command_folder(chain, cwd)
+        else:
+            current = state["cwd"]
+        changed = current != state["cwd"]
+        if changed:
+            state["branch"] = ""
+            state["cwd"] = current
+            state["place"] = state["cwd_place"]
+        recorded = _branch(branch)
+        if current and (changed or isinstance(branch, str) and branch and recorded != state["branch"] or metadata):
+            state["branch"] = recorded
+            chain = locations.chains(current)[0]
+            if metadata and state["repository"] and chain[0] not in locations.live and (locations.missing(cwd) or not any(key in locations.live for key in chain)):
+                locations.learn(chain[0], at, recorded, CODEX_PLACE, state["repository"], day)
+        if provider == "claude" and current and recorded and locations.missing(cwd):
+            weak = (current, recorded)
+            tree = locations.chains(current)[0][0]
+            if tree not in locations.live and state.get("_weak") != weak:
+                locations.learn(tree, at, recorded, CLAUDE_PLACE, day=day)
+                state["_weak"] = weak
+        else:
+            state.pop("_weak", None)
     if name(model):
         state["model"] = model
-    # The edit identifies the place of this piece of work, even if the agent
-    # started elsewhere. Otherwise use the location at the start of the gap.
-    edits = any(isinstance(path, str) and path for path in paths)
+
+    edits = [locations.folder(Path(path).parent, state) for path in paths if isinstance(path, str) and path]
     opened = {}
+    opening = []
     for call, running, command, workdir, executable in starts:
         workdir = workdir if isinstance(workdir, str) and Path(workdir).is_absolute() else None
-        if executable:
-            _learn_worktrees(project, command, workdir, state, at, day)
-        leading = _leading_cd(command)
-        tree = None
-        if leading:
-            base = workdir or state.get("_cwd_path")
-            chain = project.path_chain(base) if base else state["cwd_chain"]
-            raw, chain = _literal_location(project, leading, base, chain)
-            if chain:
-                tree = project.tree(raw, True) if raw else project.tree_from_chain(chain, state["cwd_excluded"])
-        if tree is None and workdir:
-            tree = project.tree(workdir, True)
-        if not isinstance(call, str) or not (running or tree is not None):
-            continue
         place = None
-        if tree is not None:
-            recorded = tree == state["cwd_tree"]
-            fallback = state["record_branch"] if recorded else ""
-            place = {"tree": tree, "branch": project.branch(tree, at, fallback, recorded=recorded),
-                     "cwd_tree": state["cwd_tree"], "record_branch": state["record_branch"]}
-        opened[project.hash(call)] = (running, place)
-    locations = [place for _, place in (matched or list(opened.values()) or list(commands.values())) if place is not None]
-    location = state if edits else prior
-    if not edits and locations:
-        # Different simultaneous command destinations provide no unique place.
-        location = locations[0] if all(place == locations[0] for place in locations) else {"tree": ""}
+        if executable and (isinstance(command, str) and command or workdir):
+            _learn_worktrees(locations, command, workdir, state, at, day)
+            place = _command_place(locations, command, workdir, state)
+            opening.append(_evidence(state, place))
+        if isinstance(call, str) and (running or place is not None):
+            opened[locations.hash(call)] = (running, _evidence(state, place) if place is not None else None)
+
+    # An edit wins over a command in the same entry. A result without its own
+    # place inherits the command's destination, including subsequent thinking.
+    finishing = [tuple(evidence) for _, evidence in matched if evidence is not None]
+    working = [tuple(evidence) for _, evidence in commands.values() if evidence is not None]
+    changed_cwd = prior[1] != state["cwd"]
+    command_places = finishing or opening or ([] if changed_cwd else working)
+    if edits:
+        state["place"] = locations.combine(edits)
+        evidence = _evidence(state)
+    elif command_places:
+        if all(item == command_places[0] for item in command_places):
+            evidence = command_places[0]
+        else:
+            evidence = _evidence(state, locations.combine(item[0] for item in command_places))
+        if not changed_cwd or opening:
+            state["place"] = evidence[0]
+    elif changed_cwd:
+        evidence = _evidence(state)
+    else:
+        evidence = prior
+
     uuid = row.get("uuid") if provider == "claude" else None
     fresh = True
-    # Only Claude repeats UUIDs across files. Replaying the same file keeps
-    # its agent identity, so _add_work already accounts for overlapping time.
-    if location["tree"] and isinstance(uuid, str) and uuid:
-        key = (project.id + ":" + uuid).encode("utf-8", errors="surrogatepass")
-        identity = int.from_bytes(hashlib.blake2b(key, key=project.salt, digest_size=8).digest(),
-                                  "big", signed=True)
+    if (previous is not None or edits or opening) and evidence[0] and isinstance(uuid, str) and uuid:
+        identity = int.from_bytes(hashlib.blake2b(uuid.encode("utf-8", errors="surrogatepass"),
+                                                 key=locations.salt, digest_size=8).digest(), "big", signed=True)
         fresh = db.execute("INSERT OR IGNORE INTO seen VALUES (?,?)", (identity, day)).rowcount
-    if fresh and previous is not None and location["tree"] and at > previous:
+    waiting = prior_finished and (provider == "codex" or person)
+    if fresh and not waiting and previous is not None and evidence[0] and at > previous:
         limit = COMMAND_LIMIT if any(running for running, _ in matched) else PAUSE
-        end = min(at, previous + limit)
-        model = prior["model"] or state["model"]
-        if location["tree"] not in project.live:
-            tree = location["tree"]
-            place = _guard(tree if tree.startswith("[") else _deferred([[tree]]), state.get("foreign_tree", ""))
-            _defer_work(db, project, agent, state, place, model, previous, end, day)
-        else:
-            _flush_located(db, project, agent, state)
-            for interval_branch, left, right in project.branch_intervals(location, previous, end):
-                _add_work(db, project.id, agent, interval_branch, model, left, right, tree=location["tree"])
-    commands = {} if person else {key: value for key, value in commands.items() if key not in ended}
+        _buffer_work(db, agent, state, evidence, prior_model or state["model"], previous, min(at, previous + limit), day)
+    commands = {} if person or finished else {key: value for key, value in commands.items() if key not in ended}
     commands.update(opened)
-    if not edits and any(place is not None for _, place in (prior["commands"].values() if person else matched)):
-        state["tree"] = state["cwd_tree"]
-        state["branch"] = project.branch(state["tree"], at, state["record_branch"], recorded=True)
-    # Reader working state is constant per cursor: one location, one event and
-    # at most 256 outstanding command hashes (normal agents close calls promptly).
-    # Claude cross-file replay protection outlives source deletion for 90 days.
     state["commands"] = dict(sorted(commands.items())[:256])
-    state["at"] = at
+    state["at"], state["finished"] = at, finished
 
 
-def _read_session(db, projects, path, provider, salt, stop, clock, day, attributions, throttle):
+def _read_session(db, locations, path, provider, stop, day, throttle, keep_sizes):
     try:
         stream = path.open("rb")
     except FileNotFoundError:
         return
     with stream:
         stat = os.fstat(stream.fileno())
+        first, meta = b"", None
+        path_key = locations.hash(provider + ":" + str(path))
         if provider == "codex":
-            first = stream.readline(min(stat.st_size, MAX_LINE + 1))
-            if not first.endswith(b"\n") or len(first) > MAX_LINE:
-                return
-            try:
-                meta = json.loads(first)
-            except (ValueError, RecursionError):
-                return
-            payload = meta.get("payload") if isinstance(meta, dict) and meta.get("type") == "session_meta" else None
-            identity = payload.get("id") if isinstance(payload, dict) else None
-            if not isinstance(identity, str) or not identity:
-                return
+            # The stable session ID survives a rename. Most rounds can resume
+            # directly by its path and inode without reading metadata. A new
+            # path must identify itself, since a deleted file's inode can recur.
+            row = db.execute("SELECT * FROM cursors WHERE path=?", (path_key,)).fetchone()
+            if row and (row["device"], row["inode"]) == (stat.st_dev, stat.st_ino) and stat.st_size >= row["size"]:
+                agent = row["file"]
+            else:
+                first = stream.readline(min(stat.st_size, MAX_LINE + 1))
+                if not first.endswith(b"\n") or len(first) > MAX_LINE:
+                    return
+                meta = _record(first, provider)
+                payload = meta.get("payload") if isinstance(meta, dict) and meta.get("type") == "session_meta" else None
+                identity = payload.get("id") if isinstance(payload, dict) else None
+                if not isinstance(identity, str) or not identity:
+                    return
+                agent = locations.hash(provider + ":" + identity)
+                row = db.execute("SELECT * FROM cursors WHERE file=?", (agent,)).fetchone()
         else:
-            identity = str(path)
-        agent = _digest(salt, provider + ":" + identity)
-        cursors = []
-        for project in projects:
-            row = db.execute("SELECT * FROM cursors WHERE project=? AND file=?", (project.id, agent)).fetchone()
-            offset, state = 0, _fresh_state()
-            same = row and (row["device"], row["inode"]) == (stat.st_dev, stat.st_ino) and stat.st_size >= row["size"]
-            if same:
-                offset, state = row["offset"], json.loads(row["state"])
-                if provider == "codex" and isinstance(payload.get("cwd"), str) and project.hash(payload["cwd"]) == state["cwd"]:
-                    state["_cwd_path"] = payload["cwd"]
-                if stat.st_size == row["size"] and state.get("partial"):
-                    continue
-            if offset < stat.st_size or not same:
-                cursors.append([project, offset, state])
-        if not cursors:
+            agent = path_key
+            row = db.execute("SELECT * FROM cursors WHERE file=?", (agent,)).fetchone()
+        same = row and (row["device"], row["inode"]) == (stat.st_dev, stat.st_ino) and stat.st_size >= row["size"]
+        offset, state = (row["offset"], json.loads(row["state"])) if same else (0, _fresh_state())
+        if same and (offset == stat.st_size or stat.st_size == row["size"] and state.get("partial")):
+            if row["path"] != path_key:
+                with db:
+                    db.execute("UPDATE cursors SET path=? WHERE file=?", (path_key, agent))
             return agent
-        # Projects at the same checkpoint share the physical read and decode.
+        if same:
+            chain = next(iter(locations.chains(state["cwd"])), ())
+            if chain and chain[0] in locations.live:
+                state["_cwd_path"] = str(locations.live[chain[0]][0])
         cpu = time.thread_time()
+
         def checkpoint(partial=False):
-            for project, offset, state in cursors:
-                _flush_located(db, project, agent, state)
-                state["partial"] = partial and offset < stat.st_size
-                saved = {key: value for key, value in state.items() if key != "_cwd_path"}
-                db.execute("INSERT OR REPLACE INTO cursors VALUES (?,?,?,?,?,?,?)",
-                           (project.id, agent, stat.st_dev, stat.st_ino, stat.st_size, offset, json.dumps(saved)))
-                _keep_sizes(db, project, clock(), agent=agent, attribution=attributions[project.id], direct_only=True)
+            changed = "_pending" in state
+            _flush_work(db, agent, state)
+            state["partial"] = partial and offset < stat.st_size
+            saved = {key: value for key, value in state.items() if not key.startswith("_")}
+            db.execute("DELETE FROM cursors WHERE path=? AND file<>?", (path_key, agent))
+            db.execute("INSERT OR REPLACE INTO cursors VALUES (?,?,?,?,?,?,?)",
+                       (agent, path_key, stat.st_dev, stat.st_ino, stat.st_size, offset, json.dumps(saved)))
+            if changed:
+                keep_sizes(agent)
             db.commit()
 
         with db:
-            for index, (end, line) in enumerate(_lines(stream, min(cursor[1] for cursor in cursors), stop, stat.st_size)):
+            if meta is not None and offset == 0:
+                _event(db, locations, agent, provider, meta, state, day)
+                offset = len(first)
+            for index, (end, line) in enumerate(_lines(stream, offset, stop, stat.st_size)):
                 if line is None:
                     checkpoint()
                     continue
                 row = _record(line, provider)
-                for cursor in cursors:
-                    project, offset, state = cursor
-                    if end <= offset:
-                        continue
-                    if row is not None:
-                        _event(db, project, agent, provider, row, state, day)
-                    cursor[1] = end
+                if row is not None:
+                    _event(db, locations, agent, provider, row, state, day)
+                offset = end
                 if throttle and index % 64 == 0:
                     spent = time.thread_time() - cpu
                     if spent >= .05:
-                        # Long files yield as well as short files, so a single
-                        # initial ingest does not monopolize a core for minutes.
                         checkpoint()
                         stop.wait(spent)
                         cpu = time.thread_time()
@@ -1263,8 +1229,6 @@ def _refresh_prs(db, project, gh, stop):
             continue
         merged, closed = stamp(row.get("mergedAt")), stamp(row.get("closedAt"))
         previous = db.execute("SELECT * FROM prs WHERE project=? AND number=?", (project.id, number)).fetchone()
-        if previous is None or previous["branch"] != branch:
-            project._changed_places()
         head = name(row.get("headRefOid")).lower()
         merge = row.get("mergeCommit")
         merge = name(merge.get("oid")).lower() if isinstance(merge, dict) else ""
@@ -1312,18 +1276,7 @@ def _refresh_prs(db, project, gh, stop):
     db.commit()
 
 
-def _refresh_branches(db, project, stop):
-    last_work = dict(db.execute("""SELECT branch,max(end) FROM work WHERE project=? AND place='' AND tree NOT IN
-        (SELECT tree FROM places WHERE project=? AND kind=?) GROUP BY branch""", (project.id, project.id, CREATED_PLACE)))
-    places = Places(db, project.id)
-    for tree, branch, start, end in db.execute("""SELECT tree,branch,start,end FROM work WHERE project=? AND place='' AND tree IN
-        (SELECT tree FROM places WHERE project=? AND kind=?)""", (project.id, project.id, CREATED_PLACE)):
-        for selected, _, right in places.live_intervals(tree, branch, start, end):
-            last_work[selected] = max(last_work.get(selected, right), right)
-    for _, _, _, start, end, chains in _located_rows(db, project.id):
-        for branch, _, right in places.intervals(chains, start, end):
-            if branch is not None:
-                last_work[branch] = max(last_work.get(branch, right), right)
+def _refresh_branches(db, project, last_work, stop):
     branches = set(last_work)
     branches.update(branch for _, branch, _ in project.live.values())
     pr_ends = defaultdict(list)
@@ -1365,24 +1318,13 @@ def _refresh_branches(db, project, stop):
         db.execute("INSERT OR REPLACE INTO branches VALUES (?,?,?,1)", (project.id, branch, "[]"))
 
 
-def _place_branches(db, projects, day):
-    owners, eligible = defaultdict(set), {}
+def _place_branches(db, projects):
     for project in projects:
         branches = {row[0] for row in db.execute("SELECT branch FROM prs WHERE project=? UNION SELECT branch FROM branches WHERE project=?",
                                                 (project.id, project.id))}
-        eligible[project.id] = branches - project.main
         project.branch_names.update(branches)
-        for branch in project.branch_names:
-            owners[branch].add(project.id)
-    for project in projects:
-        unique = {branch for branch in eligible[project.id] if owners[branch] == {project.id}}
-        previous = {row[0] for row in db.execute("SELECT branch FROM place_branches WHERE project=?", (project.id,))}
-        if unique != previous:
-            db.execute("DELETE FROM place_branches WHERE project=?", (project.id,))
-            db.executemany("INSERT INTO place_branches VALUES (?,?)", ((project.id, branch) for branch in unique))
-            project._changed_places()
-        db.execute("DELETE FROM places WHERE project=? AND kind=? AND day<? AND branch NOT IN (SELECT branch FROM place_branches WHERE project=?)",
-                   (project.id, CLAUDE_PLACE, day - REPLAY_DAYS, project.id))
+        db.executemany("INSERT OR IGNORE INTO place_branches VALUES (?,?)",
+                       ((project.id, branch) for branch in project.branch_names if branch))
 
 
 def _pr_end(pr):
@@ -1405,6 +1347,7 @@ class Attribution:
                 self.by_commit[commit.lower()].append(pr)
         self.commit_ids = sorted(self.by_commit)
         self.commit_lengths = {len(commit) for commit in self.commit_ids}
+        self.timeline = lru_cache(maxsize=None)(self._timeline)
 
     def story(self, branch, at):
         if branch in self.main:
@@ -1419,11 +1362,18 @@ class Attribution:
         stories = self.branches.get(branch, [])
         return stories[0] if len(stories) == 1 else None
 
+    def _timeline(self, branch):
+        cuts = sorted({BEFORE_RECORDS} | {point for pr in self.by_branch[branch]
+                      for point in (pr["opened"], _pr_end(pr)) if point is not None})
+        return cuts, [self.story(branch, cut) for cut in cuts]
+
     def pieces(self, branch, start, end):
-        boundaries = (point for pr in self.by_branch[branch] for point in (pr["opened"], _pr_end(pr)))
-        cuts = [start] + sorted({point for point in boundaries if point is not None and start < point < end}) + [end]
-        for left, right in zip(cuts, cuts[1:]):
-            yield self.story(branch, left), left, right
+        cuts, stories = self.timeline(branch)
+        index = bisect_right(cuts, start) - 1
+        for next_index in range(index + 1, bisect_left(cuts, end)):
+            yield stories[index], start, cuts[next_index]
+            index, start = next_index, cuts[next_index]
+        yield stories[index], start, end
 
     def matching_commits(self, prefix):
         prefix = prefix.lower()
@@ -1445,13 +1395,7 @@ class Attribution:
         return pr["stories"][0] if pr["branch"] not in self.main and len(pr["stories"]) == 1 else None
 
 
-def _keep_sizes(db, project, now, *, agent=None, attribution=None, direct_only=False):
-    attribution = attribution if attribution is not None else Attribution(db, project.id)
-    first = {}
-    for _, branch, _, start, end in _work_rows(db, project.id, agent, direct_only=direct_only):
-        for story, left, _ in attribution.pieces(branch, start, end):
-            if story:
-                first[story] = min(first.get(story, left), left)
+def _keep_sizes(db, project, now, first):
     known = {row[0] for row in db.execute("SELECT story FROM sizes WHERE project=?", (project.id,))}
     if not first.keys() - known:
         return
@@ -1466,6 +1410,33 @@ def _keep_sizes(db, project, now, *, agent=None, attribution=None, direct_only=F
             snapshot = {field: entry[field] for field in ("effort", "complexity", "risk", "sha256", "date")}
             snapshot["size"] = story_sizes.graph_entry(entry, False)["size"]
         db.execute("INSERT INTO sizes VALUES (?,?,?,?)", (project.id, story, now, json.dumps(snapshot)))
+
+
+def _first_work(rows, attributions):
+    first = defaultdict(dict)
+    for project, _, branch, _, start, end in rows:
+        attribution = attributions.get(project)
+        if attribution is not None:
+            for story, left, _ in attribution.pieces(branch, start, end):
+                if story:
+                    first[project][story] = min(first[project].get(story, left), left)
+    return first
+
+
+def _size_checkpoints(db, locations, projects, clock):
+    by_id = {project.id: project for project in projects}
+    attributions = {project: Attribution(db, project) for project in by_id}
+    generation, places = None, None
+
+    def keep(agent):
+        nonlocal generation, places
+        if generation != locations.generation:
+            generation = locations.generation
+            places = Places(db, chain_lookup=locations.chains)
+        for project, first in _first_work(_work_rows(db, places=places, agent=agent), attributions).items():
+            _keep_sizes(db, by_id[project], clock(), first)
+
+    return keep
 
 
 def _read_runs(db, project, home, stop, attribution):
@@ -1489,12 +1460,12 @@ def _read_runs(db, project, home, stop, attribution):
         match_key = project.hash(json.dumps([sorted(aliases), attribution.commit_ids]))
         resolved = {}
         stat = os.fstat(stream.fileno())
-        row = db.execute("SELECT * FROM cursors WHERE project=? AND file=?", (project.id, key)).fetchone()
+        row = db.execute("SELECT * FROM run_cursors WHERE project=? AND file=?", (project.id, key)).fetchone()
         same = (row and (row["device"], row["inode"]) == (stat.st_dev, stat.st_ino)
                 and stat.st_size >= row["size"] and json.loads(row["state"]).get("matches") == match_key)
         offset = row["offset"] if same else 0
         def checkpoint():
-            db.execute("INSERT OR REPLACE INTO cursors VALUES (?,?,?,?,?,?,?)",
+            db.execute("INSERT OR REPLACE INTO run_cursors VALUES (?,?,?,?,?,?,?)",
                        (project.id, key, stat.st_dev, stat.st_ino, stat.st_size, offset, json.dumps({"matches": match_key})))
             db.commit()
 
@@ -1597,11 +1568,12 @@ def collect(roots, *, home=None, registry=None, run_git=git, gh=checks._gh, cloc
         with exclusive_file_lock(lock, wait=False):
             with store(folder, write=True) as db:
                 salt = bytes(db.execute("SELECT salt FROM secret").fetchone()[0])
-                day = int(clock() // 86400)
+                now = clock()
+                day = int(now // 86400)
                 with db:
                     db.execute("DELETE FROM seen WHERE day<?", (day - REPLAY_DAYS,))
-                    checkouts = {}
-                    projects = [Project(root, db, salt, run_git, cfg, hub_name, checkouts=checkouts, home=home)
+                    locations = Locations(db, salt, run_git, home, now)
+                    projects = [Project(root, db, locations, cfg, hub_name)
                                 for root, cfg, hub_name in configs]
                 for project in projects:
                     if stop.is_set():
@@ -1610,43 +1582,52 @@ def collect(roots, *, home=None, registry=None, run_git=git, gh=checks._gh, cloc
                         _refresh_prs(db, project, gh, stop)
                         if stop.is_set():
                             return False
-                        _refresh_branches(db, project, stop)
-                        _keep_sizes(db, project, clock(), direct_only=True)
+                        _refresh_branches(db, project, {}, stop)
                 with db:
-                    _place_branches(db, projects, day)
-                attributions = {project.id: Attribution(db, project.id) for project in projects}
+                    _place_branches(db, projects)
+                keep_sizes = _size_checkpoints(db, locations, projects, clock)
                 active_files = set()
                 for provider, path in _paths(home):
                     if stop.is_set():
                         return False
-                    agent = _read_session(db, projects, path, provider, salt, stop, clock, day, attributions, throttle)
+                    agent = _read_session(db, locations, path, provider, stop, day, throttle, keep_sizes)
                     if agent:
                         active_files.add(agent)
                     if throttle and stop.wait(.001):
                         return False
+                cpu = time.thread_time() if throttle else 0
                 with db:
-                    _place_branches(db, projects, day)
-                for project in projects:
-                    cpu = time.thread_time() if throttle else 0
-                    with db:
-                        if not _resolve_links(db, project, day, stop) or not _expire_unknown_work(db, project.id, day, stop):
-                            db.rollback()
-                            return False
-                    if throttle and stop.wait(max(.001, time.thread_time() - cpu)):
+                    for project in projects:
+                        project.refresh_live()
+                    _place_branches(db, projects)
+                    if not _resolve_links(db, day, stop):
+                        db.rollback()
                         return False
+                    places = Places(db)
+                    if not _expire_unknown_work(db, places, day, stop):
+                        db.rollback()
+                        return False
+                    db.executemany("DELETE FROM cursors WHERE file=?", ((row[0],) for row in db.execute(
+                        "SELECT file FROM cursors").fetchall() if row[0] not in active_files))
+                    _prune_locations(db)
+                if throttle and stop.wait(max(.001, time.thread_time() - cpu)):
+                    return False
+                last_work = defaultdict(dict)
+                for project_id, _, branch, _, _, end in _work_rows(db, places=places):
+                    last_work[project_id][branch] = max(last_work[project_id].get(branch, end), end)
                 for project in projects:
                     if stop.is_set():
                         return False
                     with db:
-                        _refresh_branches(db, project, stop)
-                        _keep_sizes(db, project, clock())
+                        _refresh_branches(db, project, last_work[project.id], stop)
                         _read_questions(db, project)
-                        # Cursors and open call state are needed only for files
-                        # that still exist. Historical work survives source
-                        # deletion; Claude replay IDs have their own retention.
-                        db.executemany("DELETE FROM cursors WHERE project=? AND file=?", (
-                            (project.id, row["file"]) for row in db.execute("SELECT file,state FROM cursors WHERE project=?", (project.id,)).fetchall()
-                            if row["file"] not in active_files and "at" in json.loads(row["state"])))
+                attributions = {project.id: Attribution(db, project.id) for project in projects}
+                first = _first_work(_work_rows(db, places=places), attributions)
+                for project in projects:
+                    if stop.is_set():
+                        return False
+                    with db:
+                        _keep_sizes(db, project, clock(), first[project.id])
                     _read_runs(db, project, home, stop, attributions[project.id])
                 return not stop.is_set()
     except BlockingIOError:
@@ -1730,7 +1711,7 @@ def show(root, *, registry=None):
         project = _digest(salt, str(Path(root).resolve()))
         attribution = Attribution(db, project)
         stories, untied, prs, runs, questions = (defaultdict(list) for _ in range(5))
-        for agent, branch, model, start, end in _work_rows(db, project):
+        for _, agent, branch, model, start, end in _work_rows(db, project):
             for story, left, right in attribution.pieces(branch, start, end):
                 (stories[story] if story else untied[branch]).append((agent, model, left, right))
         for pr in attribution.prs:

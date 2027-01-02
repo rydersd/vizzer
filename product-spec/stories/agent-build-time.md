@@ -4,7 +4,7 @@
 > Deps: [story-sizes](story-sizes.md), [release-dates-forecast](release-dates-forecast.md)
 > Release: R1
 > Tags: size, planning, velocity, agents
-> State (2027-01-01): Part 1 (collecting) is built with incremental session and run accounting, story attribution and size snapshots, awaiting test execution. The decisions are to keep a shared local SQLite store with hashed identities, attribute work by branch and command or edit location, and estimate run starts from append times and durations, with part 2 not built.
+> State (2027-01-01): Part 1 (collecting) is built with incremental session and run accounting, story attribution and size snapshots. Its tests pass, and a first round over all projects on one computer took 190 seconds of processor time and 45 MB. The decisions are to keep a shared local SQLite store with hashed identities, attribute work by branch and command or edit location, and estimate run starts from append times and durations, with part 2 not built.
 
 ## Origin
 
@@ -39,6 +39,7 @@ What is missing:
   at work, the most agents at once, build and test minutes, number of test runs and how many failed, and the models used.
 - Agent minutes count from the session records of Claude and Codex. A pause counts as work for at most 10 minutes, unless a
   command was running. Two agents at work for 10 minutes are 20 agent minutes and 10 minutes of work.
+- Time after an agent has finished its turn is waiting, not work. Thinking between two actions counts where the agent last acted.
 - Work counts for a story by its branch, its worktree or the files an agent changed there, also when the session itself was started elsewhere.
   Work that fits no story is kept as "not tied to a story", and its share is shown. It is never spread over the stories.
 - Work in other clones and in deleted worktrees counts when the records name the repository, the branch or the worktree.
@@ -46,7 +47,7 @@ What is missing:
 - The story's size, the three ratings and its text's fingerprint are kept as they were when work began.
 - Only times, counts, model names, branches and pull request numbers are kept. Nothing from a conversation is read into the records.
 - The records stay on this computer, outside the project's repository, and older ones survive the deletion of the sessions.
-- The hub collects once an hour in the background, reads only what is new, and never makes a page wait.
+- The hub collects once an hour in a background process of low priority, reads only what is new, and never makes a page wait.
 
 ## Acceptance: estimating
 
@@ -87,4 +88,18 @@ Cost in tokens or money, comparing people, and human hours.
 - `tests/test_agent_time.py::test_the_size_before_work_began_is_kept`
 - `tests/test_agent_time.py::test_too_few_finished_stories_give_no_range`
 - `tests/test_agent_time.py::test_ranges_say_how_often_they_were_right`
+- `tests/test_agent_time.py::test_thinking_between_commands_counts_where_the_commands_ran`
+- `tests/test_agent_time.py::test_a_command_without_a_folder_returns_to_the_sessions_own`
+- `tests/test_agent_time.py::test_waiting_after_a_finished_turn_is_not_work`
+- `tests/test_agent_time.py::test_a_session_file_has_one_cursor_for_all_projects`
+- `tests/test_agent_time.py::test_work_in_an_unknown_folder_is_stored_once`
+- `tests/test_agent_time.py::test_a_project_registered_later_gets_earlier_work_without_reading_again`
+- `tests/test_agent_time.py::test_work_stays_known_after_its_folder_and_session_are_deleted`
+- `tests/test_agent_time.py::test_many_pieces_of_work_are_shown_quickly`
+- `tests/test_agent_time.py::test_a_person_message_keeps_the_place_and_a_changed_cwd_names_another`
+- `tests/test_agent_time.py::test_a_nested_registered_repository_owns_its_work`
+- `tests/test_agent_time.py::test_a_missing_nested_worktree_does_not_count_for_its_parent_before_creation`
+- `tests/test_agent_time.py::test_a_foreign_address_does_not_override_a_live_checkouts_branch`
+- `tests/test_agent_time.py::test_the_hub_collects_in_a_process_of_its_own`
+- `tests/test_agent_time.py::test_stopping_the_hub_stops_the_collector`
 - `web/tests/agent-time.spec.ts::a_story_shows_work_and_waiting_apart`
