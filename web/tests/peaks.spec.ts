@@ -690,7 +690,7 @@ const readingFixture = async (page: Page, extra: string[] = [], edges: [string, 
 
 interface Link { from: [number, number]; to: [number, number]; color: string; width: number; dash: number[] }
 interface PaintLog {
-  lines: Link[]; names: string[]; dots: { at: [number, number]; color: string }[];
+  lines: Link[]; names: string[]; /** Names on a plate of their own, painted after the last line. */ clear: string[]; dots: { at: [number, number]; color: string }[];
   arrows: { points: [number, number][]; color: string }[];
   rings: { at: [number, number]; color: string }[];
   outlines: string[];
@@ -700,8 +700,9 @@ interface PaintLog {
 
 /** Observe the actual pen, separating one curved link from a many-cornered stone. */
 const watchReading = (page: Page) => page.addInitScript(() => {
-  const paint = CanvasRenderingContext2D.prototype, { beginPath, clearRect, moveTo, lineTo, quadraticCurveTo, stroke, fill, arc, fillText } = paint;
-  const seen: PaintLog = { lines: [], names: [], dots: [], arrows: [], rings: [], outlines: [], bodies: [], landDraws: 0 };
+  const paint = CanvasRenderingContext2D.prototype, { beginPath, clearRect, moveTo, lineTo, quadraticCurveTo, stroke, fill, arc, fillText, fillRect } = paint;
+  const seen: PaintLog = { lines: [], names: [], clear: [], dots: [], arrows: [], rings: [], outlines: [], bodies: [], landDraws: 0 };
+  let plate: { left: number; top: number; right: number; bottom: number } | null = null;
   Object.assign(window, { readingPaint: seen });
   type XY = [number, number];
   const paths = new WeakMap<CanvasRenderingContext2D, { points: XY[]; moves: number; straight: number; curves: number; dot?: XY; ring?: XY }>();
@@ -709,7 +710,7 @@ const watchReading = (page: Page) => page.addInitScript(() => {
   const base = (context: CanvasRenderingContext2D) => context.canvas.matches(".peaks-map canvas[role=application]");
   paint.beginPath = function () { paths.set(this, { points: [], moves: 0, straight: 0, curves: 0 }); beginPath.call(this); };
   paint.clearRect = function (...args) {
-    if (layer(this)) { seen.lines = []; seen.names = []; seen.dots = []; seen.arrows = []; seen.rings = []; seen.outlines = []; seen.bodies = []; }
+    if (layer(this)) { seen.lines = []; seen.names = []; seen.clear = []; plate = null; seen.dots = []; seen.arrows = []; seen.rings = []; seen.outlines = []; seen.bodies = []; }
     if (base(this)) seen.landDraws += 1;
     clearRect.apply(this, args);
   };
@@ -724,7 +725,7 @@ const watchReading = (page: Page) => page.addInitScript(() => {
     const path = paths.get(this);
     if (layer(this) && path) {
       if (path.ring) seen.rings.push({ at: path.ring, color: String(this.strokeStyle) });
-      if (path.moves === 1 && !path.straight && path.curves === 1) seen.lines.push({ from: path.points[0]!, to: path.points.at(-1)!, color: String(this.strokeStyle), width: Math.round(this.lineWidth * 100) / 100, dash: this.getLineDash() });
+      if (path.moves === 1 && !path.straight && path.curves === 1) seen.clear = [], plate = null, seen.lines.push({ from: path.points[0]!, to: path.points.at(-1)!, color: String(this.strokeStyle), width: Math.round(this.lineWidth * 100) / 100, dash: this.getLineDash() });
       else if (path.curves > 2 || path.straight > 3) seen.outlines.push(String(this.strokeStyle));
     }
     stroke.apply(this, args);
@@ -741,7 +742,18 @@ const watchReading = (page: Page) => page.addInitScript(() => {
     }
     return (fill as (...all: unknown[]) => void).apply(this, args);
   } as typeof fill;
-  paint.fillText = function (name, ...args) { if (layer(this)) seen.names.push(name); fillText.call(this, name, ...args); };
+  paint.fillRect = function (x, y, width, height) {
+    if (layer(this)) plate = this.globalAlpha === 1 && /^#\w{6}$/.test(String(this.fillStyle)) ? { left: x, top: y, right: x + width, bottom: y + height } : null;
+    fillRect.call(this, x, y, width, height);
+  };
+  paint.fillText = function (name, x, y, ...more) {
+    if (layer(this)) {
+      seen.names.push(name);
+      const { width, actualBoundingBoxAscent: up, actualBoundingBoxDescent: down } = this.measureText(name);
+      if (plate && plate.left <= x && plate.right >= x + width && plate.top <= y - up && plate.bottom >= y + down) seen.clear.push(name);
+    }
+    fillText.call(this, name, x, y, ...more);
+  };
 });
 const reading = async (page: Page) => {
   await view(page);
@@ -951,7 +963,8 @@ test("a_link_that_leaves_the_view_names_its_other_end", async ({ page }) => {
   await select(page, CHOSEN);
   await canvas(page).focus();
   for (let i = 0; i < 5; i += 1) await page.keyboard.press("+");
-  const { names, arrows, lines, dots } = await reading(page);
+  const { names, clear, arrows, lines, dots } = await reading(page);
+  expect(clear, "no line runs through a name").toEqual(names);
   expect(names.sort()).toEqual(["3 in Lending", "Catalogue story 01"]);
   expect(arrows).toHaveLength(2);
   expect(dots).toEqual([]);
