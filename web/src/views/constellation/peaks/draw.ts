@@ -145,6 +145,12 @@ function setScene(context: CanvasRenderingContext2D, raised: Raised, camera: Cam
   return scene;
 }
 
+const NOWHERE: Raised = { land: { width: 1, depth: 1, columns: 1, rows: 1, heights: [0, 0, 0, 0], byRow: [], byColumn: [] }, peaks: [], cairns: [], trails: { runs: [], ways: new Map() }, stones: new Map() };
+/** One cairn without land, as the key shows it. */
+export function drawSample(context: CanvasRenderingContext2D, cairn: StandingCairn, camera: Camera, size: Size, paint: Paint): void {
+  drawCairn(setScene(context, NOWHERE, camera, size, 1, paint), cairn);
+}
+
 export function drawPeaks(context: CanvasRenderingContext2D, raised: Raised, camera: Camera, size: Size, ratio: number, paint: Paint): Drawing {
   const scene = setScene(context, raised, camera, size, ratio, paint);
   if (camera.scale <= 0) return { discs: [], stones: [], covers: [] };

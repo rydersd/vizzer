@@ -5,7 +5,8 @@ history; downstream changes enter here only after comparison.
 
 | Integrated change | Commit or PR | Contract / evidence |
 | --- | --- | --- |
-| Peaks: hiking trails join cairns and peaks, cut into the land, and color the way to what a peak needs | This change | [Trails](stories/peaks-trails.md) |
+| Peaks: a key that opens once, explains the marks, and folds into its button | This change | [Key](stories/peaks-key.md) |
+| Peaks: hiking trails join cairns and peaks, cut into the land, and color the way to what a peak needs | [PR #187](https://github.com/rydersd/vizzer/pull/187) | [Trails](stories/peaks-trails.md) |
 | Peaks: a range of 1,500 Stories answers without waiting | [PR #184](https://github.com/rydersd/vizzer/pull/184) | [Large projects](stories/peaks-large-projects.md) |
 | Peaks: filters, counters and search fade stones and keep them | [PR #179](https://github.com/rydersd/vizzer/pull/179) | [Filters](stories/peaks-filters.md) |
 | Peaks: the list opens to epics and Stories, and a chosen peak has a bracket to each peak it needs | [PR #177](https://github.com/rydersd/vizzer/pull/177) | [List](stories/peaks-list-of-stories.md), [bracket](stories/peaks-what-a-peak-needs.md) |

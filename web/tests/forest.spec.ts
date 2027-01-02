@@ -2,9 +2,9 @@ import { writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { skipForestKey } from "./forest-key-setup";
+import { skipKeys } from "./land-key-setup";
 
-test.beforeEach(async ({ page }, info) => { if (!info.titlePath.includes("forest key")) await skipForestKey(page); });
+test.beforeEach(async ({ page }, info) => { if (!info.titlePath.includes("forest key")) await skipKeys(page); });
 
 // Stories: product-spec/stories/forest-map.md, forest-themes.md, forest-turn.md, forest-zoom.md, forest-enter-a-grove.md, forest-point-at-a-leaf.md, forest-select-a-story.md, forest-what-a-grove-needs.md, forest-filters.md, forest-list-of-stories.md, forest-leaf-sizes.md, forest-large-projects.md
 test.use({ viewport: { width: 1440, height: 900 }, actionTimeout: 4_000 });

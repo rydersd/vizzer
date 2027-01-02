@@ -26,7 +26,8 @@
 .peaks-map[data-hidden] *{visibility:hidden}
 .peaks-wait{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 14px;background:var(--bg);color:var(--mut);font-size:14px;text-align:center}
 .peaks-foot{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:4px 20px;padding:10px 16px 14px 28px}
-.peaks-text{flex:1 1 34ch;max-width:70ch;padding-top:7px;color:var(--mut);font-size:14px;line-height:1.4;text-wrap:pretty}
+/* Room for two lines at all times, so that the map keeps its height when a peak is chosen. */
+.peaks-text{box-sizing:border-box;min-height:calc(2.8em + 7px);flex:1 1 34ch;max-width:70ch;padding-top:7px;color:var(--mut);font-size:14px;line-height:1.4;text-wrap:pretty}
 .peaks-buttons{display:flex;flex-wrap:wrap;gap:8px}
 .peaks-buttons button{min-height:32px;padding:4px 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font-family:inherit;font-size:12px;font-weight:500;line-height:1.2;cursor:pointer}
 .peaks-buttons button:hover{border-color:var(--accent)}

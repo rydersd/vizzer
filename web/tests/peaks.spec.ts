@@ -2,13 +2,14 @@ import { writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 import { expect, test, type Page } from "@playwright/test";
+import { skipKeys } from "./land-key-setup";
 
 // Story: product-spec/stories/peaks-map.md
 test.use({ viewport: { width: 1440, height: 900 }, actionTimeout: 4_000 });
 // The machine-load bar appears with an answer from the server and makes the map lower, sometimes after the land was first drawn.
 // Without an answer there is no bar, so two pictures of the same land are the same.
 const noLoadBar = (page: Page) => page.route("**/api/cluster-load", () => {});
-test.beforeEach(({ page }) => noLoadBar(page));
+test.beforeEach(async ({ page }, info) => { await noLoadBar(page); if (!info.titlePath.includes("peaks key")) await skipKeys(page); });
 
 declare const VizzerTestDriver: { open(index: number): void; scope: { sel: number }; data(): { nodes: { id: string; t: string; role?: string; g?: string; foundation?: boolean }[] } };
 
@@ -554,7 +555,7 @@ test("every_button_fits_beside_or_below_the_text", async ({ page }) => {
       const { left, right, top, bottom, height } = part.getBoundingClientRect();
       return { left, right, top, bottom, height, name: part.textContent };
     }));
-    expect(buttons.map(({ name }) => name)).toEqual(["From above", "From the side", "Whole range", "New land", "New stones"]);
+    expect(buttons.map(({ name }) => name)).toEqual(["From above", "From the side", "Whole range", "New land", "New stones", "Show key"]);
     for (const part of buttons) {
       expect(part.left).toBeGreaterThanOrEqual(0);
       expect(part.right).toBeLessThanOrEqual(width);
@@ -1616,4 +1617,115 @@ test("a_click_opens_the_stone_that_is_painted_while_a_filter_is_on_its_way", asy
     return { before, selected: VizzerTestDriver.data().nodes[VizzerTestDriver.scope.sel]?.id };
   }, at);
   expect(opened).toEqual({ before: 0, selected: CHOSEN });
+});
+
+// Story: product-spec/stories/peaks-key.md. The key's own behavior is the forest's, and tested there.
+test.describe("peaks key", () => {
+  const key = (page: Page) => page.getByRole("region", { name: "Key" }), keyButton = (page: Page) => page.locator(".land-key-button");
+  const expanded = (page: Page, isOpen: boolean) => expect(keyButton(page)).toHaveAttribute("aria-expanded", String(isOpen));
+
+  test("key_opens_once_for_this_view", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    // The forest's key has been seen before, and that changes nothing here.
+    await page.addInitScript(() => localStorage.setItem("vizzer:forest-key-seen", "1"));
+    await page.clock.install({ time: new Date("2026-01-01T12:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-01-01T12:00:01Z"));
+    await open(page);
+    await expanded(page, true);
+    await expect(key(page)).toBeVisible();
+    await page.clock.fastForward(8999);
+    await expanded(page, true);
+    await page.clock.fastForward(1);
+    await expanded(page, false);
+    await expect(page.locator(".land-key-flight").first()).toBeAttached();
+    await expect(page.locator(".land-key")).toBeHidden();
+    await expect(keyButton(page).locator("svg").first()).toBeVisible();
+    await page.reload();
+    await expanded(page, false);
+    await expect(page.locator(".land-key")).toBeHidden();
+  });
+
+  test("key_explains_the_marks_and_what_means_nothing", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+    await open(page);
+    for (const text of ["Finished a thick outline", "Unfinished a dotted outline, waiting or not", "Cairn an epic, built from its stories. A loose stone has no epic.",
+      "Peak a capability. A higher one has more stories.", "Trail joins neighbours, no more. A colored one leads to what a peak needs, dashed where that is not finished.",
+      "The size and shape of a stone, the place of a peak and the form of the land have no meaning."]) await expect(key(page)).toContainText(text);
+    const marks = (name: string) => key(page).locator(".land-key-row").filter({ has: page.locator("strong", { hasText: new RegExp(`^${name}$`) }) }).locator("svg");
+    const dotted = 'path[stroke-dasharray^="0.10 "]';
+    await expect(marks("Finished")).toHaveCount(3);
+    await expect(marks("Finished").locator(dotted)).toHaveCount(0);
+    await expect(marks("Unfinished")).toHaveCount(3);
+    await expect(marks("Unfinished").locator(dotted)).toHaveCount(3);
+    // A cairn of three, the last one unfinished and on top, and a loose stone.
+    await expect(marks("Cairn")).toHaveCount(2);
+    await expect(marks("Cairn").first().locator(dotted)).toHaveCount(1);
+    const tops = await marks("Cairn").first().locator("path").evaluateAll((paths) => paths.map((path) => ({ isDotted: path.hasAttribute("stroke-dasharray"), top: (path as SVGPathElement).getBBox().y })));
+    expect(tops.reduce((best, one) => (one.top < best.top ? one : best)).top).toBeCloseTo(tops.find(({ isDotted }) => isDotted)!.top, 1);
+    // Every stone lies wholly in its picture.
+    for (const box of await marks("Cairn").first().locator("path").evaluateAll((paths) => paths.map((path) => { const { x, y, width, height } = (path as SVGPathElement).getBBox(); return { x, y, right: x + width, bottom: y + height }; }))) {
+      expect(Math.min(box.x, box.y)).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(32);
+      expect(box.bottom).toBeLessThanOrEqual(30);
+    }
+    // The ways have the color they have on the land.
+    const { attention } = await themeColors(page), colored = await marks("Trail").locator("path:nth-of-type(3)").evaluateAll((paths) => paths.map((path) => ({ color: getComputedStyle(path).stroke, dash: path.getAttribute("stroke-dasharray") })));
+    const rgb = `rgb(${[1, 3, 5].map((at) => parseInt(attention.slice(at, at + 2), 16)).join(", ")})`;
+    expect(colored).toEqual([{ color: rgb, dash: null }, { color: rgb, dash: "7 4" }]);
+  });
+
+  test("the_key_fits_over_the_map_and_moves_nothing", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    for (const width of [1440, 820, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("about:blank");
+      await page.addInitScript(() => localStorage.removeItem("vizzer:peaks-key-seen"));
+      await open(page);
+      await drawn(page);
+      const evidence = async () => ({ map: await canvas(page).boundingBox(), camera: await canvas(page).getAttribute("data-camera"), held: await canvas(page).getAttribute("data-held"), button: await keyButton(page).boundingBox() });
+      const before = await evidence(), map = before.map!, box = (await key(page).boundingBox())!;
+      expect(box.x, `${width}: over the map`).toBeGreaterThanOrEqual(map.x - 0.5);
+      expect(box.y).toBeGreaterThanOrEqual(map.y - 0.5);
+      expect(box.x + box.width).toBeLessThanOrEqual(map.x + map.width + 0.5);
+      expect(box.y + box.height).toBeLessThanOrEqual(map.y + map.height + 0.5);
+      await keyButton(page).click();
+      await expanded(page, false);
+      await expect(page.locator(".land-key")).toBeHidden();
+      await view(page);
+      expect(await evidence()).toEqual(before);
+    }
+  });
+
+  test("the_map_keeps_its_height_when_a_peak_is_chosen", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page);
+    await drawn(page);
+    const height = async () => { await view(page); return (await page.locator(".peaks-map").boundingBox())!.height; };
+    const before = await height(), first = await canvas(page).getAttribute("data-camera");
+    let isColored = false;
+    for (const one of await page.locator(".peaks-list > li > button").all()) {
+      await one.click();
+      isColored ||= (await page.locator(".peaks-text").innerText()).includes("colored");
+      expect(await height()).toBe(before);
+    }
+    expect(isColored, "one of them has the longer text").toBe(true);
+    await button(page, "Whole range").click();
+    expect(await height()).toBe(before);
+    await expect.poll(() => canvas(page).getAttribute("data-camera")).toBe(first);
+  });
+
+  test("the_card_of_a_stone_stays_beside_the_open_key", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1300, height: 900 });
+    await open(page);
+    await drawn(page);
+    await keyButton(page).click();
+    await keyButton(page).click();
+    await expect(key(page)).toBeVisible();
+    const map = (await canvas(page).boundingBox())!, card = page.locator(".peaks-card"), box = (await key(page).boundingBox())!;
+    for (let step = 0; step < 400 && !(await card.count()); step += 1) await page.mouse.move(map.x + map.width * (0.2 + ((step * 37) % 60) / 100), map.y + map.height * (0.2 + ((step * 53) % 30) / 100));
+    const { x, width } = (await card.boundingBox())!;
+    expect(x + width).toBeLessThanOrEqual(box.x);
+  });
 });

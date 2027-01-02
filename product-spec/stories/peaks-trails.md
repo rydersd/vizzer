@@ -44,8 +44,7 @@ Ryder, 31 Dec 2026: "there should be hiking trails between them. paths' cutting 
 
 ## Notes from the build, 2027-01-01
 
-- All of the acceptance is built except one line: that the key says what a trail by itself means. It waits for
-  [the key](peaks-key.md).
+- That a trail by itself only joins neighbours is said in [the key](peaks-key.md), which came after the trails.
 - The way is colored for the peak that is pointed at, on the land, in the list or with the keyboard, and otherwise for the
   chosen peak. Where a solid and a dashed way share a stretch, the stretch is dashed.
 - For a chosen peak the text below says what the colored trails are, so the meaning does not rest on color alone.
