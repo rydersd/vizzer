@@ -133,6 +133,8 @@ const ringRadius = (count: number, width: number) => (count * width * 2 * 0.92) 
 
 /** How far a stone reaches from its middle in a direction, and how much of that two stones share at least when one lies on the other. */
 const reachOf = ({ wide, deep, angle }: CutStone, way: number) => Math.hypot(wide * Math.cos(way - angle), deep * Math.sin(way - angle)), UPON = 0.8;
+/** How high a stone is at its edge, as a share of its height above its middle. */
+const EDGE = 0.3;
 
 /** The room a cairn needs. It follows from the number of stones alone, so other stones change nothing around them. */
 export function roomFor(count: number): { foot: number; height: number } {
@@ -180,7 +182,9 @@ export function stack(cairn: Cairn, salt: string): StackedCairn {
     let highest = lower ? -Infinity : 0;
     for (let i = from; i < lower; i += 1) {
       const { cut: other, at } = places[i]!, dx = at[0] - x, dy = at[1] - y, away = Math.hypot(dx, dy), way = Math.atan2(dy, dx);
-      if (away < UPON * (reachOf(other, way) + reachOf(cut, way))) highest = Math.max(highest, at[2] + other.tall * (2 * SETTLED - 1));
+      // Near its edge a stone is lower than in its middle, so one that only meets the edge lies deeper.
+      const own = reachOf(other, way), shared = (own + reachOf(cut, way)) * UPON - away;
+      if (shared > 0) highest = Math.max(highest, at[2] + other.tall * (2 * SETTLED - 1) * Math.min(1, EDGE + (shared / own) * (1 - EDGE) * 2));
     }
     const even = under.reduce((sum, i) => sum + below[i]!, 0) / steps, level = highest < 0 ? even : clamp(even, highest - 0.5 * half, highest);
     for (const i of under) bed[i] = level + 2 * half * SETTLED;

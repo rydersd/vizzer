@@ -71,7 +71,9 @@ function painted(laid: LaidStone, done: boolean, scale: number, quick = false, t
   const to = (x: number, y: number) => { points += 1; path.push([x, y]); last = [x, y]; };
   const pen = {
     canvas: { width: 400, height: 400 }, fillStyle: "", strokeStyle: "",
-    beginPath() { points = 0; path = []; }, moveTo: to, lineTo: to,
+    beginPath() { points = 0; path = []; }, moveTo: to,
+    // Also between its ends, where a line could cross a notch.
+    lineTo(x: number, y: number) { for (const t of [0.25, 0.5, 0.75]) path.push([last[0] + (x - last[0]) * t, last[1] + (y - last[1]) * t]); to(x, y); },
     quadraticCurveTo(a: number, b: number, x: number, y: number) {
       for (const t of [0.25, 0.5, 0.75]) path.push([(1 - t) ** 2 * last[0] + 2 * t * (1 - t) * a + t * t * x, (1 - t) ** 2 * last[1] + 2 * t * (1 - t) * b + t * t * y]);
       to(x, y);
