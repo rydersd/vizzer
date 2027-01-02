@@ -53,23 +53,23 @@ function inLayingOrder(stones: Stone[], needs: ReadonlyMap<number, readonly numb
   const left = [...stones].sort(goesBefore), here = new Map(left.map((stone) => [stone.index, stone]));
   const unmet = new Map(left.map(({ index }) => [index, new Set((needs.get(index) ?? []).filter((needed) => needed !== index && here.has(needed)))]));
   const laid: Stone[] = [];
-  /** All that a story waits for, directly or not. */
-  const waitsFor = (index: number): Set<number> => {
-    const found = new Set<number>(), open = [index];
-    while (open.length) for (const needed of unmet.get(open.pop()!)!) if (!found.has(needed)) { found.add(needed); open.push(needed); }
-    return found;
+  const waiting = new Map(left.map(({ index }) => [index, [] as number[]]));
+  for (const [index, needed] of unmet) for (const one of needed) waiting.get(one)!.push(index);
+  /** Adds all that can be reached from a story. */
+  const reach = (from: number, next: (index: number) => Iterable<number>, seen = new Set<number>()): Set<number> => {
+    const open = [from];
+    seen.add(from);
+    while (open.length) for (const index of next(open.pop()!)) if (!seen.has(index)) { seen.add(index); open.push(index); }
+    return seen;
   };
   /** When every story left waits for another, some form a circle. The first story of a circle that waits for nothing else goes next. */
   const fromCircle = (): Stone => {
-    let all = waitsFor(left[0]!.index);
-    for (let isWaiting = true; isWaiting;) {
-      isWaiting = false;
-      for (const index of all) {
-        const next = waitsFor(index);
-        if (next.size < all.size) { all = next; isWaiting = true; break; }
-      }
-    }
-    return left.find(({ index }) => all.has(index))!;
+    const all = reach(left[0]!.index, (index) => unmet.get(index)!), seen = new Set<number>();
+    let last = left[0]!.index;
+    // Whatever waits for a story is seen with it. So nothing seen earlier is waited for by the last one that was still new.
+    for (const index of all) if (!seen.has(index)) { last = index; reach(index, (one) => waiting.get(one)!.filter((other) => all.has(other)), seen); }
+    const circle = reach(last, (index) => unmet.get(index)!);
+    return left.find(({ index }) => circle.has(index))!;
   };
   while (left.length) {
     const next = left.find(({ index }) => !unmet.get(index)!.size) ?? fromCircle();

@@ -332,7 +332,7 @@ export function* laySized(cairn: Cairn, salt: string): Generator<void, StackedCa
   };
   /** Lays a ring with room for this much. Each story takes the lowest free place that is high enough; gaps are left to the next course. */
   const layRing = (amount: number): void => {
-    const ring = amount * MIDDLE, far = ringOf(ring), start = next() * TAU, count = left.length, gaps: [from: number, to: number][] = [[start, start + TAU]];
+    const ring = amount * MIDDLE, far = ringOf(ring), start = next() * TAU, count = left.length, gaps: [from: number, to: number][] = [[0, TAU]];
     const partOf = (stone: Stone) => Math.min(TAU, (of(stone).half[0] / ring) * TAU);
     const layOne = (): boolean => ready().some((stone) => {
       if (left.length <= 3) return false;
@@ -343,14 +343,16 @@ export function* laySized(cairn: Cairn, salt: string): Generator<void, StackedCa
         if (room < -1e-9) return;
         // Beside the stones that lie there first, so that no small gaps are left.
         for (const place of [from, from + room, ...Array.from({ length: Math.floor((room / TAU) * AROUND) }, (_, i) => from + ((i + 1) / AROUND) * TAU)]) {
-          const level = bed.evenAt(place + part / 2, part);
+          const level = bed.evenAt(start + place + part / 2, part);
           if (level < lowest - 0.01 && level >= least) { best = { gap, from: place }; lowest = level; }
         }
       });
       if (!best) return false;
       const { gap, from } = best as { gap: number; from: number }, [begin, end] = gaps[gap]!;
-      if (!lay(stone, from + part / 2, part, far)) return false;
-      gaps.splice(gap, 1, [begin, from], [from + part, end]);
+      if (!lay(stone, start + from + part / 2, part, far)) return false;
+      // Beside the first stone the rest of the ring is one gap.
+      if (end - begin === TAU) gaps.splice(0, 1, [from + part, from + TAU]);
+      else gaps.splice(gap, 1, [begin, from], [from + part, end]);
       return true;
     });
     while (layOne()) { /* Until the ring is full, or nothing more fits. */ }
