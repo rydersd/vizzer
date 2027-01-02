@@ -60,6 +60,9 @@ Measured on the 1,500-story test project, as the forest is:
   returning takes 34 to 46 ms. Safari itself and an iPad were not measured.
 - The last range made is kept until the page is closed, so that returning to it does not make it again.
 - The pointer finds what is painted, also while a new filter is on its way to the sheet.
+- Measured again with [trails](peaks-trails.md), one run on a quiet shared Mac: every action shows its result within 32 ms, no
+  pause is longer than 50 ms, the middle frame while turning takes 17 ms and 95 of 100 stay under 19 ms, returning takes 32 to
+  39 ms. The range is drawn about half a second after opening. Turning has no time to spare for more marks.
 
 ## Owner check
 

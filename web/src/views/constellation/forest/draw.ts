@@ -240,22 +240,32 @@ function drawFarEdges(scene: Scene, place: (i: number, j: number, outX: number, 
   }
 }
 
+/** A place as one number, to a thousandth, different for every place on land up to 32,000 wide. The height is compared apart. */
+const placeKey = (x: number, y: number) => Math.round((x + 16_000) * 1_000) * 32_000_000 + Math.round((y + 16_000) * 1_000);
 /** Joins pieces that touch into lines, whichever way each piece runs. */
 export function joined(pieces: Contour[]): Point3[][] {
-  const at = new Map<string, number[]>(), used = new Set<number>(), key = (...place: Point3) => place.map((value) => value.toFixed(3)).join(" ");
-  pieces.forEach(([x1, y1, z1, x2, y2, z2], i) => { for (const end of new Set([key(x1, y1, z1), key(x2, y2, z2)])) at.set(end, [...(at.get(end) ?? []), i]); });
+  const at = new Map<number, number[]>(), used = new Uint8Array(pieces.length);
+  const put = (key: number, i: number) => { const there = at.get(key); if (!there) at.set(key, [i]); else if (there.at(-1) !== i) there.push(i); };
+  pieces.forEach(([x1, y1, , x2, y2], i) => { put(placeKey(x1, y1), i); put(placeKey(x2, y2), i); });
   const follow = (line: Point3[]) => {
     for (;;) {
-      const here = key(...line.at(-1)!), next = at.get(here)!.find((i) => !used.has(i));
-      if (next === undefined) return line;
-      used.add(next);
-      const [x1, y1, z1, x2, y2, z2] = pieces[next]!;
-      line.push(key(x1, y1, z1) === here ? [x2, y2, z2] : [x1, y1, z1]);
+      const [x, y, z] = line.at(-1)!, key = placeKey(x, y), isHere = (px: number, py: number, pz: number) => Math.abs(pz - z) < 0.0005 && placeKey(px, py) === key;
+      let found = false;
+      for (const i of at.get(key)!) {
+        if (used[i]) continue;
+        const [x1, y1, z1, x2, y2, z2] = pieces[i]!, isFirst = isHere(x1, y1, z1);
+        if (!isFirst && !isHere(x2, y2, z2)) continue;
+        used[i] = 1;
+        line.push(isFirst ? [x2, y2, z2] : [x1, y1, z1]);
+        found = true;
+        break;
+      }
+      if (!found) return line;
     }
   };
   return pieces.flatMap(([x1, y1, z1, x2, y2, z2], i) => {
-    if (used.has(i)) return [];
-    used.add(i);
+    if (used[i]) return [];
+    used[i] = 1;
     return [follow(follow([[x1, y1, z1], [x2, y2, z2]]).reverse())];
   });
 }

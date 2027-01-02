@@ -3,6 +3,7 @@ import { cellX, cellY, heightAt, STYLE, type Contour } from "../forest/land";
 import { clamp, lerp, TAU, type Point, type Point3 } from "../forest/numbers";
 import { joined } from "../forest/draw";
 import { drawLandLinks, type LinkPlace, type StoryLinks } from "../land-links";
+import { TRACK } from "./dig";
 import { bounds, type StoneMark, type GroundCover } from "./point";
 import type { CutStone, LaidStone } from "./cairn";
 import type { Range } from "./land";
@@ -24,15 +25,18 @@ const FAINT = { behind: 0.14, before: 0.09, lines: 0.6, excluded: 0.16 };
 export const VEIL = { done: 0.62, open: 0.4 } as const;
 
 /** Lines on the ground in the order they are drawn: all lighter than a finished stone's outline. */
-interface GroundLine { styles: readonly number[]; weight: number; strength: number }
+interface GroundLine { styles: readonly number[]; weight: number; strength: number; /** Only from this scale on, as further away it would be a smudge. */ near?: number }
 const GROUND_LINES: readonly GroundLine[] = [
   ...[0.28, 0.42, 0.6, 0.85].map((weight, i) => ({ styles: [STYLE.minor + i], weight, strength: [0.42, 0.46, 0.5, 0.55][i]! })),
   ...[0.55, 0.8, 1.15, 1.6].map((weight, i) => ({ styles: [STYLE.major + i], weight, strength: [0.6, 0.66, 0.72, 0.76][i]! })),
+  ...[0.75, 1.05].map((weight, i) => ({ styles: [TRACK.edge + i], weight, strength: 0.74 })),
+  { styles: [TRACK.tick], weight: 0.5, strength: 0.6, near: 1 },
 ];
 /** The same with one weight for each kind of line. */
 const QUICK_LINES: readonly GroundLine[] = [
   { styles: [0, 1, 2, 3].map((i) => STYLE.minor + i), weight: 0.53, strength: 0.48 },
   { styles: [0, 1, 2, 3].map((i) => STYLE.major + i), weight: 1, strength: 0.68 },
+  { styles: [TRACK.edge, TRACK.edge + 1], weight: 0.9, strength: 0.74 },
 ];
 
 interface Scene {
@@ -181,9 +185,10 @@ function findMarks(scene: Scene, ground: Ground): Marks {
   return marks;
 }
 
-export function drawLinks(context: CanvasRenderingContext2D, raised: Raised, camera: Camera, size: Size, ratio: number, paint: Paint, attention: string, links: StoryLinks, pointed: number, selected: number): void {
+export function drawLinks(context: CanvasRenderingContext2D, raised: Raised, camera: Camera, size: Size, ratio: number, paint: Paint, attention: string, links: StoryLinks, pointed: number, selected: number, aimed = -1): void {
   const scene = setScene(context, raised, camera, size, ratio, paint);
   if (camera.scale <= 0) return;
+  drawWays(scene, aimed, attention);
   const place = (index: number): LinkPlace | null => {
     if (index < 0) return null;
     const found = raised.stones.get(index);
@@ -203,6 +208,31 @@ export function drawLinks(context: CanvasRenderingContext2D, raised: Raised, cam
     };
   };
   drawLandLinks({ context, view: scene.view, size, ratio, ink: paint.ink, paper: paint.paper, attention, labelFont: paint.labelFont, place, groupTitle: (peak) => raised.peaks[peak]!.peak.title }, links, pointed, selected);
+}
+
+const climbs = remembered<Point[], Point3[]>();
+/** The trails from a peak to each one it needs: solid to what is finished, dashed to the rest. */
+function drawWays({ context, view, raised: { land, peaks, trails }, paint }: Scene, from: number, attention: string): void {
+  const needs = peaks[from]?.peak.needs ?? [];
+  // A stretch that leads to both is dashed, so those come last, on paper that covers the solid line.
+  for (const done of [true, false]) for (const need of needs) {
+    const way = need.done === done && trails.ways.get(`${from} ${need.grove}`);
+    if (!way) continue;
+    context.beginPath();
+    trace(context, climbs(way, "", () => way.map(([x, y]) => [x, y, heightAt(land, x, y)])).map(([x, y, z]): Point => [view.x(x, y), view.y(x, y, z)]));
+    context.lineCap = "butt";
+    if (!done) {
+      context.strokeStyle = paint.paper;
+      context.lineWidth = 3.4;
+      context.stroke();
+      context.setLineDash([7, 4]);
+    }
+    context.strokeStyle = attention;
+    context.lineWidth = 2.4;
+    context.stroke();
+    context.setLineDash([]);
+    context.lineCap = "round";
+  }
 }
 
 /* ---- the land ---- */
@@ -313,6 +343,14 @@ function drawGround(scene: Scene, { byRow, down, across, order, place, faces, st
 /** The lines of a strip by the pen that draws them. They stay the same while the land turns. */
 type Lot<Line> = [pen: GroundLine, lines: Line[]];
 const wholeLots = remembered<Contour[], Lot<Point3[]>[]>(), lots = remembered<Contour[], Map<number, Lot<Float64Array>[]>>();
+/** The points that a line on the ground needs. A contour stays at one height; the edge of a trail also needs those where it climbs. */
+function bends(line: Point3[], reach: number): number[] {
+  const over = needed(line.length, (i) => line[i]![0], (i) => line[i]![1], reach);
+  if (line.every(([, , z]) => z === line[0]![2])) return over;
+  const gone = [0];
+  for (let i = 1; i < line.length; i += 1) gone.push(gone[i - 1]! + Math.hypot(line[i]![0] - line[i - 1]![0], line[i]![1] - line[i - 1]![1]));
+  return [...new Set([...over, ...needed(line.length, (i) => gone[i]!, (i) => line[i]![2], reach)])].sort((a, b) => a - b);
+}
 /** In one drawing of a moving range, this many strips get the points of a new zoom. All of them at once would hold up the page. */
 const NEW_STRIPS = 10;
 function byPen(lines: Contour[], quick: boolean, scale: number, budget = { strips: Infinity }): Lot<Float64Array>[] {
@@ -326,8 +364,7 @@ function byPen(lines: Contour[], quick: boolean, scale: number, budget = { strip
   budget.strips -= 1;
   const made = wholeLots(lines, `${quick}`, () => (quick ? QUICK_LINES : GROUND_LINES)
     .map((pen): Lot<Point3[]> => [pen, joined(lines.filter((one) => pen.styles.includes(one[6])))]).filter(([, lot]) => lot.length))
-    // A line stays at one height, so its way over the land tells which points it needs.
-    .map(([pen, lot]): Lot<Float64Array> => [pen, lot.map((line) => Float64Array.from(needed(line.length, (i) => line[i]![0], (i) => line[i]![1], reach).flatMap((i) => line[i]!)))]);
+    .map(([pen, lot]): Lot<Float64Array> => [pen, lot.map((line) => Float64Array.from(bends(line, reach).flatMap((i) => line[i]!)))]);
   known.set(reach, made);
   return made;
 }
@@ -350,7 +387,8 @@ export function* prepareFinish({ land }: Raised, { turn, scale }: Camera): Gener
 }
 
 function drawLines({ context, flat: { xx, xy, x0, yx, yy, yz, y0 }, camera, pen, tone, paint, top, bottom, budget }: Scene, lines: Contour[], away: number): void {
-  for (const [{ weight, strength }, lot] of byPen(lines, !!paint.quick, camera.scale, budget)) {
+  for (const [{ weight, strength, near = 0 }, lot] of byPen(lines, !!paint.quick, camera.scale, budget)) {
+    if (camera.scale < near) continue;
     context.beginPath();
     let shown = 0;
     for (const line of lot) {
