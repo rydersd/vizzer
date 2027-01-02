@@ -1356,3 +1356,127 @@ test("excluded_stories_stay_in_the_list_and_say_so", async ({ page }) => {
   await expect(out).toHaveAttribute("aria-current", "true");
   await expect(out).toContainText("filtered out");
 });
+
+/* ---- large projects. Story: product-spec/stories/peaks-large-projects.md ---- */
+
+const LARGE = "/constellation.html";
+const waiting = (page: Page) => page.locator(".peaks-wait");
+
+test("a_newer_choice_replaces_a_range_in_progress", async ({ page }) => {
+  await page.addInitScript(() => {
+    const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint, seen = Object.assign(window, { shown: [] as string[] });
+    // What a drawing leaves on the sheet is there once the code that made it has ended.
+    paint.clearRect = function (...box) {
+      if (this.canvas.matches(".peaks-map canvas[role]")) queueMicrotask(() => seen.shown.push(this.canvas.toDataURL()));
+      clearRect.apply(this, box);
+    };
+  });
+  await open(page, LARGE);
+  await drawn(page);
+  await page.waitForTimeout(400);
+  const first = await pixels(page);
+  await page.evaluate(async () => {
+    (window as unknown as { shown: string[] }).shown = [];
+    const press = (name: string) => [...document.querySelectorAll<HTMLButtonElement>(".peaks-buttons button")].find((one) => one.textContent === name)!.click();
+    press("New land");
+    // The work begins after the frame that says "Drawing the peaks". The second choice comes in the middle of it.
+    while (!document.querySelector(".peaks-wait")) await new Promise(requestAnimationFrame);
+    for (let frame = 0; frame < 2; frame += 1) await new Promise(requestAnimationFrame);
+    if (document.querySelector(".peaks-map canvas[data-ready]")) throw new Error("the first range was already done");
+    press("New stones");
+  });
+  await expect(waiting(page)).toHaveCount(0, { timeout: 15_000 });
+  await page.waitForTimeout(500);
+  // A new range is drawn quickly at first and in full once it rests, so two pictures of it are right.
+  const last = await pixels(page), pictures = [...new Set(await page.evaluate(() => (window as unknown as { shown: string[] }).shown))].filter((picture) => picture !== first);
+  expect(last).not.toBe(first);
+  expect(pictures.at(-1)).toBe(last);
+  expect(pictures.length, "the older one never appears").toBeLessThanOrEqual(2);
+  await page.reload();
+  await drawn(page);
+  await page.waitForTimeout(400);
+  expect(await pixels(page), "the land and the stones of both choices").toBe(last);
+});
+
+test("nothing_is_drawn_before_the_view_is_opened", async ({ page }) => {
+  await page.addInitScript(() => {
+    // Long work runs in pieces that are started by a message.
+    const seen = Object.assign(window, { started: { channels: 0 } }).started;
+    window.MessageChannel = class extends MessageChannel { constructor() { super(); seen.channels += 1; } };
+  });
+  await page.goto(`${LARGE}#constellation`);
+  const channels = () => page.evaluate(() => (window as unknown as { started: { channels: number } }).started.channels);
+  await expect(page.locator("#cv")).toBeVisible();
+  await page.waitForTimeout(1_500);
+  const before = await channels();
+  expect(before, "only the one React has").toBeLessThanOrEqual(1);
+  await expect(canvas(page)).toHaveCount(0);
+  await page.evaluate(() => { location.hash = "#peaks"; });
+  await drawn(page);
+  expect(await channels(), "the work for the peaks is counted").toBeGreaterThan(before);
+});
+
+test("a_large_range_has_all_its_marks_when_it_rests", async ({ page }) => {
+  await page.addInitScript(() => {
+    const paint = CanvasRenderingContext2D.prototype, { clearRect, stroke, fill } = paint, seen = Object.assign(window, { drawings: [] as { strokes: number; fills: number; bodies: number }[] });
+    const isLand = (context: CanvasRenderingContext2D) => context.canvas.matches(".peaks-map canvas[role]");
+    paint.clearRect = function (...box) { if (isLand(this)) seen.drawings.push({ strokes: 0, fills: 0, bodies: 0 }); clearRect.apply(this, box); };
+    paint.stroke = function (this: CanvasRenderingContext2D, ...rest: []) { if (isLand(this)) seen.drawings.at(-1)!.strokes += 1; stroke.apply(this, rest); };
+    paint.fill = function (this: CanvasRenderingContext2D, ...rest: unknown[]) {
+      if (isLand(this)) seen.drawings.at(-1)![this.globalAlpha < 1 ? "bodies" : "fills"] += 1;
+      return (fill as (...all: unknown[]) => void).apply(this, rest);
+    } as typeof fill;
+  });
+  const drawings = () => page.evaluate(() => (window as unknown as { drawings: { strokes: number; fills: number; bodies: number }[] }).drawings.splice(0));
+  for (const [path, stones] of [[LARGE, 1_500], ["/map-forest.html", 77]] as const) {
+    await open(page, path);
+    await drawn(page);
+    // Close enough that finished stones have their uneven outline, at both sizes of project.
+    await canvas(page).focus();
+    for (let step = 0; step < 2; step += 1) await page.keyboard.press("+");
+    await page.waitForTimeout(500);
+    const rest = (await drawings()).at(-1)!, box = (await canvas(page).boundingBox())!;
+    await page.mouse.move(box.x + 300, box.y + 300);
+    await page.mouse.down();
+    for (let step = 1; step <= 12; step += 1) await page.mouse.move(box.x + 300 + step * 3, box.y + 300);
+    const turned = await drawings();
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+    const after = (await drawings()).at(-1);
+    expect(rest.bodies).toBeGreaterThan(stones * 0.5);
+    for (const { bodies } of turned) expect(Math.abs(bodies - rest.bodies), "every stone on the map is there while it turns").toBeLessThan(stones * 0.1);
+    if (stones > 500) {
+      expect(Math.max(...turned.map(({ strokes }) => strokes)), "fewer changes of the pen while it turns").toBeLessThan(rest.strokes * 0.9);
+      expect(after!.strokes, "all marks once it rests").toBeGreaterThan(rest.strokes * 0.95);
+      expect(after!.fills, "and each outline uneven again").toBeGreaterThan(Math.max(...turned.map(({ fills }) => fills)));
+    } else for (const { strokes } of turned) expect(strokes, "a small range turns with all its marks").toBeGreaterThan(rest.strokes * 0.9);
+  }
+});
+
+test("coming_back_shows_the_range_as_it_was_made_last", async ({ page }) => {
+  await open(page, LARGE);
+  await drawn(page);
+  await button(page, "New stones").click();
+  await expect(waiting(page)).toBeVisible();
+  await expect(waiting(page)).toHaveCount(0, { timeout: 15_000 });
+  await page.waitForTimeout(400);
+  const before = await pixels(page);
+  await page.evaluate(() => {
+    const seen = Object.assign(window, { waited: 0 });
+    new MutationObserver(() => { if (document.querySelector(".peaks-wait")) seen.waited += 1; }).observe(document.body, { childList: true, subtree: true });
+    location.hash = "#constellation";
+  });
+  await expect(canvas(page)).toHaveCount(0);
+  await page.evaluate(() => { location.hash = "#peaks"; });
+  await drawn(page);
+  await page.waitForTimeout(400);
+  expect(await pixels(page)).toBe(before);
+  expect(await page.evaluate(() => (window as unknown as { waited: number }).waited), "it is not made again").toBe(0);
+  // It can be used like one that was just made.
+  await row(page, (await page.locator(".peaks-list .peaks-name").first().innerText())).click();
+  await page.waitForTimeout(900);
+  expect(await pixels(page)).not.toBe(before);
+  await button(page, "New stones").click();
+  await expect(waiting(page)).toBeVisible();
+  await expect(waiting(page)).toHaveCount(0, { timeout: 15_000 });
+});

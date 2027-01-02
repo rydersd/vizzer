@@ -2,7 +2,7 @@
 import { expect, test } from "vitest";
 import { project } from "../src/views/constellation/forest/camera";
 import { finish, type Point } from "../src/views/constellation/forest/numbers";
-import { fitPeak } from "../src/views/constellation/peaks/camera";
+import { fitPeak, fitPeaks } from "../src/views/constellation/peaks/camera";
 import { drawPeaks, VEIL } from "../src/views/constellation/peaks/draw";
 import { buildPeaks } from "../src/views/constellation/peaks/model";
 import { bounds, stoneAt, type StoneMark } from "../src/views/constellation/peaks/point";
@@ -104,5 +104,36 @@ test("only_an_excluded_stone_is_faint_and_its_outline_too", () => {
   for (const [index, strength] of [[0, 1], [1, 0.16], [2, 0.16], [3, 1]] as const) {
     expect(painted.get(index)!.body).toBeCloseTo((index % 2 ? VEIL.done : VEIL.open) * strength, 9);
     expect(painted.get(index)!.line).toBeCloseTo(strength, 9);
+  }
+});
+
+// Story: product-spec/stories/peaks-large-projects.md
+test("a_quick_drawing_keeps_every_stone_and_number_in_place", () => {
+  const nodes = Array.from({ length: 90 }, (_, i) => ({ id: `s${i}`, t: `s${i}`, g: i % 3 ? "ready" : "shipped", c: `peak ${i % 4}` }));
+  const raised = finish(raise(buildPeaks({ nodes, edges: [] }, (id) => id), { land: "one", stones: "two" })), size = { width: 1200, height: 700 };
+  const excluded = new Set([1, 2, 3]), near = fitPeaks(raised, size), veils = [VEIL.open, VEIL.done].flatMap((veil) => [veil, veil * 0.16]);
+  for (const [scale, turn] of [[1, 0.4], [3, 0.4], [1, 1.9]] as const) {
+    const drawing = (quick: boolean) => {
+      const bodies: { alpha: number; path: Point[] }[] = [], calls = { stroke: 0, fill: 0 };
+      let path: Point[] = [];
+      const context = new Proxy({
+        globalAlpha: 1,
+        beginPath() { path = []; },
+        moveTo(x: number, y: number) { path.push([x, y]); },
+        lineTo(x: number, y: number) { path.push([x, y]); },
+        quadraticCurveTo(x: number, y: number, a: number, b: number) { path.push([x, y], [a, b]); },
+        stroke() { calls.stroke += 1; },
+        fill() { calls.fill += 1; if (veils.some((veil) => Math.abs(veil - this.globalAlpha) < 1e-9)) bodies.push({ alpha: this.globalAlpha, path }); },
+      }, { get(target, key) { return Reflect.get(target, key) ?? (() => {}); } }) as unknown as CanvasRenderingContext2D;
+      const { discs, stones } = drawPeaks(context, raised, { ...near, turn, scale: near.scale * scale }, size, 1, { paper: "#fff", ink: "#000", labelFont: "sans-serif", excluded, quick });
+      return { discs, bodies, calls, stones: stones.map(({ index, peak, polygon }) => ({ index, peak, polygon })) };
+    };
+    const full = drawing(false), quick = drawing(true);
+    expect(full.bodies.length).toBeGreaterThan(20);
+    expect(quick.discs).toEqual(full.discs);
+    expect(quick.bodies, "the same outlines, one behind the other, and as faint").toEqual(full.bodies);
+    expect(quick.stones, "and the finder knows them").toEqual(full.stones);
+    expect(quick.stones).toHaveLength(quick.bodies.length);
+    expect(quick.calls.stroke + quick.calls.fill).toBeLessThan(full.calls.stroke + full.calls.fill);
   }
 });
