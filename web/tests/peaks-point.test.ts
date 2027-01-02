@@ -1,4 +1,4 @@
-/** Finding the stones on the painted sheet. Story: product-spec/stories/peaks-read.md */
+/** Finding the stones on the painted sheet. Story: product-spec/stories/peaks-point-at-a-stone.md */
 import { expect, test } from "vitest";
 import { project } from "../src/views/constellation/forest/camera";
 import { finish, type Point } from "../src/views/constellation/forest/numbers";
