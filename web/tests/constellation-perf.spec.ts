@@ -2,6 +2,9 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 import { expect, test } from "@playwright/test";
+import { skipForestKey } from "./forest-key-setup";
+
+test.beforeEach(async ({ page }, info) => { if (info.title !== "forest_opens_with_list_and_counts_within_60ms") await skipForestKey(page); });
 
 type ConstellationDriver = {
   data(): { nodes: { id: string; t: string; oq?: unknown[] }[]; work: unknown[] };
@@ -473,6 +476,7 @@ test("forest_blocks_the_page_for_at_most_60ms", async ({ page }) => {
 test("forest_turns_smoothly_with_1500_stories", async ({ playwright, baseURL }) => {
   test.skip(!existsSync(playwright.webkit.executablePath()), "WebKit is not installed: npx playwright install webkit");
   const browser = await playwright.webkit.launch(), page = await browser.newPage({ baseURL, viewport: { width: 1440, height: 900 } });
+  await skipForestKey(page);
   await openLargeForest(page);
   const turn = () => page.evaluate(async () => {
     const sheet = document.querySelector<HTMLCanvasElement>(".forest-map canvas[role]")!, { left, top, width, height } = sheet.getBoundingClientRect();

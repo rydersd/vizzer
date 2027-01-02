@@ -23,3 +23,12 @@ export function readTheme(): ForestTheme {
   const page = getComputedStyle(document.documentElement);
   return forestTheme((name) => page.getPropertyValue(name), colorReader());
 }
+
+/** Calls back when the page's colours change, by its own choice or the computer's. */
+export function onColorChange(changed: () => void): () => void {
+  const observer = new MutationObserver(changed), dark = matchMedia("(prefers-color-scheme: dark)");
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  for (const sheet of document.querySelectorAll("style[data-vizzer-scheme]")) observer.observe(sheet, { attributes: true, attributeFilter: ["media"] });
+  dark.addEventListener("change", changed);
+  return () => { observer.disconnect(); dark.removeEventListener("change", changed); };
+}

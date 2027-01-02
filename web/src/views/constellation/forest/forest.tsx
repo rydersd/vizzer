@@ -10,6 +10,7 @@ import { ForestMap, type MapControls } from "./forest-map";
 import { forestOf, type Forest as ForestModel, type Grove } from "./model";
 import { clamp } from "./numbers";
 import { useSeeds } from "./seeds";
+import { useForestKey } from "./key";
 import { Stories } from "./stories";
 
 function barestText({ barest, groves }: ForestModel): string {
@@ -74,6 +75,7 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
   }, [isInside]);
+  const key = useForestKey(!!data.hasSizes, forest.groves.length > 0);
   if (!forest.groves.length) return <section className="forest"><p className="forest-none">No delivery stories in this project.</p></section>;
 
   const story = data.nodes[selected], leafless = unplacedLinks(selected, leaves, forest, data);
@@ -94,6 +96,7 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
     <ForestMap forest={forest} seeds={seeds} hidden={snapshot.allFiltered} selected={selected} excluded={excluded} found={found} inside={inside} onGrove={enter} onNumber={mark} onDrawn={(drawn) => { discs.current = drawn; drawJoin(); }} onLeaf={(story, low) => point({ story, low })} onStory={(story) => openNode(story)} controls={map}>
       {leaf && <StoryCard key={pointed.story} {...pointed} state={leaf.state} size={leaf.size} needs={forest.needs.get(pointed.story) ?? []} snapshot={snapshot} kind="forest" />}
     </ForestMap>
+    {key.box}
     {grove && rows && grove.needs.length > 0 && <Bracket kind="forest" items={forest.groves} inside={inside} rows={rows} />}
     {marked >= 0 && !snapshot.allFiltered && <svg className="forest-join" ref={join} data-grove={marked} aria-hidden="true"><path /><circle /><text /></svg>}
     <div className="forest-foot">
@@ -109,6 +112,7 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
         <button type="button" onClick={leave}>Whole forest</button>
         <button type="button" onClick={() => renew("land")}>New land</button>
         <button type="button" onClick={() => renew("trees")}>New trees</button>
+        {key.button}
       </div>
     </div>
   </section>;
