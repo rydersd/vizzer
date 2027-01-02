@@ -14,6 +14,7 @@ import sqlite3
 import tempfile
 import threading
 import time
+from contextlib import closing, contextmanager
 
 try:
     import fcntl
@@ -503,10 +504,13 @@ class History:
                             (PUBLIC_ARCHIVE_SCHEMA,),
                         )
 
+    @contextmanager
     def connect(self):
-        c = sqlite3.connect(self.db, timeout=10)
-        c.row_factory = sqlite3.Row
-        return c
+        """One transaction. SQLite's own `with` commits and leaves the file open until Python tidies up."""
+        with closing(sqlite3.connect(self.db, timeout=10)) as c:
+            c.row_factory = sqlite3.Row
+            with c:
+                yield c
 
     def _scope_current(self):
         return self._coordinator['scope'] == self.scope_fingerprint
@@ -800,7 +804,7 @@ class History:
         if not path.is_file():
             return
         try:
-            with sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=2) as app, self.connect() as c:
+            with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=2)) as app, self.connect() as c:
                 for row in c.execute("SELECT id FROM sessions WHERE provider='Codex'").fetchall():
                     source=app.execute('SELECT title,cwd,git_branch,model FROM threads WHERE id=?',(row['id'].split(':',1)[1],)).fetchone()
                     if source:
