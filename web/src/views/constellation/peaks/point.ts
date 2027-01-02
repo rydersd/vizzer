@@ -54,7 +54,10 @@ export function stoneAt({ stones, covers }: { stones: readonly StoneMark[]; cove
     if (excluded?.has(stone.index) || (inside >= 0 && stone.peak !== inside) || !within(stone.bounds, x, y, reach)) continue;
     const { at: [px, py], distance } = nearest(stone.polygon, x, y);
     if (distance > reach || distance >= closest) continue;
-    const later = covers.slice(stone.after), isHidden = (px: number, py: number) => later.some((cover) => within(cover.bounds, px, py) && contains(cover.polygon, px, py));
+    const isHidden = (px: number, py: number) => {
+      for (let later = stone.after; later < covers.length; later += 1) if (within(covers[later]!.bounds, px, py) && contains(covers[later]!.polygon, px, py)) return true;
+      return false;
+    };
     const shown = isHidden(px, py) ? nearestShown(stone.polygon, x, y, reach, isHidden) : distance;
     if (shown === 0) return stone.index;
     if (shown >= closest) continue;

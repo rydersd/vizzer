@@ -1,6 +1,6 @@
 # Continuity-ledger phases: bounded titles, `[~]` and one-line `Now:`
 
-> Status: building
+> Status: shipped
 > Deps: []
 > Release: R1
 > Tags: ledgers, adapters, regression
@@ -49,7 +49,7 @@ text on the dossier.
 
 ## Evidence
 
-Not yet recorded. PR and integration commit to be added after merge.
+See the note at the end of this Story.
 
 ## Named tests
 
@@ -66,3 +66,7 @@ Not yet recorded. PR and integration commit to be added after merge.
 - `tests/test_ledgers.py::test_an_unconfirmed_checkbox_takes_a_heading_section_over_like_any_other`
 - `tests/test_ledgers.py::test_one_line_now_is_read_when_phase_headings_exist_elsewhere`
 - `tests/test_ledgers.py::test_the_ledger_table_names_the_phase_in_progress_over_one_awaiting_confirmation`
+
+## Closed 2027-01-01
+
+Every named test ran and passed on 2027-01-01, none skipped.

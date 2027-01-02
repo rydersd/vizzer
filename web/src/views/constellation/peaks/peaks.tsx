@@ -5,7 +5,7 @@ import { Bracket, useRows } from "../land-brackets";
 import { StoryCard, unplacedLinks } from "../land-story";
 import { useViewActions } from "../parts";
 import type { Snapshot } from "../model";
-import { buildPeaks, type Peak, type Peaks as PeaksModel } from "./model";
+import { peaksOf, type Peak, type Peaks as PeaksModel } from "./model";
 import { PeaksMap, type MapControls } from "./peaks-map";
 import { useSeeds } from "./seeds";
 
@@ -35,7 +35,7 @@ const peakText = ({ title, done, total }: Peak) => `“${title}”: ${done} of $
 export function Peaks({ snapshot }: { snapshot: Snapshot }) {
   const { data, selected } = snapshot, { openNode, closeNode } = useViewActions();
   // Built from every story, whatever the filters show. A status only changes with a new page.
-  const peaks = useMemo(() => buildPeaks(data, snapshot.groveName), [data]);
+  const peaks = useMemo(() => peaksOf(data, snapshot.groveName), [data]);
   const stones = useMemo(() => new Set(peaks.peaks.flatMap((peak) => peak.cairns.flatMap((cairn) => cairn.stones.map((stone) => stone.index)))), [peaks]);
   const excluded = useExcluded(stones, snapshot.entries);
   const [seeds, renew] = useSeeds(snapshot.storageScope, data.projectId ?? "");

@@ -60,6 +60,7 @@ from .progress_history import ProgressHistory, prepare_progress_history
 from .reconcile import build_graph
 from .render import render_all
 from .render.velocity import stage_merge_ledger
+from .render.testing import stage_testing
 from . import release_dates
 from .planning import (
     PlanningError,
@@ -2171,6 +2172,7 @@ def _refresh_entries(root: Path, cfg: Config, graph: Graph,
         # prevent the graph and its ordinary views from refreshing.
         print(f"refresh: warning: friction patterns not recorded ({exc})")
     try:
+        testing_entry = stage_testing(graph, cfg, root)
         rendered = render_all(graph, cfg, root)
     except Exception as exc:
         print(f"refresh: {exc}")
@@ -2180,6 +2182,8 @@ def _refresh_entries(root: Path, cfg: Config, graph: Graph,
         entries.append((progress.path, progress.content))
     if merge_ledger is not None:
         entries.append(merge_ledger)
+    if testing_entry is not None:
+        entries.append(testing_entry)
     for filename, content in rendered.items():
         relative = Path(filename)
         if relative.is_absolute() or ".." in relative.parts:
@@ -3218,6 +3222,15 @@ def _hub(args: argparse.Namespace) -> int:
             for project in hub_registry.load():
                 print(f"{project.name}\t{project.root}\t{'on' if project.watch else 'off'}"
                       f"\t{project.engine}")
+            from .hub_computers import list_status
+            list_status()
+        elif args.hub_action in ("share", "gather"):
+            from .hub_computers import configure
+            name = configure(args.hub_action, args.computer, args.off)
+            if args.hub_action == "share":
+                print("Sharing is off" if args.off else f"Share to {name}")
+            else:
+                print(f"Gather {name}: {'off' if args.off else 'on'}")
         elif args.hub_action == "engine":
             project = hub_registry.set_engine(
                 args.name, args.engine, drop_local_changes=args.drop_local_changes)
@@ -3241,6 +3254,11 @@ def _ask(args: argparse.Namespace) -> int:
     return run(args)
 
 
+def _agent_time(args: argparse.Namespace) -> int:
+    from .agent_time import command
+    return command(args)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="vizzer")
     subparsers = parser.add_subparsers(dest="command")
@@ -3257,6 +3275,14 @@ def _parser() -> argparse.ArgumentParser:
     hub_remove.set_defaults(handler=_hub)
     hub_list = hub_commands.add_parser("list")
     hub_list.set_defaults(handler=_hub)
+    hub_share = hub_commands.add_parser("share", help="share this hub's project list with one owner computer")
+    hub_share.add_argument("computer", nargs="?")
+    hub_share.add_argument("--off", action="store_true")
+    hub_share.set_defaults(handler=_hub)
+    hub_gather = hub_commands.add_parser("gather", help="gather a named owner's computer's project list")
+    hub_gather.add_argument("computer")
+    hub_gather.add_argument("--off", action="store_true")
+    hub_gather.set_defaults(handler=_hub)
     hub_watch = hub_commands.add_parser("watch")
     hub_watch.add_argument("name")
     hub_watch.add_argument("state", choices=("on", "off"))
@@ -3321,6 +3347,17 @@ def _parser() -> argparse.ArgumentParser:
     size.add_argument("--dry-run", action="store_true")
     size.add_argument("--json", action="store_true")
     size.set_defaults(handler=lambda args: _size_command(args))
+    agent_time_parser = subparsers.add_parser("agent-time", help="collect or show recorded agent work")
+    agent_time_actions = agent_time_parser.add_subparsers(dest="agent_time_action", required=True)
+    collect_time = agent_time_actions.add_parser("collect")
+    scope = collect_time.add_mutually_exclusive_group()
+    scope.add_argument("--root")
+    scope.add_argument("--all", action="store_true")
+    collect_time.set_defaults(handler=_agent_time)
+    show_time = agent_time_actions.add_parser("show")
+    show_time.add_argument("--root")
+    show_time.add_argument("--json", action="store_true")
+    show_time.set_defaults(handler=_agent_time)
 
     render = subparsers.add_parser("render")
     render.add_argument("--root", default=".")

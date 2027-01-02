@@ -157,3 +157,28 @@ test("a to-do keeps its place and its story while the list changes", async ({ pa
   await side.getByRole("button", { name: "About story:second" }).click();
   await page.waitForURL("**/opened.html#constellation?story=story:second");
 });
+
+test("a question unfolds in place and stays open while the page updates", async ({ page }) => {
+  const base = "/opened.html";
+  const first = { ...asked("first", `${base}#constellation?story=first`), default: "Take the small path.",
+    options: [{ id: "small", label: "Small", tradeoff: "Less reach." }, { id: "whole", label: "Whole", tradeoff: "More work." }],
+    recommendation: { optionId: "small", rationale: "It is reversible." } };
+  let projects = [project("Busy", [first], base)];
+  await page.route("**/opened.html", (route) => route.fulfill({ contentType: "text/html", body: "<h1>opened</h1>" }));
+  await page.route("**/api/projects", (route) => route.fulfill({ json: { projects, addCommand: "", watchCommand: null, summary: null } }));
+  await page.goto("/hub.html");
+  await page.locator("details#questions > summary").click();
+  const question = page.locator("#question-groups details.question", { hasText: "Which way for first?" });
+  await expect(question.getByText("Less reach.")).toBeHidden();
+  await question.locator("summary").click();
+
+  // A second question arrives; the one being read keeps its details in view.
+  projects = [project("Busy", [asked("second", `${base}#constellation?story=second`), first], base)];
+  await expect(page.locator("#question-groups details.question")).toHaveCount(2, { timeout: 10_000 });
+  await expect(question).toHaveAttribute("open", "");
+  for (const text of ["Small: Less reach.", "Whole: More work.", "Small: It is reversible.", "Take the small path."])
+    await expect(question.getByText(text)).toBeVisible();
+  await expect(page.locator("#question-groups details.question[open]")).toHaveCount(1);
+  await question.getByRole("link", { name: "Answer in Busy" }).click();
+  await page.waitForURL("**/opened.html#constellation?story=first");
+});

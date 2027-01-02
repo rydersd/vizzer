@@ -1,6 +1,6 @@
 # Filter and search the range
 
-> Status: building
+> Status: shipped
 > Deps: [peaks-select-a-story](peaks-select-a-story.md), [peaks-list-of-stories](peaks-list-of-stories.md), [forest-filters](forest-filters.md)
 > Release: R3
 > Tags: constellation, peaks, filters

@@ -53,6 +53,8 @@ Notes from the build, 2027-01-01:
 
 - No worker is used. The land and the trees are made in pieces of 8 ms on the page itself, and the limits hold that way.
   `a_refused_worker_keeps_the_page_answering` has nothing to test until there is a worker, so it is not written.
+- Searching was not measured at first and took up to 70 ms. Since 2027-01-02 `forest_interactions_within_60ms` and
+  `forest_blocks_the_page_for_at_most_60ms` also search: 11 to 14 ms until the count and the list answer.
 - Turning is measured in WebKit, Safari's engine, which paints with the graphics chip in tests. Chromium has none there.
   The test turns the land up to three times and needs one turn within the limits, because other programs on the computer
   can only make a turn slower. It prints every turn. On a busy Mac a turn took 17 to 20 ms for the middle frame.

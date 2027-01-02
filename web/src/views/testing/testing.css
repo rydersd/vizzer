@@ -1,0 +1,31 @@
+body { margin: 0; background: var(--vizzer-theme-bg); color: var(--vizzer-theme-ink); font: 16px/1.5 system-ui, sans-serif; }
+#vizzer-root { display: contents; }
+.testing-page { max-width: 1100px; margin: auto; padding: 16px; overflow-wrap: anywhere; }
+.testing-page h1, .testing-page h2, .testing-page h3 { margin: 16px 0 8px; }
+.testing-page p { margin: 8px 0; }
+.testing-page a, .testing-page button { color: var(--vizzer-theme-active); }
+.testing-page a { display: inline-block; padding: 4px 8px; }
+/* The padding keeps targets large; the margin keeps their text on the page's left edge. */
+.testing-page a, .testing-page button { margin-inline: -8px; }
+.testing-page p button { margin-right: 4px; }
+.testing-page button { background: transparent; border: 0; font: inherit; cursor: pointer; text-align: left; padding: 6px 8px; max-width: 100%; overflow-wrap: anywhere; }
+.testing-page button:focus-visible, .testing-page a:focus-visible { outline: 2px solid var(--vizzer-theme-active); outline-offset: -2px; }
+.testing-page button:hover { text-decoration: underline; }
+.testing-page button:disabled { color: var(--vizzer-theme-mut); cursor: default; text-decoration: none; }
+.testing-blind-group { border-top: 1px solid var(--vizzer-theme-line); padding: 4px 0 8px; }
+.testing-stories { list-style: none; margin: 0; padding: 0; }
+.testing-story + .testing-story { border-top: 1px solid color-mix(in srgb, var(--vizzer-theme-line) 40%, transparent); }
+.testing-page .testing-story-toggle { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 24px; width: calc(100% + 16px); max-width: none; }
+.testing-muted { color: var(--vizzer-theme-mut); }
+.testing-story-detail { padding: 0 0 8px 16px; }
+.testing-page h3 { font-size: 1em; }
+.testing-page h3 .testing-muted { font-weight: normal; margin-left: 4px; }
+.testing-story-detail ul { padding-left: 20px; }
+.testing-story-detail code { white-space: normal; overflow-wrap: anywhere; }
+.testing-areas { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.testing-areas th, .testing-areas td { border-bottom: 1px solid var(--vizzer-theme-line); padding: 8px 0; text-align: left; vertical-align: top; font-weight: normal; }
+.testing-areas thead th { padding: 8px 0; color: var(--vizzer-theme-mut); }
+.testing-areas td button { display: block; width: 100%; }
+.testing-areas th:last-child { width: 18%; }
+@media (max-width: 480px) { .testing-areas th:last-child { width: 24%; } }
+@media (max-width: 480px) { .testing-page { padding: 8px; } }

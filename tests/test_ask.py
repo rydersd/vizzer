@@ -80,3 +80,40 @@ def test_ask_refuses_what_would_hide_a_question_and_files_the_rest(
     assert "\n" not in activity.read_text(), "a one-line file was reformatted"
     os.mkfifo(tmp_path / "pipe.json")
     assert main(["ask", str(tmp_path / "pipe.json")]) == 2
+
+
+def test_check_lists_every_hidden_question_and_the_example_can_be_filed(tmp_path, capsys):
+    def project(name, *questions):
+        root = tmp_path / name
+        (root / "vizzer").mkdir(parents=True)
+        (root / "vizzer/vizzer.toml").write_text(
+            f'[project]\nname = "{name}"\n\n[activity]\npath = "vizzer/active-work.json"\n')
+        (root / "vizzer/active-work.json").write_text(
+            json.dumps({"schema": 1, "work": [], "questions": list(questions)}))
+        (root / "vizzer/vizzer-graph.json").write_text(json.dumps({
+            "items": [{"id": "story:known-story", "status": "building"}]}))
+        assert main(["hub", "add", str(root)]) == 0
+        return root
+
+    clean = project("Clean")
+    lost = project("Lost", candidate("story:missing"), {**candidate("story:known-story"), "id": "question:seen"})
+    capsys.readouterr()
+
+    assert main(["ask", "--example"]) == 0
+    example = capsys.readouterr().out
+    good_file = tmp_path / "example.json"
+    good_file.write_text(example)
+    assert main(["ask", "--project", "Clean", str(good_file)]) == 0
+    filed = json.loads((clean / "vizzer/active-work.json").read_text())["questions"]
+    assert filed == [json.loads(example)]
+    assert main(["ask", "--project", "Clean", str(good_file)]) == 2, "an id is used once"
+    assert main(["ask", "--project", "Nobody", str(good_file)]) == 2
+    capsys.readouterr()
+
+    assert main(["ask", "--check"]) == 1
+    hidden = capsys.readouterr().out.splitlines()
+    assert len(hidden) == 1, hidden
+    assert hidden[0].startswith("Lost: question:new-choice: ") and "story:missing" in hidden[0]
+    (lost / "vizzer/active-work.json").write_text('{"schema":1,"work":[],"questions":[]}')
+    assert main(["ask", "--check"]) == 0
+    assert capsys.readouterr().out == ""

@@ -83,6 +83,10 @@ This Story therefore covers the hub. Sharing one engine is a proposed later Stor
 - Projects posting data to the hub. Apps with no folder on this Mac are not covered.
 - Combined search, a combined map, or projects on other machines.
 
+Added 2027-01-01 with Ryder's approval of the [one-hub design](../../docs/superpowers/specs/2026-12-31-one-hub-design.md): projects on
+other computers of the owner are covered by [hub-lists-every-computer](hub-lists-every-computer.md) and the Stories after it. Addresses
+beyond this Mac are then reachable only through the owner's private Tailscale network; the hub itself still listens on 127.0.0.1.
+
 ## Proposed later Stories
 
 1. **Projects share one engine.** Approved by Ryder on 2026-12-23; see

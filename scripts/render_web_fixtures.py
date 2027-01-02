@@ -22,6 +22,7 @@ from vizzer.hub_page import render_page  # noqa: E402
 from vizzer.release_guide import record_staged  # noqa: E402
 from vizzer.render.radar import render as render_radar, render_legacy as render_radar_legacy  # noqa: E402
 from vizzer.render.release_guide import render as render_release_guide  # noqa: E402
+from vizzer.render.testing import render as render_testing  # noqa: E402
 from vizzer.render.type_scale import scale_page  # noqa: E402
 from vizzer.render.release_guide import render_legacy as render_release_guide_legacy  # noqa: E402
 from vizzer.render.story_map import render as render_story_map  # noqa: E402
@@ -67,6 +68,30 @@ def fixture_config() -> Config:
     data["feedback_source"] = [{"id": "notes", "adapter": "manual"}]
     data["sources"]["spec_tree"]["glob"] = "spec/stories/*.md"
     return Config(data=data)
+
+
+def testing_fixture(root: Path) -> str:
+    """A large finished project, with one area large enough to stress expansion."""
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
+    (root / "tests").mkdir()
+    test = root / "tests/test_draw.py"
+    test.write_text("def test_line(): pass\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "add", "tests/test_draw.py"], check=True, capture_output=True)
+    data = copy.deepcopy(DEFAULTS)
+    data["reviews"]["enabled"] = True
+    (root / data["reviews"]["plans_dir"]).mkdir(parents=True)
+    cfg = Config(data=data)
+    items = []
+    for i in range(1300):
+        path = f"story-{i:04}.md"
+        name = "test_missing" if i == 0 else "test_line"
+        text = "## Tests\n" if 1 <= i <= 13 else f"## Tests\n`tests/test_draw.py::{name}`\n"
+        (root / path).write_text(text, encoding="utf-8")
+        items.append(Item(id=f"story:draw-{i:04}", title=f"Draw {i:04}", status="shipped",
+                          group="capability:drawing", source={"path": path}))
+    graph = Graph(items=items, groups=[Group("capability:drawing", "capability", "Drawing")])
+    return render_testing(graph, cfg, root)["testing.html"]
 
 
 # The map page before any of it moved to React (story: react-migration-constellation).
@@ -328,6 +353,7 @@ def main() -> int:
         })
         release_legacy = render_release_guide_legacy(release_graph, release_cfg, root)["release-guide.html"]
         release_migrated = render_release_guide(release_graph, release_cfg, root)["release-guide.html"]
+        testing_page = testing_fixture(root / "testing-fixture")
 
         ledger = root / "ops" / "lanes.jsonl"
         ledger.parent.mkdir()
@@ -381,6 +407,7 @@ def main() -> int:
     (output_dir / "story-map.html").write_text(migrated_story_map, encoding="utf-8")
     (legacy_dir / "release-guide.html").write_text(release_legacy, encoding="utf-8")
     (output_dir / "release-guide.html").write_text(scale_page(release_migrated), encoding="utf-8")
+    (output_dir / "testing.html").write_text(scale_page(testing_page), encoding="utf-8")
     (legacy_dir / "agent-ops.html").write_text(agent_ops_legacy, encoding="utf-8")
     (output_dir / "agent-ops.html").write_text(agent_ops, encoding="utf-8")
     (legacy_dir / "agent-ops-empty.html").write_text(agent_ops_empty_legacy, encoding="utf-8")

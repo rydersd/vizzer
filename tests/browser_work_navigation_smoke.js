@@ -46,7 +46,7 @@ const waitFor=async(fn,label,timeout=10000)=>{
 };
 let browser,socket;
 try{
-  browser=spawn(chrome,['--headless=new','--no-first-run','--no-default-browser-check',
+  browser=spawn(chrome,['--headless=new','--disable-features=MacAppCodeSignClone','--no-first-run','--no-default-browser-check',
     '--disable-background-networking','--disable-dev-shm-usage','--remote-debugging-port=0',
     `--user-data-dir=${profile}`,url],
     {stdio:'ignore',detached:useProcessGroup});

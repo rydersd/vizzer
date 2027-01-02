@@ -123,6 +123,75 @@ def _update(mutator):
         return result
 
 
+def computer_settings_path():
+    return registry_path().with_name("hub-computer-settings.json")
+
+
+def computer_settings() -> dict:
+    path = computer_settings_path()
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(document, dict) or document.get("schema") != 1:
+            raise ValueError("unsupported schema")
+    except FileNotFoundError:
+        document = {}
+    except (OSError, ValueError) as exc:
+        raise HubError(f"could not read hub computer settings: {exc}") from exc
+    share = document.get("share")
+    gather = document.get("gather", [])
+    preferences = document.get("remoteProjects", {})
+    def computer(value):
+        return isinstance(value, dict) and all(isinstance(value.get(k), str) and value[k]
+                                               for k in ("id", "name"))
+    if (share is not None and not computer(share)
+            or not isinstance(gather, list) or not all(computer(n) for n in gather)
+            or not isinstance(preferences, dict)
+            or any(not isinstance(key, str)
+                   or not isinstance(value, dict)
+                   or type(value.get("hidden", False)) is not bool
+                   or (value.get("place") is not None and
+                       (type(value["place"]) is not int or value["place"] < 0))
+                   for key, value in preferences.items())):
+        raise HubError("invalid hub computer settings")
+    return {"schema": 1, "share": share, "gather": gather, "remoteProjects": preferences}
+
+
+def _update_computers(mutator):
+    path = computer_settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with exclusive_file_lock(path.with_name(".hub-computer-settings.lock")):
+        settings = computer_settings()
+        result = mutator(settings)
+        atomic_write(path, json.dumps(settings, indent=2).encode(), mode=0o600)
+        return result
+
+
+def configure_computer(action: str, name: str | None, off: bool, node_id=None) -> None:
+    def mutate(settings):
+        if action == "share":
+            settings["share"] = None if off else {"name": name, "id": node_id}
+        else:
+            computers = settings["gather"]
+            if off:
+                matches = ([c for c in computers if c["id"] == node_id] or
+                           [c for c in computers if name in (c["name"], c["name"].split(".")[0])])
+                if len(matches) != 1:
+                    raise HubError("unknown or ambiguous gathered computer; configured: " +
+                                   ", ".join(c["name"] for c in computers))
+                computers.remove(matches[0])
+            else:
+                computers[:] = [c for c in computers if c["id"] != node_id and c["name"] != name]
+                computers.append({"name": name, "id": node_id})
+    _update_computers(mutate)
+
+
+def set_remote_hidden(project_id: str, hidden: bool) -> None:
+    def mutate(settings):
+        preferences = settings["remoteProjects"]
+        preferences.setdefault(project_id, {})["hidden"] = hidden
+    _update_computers(mutate)
+
+
 def _configured_name(root: Path) -> str:
     try:
         config = parse_toml_subset((root / "vizzer" / "vizzer.toml").read_text(encoding="utf-8"))
@@ -251,22 +320,25 @@ def set_engine(name_or_id, engine: str, *, drop_local_changes: bool = False) -> 
     return _update(mutate)
 
 
-def move_project(project_id: str, after: str | None, shown: list[str]) -> list[str]:
+def move_project(project_id: str, after: str | None, shown: list[str],
+                 remote_ids=()) -> list[str]:
     """Put one project right after another, or first, and return the whole order.
 
     ``shown`` is the order without the owner's own places. A move that names its neighbour
     keeps every other move, also one from a second page or around a hidden project.
     """
-    def mutate(projects):
-        known = {project.id for project in projects}
+    def mutate(projects, preferences):
+        places = {project.id: project.place for project in projects}
+        # Both files use the same absolute place ranks; local projects win ties.
+        gathered = [key for key in remote_ids if key not in places]
+        places.update({key: preferences.get(key, {}).get("place") for key in gathered})
+        known = set(places)
         if (not isinstance(project_id, str) or project_id not in known or after == project_id
                 or after is not None and (not isinstance(after, str) or after not in known)):
             raise ValueError("unknown project id")
-        placed = [project.id for project in sorted(
-            (project for project in projects if project.place is not None),
-            key=lambda project: project.place)]
+        placed = sorted((key for key in places if places[key] is not None), key=places.get)
         order = list(dict.fromkeys(
-            placed + [item for item in shown if item in known] + [project.id for project in projects]))
+            placed + [item for item in shown if item in known] + list(places)))
         order.remove(project_id)
         order.insert(0 if after is None else order.index(after) + 1, project_id)
         # Only the moved project and those before the last placed one get a place.
@@ -274,6 +346,11 @@ def move_project(project_id: str, after: str | None, shown: list[str]) -> list[s
         ranks = {item: index for index, item in enumerate(order[:last + 1])}
         for index, project in enumerate(projects):
             projects[index] = replace(project, place=ranks.get(project.id))
+        for key in gathered:
+            preferences.setdefault(key, {})["place"] = ranks.get(key)
         return order, True
 
-    return _update(mutate)
+    if not remote_ids:
+        return _update(lambda projects: mutate(projects, {}))
+    return _update_computers(lambda settings: _update(
+        lambda projects: mutate(projects, settings["remoteProjects"])))

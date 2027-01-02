@@ -30,7 +30,7 @@ let browser,socket;
 try{
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
   const url=`http://127.0.0.1:${server.address().port}/`;
-  browser=spawn(chrome,['--headless=new','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-dev-shm-usage','--remote-debugging-port=0',`--user-data-dir=${profile}`,url],{stdio:['ignore','ignore','pipe'],detached:useProcessGroup});
+  browser=spawn(chrome,['--headless=new','--disable-features=MacAppCodeSignClone','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-dev-shm-usage','--remote-debugging-port=0',`--user-data-dir=${profile}`,url],{stdio:['ignore','ignore','pipe'],detached:useProcessGroup});
   fs.writeFileSync(recordPath,JSON.stringify({pid:browser.pid,profile}));
   const port=await waitFor(()=>{
     const active=path.join(profile,'DevToolsActivePort');return fs.existsSync(active)&&fs.readFileSync(active,'utf8').split('\n')[0];

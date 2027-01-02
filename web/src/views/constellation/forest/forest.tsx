@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { StoryCard, unplacedLinks } from "../land-story";
-import { useExcluded } from "../land-list";
+import { foundOf, Matches, useExcluded } from "../land-list";
 import type { Snapshot } from "../model";
 import { useViewActions } from "../parts";
 import { Bracket, measureRows, useRows } from "../land-brackets";
@@ -28,7 +28,7 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
   // Built from every story, whatever the filters show. A status only changes with a new page.
   const forest = useMemo(() => forestOf(data, snapshot.groveName), [data]);
   const leaves = useMemo(() => new Set(forest.groves.flatMap((grove) => grove.trees.flatMap((tree) => tree.leaves.map((leaf) => leaf.index)))), [forest]);
-  const excluded = useExcluded(leaves, snapshot.entries);
+  const excluded = useExcluded(leaves, snapshot.entries), found = useMemo(() => foundOf(leaves, excluded), [leaves, excluded]);
   const map = useRef<MapControls>(null);
   const [seeds, renew] = useSeeds(snapshot.storageScope, data.projectId ?? "");
   const [chosen, choose] = useState<string | null>(null), inside = forest.groves.findIndex(({ id }) => id === chosen), grove = forest.groves[inside];
@@ -80,17 +80,18 @@ export function Forest({ snapshot }: { snapshot: Snapshot }) {
   const leaf = pointed.story < 0 ? undefined : forest.groves.flatMap((grove) => grove.trees.flatMap((tree) => tree.leaves)).find(({ index }) => index === pointed.story);
   return <section className="forest" aria-label="Forest">
     <ol className="forest-list" ref={list} aria-label="Groves, with finished stories">
-      {forest.groves.map(({ id, no, title, done, total }, index) => <li key={id}>
+      {forest.groves.map(({ id, no, title, done, total, trees }, index) => <li key={id}>
         <button type="button" aria-current={index === inside || undefined} data-marked={index === marked || undefined} onClick={() => enter(index)}
           onPointerEnter={(event) => { if (event.pointerType !== "touch") mark(index); }} onPointerLeave={() => mark(-1)}>
           <span className="forest-no">{no}</span>
           <span className="forest-name">{title}</span>
           <span className="forest-done">{done} of {total}</span>
+          <Matches count={trees.reduce((sum, tree) => sum + tree.leaves.filter((leaf) => found.has(leaf.index)).length, 0)} />
         </button>
         {grove && index === inside && <Stories grove={grove} isOpen={isListed} onToggle={() => setListed(!isListed)} selected={selected} excluded={excluded} onStory={openNode} />}
       </li>)}
     </ol>
-    <ForestMap forest={forest} seeds={seeds} hidden={snapshot.allFiltered} selected={selected} excluded={excluded} inside={inside} onGrove={enter} onNumber={mark} onDrawn={(drawn) => { discs.current = drawn; drawJoin(); }} onLeaf={(story, low) => point({ story, low })} onStory={(story) => openNode(story)} controls={map}>
+    <ForestMap forest={forest} seeds={seeds} hidden={snapshot.allFiltered} selected={selected} excluded={excluded} found={found} inside={inside} onGrove={enter} onNumber={mark} onDrawn={(drawn) => { discs.current = drawn; drawJoin(); }} onLeaf={(story, low) => point({ story, low })} onStory={(story) => openNode(story)} controls={map}>
       {leaf && <StoryCard key={pointed.story} {...pointed} state={leaf.state} size={leaf.size} needs={forest.needs.get(pointed.story) ?? []} snapshot={snapshot} kind="forest" />}
     </ForestMap>
     {grove && rows && grove.needs.length > 0 && <Bracket kind="forest" items={forest.groves} inside={inside} rows={rows} />}
