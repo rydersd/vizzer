@@ -10,6 +10,7 @@ import json
 import os
 import plistlib
 import secrets
+import signal
 import sqlite3
 import stat as stat_module
 import tempfile
@@ -40,7 +41,7 @@ from .activity import (
     unresolved_blocker_records,
 )
 from .config import Config, ConfigError, is_automated_reviewer
-from . import hub_address
+from . import hub_address, story_chat
 from .friction import friction_signals
 from .friction_patterns import friction_patterns, record_patterns, unavailable_signals
 from .session_history import HISTORY_DATABASE, history_cache_dir
@@ -560,7 +561,17 @@ def _serve_handler(root: Path, graph: Graph, views: Path, cfg: Config,
                 mutation_guard=lambda: _mutation_guard(root),
                 send_json=self._send_json,
                 send_bytes=self._send_bytes,
+                story_source=self._chat_story_source,
             )
+
+        def _chat_story_source(self, story_id, fresh):
+            live_graph = _read_graph(root) if fresh else graph
+            if live_graph is None:
+                return None, None, "current work graph unavailable"
+            source, error = _resolve_item_source(root, live_graph, story_id)
+            if source is None:
+                source, _ = resolve_story_file(root, cfg, story_id, live_graph.item_map())
+            return live_graph, source, error
 
         def _loopback_host(self) -> bool:
             host = self.headers.get("Host", "")
@@ -1493,12 +1504,26 @@ def _serve(root: Path, port: int | None, open_browser: bool = False) -> int:
             print(f"serve: could not open browser: {exc}")
             server.server_close()
             return 2
+    story_chat.start_serving(root)
+    own_thread = threading.current_thread() is threading.main_thread()
+
+    def halt(_signum, _frame):
+        raise KeyboardInterrupt
+
+    previous = signal.signal(signal.SIGTERM, halt) if own_thread else None
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("serve: stopped")
     finally:
-        server.server_close()
+        if own_thread:
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        try:
+            story_chat.stop_all(root)
+        finally:
+            server.server_close()
+            if own_thread:
+                signal.signal(signal.SIGTERM, previous)
     return 0
 
 

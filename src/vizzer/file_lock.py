@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import errno
 import os
 from pathlib import Path
+import stat
 import threading
 import time
 
@@ -50,19 +51,41 @@ def _release(descriptor: int) -> None:
 
 
 @contextmanager
-def exclusive_file_lock(path: Path, *, wait: bool = True):
+def exclusive_file_lock(path: Path, *, wait: bool = True, dir_fd: int | None = None):
     """Hold ``path`` exclusively, waiting as long as needed. Not re-entrant.
 
     With ``wait=False`` raise BlockingIOError when somebody else holds it.
+    With ``dir_fd`` open a private regular lock file relative to that directory,
+    refusing symlinks.
 
     Without fcntl or msvcrt only threads of this process are excluded.
     """
-    key = os.path.normcase(os.path.realpath(path))
+    if dir_fd is None:
+        key = os.path.normcase(os.path.realpath(path))
+    else:
+        if path.parent != Path(".") or path.name in ("", ".", ".."):
+            raise ValueError("private lock needs a file name")
+        folder = os.fstat(dir_fd)
+        key = f"{folder.st_dev}:{folder.st_ino}/{path}"
     thread_lock = _THREAD_LOCKS.setdefault(key, threading.Lock())
     if not thread_lock.acquire(blocking=wait):
         raise BlockingIOError(errno.EAGAIN, "the file is locked")
     try:
-        with open(path, "a") as handle:
+        if dir_fd is None:
+            handle = open(path, "a")
+        else:
+            fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK,
+                         0o600, dir_fd=dir_fd)
+            try:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
+                    raise OSError("not a private lock file")
+                os.fchmod(fd, 0o600)
+                handle = os.fdopen(fd, "a")
+            except BaseException:
+                os.close(fd)
+                raise
+        with handle:
             _acquire(handle.fileno(), wait)
             try:
                 yield

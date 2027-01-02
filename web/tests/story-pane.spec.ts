@@ -395,3 +395,92 @@ test("two_headings_need_no_index_and_escape_returns_to_the_text", async ({ page 
   await expect(body(page)).toBeFocused();
   await expect(reader(page)).toBeVisible();
 });
+
+test("a_draft_keeps_its_revision_even_if_the_story_returns_to_its_original_text", async ({ page }) => {
+  const id = "story:full-03", original = STORIES[id];
+  const state = await openStory(page, path, id, true);
+  await openReader(page); await editSource(page);
+  const draft = original + "\nMy draft.\n";
+  await source(page).fill(draft);
+  await click(page, "[data-edit-back]");
+  // Another editor saved a different version, then restored the original bytes.
+  state.edits.revision += 2;
+  state.refuse = "The story changed meanwhile.";
+  await editSource(page);
+  await expect(source(page)).toHaveValue(draft);
+  await expect(page.locator("[data-edit-status]")).toContainText("changed after this draft was started");
+  await click(page, "[data-edit-save]");
+  await expect(page.locator("[data-edit-status]")).toContainText(state.refuse);
+  expect(state.sent.at(-1)?.body).toMatchObject({ expectedSourceHash: "hash-1", expectedRevision: 4, text: draft });
+  expect(state.files[id]).toBe(original);
+});
+
+test("two_tabs_keep_both_drafts_until_a_choice_and_a_save_keeps_a_newer_draft", async ({ page, context }) => {
+  const id = "story:full-03", original = STORIES[id];
+  const first = await openStory(page, path, id, true);
+  const other = await context.newPage();
+  await openStory(other, path, id, true);
+  await openReader(page); await openReader(other);
+  await editSource(page);
+  const mine = original + "\nWords in tab A.\n", theirs = mine + "\nWords in tab B.\n";
+  await source(page).fill(mine);
+  // B has no local edits yet, so it follows A's draft.
+  await editSource(other);
+  await expect(source(other)).toHaveValue(mine);
+  await source(other).fill(theirs);
+  await expect(reader(page)).toContainText("Another tab has changed this draft too.");
+  await expect(page.locator("[data-edit-save]")).toBeDisabled();
+  await expect(source(page)).toHaveValue(mine);
+  await expect(source(other)).toHaveValue(theirs);
+  await page.reload();
+  await page.evaluate(id => openNode(DATA.nodes.findIndex(node => node.id === id)), id);
+  await openReader(page); await editSource(page);
+  await expect(source(page)).toHaveValue(mine);
+  await expect(reader(page)).toContainText("Another tab has changed this draft too.");
+  await expect(page.locator("[data-edit-save]")).toBeDisabled();
+  await reader(page).getByRole("button", { name: "Keep mine" }).click();
+  await expect(page.locator("[data-edit-save]")).toBeEnabled();
+  await expect(reader(other)).toContainText("Another tab has changed this draft too.");
+  await reader(other).getByRole("button", { name: "Use the other tab's draft" }).click();
+  await expect(source(other)).toHaveValue(mine);
+  await expect(other.locator(".markdownmode button")).toBeEnabled();
+  if (await source(other).isHidden()) await click(other, ".markdownmode button");
+  await expect(source(other)).toBeVisible();
+
+  let release!: () => void;
+  const saving = new Promise<void>(resolve => { release = resolve; });
+  let savingText = "";
+  await page.route("**/api/story-edits", async route => {
+    savingText = route.request().postDataJSON().text;
+    await saving;
+    first.files[id] = savingText;
+    await route.fulfill({ json: { revision: 5, status: "saved", sourcePath: "docs/full-03.md" } });
+  });
+  await click(page, "[data-edit-save]");
+  await expect.poll(() => savingText).toBe(mine);
+  const newer = mine + "\nA new edit while the save was in flight.\n";
+  await source(other).fill(newer);
+  release();
+  await expect(reader(page)).toContainText("Saved to");
+  await editSource(page);
+  await expect(source(page)).toHaveValue(newer);
+  expect(first.files[id]).toBe(mine);
+});
+
+test("a_browser_without_storage_still_reads_edits_and_saves", async ({ page }) => {
+  await page.addInitScript(() => {
+    const refuse = () => { throw new DOMException("denied", "SecurityError"); };
+    for (const name of ["getItem", "setItem", "removeItem"]) Object.defineProperty(Storage.prototype, name, { value: refuse });
+  });
+  const id = "story:full-03", changed = STORIES[id].replace("drawn", "painted");
+  await openStory(page, path, id, true);
+  await openReader(page);
+  await expect(body(page)).toContainText("The line is drawn.");
+  await editSource(page);
+  await source(page).fill(changed);
+  await expect(source(page)).toHaveValue(changed);
+  const saved = page.waitForRequest("**/api/story-edits");
+  await click(page, "[data-edit-save]");
+  expect((await saved).postDataJSON().text).toBe(changed);
+  await expect(body(page)).toContainText("The line is painted.");
+});

@@ -292,6 +292,15 @@ The one file you edit. Keys and defaults:
 | `project.id` | `""` | Stable unique browser-storage scope. Set when enabling per-project background persistence or rail expansion memory. |
 | `ci.github` | `true` | `[ci] github = false` disables read-only GitHub checks in served projects. Local check reports still appear. |
 | `server.port` | `0` | Default loopback port for `serve`; set a distinct nonzero value per project for a bookmarkable URL. `--port` overrides it. |
+| `sizes.enabled` | `true` | Enable story size estimation. |
+| `sizes.path` | `"vizzer/story-sizes.json"` | Project-relative story size estimates. |
+| `sizes.model` | `"claude-sonnet-5-5"` | Model used for story size estimates. |
+| `sizes.per_request` | `15` | Maximum stories per estimate request. |
+| `sizes.daily_limit` | `200` | Daily story estimate allowance. |
+| `story_chat.enabled` | `true` | Enable served story conversations and proposals. |
+| `story_chat.agent` | `"claude"` | Initial conversation agent (`claude` or `codex`); remembers the owner's choice per project. |
+| `story_chat.claude_model` | `"claude-sonnet-5-5"` | Claude model for story conversations. |
+| `story_chat.codex_model` | `"gpt-6.1-terra"` | Codex model for story conversations. |
 | `sources.spec_tree.glob` | `""` | Story-file glob; each `*` directory is a hierarchy level. |
 | `sources.spec_tree.levels` | `[]` | Names for those levels, e.g. `["capability", "epic"]`. |
 | `sources.spec_tree.cluster_level` | `""` | Level that forms the map's clusters, e.g. `"capability"` when a platform level sits above it. Same-named groups merge into one cluster; levels above it become filters. Empty clusters by the top level. |
@@ -375,6 +384,12 @@ The one file you edit. Keys and defaults:
 | `developer_flow.materialization_cap` | `1200` | Maximum rich cards returned/mounted for one focused slice (100–5000); larger graphs use bounded served queries and disclose omissions. |
 | `developer_flow.direction` | `"RIGHT"` | Initial deterministic ELK layout direction: `RIGHT` or `DOWN`. |
 | `developer_flow.views_path` | `"vizzer/developer-views.json"` | Project-relative, revisioned named-view store for notes and canvas annotations while served. |
+
+Story conversations are private to this computer, under `~/.vizzer/story-chat`
+(override with `VIZZER_STORY_CHAT_DIR`, outside the project). The agents are
+asked only on Send or Retry, and their proposed edits are returned to the
+browser for the owner to decide. Only Claude can read project files when the
+owner explicitly enables that option for a message.
 
 For configured interface text, inspect with `vizzer copy list --root PROJECT`,
 confirm a Story with `vizzer copy confirm story:example --root PROJECT`, and
@@ -854,6 +869,8 @@ Run `python3 vizzer/engine serve` for the write-capable question cards. That
 loopback UI reads `GET /api/questions` and submits validated answers to
 `POST /api/questions/<encoded-id>/answer`; the repository overlay, not browser state
 or a particular LLM session, remains authoritative.
+
+When story chat is enabled, the served story reader offers **Discuss** with Claude or Codex. Proposed changes enter the existing browser draft when accepted, and Save writes the story.
 
 The optional **Reviews** view keeps source Definition of Done, derived steps, agent execution,
 captured evidence, and owner repetition as separate claims. Agents append only agent runs through
