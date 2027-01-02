@@ -5,11 +5,14 @@ import { joined } from "../forest/draw";
 import { drawLandLinks, type LinkPlace, type StoryLinks } from "../land-links";
 import { bounds, type StoneMark, type GroundCover } from "./point";
 import type { CutStone, LaidStone } from "./cairn";
+import type { Range } from "./land";
 import { stoneMiddle, type Raised, type StandingCairn } from "./raise";
 
 /** Paints the peaks as line art, from far to near. Paper hides what stands behind a hill; stones only quiet it. */
 
 export interface Paint { paper: string; ink: string; labelFont: string; inside?: number; excluded?: ReadonlySet<number>; /** While a large range moves: every mark is in its place, with fewer changes of the pen. */ quick?: boolean }
+/** One of several bands across the sheet, from the top. Painting them one by one leaves the page free in between. */
+export interface Band { part: number; of: number }
 export interface Disc { peak: number; x: number; y: number; radius: number }
 interface Marks { stones: StoneMark[]; covers: GroundCover[] }
 /** The stones and the ground are outlined for the finder when it first asks: a range that turns never needs them. */
@@ -46,6 +49,9 @@ interface Scene {
   away(px: number, py: number): number;
   /** The projection as plain numbers, for the thousands of points of lines and stones: x = xx·x + xy·y + x0, y = yx·x + yy·y + yz·z + y0. */
   flat: { xx: number; xy: number; x0: number; yx: number; yy: number; yz: number; y0: number };
+  /** Only what shows between these heights is painted. */
+  top: number;
+  bottom: number;
 }
 
 function trace(context: CanvasRenderingContext2D, points: readonly (Point | Corner)[]): void {
@@ -56,8 +62,63 @@ function trace(context: CanvasRenderingContext2D, points: readonly (Point | Corn
   }
 }
 
+/** How far, in pixels, a line may run beside a point that is left out. Most of the many points lie on the way to the next one. */
+const SLACK = { ground: 0.25, lines: 0.12, moving: 0.6 };
+/** The same in the land's own measure. It holds from any angle and for every scale up to the next power of two, so it is worked out once for each of those. */
+const reachOf = (slack: number, scale: number) => slack / 2 ** Math.ceil(Math.log2(scale));
+
+/** Which points a line needs, so that it runs no further than `slack` beside any other. */
+export function needed(count: number, x: (i: number) => number, y: (i: number) => number, slack: number): number[] {
+  const kept = [0];
+  // From the last point that was kept, a ray between `low` and `high` passes every point left out since.
+  let from = 0, ux = 0, uy = 0, low = 0, high = 0, reached = 0;
+  for (let i = 1; i < count; i += 1) {
+    const dx = x(i) - x(from), dy = y(i) - y(from);
+    if (i > from + 1) {
+      const along = dx * ux + dy * uy, off = dy * ux - dx * uy;
+      if (along > reached && off >= low * along && off <= high * along) {
+        low = Math.max(low, (off - slack) / along);
+        high = Math.min(high, (off + slack) / along);
+        reached = along;
+        continue;
+      }
+      from = i - 1;
+      kept.push(from);
+      i -= 1;
+      continue;
+    }
+    reached = Math.hypot(dx, dy);
+    ux = reached ? dx / reached : 1;
+    uy = reached ? dy / reached : 0;
+    high = reached ? slack / reached : 0;
+    low = -high;
+  }
+  if (count > 1) kept.push(count - 1);
+  return kept;
+}
+
+/** What is worked out once for something, by its key. */
+function remembered<Of extends object, Made>(): (of: Of, key: string, make: () => Made) => Made {
+  const all = new WeakMap<Of, Map<string, Made>>();
+  return (of, key, make) => {
+    const known = all.get(of) ?? new Map<string, Made>();
+    all.set(of, known);
+    let made = known.get(key);
+    if (made === undefined) known.set(key, made = make());
+    return made;
+  };
+}
+
 /** Both sheets use the same projection and stone painter. */
-function setScene(context: CanvasRenderingContext2D, raised: Raised, camera: Camera, size: Size, ratio: number, paint: Paint): Scene {
+function setScene(context: CanvasRenderingContext2D, raised: Raised, camera: Camera, size: Size, ratio: number, paint: Paint, { part, of }: Band = { part: 0, of: 1 }): Scene {
+  // A band ends between two pixels of the sheet, so that no seam shows.
+  const edge = (at: number) => Math.round((context.canvas.height * at) / of);
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  if (of > 1) {
+    context.beginPath();
+    context.rect(0, edge(part), context.canvas.width, edge(part + 1) - edge(part));
+    context.clip();
+  }
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.clearRect(0, 0, size.width, size.height);
   const { land } = raised, view = project(camera, size), { sin, cos } = view.turn;
@@ -65,6 +126,7 @@ function setScene(context: CanvasRenderingContext2D, raised: Raised, camera: Cam
   const x0 = view.x(0, 0), y0 = view.y(0, 0, 0);
   const scene: Scene = {
     context, raised, view, camera, size, paint,
+    top: of > 1 ? edge(part) / ratio : 0, bottom: of > 1 ? edge(part + 1) / ratio : size.height,
     flat: { xx: view.x(1, 0) - x0, xy: view.x(0, 1) - x0, x0, yx: view.y(1, 0, 0) - y0, yy: view.y(0, 1, 0) - y0, yz: view.y(0, 0, 1) - y0, y0 },
     pen: clamp(Math.sqrt(camera.scale), 0.75, 2),
     away: (px, py) => (view.far(px, py) / reach + 1) / 2,
@@ -86,6 +148,16 @@ export function drawPeaks(context: CanvasRenderingContext2D, raised: Raised, cam
   let marks: Marks | null = null;
   const found = () => (marks ??= findMarks(scene, ground));
   return { discs, get stones() { return found().stones; }, get covers() { return found().covers; } };
+}
+
+/** Paints one band of the same picture over what is there, and leaves the rest of the sheet alone. */
+export function drawBand(context: CanvasRenderingContext2D, raised: Raised, camera: Camera, size: Size, ratio: number, paint: Paint, band: Band): void {
+  context.save();
+  const scene = setScene(context, raised, camera, size, ratio, paint, band);
+  drawGround(scene, layGround(scene));
+  drawSlab(scene);
+  drawDiscs(scene);
+  context.restore();
 }
 
 /** The outlines of all ground and stones, in the order they were painted. */
@@ -163,7 +235,15 @@ interface Ground {
   standing: StandingCairn[][];
 }
 
-function layGround({ raised: { land, cairns, peaks }, view }: Scene): Ground {
+const stopsOf = remembered<Range, number[]>();
+/** The columns (or rows) at which the two edges of a strip need a point. */
+const stopsAlong = (land: Range, byRow: boolean, strip: number, reach: number) => stopsOf(land, `${byRow} ${strip} ${reach}`, () => {
+  const line = land.columns + 1, across = byRow ? land.columns : land.rows, step = byRow ? cellX(land) : cellY(land);
+  const edge = (k: number) => needed(across + 1, (u) => u * step, (u) => land.heights[byRow ? k * line + u : u * line + k]!, reach);
+  return [...new Set([...edge(strip), ...edge(strip + 1)])].sort((a, b) => a - b);
+});
+
+function layGround({ raised: { land, cairns, peaks }, view, camera }: Scene): Ground {
   const { sin, cos } = view.turn, byRow = Math.abs(cos) >= Math.abs(sin), down = (byRow ? cos : sin) > 0;
   const strips = byRow ? land.rows : land.columns, across = byRow ? land.columns : land.rows;
   const sx = cellX(land), sy = cellY(land), line = land.columns + 1, places = Array<Point | undefined>(line * (land.rows + 1));
@@ -182,12 +262,13 @@ function layGround({ raised: { land, cairns, peaks }, view }: Scene): Ground {
     standing[clamp(down ? Math.ceil(edge) - 1 : Math.floor(edge), 0, strips - 1)]!.push(cairn);
   }
   for (const some of standing) some.sort((a, b) => view.far(b.x, b.y) - view.far(a.x, a.y));
+  const reach = reachOf(SLACK.ground, camera.scale);
   const faces = (strip: number): Point[][] => {
-    const outlines: Point[][] = [], one = (u: number) => (byRow ? place(u, strip) : place(strip, u)), other = (u: number) => (byRow ? place(u, strip + 1) : place(strip + 1, u));
+    const stops = stopsAlong(land, byRow, strip, reach), outlines: Point[][] = [], one = (u: number) => (byRow ? place(u, strip) : place(strip, u)), other = (u: number) => (byRow ? place(u, strip + 1) : place(strip + 1, u));
     let back = [one(0)], front = [other(0)], isForward = true;
     const close = () => outlines.push(isForward ? [...front, ...back.reverse()] : [...back, ...front.reverse()]);
-    for (let u = 1; u <= across; u += 1) {
-      const a = back.at(-1)!, b = front.at(-1)!, c = one(u), d = other(u);
+    for (let k = 1; k < stops.length; k += 1) {
+      const u = stops[k]!, a = back.at(-1)!, b = front.at(-1)!, c = one(u), d = other(u);
       const now = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]) + (d[0] - a[0]) * (c[1] - a[1]) - (d[1] - a[1]) * (c[0] - a[0]) > 0;
       if (now !== isForward) {
         if (back.length > 1) close();
@@ -201,47 +282,53 @@ function layGround({ raised: { land, cairns, peaks }, view }: Scene): Ground {
   return { byRow, down, across, order: Array.from({ length: strips }, (_, v) => (down ? strips - 1 - v : v)), place, faces, standing };
 }
 
+/** A line reaches this far past its points, in pixels. */
+const EDGE = 4;
 /** Each strip hides what is behind it, then carries its lines and cairns. */
 function drawGround(scene: Scene, { byRow, down, across, order, place, faces, standing }: Ground): void {
   const { context, raised: { land }, paint } = scene, sx = cellX(land), sy = cellY(land);
   order.forEach((strip, v) => {
-    context.beginPath();
-    for (const outline of faces(strip)) { trace(context, outline); context.closePath(); }
-    context.fillStyle = context.strokeStyle = paint.paper;
-    context.fill();
-    context.lineWidth = 0.8;
-    context.stroke();
+    const outlines = faces(strip), shows = outlines.some((outline) => { const { top, bottom } = bounds(outline); return bottom > scene.top - EDGE && top < scene.bottom + EDGE; });
+    if (shows) {
+      context.beginPath();
+      for (const outline of outlines) { trace(context, outline); context.closePath(); }
+      context.fillStyle = context.strokeStyle = paint.paper;
+      context.fill();
+      context.lineWidth = 0.8;
+      context.stroke();
+    }
     // The sheet's far edge goes on with the first strip, before anything nearer covers it.
     if (!v) worn(scene, Array.from({ length: across + 1 }, (_, u) => (byRow ? place(u, down ? order.length : 0) : place(down ? order.length : 0, u))), 1.1, scene.tone(1, 0.9));
-    drawLines(scene, (byRow ? land.byRow : land.byColumn)[strip]!, byRow ? scene.away(0, (strip + 0.5) * sy - land.depth / 2) : scene.away((strip + 0.5) * sx - land.width / 2, 0));
+    if (shows) drawLines(scene, (byRow ? land.byRow : land.byColumn)[strip]!, byRow ? scene.away(0, (strip + 0.5) * sy - land.depth / 2) : scene.away((strip + 0.5) * sx - land.width / 2, 0));
     for (const cairn of standing[strip]!) drawCairn(scene, cairn);
   });
 }
 
 /** The lines of a strip by the pen that draws them. They stay the same while the land turns. */
-type Lot = [pen: GroundLine, lines: Float64Array[]];
-const sorted = new WeakMap<Contour[], Map<readonly GroundLine[], Lot[]>>();
-function byPen(lines: Contour[], quick: boolean): Lot[] {
-  const pens = quick ? QUICK_LINES : GROUND_LINES, known = sorted.get(lines) ?? new Map<readonly GroundLine[], Lot[]>();
-  sorted.set(lines, known);
-  let lots = known.get(pens);
-  if (!lots) {
-    lots = pens.map((pen): Lot => [pen, joined(lines.filter((one) => pen.styles.includes(one[6]))).map((line) => Float64Array.from(line.flat()))]);
-    known.set(pens, lots = lots.filter(([, lot]) => lot.length));
-  }
-  return lots;
+type Lot<Line> = [pen: GroundLine, lines: Line[]];
+const wholeLots = remembered<Contour[], Lot<Point3[]>[]>(), lots = remembered<Contour[], Lot<Float64Array>[]>();
+function byPen(lines: Contour[], quick: boolean, scale: number): Lot<Float64Array>[] {
+  const reach = reachOf(quick ? SLACK.moving : SLACK.lines, scale);
+  return lots(lines, `${quick} ${reach}`, () => wholeLots(lines, `${quick}`, () => (quick ? QUICK_LINES : GROUND_LINES)
+    .map((pen): Lot<Point3[]> => [pen, joined(lines.filter((one) => pen.styles.includes(one[6])))]).filter(([, lot]) => lot.length))
+    // A line stays at one height, so its way over the land tells which points it needs.
+    .map(([pen, lot]) => [pen, lot.map((line) => Float64Array.from(needed(line.length, (i) => line[i]![0], (i) => line[i]![1], reach).flatMap((i) => line[i]!)))]));
 }
-/** Sorts the ground lines ahead of the first drawing, in short pieces, so that no press waits for it. */
-export function* prepareLines({ land }: Raised, quick: boolean): Generator<void, void> {
-  for (const strip of [...land.byRow, ...land.byColumn]) {
-    byPen(strip, false);
-    if (quick) byPen(strip, true);
-    yield;
+/** Works out lines and ground ahead of the first drawing at a scale, in short pieces, so that no press waits for it. */
+export function* prepareLines({ land }: Raised, quick: boolean, scale: number): Generator<void, void> {
+  const reach = reachOf(SLACK.ground, scale);
+  for (const [byRow, strips] of [[true, land.byRow], [false, land.byColumn]] as const) {
+    for (let strip = 0; strip < strips.length; strip += 1) {
+      byPen(strips[strip]!, false, scale);
+      if (quick) byPen(strips[strip]!, true, scale);
+      stopsAlong(land, byRow, strip, reach);
+      yield;
+    }
   }
 }
 
-function drawLines({ context, flat: { xx, xy, x0, yx, yy, yz, y0 }, pen, tone, paint }: Scene, lines: Contour[], away: number): void {
-  for (const [{ weight, strength }, lot] of byPen(lines, !!paint.quick)) {
+function drawLines({ context, flat: { xx, xy, x0, yx, yy, yz, y0 }, camera, pen, tone, paint }: Scene, lines: Contour[], away: number): void {
+  for (const [{ weight, strength }, lot] of byPen(lines, !!paint.quick, camera.scale)) {
     context.beginPath();
     for (const line of lot) {
       for (let i = 0; i < line.length; i += 3) {
@@ -364,9 +451,9 @@ function innerLine(outline: Corner[], weight: number, { nib }: CutStone): Point[
 }
 
 /** The stones of a cairn from far to near, or none when it is off the map. */
-function fromBehind({ view, camera, size }: Scene, cairn: StandingCairn): LaidStone[] {
+function fromBehind({ view, camera, size, top, bottom }: Scene, cairn: StandingCairn): LaidStone[] {
   const x = view.x(cairn.x, cairn.y), y = view.y(cairn.x, cairn.y, cairn.z), room = (cairn.height + cairn.foot) * camera.scale;
-  if (x < -room || x > size.width + room || y < -room || y - room > size.height) return [];
+  if (x < -room || x > size.width + room || y < top - room || y - room > bottom) return [];
   const depth = ({ at }: LaidStone) => view.far(at[0], at[1]) * view.tilt.cos - at[2] * view.tilt.sin;
   return cairn.stones.map((laid) => ({ laid, depth: depth(laid) })).sort((a, b) => b.depth - a.depth).map(({ laid }) => laid);
 }

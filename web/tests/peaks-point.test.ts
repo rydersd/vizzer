@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { project } from "../src/views/constellation/forest/camera";
 import { finish, type Point } from "../src/views/constellation/forest/numbers";
 import { fitPeak, fitPeaks } from "../src/views/constellation/peaks/camera";
-import { drawPeaks, VEIL } from "../src/views/constellation/peaks/draw";
+import { drawBand, drawPeaks, VEIL } from "../src/views/constellation/peaks/draw";
 import { buildPeaks } from "../src/views/constellation/peaks/model";
 import { bounds, stoneAt, type StoneMark } from "../src/views/constellation/peaks/point";
 import { raise, stonePlace } from "../src/views/constellation/peaks/raise";
@@ -136,5 +136,50 @@ test("a_quick_drawing_keeps_every_stone_and_number_in_place", () => {
     expect(quick.stones).toHaveLength(quick.bodies.length);
     if (scale === 1) expect(quick.stones.map(({ index }) => index).sort((a, b) => a - b), "every story is there").toEqual(nodes.map((_, i) => i));
     expect(quick.calls.stroke + quick.calls.fill).toBeLessThan(full.calls.stroke + full.calls.fill);
+  }
+});
+
+// Story: product-spec/stories/peaks-large-projects.md
+test("the_bands_of_a_drawing_show_all_of_it_once", () => {
+  const nodes = Array.from({ length: 90 }, (_, i) => ({ id: `s${i}`, t: `s${i}`, g: i % 3 ? "ready" : "shipped", c: `peak ${i % 4}` }));
+  const raised = finish(raise(buildPeaks({ nodes, edges: [] }, (id) => id), { land: "one", stones: "two" })), size = { width: 1200, height: 701 }, ratio = 2, of = 4;
+  const paint = { paper: "#fff", ink: "#000", labelFont: "sans-serif" }, near = fitPeaks(raised, size);
+  for (const [scale, turn] of [[1, 0.4], [3, 1.9]] as const) {
+    const camera = { ...near, turn, scale: near.scale * scale };
+    const marks = (draw: (context: CanvasRenderingContext2D) => void) => {
+      const painted: { kind: string; path: string; top: number; bottom: number }[] = [], clips: number[][] = [];
+      let path: Point[] = [], box: number[] = [];
+      const mark = (kind: string) => { const { top, bottom } = bounds(path); painted.push({ kind, path: JSON.stringify(path), top, bottom }); };
+      draw(new Proxy({
+        canvas: { width: size.width * ratio, height: size.height * ratio }, globalAlpha: 1,
+        beginPath() { path = []; },
+        moveTo(x: number, y: number) { path.push([x, y]); },
+        lineTo(x: number, y: number) { path.push([x, y]); },
+        arc(x: number, y: number, r: number) { path.push([x, y - r], [x, y + r]); },
+        quadraticCurveTo(x: number, y: number, a: number, b: number) { path.push([x, y], [a, b]); },
+        rect(...all: number[]) { box = all; },
+        clip() { clips.push(box); },
+        stroke() { mark("stroke"); },
+        fill() { mark("fill"); },
+      }, { get(target, key) { return Reflect.get(target, key) ?? (() => {}); } }) as unknown as CanvasRenderingContext2D);
+      return { painted, clips };
+    };
+    const whole = marks((context) => { drawPeaks(context, raised, camera, size, ratio, paint); });
+    expect(whole.clips).toEqual([]);
+    let below = 0;
+    for (let part = 0; part < of; part += 1) {
+      const { painted, clips } = marks((context) => { drawBand(context, raised, camera, size, ratio, paint, { part, of }); });
+      const [left, top, width, height] = clips[0]!;
+      expect(clips).toHaveLength(1);
+      expect([left, top, width], "it begins where the last one ended").toEqual([0, below, size.width * ratio]);
+      expect(Number.isInteger(height)).toBe(true);
+      below = top! + height!;
+      // Everything that reaches into the band is painted there, in the order of the whole drawing.
+      const shows = ({ top: from, bottom: to }: { top: number; bottom: number }) => to * ratio >= top! && from * ratio <= below;
+      const key = ({ kind, path }: { kind: string; path: string }) => `${kind} ${path}`;
+      expect(painted.filter(shows).map(key)).toEqual(whole.painted.filter(shows).map(key));
+      if (scale === 1) expect(painted.length, "and the rest is left out").toBeLessThan(whole.painted.length);
+    }
+    expect(below).toBe(size.height * ratio);
   }
 });

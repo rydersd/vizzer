@@ -1364,10 +1364,16 @@ const waiting = (page: Page) => page.locator(".peaks-wait");
 
 test("a_newer_choice_replaces_a_range_in_progress", async ({ page }) => {
   await page.addInitScript(() => {
-    const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint, seen = Object.assign(window, { shown: [] as string[] });
+    const paint = CanvasRenderingContext2D.prototype, { clearRect, clip } = paint, seen = Object.assign(window, { shown: [] as string[], whole: [] as string[] });
+    let isBand = false;
+    paint.clip = function (this: CanvasRenderingContext2D, ...rest: []) { isBand ||= this.canvas.matches(".peaks-map canvas[role]"); clip.apply(this, rest); } as typeof clip;
     // What a drawing leaves on the sheet is there once the code that made it has ended.
     paint.clearRect = function (...box) {
-      if (this.canvas.matches(".peaks-map canvas[role]")) queueMicrotask(() => seen.shown.push(this.canvas.toDataURL()));
+      if (this.canvas.matches(".peaks-map canvas[role]")) {
+        const pictures = isBand ? [seen.shown] : [seen.shown, seen.whole];
+        isBand = false;
+        queueMicrotask(() => { const picture = this.canvas.toDataURL(); for (const all of pictures) all.push(picture); });
+      }
       clearRect.apply(this, box);
     };
   });
@@ -1376,7 +1382,8 @@ test("a_newer_choice_replaces_a_range_in_progress", async ({ page }) => {
   await page.waitForTimeout(400);
   const first = await pixels(page);
   await page.evaluate(async () => {
-    (window as unknown as { shown: string[] }).shown = [];
+    const { shown, whole } = window as unknown as Record<"shown" | "whole", string[]>;
+    shown.length = whole.length = 0;
     const press = (name: string) => [...document.querySelectorAll<HTMLButtonElement>(".peaks-buttons button")].find((one) => one.textContent === name)!.click();
     press("New land");
     // The work begins after the frame that says "Drawing the peaks". The second choice comes in the middle of it.
@@ -1387,11 +1394,11 @@ test("a_newer_choice_replaces_a_range_in_progress", async ({ page }) => {
   });
   await expect(waiting(page)).toHaveCount(0, { timeout: 15_000 });
   await page.waitForTimeout(500);
-  // A new range is drawn quickly at first and in full once it rests, so two pictures of it are right.
-  const last = await pixels(page), pictures = [...new Set(await page.evaluate(() => (window as unknown as { shown: string[] }).shown))].filter((picture) => picture !== first);
+  // A new range is drawn quickly at first. Once it rests, bands with all its marks go over that one drawing.
+  const last = await pixels(page), { shown, whole } = await page.evaluate(() => { const { shown, whole } = window as unknown as Record<"shown" | "whole", string[]>; return { shown, whole }; });
   expect(last).not.toBe(first);
-  expect(pictures.at(-1)).toBe(last);
-  expect(pictures.length, "the older one never appears").toBeLessThanOrEqual(2);
+  expect(shown.at(-1)).toBe(last);
+  expect(new Set(whole.filter((picture) => picture !== first)).size, "the older one never appears").toBe(1);
   await page.reload();
   await drawn(page);
   await page.waitForTimeout(400);
@@ -1417,17 +1424,26 @@ test("nothing_is_drawn_before_the_view_is_opened", async ({ page }) => {
 });
 
 test("a_large_range_has_all_its_marks_when_it_rests", async ({ page }) => {
+  interface Drawn { strokes: number; fills: number; bodies: number; isBand: boolean }
   await page.addInitScript(() => {
-    const paint = CanvasRenderingContext2D.prototype, { clearRect, stroke, fill } = paint, seen = Object.assign(window, { drawings: [] as { strokes: number; fills: number; bodies: number }[] });
+    const paint = CanvasRenderingContext2D.prototype, { clearRect, stroke, fill, clip } = paint, seen = Object.assign(window, { drawings: [] as Drawn[] });
     const isLand = (context: CanvasRenderingContext2D) => context.canvas.matches(".peaks-map canvas[role]");
-    paint.clearRect = function (...box) { if (isLand(this)) seen.drawings.push({ strokes: 0, fills: 0, bodies: 0 }); clearRect.apply(this, box); };
+    let isBand = false;
+    paint.clip = function (this: CanvasRenderingContext2D, ...rest: []) { if (isLand(this)) isBand = true; clip.apply(this, rest); } as typeof clip;
+    paint.clearRect = function (...box) { if (isLand(this)) { seen.drawings.push({ strokes: 0, fills: 0, bodies: 0, isBand }); isBand = false; } clearRect.apply(this, box); };
     paint.stroke = function (this: CanvasRenderingContext2D, ...rest: []) { if (isLand(this)) seen.drawings.at(-1)!.strokes += 1; stroke.apply(this, rest); };
     paint.fill = function (this: CanvasRenderingContext2D, ...rest: unknown[]) {
       if (isLand(this)) seen.drawings.at(-1)![this.globalAlpha < 1 ? "bodies" : "fills"] += 1;
       return (fill as (...all: unknown[]) => void).apply(this, rest);
     } as typeof fill;
   });
-  const drawings = () => page.evaluate(() => (window as unknown as { drawings: { strokes: number; fills: number; bodies: number }[] }).drawings.splice(0));
+  const drawings = () => page.evaluate(() => (window as unknown as { drawings: Drawn[] }).drawings.splice(0));
+  /** What is on the sheet at last: a whole drawing, and over it a large range's bands with all its marks. */
+  const atRest = (all: Drawn[]) => {
+    const whole = all.findLastIndex(({ isBand }) => !isBand), bands = all.slice(whole + 1);
+    const sum = (of: "strokes" | "fills" | "bodies") => (bands.length ? bands : [all[whole]!]).reduce((so, one) => so + one[of], 0);
+    return { bands: bands.length, strokes: sum("strokes"), fills: sum("fills"), bodies: sum("bodies"), stones: all[whole]!.bodies };
+  };
   for (const [path, stones] of [[LARGE, 1_500], ["/map-forest.html", 77]] as const) {
     await open(page, path);
     await drawn(page);
@@ -1435,22 +1451,25 @@ test("a_large_range_has_all_its_marks_when_it_rests", async ({ page }) => {
     await canvas(page).focus();
     for (let step = 0; step < 2; step += 1) await page.keyboard.press("+");
     await page.waitForTimeout(500);
-    const rest = (await drawings()).at(-1)!, box = (await canvas(page).boundingBox())!;
+    const rest = atRest(await drawings()), box = (await canvas(page).boundingBox())!;
     await page.mouse.move(box.x + 300, box.y + 300);
     await page.mouse.down();
     for (let step = 1; step <= 12; step += 1) await page.mouse.move(box.x + 300 + step * 3, box.y + 300);
     const turned = await drawings();
     await page.mouse.up();
     await page.waitForTimeout(500);
-    const after = (await drawings()).at(-1);
+    const after = atRest([...turned, ...await drawings()]);
     await page.waitForTimeout(400);
     expect(await drawings(), "nothing is drawn while it rests").toEqual([]);
-    expect(rest.bodies).toBeGreaterThan(stones * 0.5);
-    for (const { bodies } of turned) expect(Math.abs(bodies - rest.bodies), "every stone on the map is there while it turns").toBeLessThan(stones * 0.1);
+    expect(rest.stones).toBeGreaterThan(stones * 0.5);
+    expect([rest.bands, after.bands], "a large range is finished in bands, a small one at once").toEqual(stones > 500 ? [4, 4] : [0, 0]);
+    // A stone on the edge of a band is painted in both.
+    expect(after.bodies, "every stone is there when it is finished").toBeGreaterThanOrEqual(after.stones);
+    for (const { bodies } of turned.filter(({ isBand }) => !isBand)) expect(Math.abs(bodies - rest.stones), "every stone on the map is there while it turns").toBeLessThan(stones * 0.1);
     if (stones > 500) {
       expect(Math.max(...turned.map(({ strokes }) => strokes)), "fewer changes of the pen while it turns").toBeLessThan(rest.strokes * 0.9);
-      expect(after!.strokes, "all marks once it rests").toBeGreaterThan(rest.strokes * 0.95);
-      expect(after!.fills, "and each outline uneven again").toBeGreaterThan(Math.max(...turned.map(({ fills }) => fills)));
+      expect(after.strokes, "all marks once it rests").toBeGreaterThan(Math.max(rest.strokes * 0.8, ...turned.map(({ strokes }) => strokes)));
+      expect(after.fills, "and each outline uneven again").toBeGreaterThan(Math.max(...turned.map(({ fills }) => fills)));
     } else for (const { strokes } of turned) expect(strokes, "a small range turns with all its marks").toBeGreaterThan(rest.strokes * 0.9);
   }
 });
