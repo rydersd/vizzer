@@ -91,7 +91,7 @@ export function* raise({ peaks }: Peaks, seeds: Seeds): Generator<void, Raised> 
   const terrain = yield* makeTerrain(width, depth, seeds.land, sites.map(({ x, y, top, reach, peak }) => ({ x, y, top, reach, height: heightFor(peak.total) })));
   const stops = sites.map((site) => site.cairns.map(({ stacked: { foot, stones }, x, y }, i) => ({ x: site.x + x, y: site.y + y, foot, isGoal: !i || stones.length > 1 })));
   const trails = yield* findTrails(terrain.ground, stops, peaks.flatMap(({ needs }, from) => needs.map(({ grove }) => [from, grove] as const)));
-  const land = yield* terrain.contours();
+  const land = yield* terrain.finish(trails.runs, stops.flat());
   const cairns = sites.flatMap((site, peak) => site.cairns.map(({ stacked, x: dx, y: dy }): StandingCairn => {
     const x = site.x + dx, y = site.y + dy, middle = heightAt(land, x, y);
     // On a slope the foot sinks in a little on the high side, so that it does not hang on the low one.
