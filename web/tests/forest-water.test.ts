@@ -51,8 +51,8 @@ test("dots_stay_in_the_water_apart_and_out_of_rows", () => {
   }
 }, 30_000);
 
-function covered(forest: ReturnType<typeof planted>, camera: Camera, water: ReturnType<typeof waterOf>) {
-  const view = project(camera, SIZE), dots = dotsOf(water), { land } = forest;
+function covered(forest: ReturnType<typeof planted>, camera: Camera, water: ReturnType<typeof waterOf>, size = SIZE) {
+  const view = project(camera, size), dots = dotsOf(water), { land } = forest;
   expect(dots.length).toBeGreaterThan(0);
   let furthest = 0;
   const bank = (point: typeof land.rivers[number]["points"][number], across: number) => {
@@ -71,7 +71,8 @@ function covered(forest: ReturnType<typeof planted>, camera: Camera, water: Retu
       const acrossSteps = Math.max(1, Math.ceil(Math.hypot(rx - lx, ry - ly) / (water.gap * 0.5)));
       for (let across = 0; across <= acrossSteps; across += 1) {
         const px = lerp(lx, rx, across / acrossSteps), py = lerp(ly, ry, across / acrossSteps);
-        if (px < 0 || px > SIZE.width || py < 0 || py > SIZE.height) continue;
+        // At the edge of the sheet a corner of water can be too small for a dot.
+        if (px < water.gap || px > size.width - water.gap || py < water.gap || py > size.height - water.gap) continue;
         let closest = Infinity;
         for (const dot of dots) closest = Math.min(closest, (px - dot.x) ** 2 + (py - dot.y) ** 2);
         furthest = Math.max(furthest, Math.sqrt(closest));
@@ -107,6 +108,36 @@ test("current_is_fastest_in_mid_river_and_in_the_narrows", () => {
   expect(middle).toBeGreaterThan(current(river, 0, width * 0.45, 0, width).along);
   expect(current(river, 0, 0, 0, width / 2).along).toBeGreaterThan(middle);
 });
+
+test("zooming_out_leaves_no_water_empty", () => {
+  const size = { width: 1400, height: 820 }, forest = planted("c"), water = waterOf(forest.land), whole = fitCamera(forest, size);
+  const { points } = forest.land.rivers[0]!, { x, y, z } = points[points.length >> 1]!;
+  let most = 0;
+  for (let zoom = 8; zoom > 1; zoom /= 1.05) {
+    const camera = { ...whole, x, y, z, shiftX: 0, shiftY: 0, scale: whole.scale * zoom };
+    flow(water, camera, size, 0);
+    most = Math.max(most, water.rivers.reduce((sum, { dots }) => sum + dots.length, 0));
+    covered(forest, camera, water, size);
+  }
+  expect(most, "near the limit on the way").toBeGreaterThan(1300);
+  expect(most).toBeLessThanOrEqual(1500);
+}, 60_000);
+
+test("dots_are_still_spread_after_twenty_minutes", () => {
+  const forest = planted("a"), water = waterOf(forest.land), camera = fitCamera(forest, SIZE);
+  const now = () => {
+    const dots = dotsOf(water), crowded = dots.filter((dot) => dots.some((other) => other !== dot && other.river === dot.river && Math.hypot(dot.x - other.x, dot.y - other.y) < water.gap * 0.45));
+    return { count: dots.length, crowded: crowded.length / dots.length };
+  };
+  flow(water, camera, SIZE, 0);
+  const start = now();
+  for (let i = 0; i < 20 * 60 * 15; i += 1) flow(water, camera, SIZE, 1 / 15);
+  const end = now();
+  expect(end.count).toBeGreaterThan(start.count * 0.7);
+  expect(end.count).toBeLessThan(start.count * 1.5);
+  expect(end.crowded, "share of dots nearly on top of each other").toBeLessThan(0.15);
+  covered(forest, camera, water);
+}, 60_000);
 
 test("some_dots_turn_back_in_eddies", () => {
   const forest = planted("b"), water = waterOf(forest.land);

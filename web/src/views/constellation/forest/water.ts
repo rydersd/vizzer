@@ -332,7 +332,7 @@ function spread(stream: Stream, gap: number, force: number): void {
     const det = point.ax * point.by - point.ay * point.bx;
     const move = Math.hypot(dot.mx, dot.my), share = move > gap * 0.25 ? gap * 0.25 / move : 1;
     const mx = dot.mx * share, my = dot.my * share;
-    const along = Math.abs(det) < 0.04 * point.speed * Math.hypot(point.bx, point.by)
+    const along = Math.abs(det) <= 0.04 * point.speed * Math.hypot(point.bx, point.by)
       ? (mx * point.ax + my * point.ay) / (point.speed * point.speed)
       : (mx * point.by - my * point.bx) / det;
     const across = Math.abs(det) < 1e-6 ? 0 : (point.ax * my - point.ay * mx) / det;
@@ -351,12 +351,18 @@ function reframe(water: Water, camera: Camera, size: Size): void {
     area += visibleStrips(stream, size);
   }
   water.gap = Math.max(GAP, Math.sqrt(area / (LIMIT * 0.75)));
+  // Dots that came closer together, as when zooming out, may leave none for other water. Then all of them stand further apart.
+  while (respace(water, size) >= LIMIT * 0.95) water.gap *= 1.1;
+}
+
+/** Keeps the dots that have room, and fills the water they leave empty. Gives the number of dots. */
+function respace(water: Water, size: Size): number {
   let count = 0;
   const lookups = water.rivers.map((stream) => {
     const neighbours = new Neighbours(water.gap * 1.35, size);
     stream.dots = stream.dots.filter((dot) => {
       lay(stream, dot);
-      if (dot.gone || !isVisible(dot, size) || neighbours.has(dot.x, dot.y, water.gap * 0.45)) return false;
+      if (dot.gone || !isVisible(dot, size) || neighbours.has(dot.x, dot.y, water.gap * 0.6)) return false;
       dot.on = 1;
       neighbours.add(dot);
       return true;
@@ -369,6 +375,7 @@ function reframe(water: Water, camera: Camera, size: Size): void {
     fill(stream, size, water.gap, lookups[stream.index]!, LIMIT - count + before, true);
     count += stream.dots.length - before;
   }
+  return count;
 }
 
 function runDots(stream: Stream, size: Size, gap: number, time: number, dt: number, allowance: number): void {

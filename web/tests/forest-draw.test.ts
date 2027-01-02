@@ -255,11 +255,13 @@ test("recorded_leaves_have_their_covers_in_paint_order", () => {
   expect(whole.some(([name, field, value]) => name === "=" && field === "globalCompositeOperation" && value === "destination-out")).toBe(true);
 
   const near = { ...camera, scale: camera.scale * 5 }, cropped = new LeafRecording(SIZE);
-  const { calls: zoomed } = paintedFrom(planted, START, SIZE, COLORS, undefined, near, false, cropped);
+  paintedFrom(planted, START, SIZE, COLORS, undefined, near, false, cropped);
+  const zoomed = blades(paintedFrom(planted, START, SIZE, COLORS, undefined, near).calls);
   const visible = new Set(cropped.operations.flatMap((op) => op.type === "leaves" ? op.leaves.map((mark) => mark.line) : []));
   expect(visible.size).toBeLessThan(leaves.length);
   // A mark from the one-piece drawing can be discarded only if its blade is outside the sheet.
-  for (const [transform, , path] of blades(zoomed)) {
+  expect(zoomed.length).toBeGreaterThan(visible.size);
+  for (const [transform, , path] of zoomed) {
     const mark = leaves.find((leaf) => leaf.line === path || leaf.fill === path)!;
     if (visible.has(mark.line)) continue;
     const [longX, longY, wideX, wideY, x, y] = transform as number[];

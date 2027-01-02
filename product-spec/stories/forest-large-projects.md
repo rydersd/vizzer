@@ -1,6 +1,6 @@
 # The forest is quick on a large project
 
-> Status: backlog
+> Status: shipped
 > Deps: [forest-map](forest-map.md), [forest-turn-and-zoom](forest-turn-and-zoom.md), [forest-read-a-story](forest-read-a-story.md)
 > Release: R2
 > Tags: constellation, forest

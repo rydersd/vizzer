@@ -139,7 +139,9 @@ export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, o
     onLeaf(to, y > room().height / 2);
     drawOver();
   };
-  const allowed = () => !!canvas.current && !hiddenNow.current && !making.current && !document.hidden && !canvas.current.dataset.dragging && !isStill();
+  /** Nobody sees the land: the page is in the background, or a story fills it. */
+  const isAway = () => document.hidden || document.documentElement.hasAttribute("data-story-page");
+  const allowed = () => !!canvas.current && !hiddenNow.current && !making.current && !isAway() && !canvas.current.dataset.dragging && !isStill();
   const stop = () => {
     animation.current.stop();
     clearTimeout(settling.current);
@@ -362,18 +364,21 @@ export function ForestMap({ forest, seeds, hidden, selected, excluded, inside, o
       stop();
       cancelAnimationFrame(nextFrame.current);
       nextFrame.current = 0;
-      if (motion.matches || document.hidden) view.current!.stop();
-      if (!hiddenNow.current && !document.hidden && !making.current) {
+      if (motion.matches || isAway()) view.current!.stop();
+      if (!hiddenNow.current && !isAway() && !making.current) {
         quick.current = false;
         draw();
       }
     };
     motion.addEventListener("change", changed);
     document.addEventListener("visibilitychange", changed);
+    const pages = new MutationObserver(changed);
+    pages.observe(document.documentElement, { attributes: true, attributeFilter: ["data-story-page"] });
     if (document.hidden) changed();
     return () => {
       motion.removeEventListener("change", changed);
       document.removeEventListener("visibilitychange", changed);
+      pages.disconnect();
       cancelAnimationFrame(nextFrame.current);
       nextFrame.current = 0;
       stop();

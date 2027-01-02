@@ -2093,3 +2093,47 @@ test("movement_stops_while_the_page_is_hidden", async ({ page }) => {
   await setStatuses(page, true);
   await expect.poll(async () => (await movementPaints(page)).water).toBeGreaterThan(filtered.water + 2);
 });
+
+test("movement_stops_behind_a_story_that_fills_the_page", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await watchMovement(page);
+  await open(page);
+  await drawn(page);
+  await page.evaluate(() => VizzerTestDriver.open(0));
+  await expect.poll(async () => (await movementPaints(page)).water).toBeGreaterThan(3);
+  // The mark a story reader sets while it fills the page; its own tests cover that it does.
+  await page.evaluate(() => document.documentElement.toggleAttribute("data-story-page", true));
+  await page.waitForTimeout(100);
+  const covered = await movementPaints(page);
+  await page.waitForTimeout(500);
+  expect(await movementPaints(page)).toEqual(covered);
+  await page.evaluate(() => document.documentElement.removeAttribute("data-story-page"));
+  await expect.poll(async () => (await movementPaints(page)).water).toBeGreaterThan(covered.water + 3);
+});
+
+test("leaves_look_the_same_on_their_own_sheet", async ({ page }) => {
+  // A selected story holds the leaves still, so both drawings can be compared.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await watchMovement(page);
+  await open(page);
+  await page.addStyleTag({ content: ".forest-water{visibility:hidden}" });
+  await drawn(page);
+  const box = (await canvas(page).boundingBox())!, clip = { ...box, width: 760 };
+  for (const inside of [false, true]) {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    if (inside) await page.getByRole("button", { name: /Lending/ }).first().click();
+    await page.evaluate(() => VizzerTestDriver.open(0));
+    await held(page);
+    await page.waitForTimeout(300);
+    const whole = await page.screenshot({ clip });
+    const before = await movementPaints(page);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    // The land is drawn, rests, and its leaves come on their own sheet.
+    await expect.poll(async () => (await movementPaints(page)).water).toBeGreaterThan(before.water + 5);
+    const marks = await page.locator(".forest-leaves").evaluate((sheet: HTMLCanvasElement) => sheet.getContext("2d")!.getImageData(0, 0, sheet.width, sheet.height).data.filter((value, i) => i % 4 === 3 && value > 0).length);
+    expect(marks, "the leaves are on their own sheet").toBeGreaterThan(1_000);
+    const share = await differing(page, await page.screenshot({ clip }), whole) / (clip.width * clip.height);
+    console.log(`leaves on their own sheet${inside ? ", in a grove" : ""}: ${(share * 100).toFixed(3)} % of the picture differs`);
+    expect(share).toBeLessThan(0.002);
+  }
+});
