@@ -140,6 +140,18 @@ def test_glow_and_glint_stay_behind_the_icons_and_the_mark_never_changes():
     assert 900 <= out["rest"] <= 4700
 
 
+def test_points_are_edged_in_the_question_colour_on_a_light_page():
+    out, _ = _run(r"""
+      const was=RGB.bg;
+      const fills=bg=>{RGB.bg=bg;canvasOf(a).calls=[];glint();turn(60);
+        return canvasOf(a).calls.filter(call=>call[0]==='fillStyle').map(call=>call[1]).slice(0,2);};
+      out.light=fills([250,250,248]);out.dark=fills([12,14,20]);out.owner=String(C.owner);RGB.bg=was;
+    """)
+    assert out["owner"] != "#fff"
+    assert out["light"] == [out["owner"], "#fff"]
+    assert out["dark"] == ["#fff", "#fff"]
+
+
 def test_twinkle_stops_when_answered_or_open_in_the_panel():
     out, _ = _run(r"""
       sel=a;paint();out.opened=marked();

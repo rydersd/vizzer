@@ -1,6 +1,6 @@
 # The hub lists every owner question, and one command files them
 
-> Status: building
+> Status: shipped
 > Deps: [project-hub](project-hub.md), [hub-master-dashboard](hub-master-dashboard.md)
 > Release: R1
 > Tags: hub, questions, agents
@@ -55,6 +55,8 @@ to the hub, and create a process so that all the other apps have an easy to foll
 - `tests/test_hub_questions.py::test_an_unreadable_file_never_decides_which_answers_count`
 - `tests/test_hub_questions.py::test_a_large_project_still_has_its_story_names_checked`
 - `tests/test_ask.py::test_ask_refuses_what_would_hide_a_question_and_files_the_rest`
+- `tests/test_ask.py::test_check_lists_every_hidden_question_and_the_example_can_be_filed`
+- `web/tests/hub-dashboard.spec.ts::a question unfolds in place and stays open while the page updates`
 
 ## Note 2026-12-30: answered in another checkout
 
@@ -69,3 +71,7 @@ main folder has its own answer to that id, that record decides.
 
 A project whose map data passed 16 MB no longer had its questions' story names checked,
 and the hub showed a warning instead. The limit is now 64 MB.
+
+## Closed 2027-01-01
+
+Every named test ran and passed on 2027-01-01, none skipped.

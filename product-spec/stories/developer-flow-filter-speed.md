@@ -1,6 +1,6 @@
 # Developer flow filters within 60 ms
 
-> Status: building
+> Status: shipped
 > Deps: []
 > Release: R3
 > Tags: views, performance, developer-flow
@@ -39,3 +39,7 @@ filter result. A keystroke must finish within 60 ms.
 ## Not included
 
 - Faster first load, or a different layout engine for the unfiltered page.
+
+## Closed 2027-01-01
+
+The named browser and unit tests passed in the full check round of 2027-01-01.

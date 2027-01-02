@@ -1,6 +1,6 @@
 # Icons that need the owner twinkle
 
-> Status: building
+> Status: shipped
 > Deps: []
 > Release: R1
 > Tags: constellation, owner-decisions, motion
@@ -75,8 +75,13 @@ second checks the halo and glint together.
 - `tests/test_attention_pulse.py::test_reduced_motion_keeps_a_still_mark`
 - `tests/test_attention_pulse.py::test_click_area_does_not_change_during_a_glint`
 - `tests/test_attention_pulse.py::test_idle_repaint_rate_is_unchanged`
+- `tests/test_attention_pulse.py::test_points_are_edged_in_the_question_colour_on_a_light_page`
 
 ## Test plan (RC, not automated)
 
 Open illdraw, which has six open questions. Judge whether the pulse is noticeable
 without being distracting, in each theme and zoomed out.
+
+## Closed 2027-01-01
+
+Every named test ran and passed on 2027-01-01, none skipped. The look itself is the owner's to judge, as the test plan says.

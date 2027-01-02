@@ -1,6 +1,6 @@
 # Step between open owner questions without closing the panel
 
-> Status: building
+> Status: shipped
 > Deps: []
 > Release: R1
 > Tags: constellation, owner-decisions, served-ui, navigation
@@ -53,3 +53,7 @@ illtool files (the two dossiers have diverged).
 ## Evidence
 
 Tests: `tests/test_question_navigation.py`.
+
+## Closed 2027-01-01
+
+All ten tests in `tests/test_question_navigation.py` ran and passed on 2027-01-01, two of them in a real browser.

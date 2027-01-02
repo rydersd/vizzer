@@ -1,6 +1,6 @@
 # The hub shows progress for every project
 
-> Status: building
+> Status: shipped
 > Deps: [project-hub](project-hub.md)
 > Release: R1
 > Tags: hub, dashboard, progress
@@ -92,3 +92,7 @@ Ryder, 2026-12-26: the open-question count is the number actually listed from ea
 Open the hub on the registered projects in light, dark and a narrow window, and
 compare each row with that project's dashboard. Follow one question link in a
 running project. Tab through the page while it polls.
+
+## Closed 2027-01-01
+
+Every named test ran and passed on 2027-01-01, none skipped. Later Stories changed the layout to cards on one screen; the figures and their rules are the ones above.

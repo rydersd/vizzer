@@ -1,6 +1,6 @@
 # Views name the app they show
 
-> Status: ready
+> Status: shipped
 > Deps: []
 > Release: R1
 > Tags: views, appearance
@@ -21,3 +21,7 @@ Ryder, 20 Dec 2026: "when opening vizzer per app. name it 'viz-illtool' or
 
 - `tests/test_view_names.py::test_every_view_title_starts_with_viz_and_the_project_name`
 - `tests/test_view_names.py::test_configured_render_title_follows_the_project_name`
+
+## Closed 2027-01-01
+
+Every named test ran and passed on 2027-01-01, none skipped.
