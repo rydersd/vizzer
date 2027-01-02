@@ -18,6 +18,8 @@ export interface Paint {
   needed?: readonly number[];
   /** Stories the filters exclude. Their leaves stay, faintly: a missing one would look like a story that does not exist. */
   excluded?: ReadonlySet<number>;
+  /** While a large forest moves: every mark is in its place, with fewer changes of the pen. Bark and hatching wait until it stops. */
+  quick?: boolean;
 }
 /** Where the number of a grove is. While one grove is looked at, only its own and those it needs are drawn. */
 export interface Disc { grove: number; x: number; y: number; radius: number; drawn: boolean }
@@ -27,11 +29,24 @@ export const TINT = { color: 0.5, ink: 0.14 };
 /** What is left of the others while one grove is looked at. What stands before it is weaker still. */
 const FAINT = { behind: 0.14, before: 0.09, lines: 0.6, excluded: 0.16 };
 
+/** In a quick drawing, leaves smaller than this, in pixels, share one path for each tree. */
+const SKETCHED = 14;
+/** Their lines, as a share of the leaf: as dark together as the uneven ones of a resting forest. */
+const SKETCH = { line: 0.06, dot: 0.1 };
+
 /** Lines on the ground, in the order they are drawn, with weight and strength. */
-const GROUND_LINES: readonly { style: number; weight: number; strength: number }[] = [
-  { style: STYLE.low, weight: 1.5, strength: 0.85 }, { style: STYLE.edge, weight: 1.45, strength: 0.95 },
-  ...[0.3, 0.5, 0.8, 1.2].map((weight, i) => ({ style: STYLE.minor + i, weight, strength: [0.7, 0.72, 0.76, 0.82][i]! })),
-  ...[0.7, 1.25, 1.95, 2.75].map((weight, i) => ({ style: STYLE.major + i, weight, strength: [0.85, 0.92, 0.95, 0.97][i]! })),
+interface GroundLine { styles: readonly number[]; weight: number; strength: number }
+const LOW: GroundLine = { styles: [STYLE.low], weight: 1.5, strength: 0.85 }, EDGE: GroundLine = { styles: [STYLE.edge], weight: 1.45, strength: 0.95 };
+const GROUND_LINES: readonly GroundLine[] = [
+  LOW, EDGE,
+  ...[0.3, 0.5, 0.8, 1.2].map((weight, i) => ({ styles: [STYLE.minor + i], weight, strength: [0.7, 0.72, 0.76, 0.82][i]! })),
+  ...[0.7, 1.25, 1.95, 2.75].map((weight, i) => ({ styles: [STYLE.major + i], weight, strength: [0.85, 0.92, 0.95, 0.97][i]! })),
+];
+/** The same with one weight for each kind of line. */
+const QUICK_LINES: readonly GroundLine[] = [
+  LOW, EDGE,
+  { styles: [0, 1, 2, 3].map((i) => STYLE.minor + i), weight: 0.65, strength: 0.75 },
+  { styles: [0, 1, 2, 3].map((i) => STYLE.major + i), weight: 1.6, strength: 0.93 },
 ];
 
 interface LeafPaths { line: Path2D; fill?: Path2D }
@@ -67,7 +82,16 @@ interface Scene {
   inside: PlantedGrove | null;
 }
 
-const trace = (context: CanvasRenderingContext2D, points: Point[]) => points.forEach(([x, y], i) => (i ? context.lineTo(x, y) : context.moveTo(x, y)));
+function trace(context: CanvasRenderingContext2D, points: readonly Point[]): void {
+  for (let i = 0; i < points.length; i += 1) {
+    const point = points[i]!;
+    if (i) context.lineTo(point[0], point[1]);
+    else context.moveTo(point[0], point[1]);
+  }
+}
+
+/** The shades of ink and water of a theme, kept from one drawing to the next. */
+const marksOf = new WeakMap<ForestTheme, Map<string, string>>();
 
 /** A line whose weight wanders, as a pen's does. */
 function worn({ context, planted: { roughness } }: Scene, points: Point[], weight: number, color: string): void {
@@ -101,7 +125,8 @@ function setScene(context: CanvasRenderingContext2D, planted: Planted, camera: C
   context.clearRect(0, 0, size.width, size.height);
   const { land } = planted, view = project(camera, size), { sin, cos } = view.turn;
   const reach = (land.width * Math.abs(sin) + land.depth * Math.abs(cos)) / 2;
-  const { theme } = paint, paper = css(theme.paper), ink = css(theme.ink), marks = new Map<string, string>();
+  const { theme } = paint, paper = css(theme.paper), ink = css(theme.ink), marks = marksOf.get(theme) ?? new Map<string, string>();
+  marksOf.set(theme, marks);
   const weaker = (away: number, strength: number) => strength * lerp(1, 0.5, clamp(away, 0, 1));
   context.globalAlpha = 1;
   context.lineCap = "round";
@@ -112,7 +137,8 @@ function setScene(context: CanvasRenderingContext2D, planted: Planted, camera: C
     away: (px, py) => (view.far(px, py) / reach + 1) / 2,
     tone: (away, strength) => `color-mix(in srgb, ${ink} ${(weaker(away, strength) * 100).toFixed(1)}%, ${paper})`,
     mark: (color, away) => {
-      const share = weaker(away, 0.95), key = `${color} ${share.toFixed(2)}`;
+      // From the rounded share, so that a shade does not depend on what was drawn before.
+      const share = Math.round(weaker(away, 0.95) * 100) / 100, key = `${color} ${share}`;
       if (!marks.has(key)) marks.set(key, css(fade(theme, color, share)));
       return marks.get(key)!;
     },
@@ -137,6 +163,10 @@ function drawGround(scene: Scene): void {
     const px = i * sx - land.width / 2 + outX, py = j * sy - land.depth / 2 + outY;
     return [view.x(px, py), view.y(px, py, land.heights[j * line + i]!)];
   };
+  // Two strips beside each other share an edge.
+  const edges: Point[][] = [];
+  const stops = Array.from({ length: across + 1 }, (_, u) => u), along = scene.paint.quick ? thinned(stops) : stops;
+  const edge = (k: number) => (edges[k] ??= along.map((u) => (byRow ? place(u, k) : place(k, u))));
   // A tree is drawn after the ground its lowest branches hang over.
   const overhang = Math.max(...trees.map(({ grown }) => grown.half + Math.max(...grown.leaves.map((leaf) => leaf.size)) * 2)) * view.tilt.sin;
   const late = (overhang / (byRow ? sy : sx)) * (down ? -1 : 1);
@@ -152,18 +182,30 @@ function drawGround(scene: Scene): void {
   for (let v = 0; v < strips; v += 1) {
     const strip = down ? strips - 1 - v : v;
     context.beginPath();
-    let last: [Point, Point] | null = null;
-    for (let u = 0; u <= across; u += 1) {
-      const now: [Point, Point] = byRow ? [place(u, strip), place(u, strip + 1)] : [place(strip, u), place(strip + 1, u)];
-      if (last) {
-        const [[ax, ay], [bx, by]] = last, [[cx, cy], [dx, dy]] = now;
-        const area = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax) + (dx - ax) * (cy - ay) - (dy - ay) * (cx - ax);
-        // One direction for all cells, so none cuts a hole in its neighbour.
-        trace(context, area > 0 ? [last[0], last[1], now[1], now[0]] : [last[0], now[0], now[1], last[1]]);
-        context.closePath();
+    // Cells beside each other that face the same way have one outline. All outlines run in one direction, so none cuts a hole in its neighbour.
+    const near = edge(strip), far = edge(strip + 1);
+    let one: Point[] = [], other: Point[] = [], faces = false;
+    const outline = () => {
+      trace(context, faces ? [...other, ...one.reverse()] : [...one, ...other.reverse()]);
+      context.closePath();
+    };
+    for (let u = 0; u < along.length; u += 1) {
+      const a = near[u]!, b = far[u]!;
+      if (u) {
+        const [ax, ay] = one.at(-1)!, [bx, by] = other.at(-1)!, [cx, cy] = a, [dx, dy] = b;
+        const now = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax) + (dx - ax) * (cy - ay) - (dy - ay) * (cx - ax) > 0;
+        if (u > 1 && now !== faces) {
+          const from = [one.at(-1)!, other.at(-1)!] as const;
+          outline();
+          one = [from[0]];
+          other = [from[1]];
+        }
+        faces = now;
       }
-      last = now;
+      one.push(a);
+      other.push(b);
     }
+    outline();
     context.fillStyle = context.strokeStyle = paper;
     context.fill();
     context.lineWidth = 0.8;
@@ -189,20 +231,61 @@ function drawFarEdges(scene: Scene, place: (i: number, j: number, outX: number, 
   }
 }
 
-function drawLines({ context, view, pen, tone, inside }: Scene, lines: Contour[], away: number): void {
-  const lots = new Map<number, Contour[]>();
-  for (const one of lines) {
-    const lot = lots.get(one[6]);
-    if (lot) lot.push(one);
-    else lots.set(one[6], [one]);
+/** Joins pieces that touch into lines, whichever way each piece runs. */
+export function joined(pieces: Contour[]): Point3[][] {
+  const at = new Map<string, number[]>(), used = new Set<number>(), key = (...place: Point3) => place.map((value) => value.toFixed(3)).join(" ");
+  pieces.forEach(([x1, y1, z1, x2, y2, z2], i) => { for (const end of new Set([key(x1, y1, z1), key(x2, y2, z2)])) at.set(end, [...(at.get(end) ?? []), i]); });
+  const follow = (line: Point3[]) => {
+    for (;;) {
+      const here = key(...line.at(-1)!), next = at.get(here)!.find((i) => !used.has(i));
+      if (next === undefined) return line;
+      used.add(next);
+      const [x1, y1, z1, x2, y2, z2] = pieces[next]!;
+      line.push(key(x1, y1, z1) === here ? [x2, y2, z2] : [x1, y1, z1]);
+    }
+  };
+  return pieces.flatMap(([x1, y1, z1, x2, y2, z2], i) => {
+    if (used.has(i)) return [];
+    used.add(i);
+    return [follow(follow([[x1, y1, z1], [x2, y2, z2]]).reverse())];
+  });
+}
+/** Every second point of a line, with both its ends. */
+const thinned = <T>(line: readonly T[]): T[] => line.filter((_, i) => i % 2 === 0 || i === line.length - 1);
+/** The same for a line on the ground. A small ring, such as the top of a hill, would fall together. */
+const thinnedLine = (line: Point3[]): Point3[] => (line.length < 10 && line[0]!.every((value, i) => Math.abs(value - line.at(-1)![i]!) < 0.001) ? line : thinned(line));
+
+/** The lines of a strip by the pen that draws them. They stay the same while the land turns. */
+const sorted = new WeakMap<Contour[], Map<readonly GroundLine[], [GroundLine, Point3[][]][]>>();
+function byPen(lines: Contour[], quick: boolean): [GroundLine, Point3[][]][] {
+  const pens = quick ? QUICK_LINES : GROUND_LINES, known = sorted.get(lines) ?? new Map<readonly GroundLine[], [GroundLine, Point3[][]][]>();
+  sorted.set(lines, known);
+  let lots = known.get(pens);
+  if (!lots) {
+    lots = pens.map((pen): [GroundLine, Point3[][]] => [pen, joined(lines.filter((one) => pen.styles.includes(one[6]))).map((line) => (quick ? thinnedLine(line) : line))]);
+    known.set(pens, lots = lots.filter(([, lot]) => lot.length));
   }
-  for (const { style, weight, strength } of GROUND_LINES) {
-    const lot = lots.get(style);
-    if (!lot) continue;
+  return lots;
+}
+
+/** Joins the ground lines ahead of the first drawing, in short pieces, so that no press waits for it. */
+export function* prepareLines({ land }: Planted, quick: boolean): Generator<void, void> {
+  for (const strip of [...land.byRow, ...land.byColumn]) {
+    byPen(strip, false);
+    if (quick) byPen(strip, true);
+    yield;
+  }
+}
+
+function drawLines({ context, view, pen, tone, inside, paint }: Scene, lines: Contour[], away: number): void {
+  for (const [{ weight, strength }, lot] of byPen(lines, !!paint.quick)) {
     context.beginPath();
-    for (const [x1, y1, z1, x2, y2, z2] of lot) {
-      context.moveTo(view.x(x1, y1), view.y(x1, y1, z1));
-      context.lineTo(view.x(x2, y2), view.y(x2, y2, z2));
+    for (const line of lot) {
+      for (let i = 0; i < line.length; i += 1) {
+        const point = line[i]!, x = view.x(point[0], point[1]), y = view.y(point[0], point[1], point[2]);
+        if (i) context.lineTo(x, y);
+        else context.moveTo(x, y);
+      }
     }
     context.lineWidth = weight * pen;
     context.strokeStyle = tone(away, strength * (inside ? FAINT.lines : 1));
@@ -211,7 +294,7 @@ function drawLines({ context, view, pen, tone, inside }: Scene, lines: Contour[]
 }
 
 /** The banks of the water in one strip, in three weights that change along the river. */
-function drawBanks({ context, planted, view, paper }: Scene, pieces: BankPiece[], color: string, pen: number): void {
+function drawBanks({ context, planted, view, paper, paint }: Scene, pieces: BankPiece[], color: string, pen: number): void {
   if (!pieces.length) return;
   const at = ([x, y, z]: Point3): Point => [view.x(x, y), view.y(x, y, z)];
   context.beginPath();
@@ -221,11 +304,11 @@ function drawBanks({ context, planted, view, paper }: Scene, pieces: BankPiece[]
   context.lineWidth = 0.8;
   context.stroke();
   context.strokeStyle = color;
-  for (let weight = 0; weight < 3; weight += 1) {
+  for (const weight of paint.quick ? [1] : [0, 1, 2]) {
     context.beginPath();
     for (const piece of pieces) {
       const press = Math.sin(piece.at * 0.23 + piece.side * 2) + Math.sin(piece.at * 0.71 + piece.side) * 0.6;
-      if ((press < -0.4 ? 0 : press < 0.7 ? 1 : 2) !== weight) continue;
+      if (!paint.quick && (press < -0.4 ? 0 : press < 0.7 ? 1 : 2) !== weight) continue;
       for (const [from, to] of piece.banks) { context.moveTo(...at(from)); context.lineTo(...at(to)); }
     }
     context.lineWidth = lerp(1.4, [0.9, 1.4, 2.1][weight]!, planted.roughness) * pen;
@@ -297,15 +380,20 @@ export function drawLinks(context: CanvasRenderingContext2D, planted: Planted, c
 
 /* ---- one tree ---- */
 
-/** One leaf, filled in its colour when its story is finished. It leaves the sheet turned to that leaf. */
-function drawBlade({ context, view, camera, ratio, paint: { theme } }: Scene, tree: PlantedTree, drawn: DrawnLeaf, ink: string, color: Rgb, strength = TINT.color, presence = 1): void {
+/** Where a leaf and its shape come to lie on the map, as the six numbers of a transform. */
+function bladeAt({ view, camera }: Scene, tree: PlantedTree, drawn: DrawnLeaf): [number, number, number, number, number, number] {
   const { base, direction: [dx, dy, dz], turn } = drawn, { sin, cos } = view.turn, tilt = view.tilt;
   const u = dx * cos - dy * sin, v = -(dz * tilt.cos + (dx * sin + dy * cos) * tilt.sin), length = Math.hypot(u, v) || 0.01;
   // A leaf seen from its edge is narrow, and one that points at you is short.
   const long = clamp(length, 0.5, 1), wide = Math.min(1, 0.38 + 0.62 * Math.abs(Math.cos(camera.turn + turn) * tilt.cos + tilt.sin * 0.75));
-  const k = camera.scale * ratio, ex = u / length, ey = v / length, paths = pathsOf(drawn);
-  const px = tree.x + base[0], py = tree.y + base[1];
-  context.setTransform(ex * long * k, ey * long * k, -ey * wide * k, ex * wide * k, view.x(px, py) * ratio, view.y(px, py, tree.z + base[2]) * ratio);
+  const k = camera.scale, ex = u / length, ey = v / length, px = tree.x + base[0], py = tree.y + base[1];
+  return [ex * long * k, ey * long * k, -ey * wide * k, ex * wide * k, view.x(px, py), view.y(px, py, tree.z + base[2])];
+}
+
+/** One leaf, filled in its colour when its story is finished. It leaves the sheet turned to that leaf. */
+function drawBlade(scene: Scene, tree: PlantedTree, drawn: DrawnLeaf, ink: string, color: Rgb, strength = TINT.color, presence = 1): void {
+  const { context, ratio, paint: { theme } } = scene, paths = pathsOf(drawn), [a, b, c, d, e, f] = bladeAt(scene, tree, drawn);
+  context.setTransform(a * ratio, b * ratio, c * ratio, d * ratio, e * ratio, f * ratio);
   if (paths.fill) {
     context.fillStyle = css(color);
     context.globalAlpha = (color === theme.ink ? TINT.ink : strength) * presence;
@@ -316,9 +404,53 @@ function drawBlade({ context, view, camera, ratio, paint: { theme } }: Scene, tr
   context.fill(paths.line);
 }
 
+/** Leaves of one tree and one presence in few strokes: the blades of each shade, then all outlines. Waiting ones stay dotted. */
+function sketchBlades(scene: Scene, tree: PlantedTree, list: DrawnLeaf[], ink: string, strength: number, presence: number): void {
+  if (!list.length) return;
+  const { context, camera, paint: { theme } } = scene, shades = theme.leaves[tree.grown.kind], places = list.map((drawn) => bladeAt(scene, tree, drawn));
+  const lay = (points: Point[], [a, b, c, d, e, f]: (typeof places)[number]) => {
+    for (let i = 0; i < points.length; i += 1) {
+      const point = points[i]!, x = a * point[0] + c * point[1] + e, y = b * point[0] + d * point[1] + f;
+      if (i) context.lineTo(x, y);
+      else context.moveTo(x, y);
+    }
+  };
+  const size = (list.reduce((sum, drawn) => sum + drawn.size, 0) / list.length) * camera.scale;
+  context.strokeStyle = ink;
+  context.lineWidth = size * SKETCH.line;
+  shades.forEach((color, shade) => {
+    // A blade with a whole outline is filled and outlined with the same path.
+    for (const whole of [false, true]) {
+      const lot = list.flatMap((drawn, i) => (drawn.shade === shade && drawn.art.fill && whole === !drawn.art.sketch.outline.length ? [i] : []));
+      if (!lot.length) continue;
+      context.beginPath();
+      for (const i of lot) for (const blade of list[i]!.art.sketch.blades) { lay(blade, places[i]!); context.closePath(); }
+      context.fillStyle = css(color);
+      context.globalAlpha = (color === theme.ink ? TINT.ink : strength) * presence;
+      context.fill();
+      context.globalAlpha = presence;
+      if (whole) context.stroke();
+    }
+  });
+  context.globalAlpha = presence;
+  for (const waiting of [false, true]) {
+    if (!list.some(({ leaf }) => (leaf.state === "waiting") === waiting)) continue;
+    context.beginPath();
+    list.forEach(({ leaf, art: { sketch } }, i) => {
+      if ((leaf.state === "waiting") !== waiting) return;
+      lay(sketch.stalk, places[i]!);
+      for (const line of sketch.outline) lay(line, places[i]!);
+    });
+    context.lineWidth = size * (waiting ? SKETCH.dot : SKETCH.line);
+    if (waiting) context.setLineDash([0.1, size * 0.2]);
+    context.stroke();
+    if (waiting) context.setLineDash([]);
+  }
+}
+
 function drawTree(scene: Scene, tree: PlantedTree): void {
   const { grown, grove, x: treeX, y: treeY, z: treeZ } = tree;
-  const { context, view, camera, size, ratio, paint: { theme, excluded }, paper, pen, planted, inside } = scene, { scale } = camera;
+  const { context, view, camera, size, ratio, paint: { theme, excluded, quick }, paper, pen, planted, inside } = scene, { scale } = camera;
   const X = ([px, py]: Point3 | Point) => view.x(treeX + px, treeY + py), Y = ([px, py, pz]: Point3) => view.y(treeX + px, treeY + py, treeZ + pz);
   const footX = view.x(treeX, treeY), footY = view.y(treeX, treeY, treeZ), tall = grown.height * scale;
   if (footX < -tall || footX > size.width + tall || footY < -60 * scale || footY - tall * 1.2 > size.height) return;
@@ -327,8 +459,8 @@ function drawTree(scene: Scene, tree: PlantedTree): void {
   context.globalAlpha = presence;
   const away = scene.away(treeX, treeY), dark = scene.mark("ink", away), soft = scene.tone(away, 0.6);
   const depth = ({ at }: DrawnLeaf) => view.far(at[0], at[1]) * view.tilt.cos - at[2] * view.tilt.sin;
-  const leaves = [...grown.leaves].sort((a, b) => depth(b) - depth(a));
-  const middle = -(grown.top * 0.8) * view.tilt.sin, behind = leaves.filter((leaf) => depth(leaf) >= middle), before = leaves.slice(behind.length);
+  const placed = grown.leaves.map((leaf) => ({ leaf, depth: depth(leaf) })).sort((a, b) => b.depth - a.depth), leaves = placed.map(({ leaf }) => leaf);
+  const middle = -(grown.top * 0.8) * view.tilt.sin, behind = leaves.slice(0, placed.filter((one) => one.depth >= middle).length), before = leaves.slice(behind.length);
 
   const presenceOf = ({ leaf }: DrawnLeaf) => (excluded?.has(leaf.index) ? presence * FAINT.excluded : presence);
   const twigs = (list: DrawnLeaf[], waiting: boolean, strength = presence) => {
@@ -349,7 +481,14 @@ function drawTree(scene: Scene, tree: PlantedTree): void {
     context.globalAlpha = presence;
   };
   const colors = theme.leaves[grown.kind], strength = TINT.color * lerp(1, 0.7, clamp(away, 0, 1));
+  const isSmall = quick && Math.max(...leaves.map((leaf) => leaf.size)) * scale < SKETCHED;
   const blades = (list: DrawnLeaf[]) => {
+    if (isSmall) {
+      const strengths = excluded?.size ? [presence * FAINT.excluded, presence] : [presence];
+      for (const one of strengths) sketchBlades(scene, tree, list.filter((drawn) => presenceOf(drawn) === one), dark, strength, one);
+      context.globalAlpha = presence;
+      return;
+    }
     for (const drawn of list) drawBlade(scene, tree, drawn, dark, colors[drawn.shade], strength, presenceOf(drawn));
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.globalAlpha = presence;
@@ -374,10 +513,19 @@ function drawTree(scene: Scene, tree: PlantedTree): void {
     }
   };
   const isThinned = excluded !== undefined && grown.leaves.some(({ leaf }) => excluded.has(leaf.index));
+  /** Thin limbs that wait to be drawn with one pen, by its weight and strength. */
+  const thin = new Map<string, { weight: number; strength: number; lines: Point[][] }>();
   const drawLimb = (limb: Limb) => {
     const middleLine = limb.path.map((point): Point => [X(point), Y(point)]);
     context.strokeStyle = dark;
     if (limb.width * scale < 0.95) {
+      if (quick) {
+        const weight = (limb.width < 0.2 ? 0.6 : Math.max(0.75, Math.round((limb.width * 3 * scale) / pen) / 2)) * pen, strength = context.globalAlpha, key = `${weight} ${strength}`;
+        const lot = thin.get(key) ?? { weight, strength, lines: [] };
+        lot.lines.push(middleLine);
+        thin.set(key, lot);
+        return;
+      }
       context.beginPath();
       context.moveTo(...middleLine[0]!);
       curve(middleLine);
@@ -396,16 +544,30 @@ function drawTree(scene: Scene, tree: PlantedTree): void {
     });
     const back = [...other].reverse();
     context.beginPath();
+    // The paper behind a limb needs fewer points than its outline.
     context.moveTo(...one[0]!);
-    curve(one);
+    curve(quick ? thinned(one) : one);
     context.lineTo(...back[0]!);
-    curve(back);
+    curve(quick ? thinned(back) : back);
     context.closePath();
     context.fillStyle = paper;
     context.fill();
     // The outline starts where the limb leaves the wood it grows from. Its lower side is heavier.
     let start = 9;
     const lower = one[5]![1] > other[5]![1];
+    if (quick) {
+      context.beginPath();
+      for (const side of [one, other]) {
+        let i = 0;
+        while (i < 6 && hidden(limb, i, side[i]!)) i += 1;
+        i = Math.max(0, i - 1);
+        context.moveTo(...side[i]!);
+        curve(side.slice(i));
+      }
+      context.lineWidth = 1.05 * pen;
+      context.stroke();
+      return;
+    }
     for (const [side, weight] of [[one, lower ? 1.35 : 0.75], [other, lower ? 0.75 : 1.35]] as const) {
       let i = 0;
       while (i < 6 && hidden(limb, i, side[i]!)) i += 1;
@@ -437,6 +599,16 @@ function drawTree(scene: Scene, tree: PlantedTree): void {
       drawLimb(limb);
       context.globalAlpha = presence;
     }
+    for (const { weight, strength, lines } of thin.values()) {
+      context.beginPath();
+      for (const line of lines) { context.moveTo(...line[0]!); curve(thinned(line)); }
+      context.globalAlpha = strength;
+      context.strokeStyle = dark;
+      context.lineWidth = weight;
+      context.stroke();
+    }
+    thin.clear();
+    context.globalAlpha = presence;
   };
 
   for (const waiting of [false, true]) twigs(behind, waiting);
@@ -460,6 +632,23 @@ function drawTree(scene: Scene, tree: PlantedTree): void {
     context.fillStyle = paper;
     context.fill();
     context.strokeStyle = dark;
+    if (quick) {
+      for (const sign of [-1, 1]) {
+        context.beginPath();
+        for (let i = 0; i < 10; i += 1) {
+          if (grown.trunk[i]!.gap && sign > 0) continue;
+          context.moveTo(...side(i, sign));
+          context.lineTo(...side(i + 1, sign));
+        }
+        if (sign > 0) {
+          context.moveTo(...side(0, -1));
+          context.quadraticCurveTo(foot.x, foot.y + foot.half * view.tilt.sin * 2, ...side(0, 1));
+        }
+        context.lineWidth = (sign > 0 ? 1.3 : 0.85) * pen;
+        context.stroke();
+      }
+      return;
+    }
     for (const sign of [-1, 1]) {
       for (let i = 0; i < 10; i += 1) {
         const { weight, gap } = grown.trunk[i]!;

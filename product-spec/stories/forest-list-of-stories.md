@@ -1,6 +1,6 @@
 # Reach every story without a pointer
 
-> Status: building
+> Status: shipped
 > Deps: [forest-select-a-story](forest-select-a-story.md), [forest-filters](forest-filters.md)
 > Release: R2
 > Tags: constellation, forest

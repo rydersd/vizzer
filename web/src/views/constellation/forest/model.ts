@@ -187,3 +187,11 @@ export function buildForest(data: ConstellationData, groveName: (cluster: string
   }
   return { groves, barest, needs, neededBy };
 }
+
+const built = new WeakMap<Parameters<typeof buildForest>[0], Forest>();
+/** The same forest each time the view is opened in one visit, so that its drawing can be kept. */
+export function forestOf(...from: Parameters<typeof buildForest>): Forest {
+  const forest = built.get(from[0]) ?? buildForest(...from);
+  built.set(from[0], forest);
+  return forest;
+}

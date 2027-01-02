@@ -1,10 +1,16 @@
-import { useLayoutEffect, useRef, useId } from "react";
+import { useLayoutEffect, useMemo, useRef, useId } from "react";
 import type { LeafState } from "./forest/model";
 
 const WORD: Record<LeafState, string> = { done: "finished", open: "open", waiting: "waiting" };
 
 export interface Entry { index: number; id: string; title: string; state: LeafState }
 export interface Group { id: string; title: string; stories: Entry[] }
+
+/** Keep the set stable when a search changes but the same stories remain shown. */
+export function useExcluded(stories: ReadonlySet<number>, entries: readonly { index: number }[]): ReadonlySet<number> {
+  const shown = new Set(entries.map(({ index }) => index)), key = [...stories].filter((index) => !shown.has(index)).join(" ");
+  return useMemo(() => new Set(key ? key.split(" ").map(Number) : []), [key]);
+}
 
 interface Props {
   kind: "forest" | "peaks";
