@@ -1,0 +1,48 @@
+import { expect, test } from "@playwright/test";
+
+test("an_area_opens_to_its_stories_and_their_reasons", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/testing.html");
+  const areas = page.getByRole("table");
+  await expect(areas.getByRole("columnheader", { name: "Machines" })).toBeVisible();
+  await expect(areas.getByRole("columnheader", { name: "You" })).toBeVisible();
+  await expect(areas.getByRole("button", { name: /Draw 0000/ })).toHaveCount(0);
+  const open = areas.getByRole("button", { name: /Drawing/ });
+  await open.focus();
+  await page.keyboard.press("Enter");
+  const story = areas.getByRole("button", { name: /Draw 0000/ });
+  await expect(story).toBeVisible();
+  await story.focus();
+  await page.keyboard.press("Enter");
+  await expect(areas.getByText("tests/test_draw.py::test_missing")).toBeVisible();
+  await expect(areas.getByText("the named test does not exist", { exact: true })).toBeVisible();
+  await expect(areas.getByRole("link", { name: "Open story in map" })).toHaveAttribute("href", "constellation.html#constellation?story=story%3Adraw-0000");
+  await expect(page.getByRole("link", { name: "Start testing" })).toHaveAttribute("href", "constellation.html#reviews");
+  await expect(page.getByRole("button", { name: "Show 3 more" })).toBeVisible();
+  await page.getByRole("button", { name: "Show 3 more" }).click();
+  await expect(page.getByRole("button", { name: /Draw 0013/ }).first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(areas.getByText("the named test does not exist", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("opens_within_60_ms_with_1300_stories", async ({ page }) => {
+  await page.goto("/testing.html");
+  const elapsed = await page.evaluate(() => {
+    const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming;
+    return navigation.domContentLoadedEventEnd - navigation.responseEnd;
+  });
+  expect(elapsed).toBeLessThan(60);
+  const areas = page.getByRole("table");
+  await expect(areas.locator(".testing-story")).toHaveCount(0);
+  const interaction = await areas.getByRole("button", { name: /Drawing/ }).evaluate(async element => {
+    const start = performance.now();
+    (element as HTMLButtonElement).click();
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    return performance.now() - start;
+  });
+  expect(interaction).toBeLessThan(60);
+  await expect(areas.locator(".testing-story")).toHaveCount(50);
+  await expect(areas.getByRole("button", { name: "Next" })).toBeVisible();
+});

@@ -78,6 +78,8 @@ if (process.env.VIZZER_SKIP_COMMITTED_SYNC !== "1") {
     "developer-flow.css",
     "release-guide.js",
     "release-guide.css",
+    "testing.js",
+    "testing.css",
     "constellation.js",
     "constellation-boot.js",
     "constellation-engine.js",

@@ -323,6 +323,43 @@ def review_state(cfg: Config, root: Path) -> dict:
     return {"schema": 1, "warnings": warnings, "plans": projected}
 
 
+def review_testing_state(cfg: Config, root: Path) -> dict:
+    """Validated current rows and verdicts, without reading evidence attachments."""
+    paths = review_paths(cfg, root)
+    registry = load_adapter_registry(cfg, root)
+    projected = []
+    warnings = []
+    ledger_bytes = 0
+    row_count = 0
+    if not paths.plans.is_dir():
+        return {"plans": [], "warnings": []}  # none written yet, so there is nothing to judge
+    for path in _plan_candidates(paths):
+        try:
+            plan = _load_plan_file(path, registry, root)
+            ledger_path = _ledger_path(paths, plan)
+            if not ledger_path.exists() and any(ledger_path.parent.glob("*.json")):
+                raise ReviewServiceError("only earlier review records exist for this plan")
+            size = ledger_path.stat().st_size if ledger_path.exists() else 0
+            if ledger_bytes + size > _MAX_STATE_LEDGER_BYTES or row_count + len(plan["rows"]) > _MAX_STATE_ROWS:
+                raise ReviewServiceError("review records exceed the supported read budget")
+            ledger = _load_ledger(ledger_path, plan)
+        except (ReviewContractError, OSError) as exc:
+            warnings.append(str(exc))
+            continue
+        ledger_bytes += size
+        row_count += len(plan["rows"])
+        latest = {}
+        checked = set()
+        for event in ledger["events"]:
+            latest.setdefault(event["rowId"], {})[event["actor"]["kind"]] = event
+            if event["actor"]["kind"] == "owner" and event["verdict"] in {"pass", "fail"}:
+                checked.add(event["rowId"])
+        projected.append({"id": plan["id"], "fingerprint": plan_fingerprint(plan),
+                          "rows": [{**row, "latest": latest.get(row["id"], {}),
+                                    "ownerChecked": row["id"] in checked} for row in plan["rows"]]})
+    return {"plans": projected, "warnings": warnings}
+
+
 def append_review_event(cfg: Config, root: Path, plan_id: str, event: dict,
                         *, expected_revision: int, allow_owner: bool) -> dict:
     """Append one agent or owner event to the selected plan's own ledger."""
