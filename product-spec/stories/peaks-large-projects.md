@@ -35,6 +35,7 @@ Measured on the 1,500-story test project, as the forest is:
 - `web/tests/peaks.spec.ts::a_newer_choice_replaces_a_range_in_progress`
 - `web/tests/peaks.spec.ts::nothing_is_drawn_before_the_view_is_opened`
 - `web/tests/peaks.spec.ts::a_large_range_has_all_its_marks_when_it_rests`
+- `web/tests/peaks.spec.ts::a_large_range_is_finished_after_an_interruption`
 - `web/tests/peaks.spec.ts::coming_back_shows_the_range_as_it_was_made_last`
 - `web/tests/peaks.spec.ts::a_click_opens_the_stone_that_is_painted_while_a_filter_is_on_its_way`
 - `web/tests/peaks-point.test.ts::a_quick_drawing_keeps_every_stone_and_number_in_place`

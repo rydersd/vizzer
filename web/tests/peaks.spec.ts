@@ -1474,6 +1474,40 @@ test("a_large_range_has_all_its_marks_when_it_rests", async ({ page }) => {
   }
 });
 
+test("a_large_range_is_finished_after_an_interruption", async ({ page }) => {
+  await page.addInitScript(() => {
+    const paint = CanvasRenderingContext2D.prototype, { clip } = paint, seen = Object.assign(window, { bands: [] as number[], interrupt: false });
+    paint.clip = function (this: CanvasRenderingContext2D, ...rest: []) {
+      if (this.canvas.matches(".peaks-map canvas[role]")) {
+        seen.bands.push(Number(document.timeline.currentTime));
+        if (seen.interrupt) {
+          // Too low for a picture, in the middle of the work, and then as it was.
+          seen.interrupt = false;
+          const map = this.canvas.parentElement!;
+          map.style.flex = "none";
+          map.style.height = map.style.minHeight = "20px";
+          setTimeout(() => map.removeAttribute("style"), 200);
+        }
+      }
+      clip.apply(this, rest);
+    } as typeof clip;
+  });
+  const bands = () => page.evaluate(() => (window as unknown as { bands: number[] }).bands.splice(0));
+  await open(page, LARGE);
+  await drawn(page);
+  await page.waitForTimeout(600);
+  const frames = await bands(), finished = await pixels(page);
+  expect(frames).toHaveLength(4);
+  expect(new Set(frames).size, "one band in each frame").toBe(4);
+  await page.evaluate(() => { (window as unknown as { interrupt: boolean }).interrupt = true; });
+  await canvas(page).focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowLeft");
+  await page.waitForTimeout(1_200);
+  expect((await bands()).length, "it began again").toBeGreaterThan(4);
+  expect(await pixels(page), "all marks are there").toBe(finished);
+});
+
 test("coming_back_shows_the_range_as_it_was_made_last", async ({ page }) => {
   await open(page, LARGE);
   await drawn(page);

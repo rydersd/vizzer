@@ -145,10 +145,11 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
   const pauseBands = () => { clearTimeout(settling.current); cancelAnimationFrame(nextBand.current); settling.current = nextBand.current = 0; };
   /** Paints the drawing that is on the sheet again, band by band, now with all its marks. */
   const finish = (part = 0) => {
-    settling.current = nextBand.current = 0;
+    nextBand.current = 0;
     const context = canvas.current?.getContext("2d"), drawn = last.current;
-    // A drawing that is on its way comes back here itself.
-    if (!context || !drawn || !raised.current || nextFrame.current) return;
+    if (!context || !drawn || !raised.current) return;
+    // The drawing that is on its way stops this one. If there is no room for it, the one on the sheet is finished after all.
+    if (nextFrame.current) { nextBand.current = requestAnimationFrame(() => finish()); return; }
     drawBand(context, raised.current, drawn.camera, drawn.frame, drawn.ratio, { ...drawn.paint, quick: false }, { part, of: BANDS });
     if (part + 1 < BANDS) nextBand.current = requestAnimationFrame(() => finish(part + 1));
   };
@@ -177,10 +178,8 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
       sheet.dataset.ready = "true";
       setState("drawn");
     }
-    if (paint.quick) {
-      pauseBands();
-      settling.current = window.setTimeout(() => finish(), SETTLED);
-    }
+    pauseBands();
+    if (paint.quick) settling.current = window.setTimeout(() => { nextBand.current = requestAnimationFrame(() => finish()); }, SETTLED);
     if (view.current!.flying()) drawSoon();
   };
   /** However many events come in, the land is drawn once for each frame of the screen. */

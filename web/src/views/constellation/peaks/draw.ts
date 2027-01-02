@@ -299,7 +299,7 @@ function drawGround(scene: Scene, { byRow, down, across, order, place, faces, st
     }
     // The sheet's far edge goes on with the first strip, before anything nearer covers it.
     if (!v) worn(scene, Array.from({ length: across + 1 }, (_, u) => (byRow ? place(u, down ? order.length : 0) : place(down ? order.length : 0, u))), 1.1, scene.tone(1, 0.9));
-    if (shows) drawLines(scene, (byRow ? land.byRow : land.byColumn)[strip]!, byRow ? scene.away(0, (strip + 0.5) * sy - land.depth / 2) : scene.away((strip + 0.5) * sx - land.width / 2, 0));
+    drawLines(scene, (byRow ? land.byRow : land.byColumn)[strip]!, byRow ? scene.away(0, (strip + 0.5) * sy - land.depth / 2) : scene.away((strip + 0.5) * sx - land.width / 2, 0));
     for (const cairn of standing[strip]!) drawCairn(scene, cairn);
   });
 }
@@ -327,16 +327,27 @@ export function* prepareLines({ land }: Raised, quick: boolean, scale: number): 
   }
 }
 
-function drawLines({ context, flat: { xx, xy, x0, yx, yy, yz, y0 }, camera, pen, tone, paint }: Scene, lines: Contour[], away: number): void {
+function drawLines({ context, flat: { xx, xy, x0, yx, yy, yz, y0 }, camera, pen, tone, paint, top, bottom }: Scene, lines: Contour[], away: number): void {
   for (const [{ weight, strength }, lot] of byPen(lines, !!paint.quick, camera.scale)) {
     context.beginPath();
+    let shown = 0;
     for (const line of lot) {
+      // Seen from above, a line can run well beyond the ground of its strip.
+      let highest = Infinity, lowest = -Infinity;
+      for (let i = 0; i < line.length; i += 3) {
+        const y = line[i]! * yx + line[i + 1]! * yy + line[i + 2]! * yz + y0;
+        if (y < highest) highest = y;
+        if (y > lowest) lowest = y;
+      }
+      if (lowest < top - EDGE || highest > bottom + EDGE) continue;
+      shown += 1;
       for (let i = 0; i < line.length; i += 3) {
         const px = line[i]!, py = line[i + 1]!, x = px * xx + py * xy + x0, y = px * yx + py * yy + line[i + 2]! * yz + y0;
         if (i) context.lineTo(x, y);
         else context.moveTo(x, y);
       }
     }
+    if (!shown) continue;
     context.lineWidth = weight * pen;
     context.strokeStyle = tone(away, strength * ((paint.inside ?? -1) >= 0 ? FAINT.lines : 1));
     context.stroke();
@@ -452,7 +463,7 @@ function innerLine(outline: Corner[], weight: number, { nib }: CutStone): Point[
 
 /** The stones of a cairn from far to near, or none when it is off the map. */
 function fromBehind({ view, camera, size, top, bottom }: Scene, cairn: StandingCairn): LaidStone[] {
-  const x = view.x(cairn.x, cairn.y), y = view.y(cairn.x, cairn.y, cairn.z), room = (cairn.height + cairn.foot) * camera.scale;
+  const x = view.x(cairn.x, cairn.y), y = view.y(cairn.x, cairn.y, cairn.z), room = (cairn.height + cairn.foot) * camera.scale + EDGE;
   if (x < -room || x > size.width + room || y < top - room || y - room > bottom) return [];
   const depth = ({ at }: LaidStone) => view.far(at[0], at[1]) * view.tilt.cos - at[2] * view.tilt.sin;
   return cairn.stones.map((laid) => ({ laid, depth: depth(laid) })).sort((a, b) => b.depth - a.depth).map(({ laid }) => laid);

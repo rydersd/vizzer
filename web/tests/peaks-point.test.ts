@@ -144,23 +144,27 @@ test("the_bands_of_a_drawing_show_all_of_it_once", () => {
   const nodes = Array.from({ length: 90 }, (_, i) => ({ id: `s${i}`, t: `s${i}`, g: i % 3 ? "ready" : "shipped", c: `peak ${i % 4}` }));
   const raised = finish(raise(buildPeaks({ nodes, edges: [] }, (id) => id), { land: "one", stones: "two" })), size = { width: 1200, height: 701 }, ratio = 2, of = 4;
   const paint = { paper: "#fff", ink: "#000", labelFont: "sans-serif" }, near = fitPeaks(raised, size);
-  for (const [scale, turn] of [[1, 0.4], [3, 1.9]] as const) {
-    const camera = { ...near, turn, scale: near.scale * scale };
+  // Also close up from straight above, and so far away that a pen is wider than a stone.
+  for (const [scale, turn, tilt] of [[1, 0.4, near.tilt], [3, 1.9, near.tilt], [9, 0, Math.PI / 2], [0.03, 0.4, near.tilt]] as const) {
+    const camera = { ...near, turn, tilt, scale: near.scale * scale };
     const marks = (draw: (context: CanvasRenderingContext2D) => void) => {
       const painted: { kind: string; path: string; top: number; bottom: number }[] = [], clips: number[][] = [];
-      let path: Point[] = [], box: number[] = [];
-      const mark = (kind: string) => { const { top, bottom } = bounds(path); painted.push({ kind, path: JSON.stringify(path), top, bottom }); };
+      let lines: Point[][] = [], box: number[] = [];
+      const on = (...points: Point[]) => lines.at(-1)!.push(...points);
+      const mark = (kind: string, reach: number) => {
+        for (const line of lines) { const { top, bottom } = bounds(line); painted.push({ kind: `${kind} ${reach}`, path: JSON.stringify(line), top: top - reach, bottom: bottom + reach }); }
+      };
       draw(new Proxy({
-        canvas: { width: size.width * ratio, height: size.height * ratio }, globalAlpha: 1,
-        beginPath() { path = []; },
-        moveTo(x: number, y: number) { path.push([x, y]); },
-        lineTo(x: number, y: number) { path.push([x, y]); },
-        arc(x: number, y: number, r: number) { path.push([x, y - r], [x, y + r]); },
-        quadraticCurveTo(x: number, y: number, a: number, b: number) { path.push([x, y], [a, b]); },
+        canvas: { width: size.width * ratio, height: size.height * ratio }, globalAlpha: 1, lineWidth: 1,
+        beginPath() { lines = []; },
+        moveTo(x: number, y: number) { lines.push([[x, y]]); },
+        lineTo(x: number, y: number) { on([x, y]); },
+        arc(x: number, y: number, r: number) { lines.push([[x, y - r], [x, y + r]]); },
+        quadraticCurveTo(x: number, y: number, a: number, b: number) { on([x, y], [a, b]); },
         rect(...all: number[]) { box = all; },
         clip() { clips.push(box); },
-        stroke() { mark("stroke"); },
-        fill() { mark("fill"); },
+        stroke() { mark("stroke", this.lineWidth / 2); },
+        fill() { mark("fill", 0); },
       }, { get(target, key) { return Reflect.get(target, key) ?? (() => {}); } }) as unknown as CanvasRenderingContext2D);
       return { painted, clips };
     };
@@ -178,7 +182,7 @@ test("the_bands_of_a_drawing_show_all_of_it_once", () => {
       const shows = ({ top: from, bottom: to }: { top: number; bottom: number }) => to * ratio >= top! && from * ratio <= below;
       const key = ({ kind, path }: { kind: string; path: string }) => `${kind} ${path}`;
       expect(painted.filter(shows).map(key)).toEqual(whole.painted.filter(shows).map(key));
-      if (scale === 1) expect(painted.length, "and the rest is left out").toBeLessThan(whole.painted.length);
+      if (scale >= 1) expect(painted.length, "and the rest is left out").toBeLessThan(whole.painted.length);
     }
     expect(below).toBe(size.height * ratio);
   }
