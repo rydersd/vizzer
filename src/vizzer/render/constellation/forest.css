@@ -68,7 +68,8 @@
 .forest-join[data-number] circle{fill:var(--bg)}
 .forest-join text{fill:var(--ink);stroke:none;font-size:12px;font-weight:700;text-anchor:middle;dominant-baseline:central}
 .forest-foot{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:4px 20px;padding:10px 16px 14px 28px}
-.forest-text{flex:1 1 34ch;max-width:70ch;padding-top:7px;color:var(--mut);font-size:14px;line-height:1.4;text-wrap:pretty}
+/* Two lines always have room, so the land above keeps its size when a grove brings a shorter sentence. */
+.forest-text{box-sizing:border-box;flex:1 1 34ch;min-height:calc(2.8em + 7px);max-width:70ch;padding-top:7px;color:var(--mut);font-size:14px;line-height:1.4;text-wrap:pretty}
 .forest-buttons{display:flex;flex-wrap:wrap;gap:8px}
 .forest-buttons button{min-height:32px;padding:4px 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font-family:inherit;font-size:12px;font-weight:500;line-height:1.2;cursor:pointer}
 .forest-buttons button:hover{border-color:var(--accent)}

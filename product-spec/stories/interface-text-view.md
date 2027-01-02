@@ -41,4 +41,4 @@ messages and errors.
 
 - `web/tests/copy-review.spec.ts::the_page_offers_every_theme_and_keeps_the_choice`
 - `web/tests/copy-review.spec.ts::the_page_says_it_is_loading_until_it_can_be_edited`
-- `tests/test_copy_view.py::test_the_page_is_called_interface_text_and_loads_private_themes`
+- `tests/test_copy_view.py::test_the_page_is_called_user_interface_text_and_loads_private_themes`

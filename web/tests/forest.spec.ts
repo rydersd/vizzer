@@ -310,7 +310,7 @@ test("every_button_fits_beside_or_below_the_text", async ({ page }) => {
       const { left, right, height } = part.getBoundingClientRect();
       return { left, right, height };
     }));
-    expect(buttons).toHaveLength(5);
+    expect(buttons).toHaveLength(6);
     for (const { left, right } of buttons) { expect(left).toBeGreaterThanOrEqual(0); expect(right, `in a window of ${width}`).toBeLessThanOrEqual(width); }
     expect(text!.height, `lines of text in a window of ${width}`).toBeLessThan(60);
   }

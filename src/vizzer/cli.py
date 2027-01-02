@@ -3312,6 +3312,18 @@ def _parser() -> argparse.ArgumentParser:
                             help="report questions the current graph would hide")
     ask_parser.set_defaults(handler=_ask)
 
+    from .test_results import command as results_command
+
+    results = subparsers.add_parser("results", help="record finished machine test runs")
+    results_actions = results.add_subparsers(dest="results_action", required=True)
+    results_add = results_actions.add_parser("add")
+    results_add.add_argument("files", nargs="+")
+    results_add.add_argument("--commit", required=True)
+    results_add.add_argument("--target", required=True)
+    results_add.add_argument("--root", default=".")
+    results_add.add_argument("--project")
+    results_add.set_defaults(handler=results_command)
+
     radar = subparsers.add_parser("radar", help="compare registered local Vizzer engines without modifying them")
     radar_commands = radar.add_subparsers(dest="radar_action", required=True)
     for action in ("register", "scan", "show", "annotate", "watch"):
