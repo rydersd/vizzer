@@ -10,7 +10,7 @@ import { useLandControls, type Point } from "../land-controls";
 import { ABOVE } from "../land-movement";
 import { createView, type Frame, type View } from "../land-view";
 import { fitPeak, fitPeaks, START } from "./camera";
-import { drawPeaks, drawLinks, type Disc, type Drawing, type Paint } from "./draw";
+import { drawBand, drawPeaks, drawLinks, prepareFinish, prepareLines, type Disc, type Drawing, type Paint } from "./draw";
 import { stoneAt } from "./point";
 import type { Peaks } from "./model";
 import { raise, stonePlace, type Raised, type Seeds } from "./raise";
@@ -26,6 +26,20 @@ function onColorChange(changed: () => void): () => void {
 
 /** Waits until the frame that shows the list and "Drawing the peaks" is on the screen. */
 const nextPaint = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
+
+/** With more stories than this, drawing can take longer than an answer may (60 ms). */
+const LARGE = 500;
+const isLarge = (peaks: Peaks | null) => !!peaks && peaks.states.size > LARGE;
+/** A large range that has not moved for this long, in milliseconds, is drawn with all its marks. */
+const SETTLED = 140;
+/** That drawing is painted in this many bands, one in each frame, so that the page stays free. */
+const BANDS = 4;
+/** Before that, its points are worked out for this long in each frame, in milliseconds. */
+const PIECE = 8;
+
+/** The last range that was drawn in this visit. Coming back to it shows it at once. */
+let kept: { peaks: Peaks; seeds: Seeds; raised: Raised } | null = null;
+const keptFor = (peaks: Peaks, seeds: Seeds): Raised | null => (kept?.peaks === peaks && kept.seeds.land === seeds.land && kept.seeds.stones === seeds.stones ? kept.raised : null);
 
 /** From the side there is still a little ground to see, as in the forest. */
 const FROM_THE_SIDE = 0.16;
@@ -65,10 +79,14 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
   const attention = useRef<string>(null);
   attention.current ??= css(readTheme().attention);
   const drawing = useRef<Drawing | null>(null), last = useRef<{ camera: Camera; frame: Frame; ratio: number; paint: Paint; attention: string } | null>(null);
-  const [state, setState] = useState<"drawing" | "drawn" | "failed">("drawing");
+  const [state, setState] = useState<"drawing" | "drawn" | "failed">(() => (keptFor(peaks, seeds) ? "drawn" : "drawing"));
   const view = useRef<View<Raised>>(null), story = useRef(selected), within = useRef(inside), without = useRef(excluded), nextFrame = useRef(0), ready = useRef(false);
   // Entering or leaving changes the text below the map, so fit after the new layout is on the page.
   const nextLook = useRef<(() => void) | null>(null);
+  /** The excluded stories in the last drawing. */
+  const drawnWithout = useRef<ReadonlySet<number>>(null);
+  /** The timer that gives a large range all its marks once it rests, and the frame of the band that is next. */
+  const settling = useRef(0), nextBand = useRef(0);
   /** Another range or other stones were made, and the chosen peak is not shown on them yet. */
   const isNew = useRef(false);
   view.current ??= createView(fitPeaks, START);
@@ -126,7 +144,22 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
     drawOver();
   };
   const leave = () => { delete canvas.current!.dataset.number; delete canvas.current!.dataset.stone; point(-1); };
+  const pauseBands = () => { clearTimeout(settling.current); cancelAnimationFrame(nextBand.current); settling.current = nextBand.current = 0; };
+  /** Paints the drawing that is on the sheet again, band by band, now with all its marks. A new zoom needs new points first. */
+  const finish = (part = 0, points = raised.current && last.current && prepareFinish(raised.current, last.current.camera)) => {
+    nextBand.current = 0;
+    const context = canvas.current?.getContext("2d"), drawn = last.current;
+    if (!context || !drawn || !raised.current || !points) return;
+    const next = (to: number) => { nextBand.current = requestAnimationFrame(() => finish(to, points)); };
+    // The drawing that is on its way stops this one. If there is no room for it, the one on the sheet is finished after all.
+    if (nextFrame.current) { nextBand.current = requestAnimationFrame(() => finish()); return; }
+    const until = performance.now() + PIECE;
+    while (!points.next().done) if (performance.now() > until) { next(part); return; }
+    drawBand(context, raised.current, drawn.camera, drawn.frame, drawn.ratio, { ...drawn.paint, quick: false }, { part, of: BANDS });
+    if (part + 1 < BANDS) next(part + 1);
+  };
   const draw = () => {
+    cancelAnimationFrame(nextFrame.current);
     nextFrame.current = 0;
     const context = canvas.current?.getContext("2d");
     if (!context || !box.current || !raised.current) return;
@@ -140,7 +173,8 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
     sheet.style.width = `${frame.width}px`;
     sheet.style.height = `${frame.height}px`;
     const page = getComputedStyle(document.documentElement);
-    const paint = { paper: page.getPropertyValue("--bg").trim(), ink: page.getPropertyValue("--ink").trim(), labelFont: getComputedStyle(box.current).fontFamily, inside: within.current, excluded: without.current };
+    const paint = { paper: page.getPropertyValue("--bg").trim(), ink: page.getPropertyValue("--ink").trim(), labelFont: getComputedStyle(box.current).fontFamily, inside: within.current, excluded: without.current, quick: isLarge(raisedFrom.current) };
+    drawnWithout.current = without.current;
     drawing.current = drawPeaks(context, raised.current, camera, frame, ratio, paint);
     last.current = { camera, frame, ratio, paint, attention: attention.current! };
     drawOver();
@@ -149,10 +183,14 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
       sheet.dataset.ready = "true";
       setState("drawn");
     }
+    pauseBands();
+    if (paint.quick) settling.current = window.setTimeout(() => { nextBand.current = requestAnimationFrame(() => finish()); }, SETTLED);
     if (view.current!.flying()) drawSoon();
   };
   /** However many events come in, the land is drawn once for each frame of the screen. */
   const drawSoon = () => { nextFrame.current ||= requestAnimationFrame(draw); };
+  /** After a choice outside the land, the page answers first and a large range follows it. */
+  const follow = () => { if (isLarge(raisedFrom.current)) void nextPaint().then(() => { if (canvas.current) drawSoon(); }); else drawSoon(); };
 
   const turn = (by: number, tilt: number) => {
     if (!raised.current) return;
@@ -191,7 +229,7 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
       nextLook.current = () => {
         if (raised.current?.peaks[peak]) goTo(peak, clamp(view.current!.angle().tilt, ENTER.least, ENTER.most));
       };
-      drawSoon();
+      follow();
     },
     look(from) {
       leave();
@@ -208,17 +246,19 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
         if (!stone && raised.current!.peaks[within.current]) { goTo(within.current, angle.tilt, angle.turn); return; }
         view.current!.look(angle, stone, centre(), performance.now(), still());
       };
-      drawSoon();
+      follow();
     },
   }), []);
 
   /** A number's painted disc takes precedence; its extra reach only counts when there is no stone. */
   const pick = ({ clientX, clientY, pointerType }: PointerEvent) => {
+    // What is on the sheet counts: another filter or peak may already be chosen and not drawn yet.
+    const { inside = -1, excluded } = last.current?.paint ?? {};
     const { left, top } = room(), x = clientX - left, y = clientY - top, touch = pointerType === "touch";
     const away = (disc: Disc) => Math.hypot(disc.x - x, disc.y - y);
     const disc = drawing.current?.discs.filter((disc) => away(disc) <= (touch ? PRESS.touch : PRESS.mouse)).sort((a, b) => away(a) - away(b))[0];
     if (disc && away(disc) <= disc.radius + 3.5) return { disc, stone: -1, y };
-    const stone = drawing.current ? stoneAt(drawing.current, x, y, { inside: within.current, reach: touch ? 20 : 8, excluded: without.current }) : -1;
+    const stone = drawing.current ? stoneAt(drawing.current, x, y, { inside, reach: touch ? 20 : 8, excluded }) : -1;
     return { disc: stone < 0 ? disc : undefined, stone, y };
   };
   const landControls = useLandControls(canvas, {
@@ -247,10 +287,24 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
 
   // A flight goes about one place; another selected story takes over where it is now.
   useEffect(() => { settle(); view.current!.stop(); leave(); drawOver(); }, [selected]);
-  useEffect(() => { if (excluded.has(pointed.current)) leave(); drawSoon(); }, [excluded]);
+  useEffect(() => { if (excluded.has(pointed.current)) leave(); if (drawnWithout.current && drawnWithout.current !== excluded) follow(); }, [excluded]);
 
-  useEffect(() => {
-    const work = new AbortController();
+  useLayoutEffect(() => {
+    const work = new AbortController(), again = keptFor(peaks, seeds);
+    const show = (land: Raised) => {
+      raised.current = land;
+      raisedFrom.current = peaks;
+      kept = { peaks, seeds, raised: land };
+      last.current = null;
+      drawing.current = null;
+      view.current!.show(land, false);
+      isNew.current = ready.current = true;
+    };
+    if (again && !raised.current) {
+      show(again);
+      draw();
+      return;
+    }
     const make = async () => {
       setState("drawing");
       leave();
@@ -259,14 +313,11 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
       await nextPaint();
       work.signal.throwIfAborted();
       const made = await inPieces(raise(peaks, seeds), work.signal);
+      await inPieces(prepareLines(made, isLarge(peaks), fitPeaks(made, room()).scale || 1), work.signal);
       work.signal.throwIfAborted();
-      raised.current = made;
-      raisedFrom.current = peaks;
-      last.current = null;
-      drawing.current = null;
-      view.current!.show(made, false);
-      isNew.current = ready.current = true;
-      drawSoon();
+      // Drawn at once, so that a newer choice never finds a range that was swapped in and not shown yet.
+      show(made);
+      draw();
     };
     make().catch((error: unknown) => {
       if (work.signal.aborted) return;
@@ -282,9 +333,9 @@ export function PeaksMap({ peaks, seeds, hidden, selected, excluded, inside, mar
       if (sheet.width !== Math.round(box.current!.clientWidth * ratio) || sheet.height !== Math.round(box.current!.clientHeight * ratio)) drawSoon();
     });
     sizes.observe(box.current!);
-    const stopColors = onColorChange(() => { attention.current = css(readTheme().attention); drawSoon(); });
+    const stopColors = onColorChange(() => { attention.current = css(readTheme().attention); follow(); });
     document.fonts.addEventListener("loadingdone", drawSoon);
-    return () => { sizes.disconnect(); stopColors(); document.fonts.removeEventListener("loadingdone", drawSoon); cancelAnimationFrame(nextFrame.current); nextFrame.current = 0; };
+    return () => { sizes.disconnect(); stopColors(); document.fonts.removeEventListener("loadingdone", drawSoon); cancelAnimationFrame(nextFrame.current); nextFrame.current = 0; pauseBands(); };
   }, []);
 
   const count = peaks.peaks.length;
