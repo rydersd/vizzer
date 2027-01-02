@@ -466,3 +466,21 @@ test("two_tabs_keep_both_drafts_until_a_choice_and_a_save_keeps_a_newer_draft", 
   await expect(source(page)).toHaveValue(newer);
   expect(first.files[id]).toBe(mine);
 });
+
+test("a_browser_without_storage_still_reads_edits_and_saves", async ({ page }) => {
+  await page.addInitScript(() => {
+    const refuse = () => { throw new DOMException("denied", "SecurityError"); };
+    for (const name of ["getItem", "setItem", "removeItem"]) Object.defineProperty(Storage.prototype, name, { value: refuse });
+  });
+  const id = "story:full-03", changed = STORIES[id].replace("drawn", "painted");
+  await openStory(page, path, id, true);
+  await openReader(page);
+  await expect(body(page)).toContainText("The line is drawn.");
+  await editSource(page);
+  await source(page).fill(changed);
+  await expect(source(page)).toHaveValue(changed);
+  const saved = page.waitForRequest("**/api/story-edits");
+  await click(page, "[data-edit-save]");
+  expect((await saved).postDataJSON().text).toBe(changed);
+  await expect(body(page)).toContainText("The line is painted.");
+});
