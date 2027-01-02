@@ -985,6 +985,9 @@ def test_a_malformed_project_leaves_the_others_correct(tmp_path, served):
     assert rows["Bad files"]["shippedRecently"] is None
     assert [rows["Bad files"][k] for k in ("shipped", "inProgress")] == [1, 1]
     assert rows["Bad config"]["blocked"] is None and rows["Bad config"]["inProgress"] == 1
+    # Settings that cannot be read hide the questions, so the card has to say why.
+    assert rows["Bad config"]["openQuestions"] is None
+    assert "vizzer.toml" in rows["Bad config"]["questionError"]
     assert good.is_dir() and odd.is_dir()
 
 
