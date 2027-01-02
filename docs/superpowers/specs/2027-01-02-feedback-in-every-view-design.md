@@ -74,15 +74,23 @@ Feedback                                    12 open problems, 3 not sorted yet
 
 One colour means feedback everywhere and is used for nothing else. The shape belongs to the view, so that it does not depend on colour alone.
 
-| View | Mark on a story with open feedback |
-|---|---|
-| Story map | a small speech bubble at the story's dot |
-| Forest | (asked the session that draws it) |
-| Garden | (asked the session that draws it) |
-| Peaks | (asked the session that draws it) |
-| Lists and the story's own page | the speech bubble with the number |
+| View | Mark at a story | Epic | Capability |
+|---|---|---|---|
+| Story map | a small speech bubble at the story's dot | the same at its ring | the same at its name |
+| Forest | small birds beside the leaf | on top of the tree | beside the grove's number |
+| Garden | fallen blossoms at the stone's lower right | on the sand at the formation's edge | beside the island's number |
+| Peaks | a thin cane with pennants, stuck at the stone | in the top of the cairn | beside the peak's number, taller |
+| Lists and the story's own page | the speech bubble with the number | the same | the same |
 
-- The size of the mark says the highest priority among the story's problems; the number appears when the story is pointed at or chosen.
+**Three, two, one:** three birds, blossoms, pennants or strokes in the bubble mean Now, two mean Soon, one means Later. That reads the same in
+every view and without colour. A problem without priority shows one mark as an outline.
+
+- The mark shows the highest priority among the story's problems. How many there are is said in words, when the story is pointed at or chosen.
+- Zoomed out, a mark keeps a smallest size of about 9 pixels. Where marks would overlap, one stands for the group and shows its highest
+  priority. A large project shows one per cairn, tree or formation, never one per story, so that turning stays smooth.
+- Marks stand still. They lie on their own sheet over the land, so that a press does not draw the land again.
+- The colour is a new value of every theme, `--feedback`, in a light and a dark version. It keeps well away from the colour for selection and
+  questions; leaves and water keep away from it.
 - Feedback for an epic or a capability stands at that epic's or capability's name.
 - Pressing a mark opens the problems in the details pane, with a way back.
 - One switch "Feedback" shows or hides all marks, in every view, and is remembered. Without open feedback there is no switch.
@@ -120,6 +128,7 @@ Answering the person who wrote a report, changing GitHub issues from Vizzer, and
 - Sorting takes longer than it helps. Sign: "not sorted" keeps growing.
 - A report's words end up in a tracked file. A test guards against it.
 - Every problem is "Now". Sign: more than a third is.
+- Three pennants are read as three reports. Sign: the owner asks about it. The key says what they mean.
 
 ## Checks
 
