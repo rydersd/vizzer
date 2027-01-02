@@ -189,6 +189,26 @@ test("the_list_looks_the_same_after_every_step", async ({ browser }) => {
   await Promise.all(pages.map(([page]) => page.context().close()));
 });
 
+test("choosing_a_story_paints_no_map_behind_another_view", async ({ page }) => {
+  await page.addInitScript(() => {
+    const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint, seen = Object.assign(window, { maps: 0 });
+    paint.clearRect = function (...box) { if (this.canvas.id === "cv") seen.maps += 1; clearRect.apply(this, box); };
+  });
+  const maps = () => page.evaluate(() => { const seen = window as unknown as { maps: number }, { maps } = seen; seen.maps = 0; return maps; });
+  await openRail(page, PAGES.now);
+  await exposeStory(page, "story:field-01");
+  const box = row(page, "story:field-01").locator(".railcheck");
+  await maps();
+  await box.check();
+  expect(await maps(), "the map that is shown is painted").toBeGreaterThan(0);
+  await page.evaluate(() => { location.hash = "#dashboard"; });
+  await expect(page.locator("#cv")).toBeHidden();
+  await maps();
+  await box.uncheck();
+  await page.waitForTimeout(300);
+  expect(await maps(), "the hidden one is not").toBe(0);
+});
+
 test("the_story_list_is_drawn_by_react", async ({ page }) => {
   await openRail(page, PAGES.now);
   await exposeStory(page, "story:field-01");

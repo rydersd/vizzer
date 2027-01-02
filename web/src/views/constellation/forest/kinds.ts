@@ -274,6 +274,8 @@ export interface LeafArt {
   line: string;
   /** The blade itself, only on a finished leaf. */
   fill?: string;
+  /** The same leaf in few points, for a large forest that moves: its stalk, its blades when it is finished, and its outline where that is not the edge of a blade. */
+  sketch: { stalk: Point[]; blades: Point[][]; outline: Point[][] };
 }
 
 /** The same line in pieces, with a gap after each. */
@@ -289,7 +291,8 @@ export function leafArt(kind: Kind, size: number, state: LeafState, random: Rand
       const a = (i / 14) * TAU;
       return [size * (0.42 - 0.4 * Math.cos(a)), size * 0.2 * Math.sin(a) * (1 + 0.3 * Math.cos(a))];
     });
-    return { line: (broken ? pieces(bud, 4) : [bud]).map((part) => dots(part, size * 0.055, size * 0.24, random, rough)).join("") };
+    const parts = broken ? pieces(bud, 4) : [bud];
+    return { line: parts.map((part) => dots(part, size * 0.055, size * 0.24, random, rough)).join(""), sketch: { stalk: [], blades: [], outline: parts } };
   }
   const shape = SPECIES[kind].leaf(random);
   const scaled = (points: Point[]) => points.map(([x, y]): Point => [x * size, y * size]);
@@ -298,8 +301,11 @@ export function leafArt(kind: Kind, size: number, state: LeafState, random: Rand
   const drawn = outlines.map((points) => [...points, points[0]!]).flatMap((points) => (broken ? pieces(points, outlines.length > 1 ? 4 : 9) : [points]));
   const line = drawn.map((points) => ink(points, edge, edge, random, rough, { gap: 0.012, step: size * 0.12, wobble: size * 0.014 })).join("")
     + ink(scaled(shape.stalk), width, width * 0.8, random, rough, { gap: 0, step: size * 0.2, wobble: 0.1 });
-  if (state === "open") return { line };
+  const few = (points: Point[]) => resample(points, size * 0.42);
+  const sketch = { stalk: few(scaled(shape.stalk)), blades: state === "open" ? [] : outlines.map(few), outline: state === "open" || broken ? drawn.map(few) : [] };
+  if (state === "open") return { line, sketch };
   return {
+    sketch,
     line: line + shape.veins.map((vein) => ink(scaled(vein), width * 0.6, width * 0.35, random, rough, { gap: 0.05, step: size * 0.22, wobble: size * 0.01 })).join(""),
     fill: outlines.map((points) => `M${points.map(([x, y]) => `${short(x)} ${short(y)}`).join("L")}Z`).join(""),
   };

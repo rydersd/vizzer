@@ -123,3 +123,21 @@ test("opening_a_story_with_many_links_stays_fast", async ({ page }) => {
   console.log("open ms", times.map((ms) => ms.toFixed(0)).join(" "));
   expect(times[3]).toBeLessThan(60);
 });
+
+test("another_story_ends_the_list_behind_another_view_too", async ({ page }) => {
+  const from = await linkedToMany(page, 300);
+  for (const leave of [() => openStory(page, from ? 0 : 1), () => page.keyboard.press("Escape")]) {
+    await openStory(page, from);
+    await grouped(page).press("Enter");
+    await expect(linkList(page)).toHaveCount(1);
+    await page.evaluate(() => { location.hash = "#dashboard"; });
+    await expect(page.locator("#cv")).toBeHidden();
+    await leave();
+    await page.waitForTimeout(100);
+    await openStory(page, from);
+    await expect(page.locator("#dossier")).toHaveClass(/open/);
+    await expect(linkList(page)).toHaveCount(0);
+    await page.evaluate(() => { location.hash = "#constellation"; });
+    await expect(page.locator("#cv")).toBeVisible();
+  }
+});
