@@ -18,6 +18,7 @@ import threading
 import time
 import uuid
 
+from .checks import GH_PLACES as PROGRAM_PLACES
 from .config import DEFAULTS
 from .file_lock import exclusive_file_lock
 from .story_comments import list_comments
@@ -437,14 +438,20 @@ def _recover(store, conversation):
 _available = {}
 
 
+def _search_path():
+    # A background service starts with a short PATH, without the folders people install programs in.
+    # A relative or empty entry would mean a folder inside the project, so none is kept.
+    return os.pathsep.join(filter(os.path.isabs, (*os.environ.get("PATH", os.defpath).split(os.pathsep), *PROGRAM_PLACES)))
+
+
 def agents(cfg):
     now = time.monotonic()
-    result = []
+    result, path = [], _search_path()
     for agent, label in (("claude", "Claude"), ("codex", "Codex")):
-        key = agent, os.environ.get("PATH", "")
+        key = agent, path
         checked, found = _available.get(key, (float("-inf"), False))
         if now - checked >= 60:
-            found = shutil.which(agent) is not None
+            found = shutil.which(agent, path=path) is not None
             _available[key] = now, found
         result.append(dict(id=agent, label=label, model=_settings(cfg, agent + "_model"),
                            available=found, project=agent == "claude"))
@@ -567,7 +574,9 @@ def _ask(root, cfg, agent, project, prompt, stopped, temp_base):
             prompt = instructions + "\n\n" + prompt
         if stopped():
             raise ModelStopped(STOPPED)
-        if not shutil.which(agent):
+        path = _search_path()
+        program = shutil.which(agent, path=path)
+        if not program:
             raise ModelError(f"The {agent} program was not found.")
         # A private stdin file lets the worker poll the process even if the model
         # takes time to begin reading a long prompt.
@@ -576,7 +585,8 @@ def _ask(root, cfg, agent, project, prompt, stopped, temp_base):
             input_stream.seek(0)
             os.fchmod(output.fileno(), 0o600)
             try:
-                child = subprocess.Popen(command, cwd=root if project else work, stdin=input_stream,
+                child = subprocess.Popen([program, *command[1:]], cwd=root if project else work, stdin=input_stream,
+                                         env=dict(os.environ, PATH=path),
                                          stdout=output, stderr=subprocess.DEVNULL, start_new_session=True)
             except OSError:
                 raise ModelError(f"The {agent} program was not found.") from None
