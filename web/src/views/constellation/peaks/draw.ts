@@ -1,6 +1,8 @@
 import { project, SLAB, type Camera, type Projection, type Size } from "../forest/camera";
 import { cellX, cellY, heightAt, STYLE, type Contour } from "../forest/land";
 import { clamp, lerp, TAU, type Point, type Point3 } from "../forest/numbers";
+import { drawLandLinks, type LinkPlace, type StoryLinks } from "../land-links";
+import { bounds, type StoneMark, type GroundCover } from "./point";
 import type { CutStone, LaidStone } from "./cairn";
 import { stoneMiddle, type Raised, type StandingCairn } from "./raise";
 
@@ -8,6 +10,7 @@ import { stoneMiddle, type Raised, type StandingCairn } from "./raise";
 
 export interface Paint { paper: string; ink: string; labelFont: string; inside?: number }
 export interface Disc { peak: number; x: number; y: number; radius: number }
+export interface Drawing { discs: Disc[]; stones: StoneMark[]; covers: GroundCover[] }
 
 /** The same quieting of the other peaks and ground as the forest. */
 const FAINT = { behind: 0.14, before: 0.09, lines: 0.6 };
@@ -32,18 +35,19 @@ interface Scene {
   /** Ink that is weaker the further away it is; `away` runs from 0 (near) to 1. */
   tone(away: number, strength: number): string;
   away(px: number, py: number): number;
+  drawing: Drawing;
 }
 
 const trace = (context: CanvasRenderingContext2D, points: Point[]) => points.forEach(([x, y], i) => (i ? context.lineTo(x, y) : context.moveTo(x, y)));
 
-export function drawPeaks(context: CanvasRenderingContext2D, raised: Raised, camera: Camera, size: Size, ratio: number, paint: Paint): Disc[] {
+/** Both sheets use the same projection and stone painter. */
+function setScene(context: CanvasRenderingContext2D, raised: Raised, camera: Camera, size: Size, ratio: number, paint: Paint): Scene {
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.clearRect(0, 0, size.width, size.height);
-  if (camera.scale <= 0) return [];
   const { land } = raised, view = project(camera, size), { sin, cos } = view.turn;
   const reach = (land.width * Math.abs(sin) + land.depth * Math.abs(cos)) / 2;
   const scene: Scene = {
-    context, raised, view, camera, size, paint,
+    context, raised, view, camera, size, paint, drawing: { discs: [], stones: [], covers: [] },
     pen: clamp(Math.sqrt(camera.scale), 0.75, 2),
     away: (px, py) => (view.far(px, py) / reach + 1) / 2,
     tone: (away, strength) => `color-mix(in srgb, ${paint.ink} ${(strength * lerp(1, 0.5, clamp(away, 0, 1)) * 100).toFixed(1)}%, ${paint.paper})`,
@@ -51,9 +55,34 @@ export function drawPeaks(context: CanvasRenderingContext2D, raised: Raised, cam
   context.globalAlpha = 1;
   context.lineCap = "round";
   context.lineJoin = "round";
+  return scene;
+}
+
+export function drawPeaks(context: CanvasRenderingContext2D, raised: Raised, camera: Camera, size: Size, ratio: number, paint: Paint): Drawing {
+  const scene = setScene(context, raised, camera, size, ratio, paint);
+  if (camera.scale <= 0) return scene.drawing;
   drawGround(scene);
   drawSlab(scene);
-  return drawDiscs(scene);
+  scene.drawing.discs = drawDiscs(scene);
+  return scene.drawing;
+}
+
+export function drawLinks(context: CanvasRenderingContext2D, raised: Raised, camera: Camera, size: Size, ratio: number, paint: Paint, attention: string, links: StoryLinks, pointed: number, selected: number): void {
+  const scene = setScene(context, raised, camera, size, ratio, paint);
+  if (camera.scale <= 0) return;
+  const place = (index: number): LinkPlace | null => {
+    if (index < 0) return null;
+    for (const cairn of raised.cairns) {
+      const laid = cairn.stones.find(({ stone }) => stone.index === index);
+      if (!laid) continue;
+      return {
+        at: stoneMiddle(cairn, laid), title: laid.stone.title, group: cairn.peak, done: laid.stone.done,
+        draw: (selected) => drawStone(scene, cairn, laid, 0, 1, selected ? attention : paint.ink),
+      };
+    }
+    return null;
+  };
+  drawLandLinks({ context, view: scene.view, size, ratio, ink: paint.ink, paper: paint.paper, attention, labelFont: paint.labelFont, place, groupTitle: (peak) => raised.peaks[peak]!.peak.title }, links, pointed, selected);
 }
 
 /* ---- the land ---- */
@@ -98,7 +127,12 @@ function drawGround(scene: Scene): void {
     context.beginPath();
     let last = byRow ? [place(0, strip), place(0, strip + 1)] : [place(strip, 0), place(strip + 1, 0)], back = [last[0]!], front = [last[1]!], isForward = true;
     // Cells that face the same way are one outline. One direction for all outlines, so none cuts a hole in its neighbour.
-    const close = () => { trace(context, isForward ? [...front, ...back.reverse()] : [...back, ...front.reverse()]); context.closePath(); };
+    const close = () => {
+      const polygon = isForward ? [...front, ...back.reverse()] : [...back, ...front.reverse()];
+      trace(context, polygon);
+      context.closePath();
+      scene.drawing.covers.push({ polygon, bounds: bounds(polygon) });
+    };
     for (let u = 1; u <= across; u += 1) {
       const now = byRow ? [place(u, strip), place(u, strip + 1)] : [place(strip, u), place(strip + 1, u)];
       const [ax, ay] = last[0]!, [bx, by] = last[1]!, [cx, cy] = now[0]!, [dx, dy] = now[1]!;
@@ -163,7 +197,9 @@ function drawSlab(scene: Scene): void {
     // From straight above the cut sides have no surface, only the land's edges.
     if (above) { worn(scene, ground, 1.1, tone(away, 0.9)); continue; }
     context.beginPath();
-    trace(context, [...ground, foot[count]!, foot[0]!]);
+    const polygon = [...ground, foot[count]!, foot[0]!];
+    trace(context, polygon);
+    scene.drawing.covers.push({ polygon, bounds: bounds(polygon) });
     context.closePath();
     context.fillStyle = paint.paper;
     context.fill();
@@ -204,15 +240,20 @@ function around(corners: Corner[]): Corner[] {
   return [...half(sorted), ...half(sorted.reverse())];
 }
 
-/** A closed line whose corners are knocked off. */
-function chipped(context: CanvasRenderingContext2D, points: Point[], backwards = false): void {
+/** The same rounded corners for the painter and the finder. */
+function chips(points: Point[], backwards = false): { start: Point; corner: Point; end: Point }[] {
   const CHIP = 0.24, count = points.length, at = (i: number) => points[(i + count) % count]!;
-  for (let j = 0; j < count; j += 1) {
-    const i = backwards ? count - 1 - j : j, step = backwards ? -1 : 1, [x, y] = at(i), [ax, ay] = at(i - step), [bx, by] = at(i + step);
-    if (j) context.lineTo(lerp(x, ax, CHIP), lerp(y, ay, CHIP));
-    else context.moveTo(lerp(x, ax, CHIP), lerp(y, ay, CHIP));
-    context.quadraticCurveTo(x, y, lerp(x, bx, CHIP), lerp(y, by, CHIP));
-  }
+  return Array.from({ length: count }, (_, j) => {
+    const i = backwards ? count - 1 - j : j, step = backwards ? -1 : 1, corner = at(i), [x, y] = corner, [ax, ay] = at(i - step), [bx, by] = at(i + step);
+    return { start: [lerp(x, ax, CHIP), lerp(y, ay, CHIP)], corner, end: [lerp(x, bx, CHIP), lerp(y, by, CHIP)] };
+  });
+}
+function chipped(context: CanvasRenderingContext2D, corners: ReturnType<typeof chips>): void {
+  corners.forEach(({ start, corner, end }, i) => {
+    if (i) context.lineTo(...start);
+    else context.moveTo(...start);
+    context.quadraticCurveTo(...corner, ...end);
+  });
   context.closePath();
 }
 
@@ -237,14 +278,26 @@ function drawCairn(scene: Scene, cairn: StandingCairn): void {
   scene.context.globalAlpha = 1;
 }
 
-function drawStone({ context, view, camera: { scale }, paint, tone }: Scene, cairn: StandingCairn, laid: LaidStone, away: number, presence: number): void {
+function drawStone({ context, view, camera: { scale }, paint, tone, drawing }: Scene, cairn: StandingCairn, laid: LaidStone, away: number, presence: number, highlight?: string): void {
   const { stone, cut } = laid, [X, Y, Z] = stoneMiddle(cairn, laid);
   const seen = cut.corners.map(([x, y, z], i): Corner => [view.x(X + x, Y + y), view.y(X + x, Y + y, Z + z), i]), outline = around(seen);
-  const weight = clamp(Math.min(cut.wide * 0.135, cut.tall * 0.42) * scale, 1.35, 5), dark = tone(away, 0.97), plain = outline.map(([x, y]): Point => [x, y]);
+  const weight = clamp(Math.min(cut.wide * 0.135, cut.tall * 0.42) * scale, 1.35, 5), dark = highlight ?? tone(away, 0.97), plain = outline.map(([x, y]): Point => [x, y]);
   // A few pixels wide, chipped corners and a heavy underside would not show.
   const small = cut.wide * scale <= 6;
+  const corners = small ? [] : chips(plain);
   context.beginPath();
-  if (small) { trace(context, plain); context.closePath(); } else chipped(context, plain);
+  if (small) { trace(context, plain); context.closePath(); } else chipped(context, corners);
+  if (!highlight) {
+    const polygon = small ? plain : corners.flatMap(({ start, corner, end }) => {
+      // Subdivide the very curve the pen follows, to less than a twentieth of a pixel.
+      const steps = Math.max(1, Math.ceil(Math.sqrt(Math.hypot(start[0] - 2 * corner[0] + end[0], start[1] - 2 * corner[1] + end[1]) / 0.2)));
+      return Array.from({ length: steps + 1 }, (_, i): Point => {
+        const t = i / steps, u = 1 - t;
+        return [u * u * start[0] + 2 * u * t * corner[0] + t * t * end[0], u * u * start[1] + 2 * u * t * corner[1] + t * t * end[1]];
+      });
+    });
+    drawing.stones.push({ index: stone.index, peak: cairn.peak, polygon, bounds: bounds(polygon), after: drawing.covers.length });
+  }
   context.globalAlpha = presence * (stone.done ? VEIL.done : VEIL.open);
   context.fillStyle = paint.paper;
   context.fill();
@@ -264,8 +317,8 @@ function drawStone({ context, view, camera: { scale }, paint, tone }: Scene, cai
     return;
   }
   context.beginPath();
-  chipped(context, plain);
-  chipped(context, innerLine(outline, weight, cut), true);
+  chipped(context, corners);
+  chipped(context, chips(innerLine(outline, weight, cut), true));
   context.fillStyle = dark;
   context.fill();
 
@@ -281,7 +334,7 @@ function drawStone({ context, view, camera: { scale }, paint, tone }: Scene, cai
     if (view.far(belly[0], belly[1]) < -0.12 * cut.deep) trace(context, [[ax, ay], [lerp(ax, bx, length), lerp(ay, by, length)]]);
   }
   context.lineWidth = Math.max(0.55, weight * 0.24);
-  context.strokeStyle = tone(away, 0.62);
+  context.strokeStyle = highlight ?? tone(away, 0.62);
   context.stroke();
 }
 

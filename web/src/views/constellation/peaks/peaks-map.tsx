@@ -1,14 +1,17 @@
-import { useEffect, useImperativeHandle, useRef, useState, type PointerEvent, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type PointerEvent, type ReactNode, type Ref } from "react";
 
 import { project, type Camera, type Size } from "../forest/camera";
 import { heightAt } from "../forest/land";
 import { clamp, type Point3 } from "../forest/numbers";
 import { inPieces } from "../forest/plant";
+import { css } from "../forest/theme";
+import { readTheme } from "../land-theme";
 import { useLandControls, type Point } from "../land-controls";
 import { ABOVE } from "../land-movement";
 import { createView, type Frame, type View } from "../land-view";
 import { fitPeak, fitPeaks, START } from "./camera";
-import { drawPeaks, type Disc } from "./draw";
+import { drawPeaks, drawLinks, type Disc, type Drawing, type Paint } from "./draw";
+import { stoneAt } from "./point";
 import type { Peaks } from "./model";
 import { raise, stonePlace, type Raised, type Seeds } from "./raise";
 
@@ -47,14 +50,21 @@ interface Props {
   selected: number;
   inside: number;
   onPeak(peak: number): void;
+  onStone(story: number, low: boolean): void;
+  onStory(story: number, opener: HTMLCanvasElement): void;
+  children?: ReactNode;
   controls: Ref<MapControls>;
 }
 
 /** The land with its cairns. The canvas is painted here and never by React. */
-export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, controls }: Props) {
+export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, onStone, onStory, children, controls }: Props) {
   const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), raised = useRef<Raised | null>(null);
+  const over = useRef<HTMLCanvasElement>(null), pointed = useRef(-1), raisedFrom = useRef<Peaks>(null);
+  const attention = useRef<string>(null);
+  attention.current ??= css(readTheme().attention);
+  const drawing = useRef<Drawing | null>(null), last = useRef<{ camera: Camera; frame: Frame; ratio: number; paint: Paint; attention: string } | null>(null);
   const [state, setState] = useState<"drawing" | "drawn" | "failed">("drawing");
-  const view = useRef<View<Raised>>(null), story = useRef(selected), within = useRef(inside), discs = useRef<Disc[]>([]), nextFrame = useRef(0), ready = useRef(false);
+  const view = useRef<View<Raised>>(null), story = useRef(selected), within = useRef(inside), nextFrame = useRef(0), ready = useRef(false);
   // Entering or leaving changes the text below the map, so fit after the new layout is on the page.
   const nextLook = useRef<(() => void) | null>(null);
   /** Another range or other stones were made, and the chosen peak is not shown on them yet. */
@@ -87,6 +97,28 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, contr
   };
   /** The owner moves the land by hand. On land that is about to be replaced, that only takes the place of a waiting button. */
   const takeOver = () => { if (ready.current) settle(); else nextLook.current = null; };
+  /** The links belong to the camera that actually painted the sheet, even between animation frames. */
+  const drawOver = () => {
+    const sheet = over.current, land = canvas.current, context = sheet?.getContext("2d"), drawn = last.current;
+    if (!sheet || !land || !context || !drawn || !raised.current || !raisedFrom.current) return;
+    const { camera, frame, ratio, paint, attention } = drawn;
+    if (sheet.width !== land.width) sheet.width = land.width;
+    if (sheet.height !== land.height) sheet.height = land.height;
+    sheet.style.width = land.style.width;
+    sheet.style.height = land.style.height;
+    drawLinks(context, raised.current, camera, frame, ratio, paint, attention, raisedFrom.current, pointed.current, story.current);
+    const { x, y } = seen(camera, held(), frame);
+    land.dataset.held = `${x} ${y}`;
+  };
+  const point = (to: number, y = 0) => {
+    if (to === pointed.current) return;
+    pointed.current = to;
+    if (to < 0) delete canvas.current!.dataset.faded;
+    else canvas.current!.dataset.faded = "true";
+    onStone(to, y > room().height / 2);
+    drawOver();
+  };
+  const leave = () => { delete canvas.current!.dataset.number; delete canvas.current!.dataset.stone; point(-1); };
   const draw = () => {
     nextFrame.current = 0;
     const context = canvas.current?.getContext("2d");
@@ -102,9 +134,9 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, contr
     sheet.style.height = `${frame.height}px`;
     const page = getComputedStyle(document.documentElement);
     const paint = { paper: page.getPropertyValue("--bg").trim(), ink: page.getPropertyValue("--ink").trim(), labelFont: getComputedStyle(box.current).fontFamily, inside: within.current };
-    discs.current = drawPeaks(context, raised.current, camera, frame, ratio, paint);
-    const { x, y } = seen(camera, held(), frame);
-    sheet.dataset.held = `${x} ${y}`;
+    drawing.current = drawPeaks(context, raised.current, camera, frame, ratio, paint);
+    last.current = { camera, frame, ratio, paint, attention: attention.current! };
+    drawOver();
     sheet.dataset.camera = `${camera.turn} ${camera.tilt} ${camera.scale}`;
     if (ready.current && !sheet.dataset.ready) {
       sheet.dataset.ready = "true";
@@ -117,6 +149,7 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, contr
 
   const turn = (by: number, tilt: number) => {
     if (!raised.current) return;
+    leave();
     takeOver();
     view.current!.turn(held(), by, tilt);
     drawSoon();
@@ -125,6 +158,7 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, contr
   const zoom = ({ x, y }: Point, factor: number, to: Point = { x, y }) => {
     const frame = room();
     if (!raised.current || !view.current!.at(frame, performance.now())) return;
+    leave();
     takeOver();
     view.current!.zoom(x - frame.left, y - frame.top, factor);
     view.current!.slide(to.x - x, to.y - y);
@@ -145,6 +179,7 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, contr
   };
   useImperativeHandle(controls, () => ({
     enter(peak) {
+      leave();
       within.current = peak;
       nextLook.current = () => {
         if (raised.current?.peaks[peak]) goTo(peak, clamp(view.current!.angle().tilt, ENTER.least, ENTER.most));
@@ -152,6 +187,7 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, contr
       drawSoon();
     },
     look(from) {
+      leave();
       if (from === "whole") within.current = -1;
       nextLook.current = () => {
         const now = view.current!.angle();
@@ -169,33 +205,45 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, contr
     },
   }), []);
 
-  const discAt = ({ clientX, clientY, pointerType }: PointerEvent): Disc | undefined => {
-    const { left, top } = box.current!.getBoundingClientRect(), reach = pointerType === "touch" ? PRESS.touch : PRESS.mouse;
-    const away = ({ x, y }: Disc) => Math.hypot(x + left - clientX, y + top - clientY);
-    return discs.current.filter((disc) => away(disc) <= reach).sort((a, b) => away(a) - away(b))[0];
+  /** A number's painted disc takes precedence; its extra reach only counts when there is no stone. */
+  const pick = ({ clientX, clientY, pointerType }: PointerEvent) => {
+    const { left, top } = room(), x = clientX - left, y = clientY - top, touch = pointerType === "touch";
+    const away = (disc: Disc) => Math.hypot(disc.x - x, disc.y - y);
+    const disc = drawing.current?.discs.filter((disc) => away(disc) <= (touch ? PRESS.touch : PRESS.mouse)).sort((a, b) => away(a) - away(b))[0];
+    if (disc && away(disc) <= disc.radius + 3.5) return { disc, stone: -1, y };
+    const stone = drawing.current ? stoneAt(drawing.current, x, y, { inside: within.current, reach: touch ? 20 : 8 }) : -1;
+    return { disc: stone < 0 ? disc : undefined, stone, y };
   };
-  const leave = () => { delete canvas.current!.dataset.number; };
   const landControls = useLandControls(canvas, {
     turn, zoom, keyCentre, ready: () => ready.current && !!raised.current,
     press: leave,
     release(event, isPress) {
-      const disc = isPress && discAt(event);
+      if (!isPress || !ready.current || !drawing.current) return;
+      const { disc, stone } = pick(event);
       if (disc) onPeak(disc.peak);
+      else if (stone >= 0 || story.current >= 0) {
+        view.current!.stop();
+        onStory(stone === story.current ? -1 : stone, canvas.current!);
+      }
     },
     hover(event) {
-      if (discAt(event)) canvas.current!.dataset.number = "true";
-      else leave();
+      if (!ready.current || view.current!.flying()) { leave(); return; }
+      const { disc, stone, y } = pick(event);
+      canvas.current!.toggleAttribute("data-number", !!disc);
+      canvas.current!.toggleAttribute("data-stone", stone >= 0);
+      point(stone, y);
     },
     leave,
   });
 
   // A flight goes about one place; another selected story takes over where it is now.
-  useEffect(() => { settle(); view.current!.stop(); drawSoon(); }, [selected]);
+  useEffect(() => { settle(); view.current!.stop(); leave(); drawOver(); }, [selected]);
 
   useEffect(() => {
     const work = new AbortController();
     const make = async () => {
       setState("drawing");
+      leave();
       ready.current = false;
       delete canvas.current!.dataset.ready;
       await nextPaint();
@@ -203,6 +251,9 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, contr
       const made = await inPieces(raise(peaks, seeds), work.signal);
       work.signal.throwIfAborted();
       raised.current = made;
+      raisedFrom.current = peaks;
+      last.current = null;
+      drawing.current = null;
       view.current!.show(made, false);
       isNew.current = ready.current = true;
       drawSoon();
@@ -216,9 +267,12 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, contr
   }, [peaks, seeds]);
 
   useEffect(() => {
-    const sizes = new ResizeObserver(drawSoon);
+    const sizes = new ResizeObserver(() => {
+      const sheet = canvas.current!, ratio = window.devicePixelRatio || 1;
+      if (sheet.width !== Math.round(box.current!.clientWidth * ratio) || sheet.height !== Math.round(box.current!.clientHeight * ratio)) drawSoon();
+    });
     sizes.observe(box.current!);
-    const stopColors = onColorChange(drawSoon);
+    const stopColors = onColorChange(() => { attention.current = css(readTheme().attention); drawSoon(); });
     document.fonts.addEventListener("loadingdone", drawSoon);
     return () => { sizes.disconnect(); stopColors(); document.fonts.removeEventListener("loadingdone", drawSoon); cancelAnimationFrame(nextFrame.current); nextFrame.current = 0; };
   }, []);
@@ -228,6 +282,8 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, contr
     <canvas ref={canvas} role="application" tabIndex={0}
       aria-label={`Map of ${count} ${count === 1 ? "peak" : "peaks"} with cairns. Left and right arrows turn it, up and down arrows tilt it, plus and minus zoom.`}
       {...landControls} />
+    <canvas ref={over} className="peaks-over" aria-hidden="true" />
+    {children}
     {state === "drawing" && <p className="peaks-wait">Drawing the peaks…</p>}
     {state === "failed" && <p className="peaks-wait">The peaks could not be drawn. The list still holds every one.</p>}
   </div>;
