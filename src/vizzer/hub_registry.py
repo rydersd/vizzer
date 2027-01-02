@@ -38,13 +38,22 @@ def _project_id(root: Path) -> str:
     return hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:12]
 
 
-def _read_projects(path: Path) -> list[Project]:
+def _document(path: Path) -> dict:
     if not path.exists():
-        return []
+        return {"schema": 1, "projects": []}
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(document, dict) or document.get("schema") != 1:
             raise ValueError("unsupported schema")
+        return document
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise HubError(f"could not read hub registry: {exc}") from exc
+
+
+def _read_projects(path: Path, document=None) -> list[Project]:
+    if document is None:
+        document = _document(path)
+    try:
         entries = document.get("projects")
         if not isinstance(entries, list):
             raise ValueError("projects must be a list")
@@ -98,29 +107,76 @@ def atomic_write(path: Path, data: bytes, *, mode: int | None = None) -> None:
         raise
 
 
-def _write_projects(path: Path, projects: list[Project]) -> None:
-    document = {
-        "schema": 1,
-        "projects": [
-            {"id": project.id, "name": project.name, "root": str(project.root),
-             "watch": project.watch, "engine": project.engine,
-             "family": project.family, "hidden": project.hidden, "place": project.place}
-            for project in projects
-        ],
-    }
+def _write_projects(path: Path, projects: list[Project], document: dict) -> None:
+    old = {entry["id"]: entry for entry in document["projects"]}
+    document["projects"] = [
+        {**old.get(project.id, {}), "id": project.id, "name": project.name, "root": str(project.root),
+         "watch": project.watch, "engine": project.engine,
+         "family": project.family, "hidden": project.hidden, "place": project.place}
+        for project in projects
+    ]
     data = (json.dumps(document, indent=2) + "\n").encode("utf-8")
     atomic_write(path, data, mode=0o600)
 
 
-def _update(mutator):
+def _update(mutator, *, with_document=False):
     path = registry_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with exclusive_file_lock(path.with_name(".hub.lock")):
-        projects = _read_projects(path)
-        result, updated = mutator(projects)
+        document = _document(path)
+        projects = _read_projects(path, document)
+        result, updated = mutator(projects, document) if with_document else mutator(projects)
         if updated:
-            _write_projects(path, projects)
+            _write_projects(path, projects, document)
         return result
+
+
+def computer_settings(document=None) -> dict:
+    """Additive schema-1 fields; older registries need no migration."""
+    if document is None:
+        document = _document(registry_path())
+    share = document.get("share")
+    gather = document.get("gather", [])
+    preferences = document.get("remoteProjects", {})
+    if (share is not None and (not isinstance(share, str) or not share)
+            or not isinstance(gather, list) or not all(isinstance(n, str) and n for n in gather)
+            or not isinstance(preferences, dict)
+            or any(not isinstance(key, str) or not key.startswith("remote:")
+                   or not isinstance(value, dict)
+                   or type(value.get("hidden", False)) is not bool
+                   or (value.get("place") is not None and
+                       (type(value["place"]) is not int or value["place"] < 0))
+                   for key, value in preferences.items())):
+        raise HubError("invalid hub computer settings")
+    return {"share": share, "gather": list(dict.fromkeys(gather)), "remoteProjects": preferences}
+
+
+def configure_computer(action: str, name: str | None, off: bool) -> None:
+    def mutate(projects, document):
+        settings = computer_settings(document)
+        if action == "share":
+            document["share"] = None if off else name
+        else:
+            names = settings["gather"]
+            if off:
+                matches = [n for n in names if n == name or n.split(".")[0] == name]
+                if len(matches) != 1:
+                    raise HubError("unknown or ambiguous gathered computer; configured: " + ", ".join(names))
+                names.remove(matches[0])
+            elif name not in names:
+                names.append(name)
+            document["gather"] = names
+        return None, True
+    _update(mutate, with_document=True)
+
+
+def set_remote_hidden(project_id: str, hidden: bool) -> None:
+    def mutate(projects, document):
+        preferences = computer_settings(document)["remoteProjects"]
+        preferences.setdefault(project_id, {})["hidden"] = hidden
+        document["remoteProjects"] = preferences
+        return None, True
+    _update(mutate, with_document=True)
 
 
 def _configured_name(root: Path) -> str:
@@ -251,22 +307,24 @@ def set_engine(name_or_id, engine: str, *, drop_local_changes: bool = False) -> 
     return _update(mutate)
 
 
-def move_project(project_id: str, after: str | None, shown: list[str]) -> list[str]:
+def move_project(project_id: str, after: str | None, shown: list[str],
+                 remote_ids=()) -> list[str]:
     """Put one project right after another, or first, and return the whole order.
 
     ``shown`` is the order without the owner's own places. A move that names its neighbour
     keeps every other move, also one from a second page or around a hidden project.
     """
-    def mutate(projects):
-        known = {project.id for project in projects}
+    def mutate(projects, document):
+        preferences = computer_settings(document)["remoteProjects"]
+        places = {project.id: project.place for project in projects}
+        places.update({key: preferences.get(key, {}).get("place") for key in remote_ids})
+        known = set(places)
         if (not isinstance(project_id, str) or project_id not in known or after == project_id
                 or after is not None and (not isinstance(after, str) or after not in known)):
             raise ValueError("unknown project id")
-        placed = [project.id for project in sorted(
-            (project for project in projects if project.place is not None),
-            key=lambda project: project.place)]
+        placed = sorted((key for key in places if places[key] is not None), key=places.get)
         order = list(dict.fromkeys(
-            placed + [item for item in shown if item in known] + [project.id for project in projects]))
+            placed + [item for item in shown if item in known] + list(places)))
         order.remove(project_id)
         order.insert(0 if after is None else order.index(after) + 1, project_id)
         # Only the moved project and those before the last placed one get a place.
@@ -274,6 +332,10 @@ def move_project(project_id: str, after: str | None, shown: list[str]) -> list[s
         ranks = {item: index for index, item in enumerate(order[:last + 1])}
         for index, project in enumerate(projects):
             projects[index] = replace(project, place=ranks.get(project.id))
+        for key in remote_ids:
+            preferences.setdefault(key, {})["place"] = ranks.get(key)
+        if remote_ids:
+            document["remoteProjects"] = preferences
         return order, True
 
-    return _update(mutate)
+    return _update(mutate, with_document=True)

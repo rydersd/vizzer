@@ -47,7 +47,7 @@
   const hiddenFold = byId("hidden"), watchFold = byId("watch");
   const SORTS = [["suggested", "Suggested order"], ["mine", "My order"], ["unblocks", "Unblocks the most"], ["name", "Name"]];
 
-  let rows = [], totals = null, addCommand = "", watchCommand = "";
+  let rows = [], totals = null, computers = [], addCommand = "", watchCommand = "";
   let selected = null; // the project whose details are open
   let asked = 0, answered = 0; // an answer older than the last one used is dropped
   const saves = new Map(); // "order" or a project id -> its moves still being saved
@@ -93,7 +93,7 @@
   }
   function headline(summary) {
     if (!summary || !summary.projects) return "";
-    const current = summary.projects - summary.oldOrNoData;
+    const off = summary.offProjects || 0, current = summary.projects - summary.oldOrNoData - off;
     const total = (figure, one, many, eligible = current) => {
       if (figure.value == null) return many + " unknown";
       const partial = figure.projects < eligible ? " (" + figure.projects + " of " + eligible + " projects)" : "";
@@ -102,8 +102,9 @@
     return [total(summary.openQuestions, "open question", "open questions", summary.projects),
       total(summary.inProgress, "in progress", "in progress"),
       total(summary.shippedRecently, "shipped in the last 7 days", "shipped in the last 7 days"),
-      summary.oldOrNoData ? summary.oldOrNoData + " of " + counted(summary.projects, "project") + " have old or no data, not counted" : "all data current",
-    ].join(" \u00b7 ");
+      summary.oldOrNoData ? summary.oldOrNoData + " of " + counted(summary.projects, "project") + " have old or no data, not counted" : off ? "" : "all data current",
+      off ? off + " of " + counted(summary.projects, "project") + " are on computers that are off, not counted" : "",
+    ].filter(Boolean).join(" \u00b7 ");
   }
   function age(project) {
     if (project.data === "none") return project.state === "missing" ? "No data" : "No data yet: no work graph";
@@ -112,7 +113,9 @@
     return "Updated " + relative(project.lastRefreshed);
   }
   const hasData = project => project.data === "fresh" || project.data === "old";
-  const stateOf = project => opening.has(project.id) ? "starting" : project.state;
+  const stateOf = project => project.off ? "off" : opening.has(project.id) ? "starting" : project.state;
+  const openOn = project => "open it on " + project.computer;
+  const offSince = project => project.computer + " is off, as of " + (project.asOf || "unknown time");
 
   // How much of a plan has shipped: a bar and the words, or why there is none.
   function bar(parent, label, shipped, total, only) {
@@ -128,6 +131,7 @@
   }
   // A link while the project runs; otherwise a button that starts it and then goes there.
   function goControl(project, label, url, at, key) {
+    if (project.remote) return element("span", label);
     let control;
     if (project.state === "running" && project.url) { control = element("a", label); control.href = url || project.url; }
     else { control = element("button", label); control.type = "button"; control.addEventListener("click", () => open(project, at)); }
@@ -150,11 +154,11 @@
 
   // Cards
   function card(project) {
-    const node = element("li", "", "project" + (project.data === "fresh" ? "" : " old") + (selected === project.id ? " selected" : ""));
+    const node = element("li", "", "project" + (project.data === "fresh" ? "" : " old") + (selected === project.id ? " selected" : "") + (project.computer ? " located" : "") + (project.off ? " off" : ""));
     node.dataset.id = project.id;
     const head = element("div", "", "card-head"), title = element("h2");
     const name = button(project.name, project.id + ":card", () => {});
-    name.title = project.root;
+    name.title = project.remote ? openOn(project) : project.root;
     name.setAttribute("aria-expanded", String(selected === project.id));
     title.append(name);
     head.append(title);
@@ -165,8 +169,13 @@
     const state = stateOf(project), aside = [state === "stopped" ? state : "", project.family ? project.family + " family" : ""].filter(Boolean);
     if (aside.length) head.append(element("span", aside.join(" \u00b7 "), "card-family meta"));
     node.append(head, more);
+    if (project.computer) {
+      const where = element("span", project.remote ? openOn(project) : project.computer, "card-computer meta");
+      node.append(where);
+    }
+    if (project.off) node.append(element("span", offSince(project), "computer-off meta"));
     const bad = state === "failed" || state === "missing" || Boolean(project.refreshError);
-    const status = [state === "running" || state === "stopped" ? "" : state, project.refreshError ? "refresh failed" : "", project.data === "fresh" ? "" : age(project)].filter(Boolean);
+    const status = [state === "running" || state === "stopped" || state === "off" ? "" : state, project.refreshError ? "refresh failed" : "", project.data === "fresh" ? "" : age(project)].filter(Boolean);
     if (status.length) node.append(element("span", status.join(" \u00b7 "), "card-status meta" + (bad ? " bad" : "")));
     if (hasData(project)) {
       const progress = element("div", "", "card-progress");
@@ -321,6 +330,14 @@
   const stepsOf = project => project.nextSteps?.lists?.[sortOf(project.id)] || [];
   function stepList(project) {
     const place = element("div", "", "steps"), head = element("div", "", "row"), state = project.nextSteps || {};
+    if (project.remote) {
+      place.append(element("h3", "Proposed next steps"));
+      if (state.error) place.append(element("p", state.error, "error"));
+      const items = element("ol");
+      stepsOf(project).forEach(step => items.append(element("li", step.title + " · " + step.reason)));
+      place.append(items);
+      return place;
+    }
     const sort = element("select");
     sort.setAttribute("aria-label", "Sort next steps");
     sort.dataset.focus = project.id + ":sort";
@@ -403,7 +420,7 @@
   }
   function moveStep(projectId, id, to) {
     const project = rowOf(projectId), result = project && moved(stepsOf(project), id, to);
-    if (!result) return;
+    if (!result || project.remote) return;
     const before = project.nextSteps;
     // Only what the move needs gets a fixed place; the rest stays as suggested.
     const order = result.next.slice(0, result.at + 1).map(step => step.id);
@@ -514,7 +531,7 @@
       const control = goControl(project, text, todo.url, {question: todo}, "todo:" + todo.id + ":" + todo.storyId);
       control.title = text;
       place.append(control);
-      const why = todo.reason || (project.state === "running" && !todo.url ? "Opens the map: this project's pages cannot open one story yet" : "");
+      const why = todo.reason || (!project.remote && project.state === "running" && !todo.url ? "Opens the map: this project's pages cannot open one story yet" : "");
       if (why) place.append(element("span", why, "meta"));
     });
     if (project.moreQuestions) {
@@ -534,8 +551,9 @@
   function details(project) {
     const parts = [], head = element("div", "", "row"), go = element("div", "", "row");
     head.append(element("h2", project.name), button("Close", project.id + ":close", () => choose(project.id), "Close details"));
-    go.append(goControl(project, "Open project", project.url, null, "open"), hideControl(project));
+    go.append(project.remote ? element("span", openOn(project)) : goControl(project, "Open project", project.url, null, "open"), hideControl(project));
     parts.push(head, go);
+    if (project.off) parts.push(element("p", offSince(project), "meta"));
     const problem = (project.refreshError && "Refresh failed: " + project.refreshError) || project.detail;
     if (problem) parts.push(element("p", problem, "error"));
     const figures = element("div", "", "figures");
@@ -554,7 +572,7 @@
       parts.push(progress);
     }
     parts.push(todoList(project), stepList(project));
-    if ((project.views || []).length) {
+    if (!project.remote && (project.views || []).length) {
       const views = element("nav");
       views.setAttribute("aria-label", "Views of " + project.name);
       project.views.forEach(view => views.append(goControl(project, view.label, view.url, {view: view.id}, "view:" + view.id)));
@@ -578,7 +596,7 @@
     const top = side.dataset.project === selected ? side.scrollTop : 0;
     side.hidden = !project;
     side.dataset.project = selected || "";
-    side.className = project && project.data !== "fresh" ? "old" : "";
+    side.className = project ? (project.data !== "fresh" ? "old " : "") + (project.off ? "off" : "") : "";
     side.replaceChildren(...(project ? details(project) : []));
     side.scrollTop = top;
   }
@@ -602,9 +620,12 @@
     field(values, "Recommended", ((pick && pick.label) || recommendation.optionId || "(not provided)") + (recommendation.rationale ? ": " + recommendation.rationale : ""));
     field(values, "If you don't answer", question.default);
     field(values, "Asked", question.openedAt ? relative(question.openedAt) : "time not recorded");
-    const answer = goControl(project, "Answer in " + project.name, question.url, {question}, "answer");
-    answer.dataset.focus = key + ":answer";
-    place.append(summary, values, answer);
+    place.append(summary, values);
+    if (!project.remote) {
+      const answer = goControl(project, "Answer in " + project.name, question.url, {question}, "answer");
+      answer.dataset.focus = key + ":answer";
+      place.append(answer);
+    }
     return place;
   }
   function drawQuestions(shown) {
@@ -613,11 +634,12 @@
     questionFold.hidden = !count && !unread;
     byId("question-summary").textContent = unread ? (count ? "At least " + counted(count, "open question") : "Open questions could not be read")
       : count === 1 ? "1 open question" : "All " + count + " open questions";
-    if (!changed("questions", shown.map(project => [project.id, project.name, project.questions, project.questionError, project.state, project.url]))) return;
+    if (!changed("questions", shown.map(project => [project.id, project.name, project.questions, project.questionError, project.state, project.url, project.computer, project.off, project.asOf]))) return;
     questionGroups.replaceChildren(...shown.filter(project => (project.questions || []).length || project.questionError).map(project => {
       const group = element("li", "", "question-group"), repeats = new Map();
       group.dataset.project = project.id;
       group.append(element("h2", project.name + " \u00b7 " + counted((project.questions || []).length, "question")));
+      if (project.remote) group.append(element("p", project.off ? offSince(project) : openOn(project), "meta"));
       if (project.questionError) group.append(element("p", project.questionError, "error"));
       (project.questions || []).forEach(question => {
         const base = project.id + ":" + question.id + ":" + (question.folder || ""), nth = (repeats.get(base) || 0) + 1;
@@ -642,14 +664,14 @@
     const kept = element("ul");
     kept.append(...projects.map(project => {
       const row = element("li");
-      row.append(goControl(project, project.name, project.url, null, "name"), element("span", stateOf(project) + " \u00b7 " + (project.openQuestions == null ? "questions unknown" : counted(project.openQuestions, "question")), "meta"), hideControl(project));
+      row.append(goControl(project, project.name, project.url, null, "name"), element("span", (project.off ? offSince(project) : project.remote ? openOn(project) : stateOf(project)) + " \u00b7 " + (project.openQuestions == null ? "questions unknown" : counted(project.openQuestions, "question")), "meta"), hideControl(project));
       if (project.questionError) row.append(element("span", project.questionError, "error"));
       return row;
     }));
     hiddenFold.replaceChildren(summary, kept);
   }
   function drawWatch(shown) {
-    const off = shown.filter(project => !project.watch).map(project => project.name);
+    const off = shown.filter(project => !project.remote && !project.watch).map(project => project.name);
     if (!changed("watch", [off, watchCommand])) return;
     watchFold.hidden = !off.length || !watchCommand;
     const help = element("div");
@@ -661,6 +683,9 @@
     waiting = false;
     const focused = document.activeElement?.dataset?.focus, shown = shownRows();
     byId("summary").textContent = byId("summary").title = headline(totals);
+    const problems = computers.filter(computer => computer.reason).map(computer => computer.name + ": " + computer.reason);
+    byId("computer-status").textContent = problems.join(" · ");
+    byId("computer-status").hidden = !problems.length;
     if (menuOf && !shown.some(project => project.id === menuOf)) closeMenu(); // hidden from somewhere else
     drawSide(shown);
     drawCards(shown);
@@ -686,6 +711,7 @@
     if (!document.activeElement || document.activeElement === document.body) focusOn(hidden ? "hidden" : project.id + ":card");
   }
   async function open(project, at) {
+    if (project.remote) return;
     if (at) openingAt.set(project.id, at); else openingAt.delete(project.id);
     opening.add(project.id); draw();
     try { await fetch("/api/projects/" + encodeURIComponent(project.id) + "/open", {method: "POST", headers: {"X-Vizzer-CSRF": csrf}}); }
@@ -717,6 +743,7 @@
     for (const project of rows) {
       if (saves.has(project.id)) project.nextSteps = before.find(row => row.id === project.id)?.nextSteps || project.nextSteps;
     } totals = payload.summary || null;
+    computers = payload.computers || [];
     addCommand = payload.addCommand || ""; watchCommand = payload.watchCommand || "";
     for (const project of rows) {
       if (opening.has(project.id) && project.state === "running" && project.url) { location.assign(whereTo(project)); return; }

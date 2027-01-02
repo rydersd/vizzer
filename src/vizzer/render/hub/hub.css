@@ -79,6 +79,18 @@ footer .fold>:not(summary){bottom:100%;left:0;width:max-content;max-width:min(40
 .card-status{flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .old .card-status{color:var(--accent)}
 .card-status.bad{color:var(--buggap)}
+.card-computer,.computer-off{flex:none;overflow-wrap:anywhere}
+/* Explicit neutral pairs keep even the muted text above 4.5:1 in every theme.
+   The old-data style alone can use a private theme's much lighter accent. */
+.project.off,#side.off{
+  --panel:#e5e5e5;--ink:#343434;--mut:#505050;--accent:var(--mut);--buggap:var(--mut);
+  --owner-override:var(--ink);--active:var(--ink);--line:var(--mut);--progress-fill:var(--mut);
+  background:var(--panel);color:var(--ink)
+}
+@supports(color:light-dark(black,white)){
+  .project.off,#side.off{--panel:light-dark(#e5e5e5,#292929);--ink:light-dark(#343434,#e0e0e0);--mut:light-dark(#505050,#bdbdbd)}
+}
+.project.off.moving{opacity:1;border-style:dashed}
 /* So does a bar that would be shorter than 2.5rem: the words say the same. */
 .card-progress{display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;gap:1rem 8px;flex:none;height:1.125rem;overflow:hidden;white-space:nowrap}
 .card-progress progress{flex:1 0 2.5rem;margin:0}
@@ -111,6 +123,10 @@ footer .fold>:not(summary){bottom:100%;left:0;width:max-content;max-width:min(40
 #projects[data-detail="least"] .figures{grid-area:1/2}
 #projects[data-detail="least"] .you span{display:none}
 #projects[data-detail="least"] .card-more{position:static;grid-area:1/3;min-width:28px}
+#projects[data-detail="least"] .located{display:flex;min-height:6rem;overflow:auto;align-content:start}
+#projects[data-detail="least"] .located .card-head{padding-right:30px}
+#projects[data-detail="least"] .located .card-more{position:absolute}
+#projects:has(.located){grid-auto-rows:minmax(6rem,1fr)}
 
 progress{appearance:none;-webkit-appearance:none;display:block;width:100%;height:8px;margin:4px 0;border:1px solid var(--line);--track:color-mix(in srgb,var(--ink) 8%,var(--bg));background:var(--track)}
 progress::-webkit-progress-bar{background:var(--track)}
@@ -186,6 +202,11 @@ nav button{border:0;padding:0 8px;margin:0 -8px;color:var(--active);text-decorat
   .card-progress progress{flex:1 0 40px}
   .figures,.figures:empty{display:flex;height:44px;gap:0 10px;overflow:hidden;justify-content:flex-end}
   .project .figures{flex:0 1 auto;min-width:0;margin-left:auto}
+  .project.located{flex-direction:column;align-items:stretch;gap:2px;padding:4px 12px}
+  .project.located .card-head{max-width:100%;padding-right:44px}
+  .project.located .card-more{position:absolute;top:0}
+  .project.located .figures{height:auto;margin-left:0;justify-content:flex-start}
+  #projects:has(.located){grid-auto-rows:minmax(8rem,1fr)}
   .figures>*,.figures .you{min-height:44px;align-items:center}
   .figures .you:is(a,button){min-height:44px;border:0}
   .figures strong{font-size:1rem}

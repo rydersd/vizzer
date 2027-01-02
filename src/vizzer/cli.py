@@ -3218,6 +3218,15 @@ def _hub(args: argparse.Namespace) -> int:
             for project in hub_registry.load():
                 print(f"{project.name}\t{project.root}\t{'on' if project.watch else 'off'}"
                       f"\t{project.engine}")
+            from .hub_computers import list_status
+            list_status()
+        elif args.hub_action in ("share", "gather"):
+            from .hub_computers import configure
+            name = configure(args.hub_action, args.computer, args.off)
+            if args.hub_action == "share":
+                print("Sharing is off" if args.off else f"Share to {name}")
+            else:
+                print(f"Gather {name}: {'off' if args.off else 'on'}")
         elif args.hub_action == "engine":
             project = hub_registry.set_engine(
                 args.name, args.engine, drop_local_changes=args.drop_local_changes)
@@ -3257,6 +3266,14 @@ def _parser() -> argparse.ArgumentParser:
     hub_remove.set_defaults(handler=_hub)
     hub_list = hub_commands.add_parser("list")
     hub_list.set_defaults(handler=_hub)
+    hub_share = hub_commands.add_parser("share", help="share this hub's project list with one owner computer")
+    hub_share.add_argument("computer", nargs="?")
+    hub_share.add_argument("--off", action="store_true")
+    hub_share.set_defaults(handler=_hub)
+    hub_gather = hub_commands.add_parser("gather", help="gather a named owner's computer's project list")
+    hub_gather.add_argument("computer")
+    hub_gather.add_argument("--off", action="store_true")
+    hub_gather.set_defaults(handler=_hub)
     hub_watch = hub_commands.add_parser("watch")
     hub_watch.add_argument("name")
     hub_watch.add_argument("state", choices=("on", "off"))

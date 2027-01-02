@@ -1050,6 +1050,61 @@ setTimeout(() => {
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_page_shows_gathered_and_off_computers_as_read_only_text(tmp_path, served):
+    from vizzer import hub_computers
+
+    made, port = served
+    figures_project(tmp_path, "Local", work("building", "shipped"))
+    rows_of(made)
+    payload = made.payload()
+    local = payload["projects"][0]
+    local["computer"] = "main"
+    evil = "<img src=x onerror=alert(1)>"
+    question = {"id": "question:one", "storyId": "story:one", "prompt": evil,
+                "options": [{"id": "a", "label": "Option A", "tradeoff": "Read this"}],
+                "recommendation": {"optionId": "a", "rationale": "A reason"}, "default": "Wait"}
+    remote = {**hub_computers.wire_row(local), "id": "remote:one", "name": evil,
+              "remote": True, "computer": "north", "off": False,
+              "asOf": "2027-01-01T12:00:00Z", "openQuestions": 1,
+              "questions": [question], "todos": [{"id": question["id"], "prompt": evil}]}
+    off = {**remote, "id": "remote:two", "name": "Sleeping project", "computer": "south", "off": True}
+    payload["projects"] += [remote, off]
+    payload["summary"] = hub.hub_facts.summary(payload["projects"])
+    payload["computers"] = [{"name": "south", "reason": "computer is off or did not answer"}]
+    page = ask(port, "/")[1]
+    script = page.rsplit("<script", 1)[1].split(">", 1)[1].split("</script>")[0]
+    fake = FAKE_DOM.replace("addEventListener() {}, querySelector()", "addEventListener(name, fn) { (this.listeners ||= {})[name] = fn; }, querySelector()")
+    program = tmp_path / "gathered.js"
+    program.write_text(fake + "\ndocument.querySelector = () => null;\n" + script + """
+setTimeout(() => {
+  const all = node => typeof node === "string" ? [] : [node, ...node.children.flatMap(all)];
+  const cards = byId.projects.children;
+  const north = cards.find(card => card.dataset.id === "remote:one");
+  const south = cards.find(card => card.dataset.id === "remote:two");
+  north.listeners.click({target: {closest: () => null}});
+  const detail = byId.side, questions = byId["question-groups"];
+  const nodes = [...all(north), ...all(south), ...all(detail), ...all(questions)];
+  console.log(JSON.stringify({north: north.textContent, south: south.textContent,
+    off: south.className, details: detail.textContent, questions: questions.textContent,
+    summary: byId.summary.textContent, tags: nodes.map(n => n.tag),
+    controls: all(detail).filter(n => ["a", "button", "select"].includes(n.tag)).map(n => n.textContent),
+    answers: all(questions).filter(n => ["a", "button"].includes(n.tag)).map(n => n.textContent)}));
+}, 20);
+""")
+    drawn = json.loads(subprocess.run(["node", str(program), json.dumps(payload)], check=True,
+                                      capture_output=True, text=True, timeout=30).stdout)
+    assert evil in drawn["north"] and evil in drawn["questions"] and "img" not in drawn["tags"]
+    assert "open it on north" in drawn["north"] and "open it on north" in drawn["details"]
+    assert "south is off, as of 2027-01-01T12:00:00Z" in drawn["south"]
+    assert "off" in drawn["off"].split()
+    assert "1 of 3 projects are on computers that are off, not counted" in drawn["summary"]
+    assert "Option A: Read this" in drawn["questions"]
+    assert "Open project" not in drawn["controls"] and "Sort next steps" not in drawn["controls"]
+    assert "Hide" in drawn["controls"] and "Earlier" in drawn["controls"]
+    assert not drawn["answers"] and "select" not in drawn["tags"]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
 def test_the_hub_offers_built_in_and_private_themes(tmp_path, served):
     made, port = served
     home = Path(os.environ["VIZZER_HOME"])

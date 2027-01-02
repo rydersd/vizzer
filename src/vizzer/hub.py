@@ -17,7 +17,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from . import __version__, hub_address, hub_facts, hub_questions, hub_registry, local_themes, planning
+from . import (__version__, hub_address, hub_computers, hub_facts, hub_questions,
+               hub_registry, hub_share, local_themes, planning)
 from .config import Config
 from .hub_page import _nonce, render_page
 
@@ -123,6 +124,26 @@ class Hub:
         self._themes = (None, {})  # (signature, served name -> content)
         self._question_reader = hub_questions.QuestionReader()
         self._fact_versions = {}
+        self._computer_lock = threading.Lock()  # registry operations, never taken by payload()
+        self._computer_settings = {"gather": [], "remoteProjects": {}}
+        self._computer_lists = ([], [], "This computer")
+        self._add_command = command("hub", "add") + " <folder>"
+        self._watch_command = command("hub", "watch") + " '<project name>' on"
+
+    def refresh_computer_settings(self):
+        with self._computer_lock:
+            self._computer_settings = hub_registry.computer_settings()
+            return self._computer_settings
+
+    def set_computer_lists(self, records, local_name=None):
+        rows = hub_computers.remote_rows(records)
+        statuses = [{"name": hub_computers.short_name(name), "asOf": record["asOf"],
+                     "checkedAt": record["checkedAt"], "reason": record["reason"]}
+                    for name, record in records.items()]
+        self._computer_lists = (rows, statuses, local_name or self._computer_lists[2])
+
+    def remote_project(self, project_id):
+        return any(row["id"] == project_id for row in self._computer_lists[0])
 
     def _cached(self, key, identity, read):
         cached = self._files.get(key)
@@ -255,20 +276,31 @@ class Hub:
         return next((p for p in self._projects() if p.id == project_id), None)
 
     def set_hidden(self, project_id: str, hidden: bool) -> None:
+        if project_id.startswith("remote:"):
+            with self._computer_lock:
+                if not self.remote_project(project_id):
+                    raise hub_registry.HubError("unknown gathered project")
+                hub_registry.set_remote_hidden(project_id, hidden)
+                self._computer_settings = hub_registry.computer_settings()
+            return
         hub_registry.set_hidden(project_id, hidden)
         with self._lock:
             self._changes += 1
         self._read_projects()
 
     def move_project(self, project_id, after) -> list[str]:
-        shown = [row["id"] for row in self.payload()["projects"]]
-        try:
-            order = hub_registry.move_project(project_id, after, shown)
-        except hub_registry.HubError as exc:
-            raise OSError(str(exc)) from exc
-        with self._lock:
-            self._changes += 1
-        self._read_projects()
+        with self._computer_lock:
+            rows = self.payload()["projects"]
+            shown = [row["id"] for row in rows]
+            remote_ids = [row["id"] for row in rows if row.get("remote")]
+            try:
+                order = hub_registry.move_project(project_id, after, shown, remote_ids)
+            except hub_registry.HubError as exc:
+                raise OSError(str(exc)) from exc
+            self._computer_settings = hub_registry.computer_settings()
+            with self._lock:
+                self._changes += 1
+            self._read_projects()
         return order
 
     def set_next_steps(self, project, revision, order):
@@ -315,7 +347,7 @@ class Hub:
             {**row, "url": hub_facts.question_url(url, route, row["id"])} for row in rows]
             for name, rows in steps["lists"].items()}}
 
-    def payload(self) -> dict:
+    def payload(self, *, own_only=False) -> dict:
         with self._lock:
             known, facts = dict(self._known), dict(self._facts)
         now = datetime.now(timezone.utc)
@@ -377,24 +409,40 @@ class Hub:
                 "refreshError": watch.error, "refreshErrorAt": watch.error_at,
                 "retryAt": watch.retry_at,
             })
+        places = {project.id: project.place for project in known.values()}
+        settings = self._computer_settings
+        gathered, computers, local_name = self._computer_lists
+        if not own_only and settings["gather"]:
+            for row in rows:
+                row["computer"] = local_name
+            preferences = settings["remoteProjects"]
+            for row in gathered:
+                # Generated local ids are hex; even a hand-edited registry cannot
+                # make a remote row stand in for a local one.
+                if row["id"] in places:
+                    continue
+                preference = preferences.get(row["id"], {})
+                places[row["id"]] = preference.get("place")
+                rows.append({**row, "hidden": preference.get("hidden", False)})
         def rank(row):
             return 0 if row["openQuestions"] else 1 if row["data"] == "fresh" else 2
         families = {}
         for row in rows:
             if not row["hidden"]:
                 families[row["family"]] = min(families.get(row["family"], 2), rank(row))
-        rows.sort(key=lambda row: (known[row["id"]].place is None,
-                                   known[row["id"]].place if known[row["id"]].place is not None else 0,
+        rows.sort(key=lambda row: (places[row["id"]] is None,
+                                   places[row["id"]] if places[row["id"]] is not None else 0,
                                    families.get(row["family"], 2), not row["family"],
                                    row["family"].lower(), row["family"], rank(row),
                                    row["name"].lower(), row["id"]))
         shown = [row for row in rows if not row["hidden"]]
-        return {"schema": 1, "ordered": any(p.place is not None for p in known.values()),
+        return {"schema": 1, "ordered": any(place is not None for place in places.values()),
                 "projects": rows, "summary": hub_facts.summary(shown),
-                "addCommand": command("hub", "add") + " <folder>",
+                **({"computers": computers} if not own_only and settings["gather"] else {}),
+                "addCommand": self._add_command,
                 # Quoted, so a name with spaces works once it replaces the placeholder.
-                "watchCommand": (None if all(row["watch"] for row in shown)
-                                 else command("hub", "watch") + " '<project name>' on")}
+                "watchCommand": (None if all(row["watch"] for row in shown if not row.get("remote"))
+                                 else self._watch_command)}
 
 
 def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> ThreadingHTTPServer:
@@ -479,6 +527,9 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
                 if not self._same_origin():
                     self._send_json(403, {"error": "same-origin CSRF check failed"})
                     return
+                if parsed.path != "/api/order" and unquote(parsed.path.split("/")[3]).startswith("remote:"):
+                    self._send_json(403, {"error": "This project is on another computer. Change its next steps there."})
+                    return
                 try:
                     length = int(self.headers.get("Content-Length", ""))
                     if length < 0 or length > 65536:
@@ -513,6 +564,10 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
                 return
             prefix = "/api/projects/"
             path, _, action = parsed.path.rpartition("/")
+            if (not parsed.query and path.startswith(prefix) and action not in ("open", "hide", "show")
+                    and unquote(path[len(prefix):]).startswith("remote:")):
+                self._send_json(403, {"error": "This project is on another computer. Make changes to it there."})
+                return
             if (parsed.query or not path.startswith(prefix)
                     or action not in ("open", "hide", "show")):
                 self._send_json(404, {"error": "not found"})
@@ -523,6 +578,18 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
                 return
             if not self._same_origin():
                 self._send_json(403, {"error": "same-origin CSRF check failed"})
+                return
+            if project_id.startswith("remote:"):
+                if action == "open":
+                    self._send_json(403, {"error": "This project is on another computer. Open it there."})
+                elif not hub.remote_project(project_id):
+                    self._send_json(404, {"error": "unknown gathered project"})
+                else:
+                    try:
+                        hub.set_hidden(project_id, action == "hide")
+                        self._send_json(200, {"hidden": action == "hide"})
+                    except (OSError, ValueError) as exc:
+                        self._send_json(500, {"error": f"The change could not be saved: {exc}"})
                 return
             project = hub.project(project_id)
             if project is None:
@@ -581,6 +648,8 @@ def _serve_alone(port: int, open_browser: bool) -> int:
     threads = [
         threading.Thread(target=supervisor.run, args=(stop,), daemon=True),
         threading.Thread(target=watcher.run, args=(stop,), daemon=True),
+        threading.Thread(target=hub_computers.run, args=(stop, made), daemon=True),
+        threading.Thread(target=hub_share.run, args=(stop, lambda: made.payload(own_only=True)), daemon=True),
         threading.Thread(target=hub_sizes.run, args=(stop, size_projects, sizes_ready, shared.for_root(hub_registry.load)),
                          daemon=True),
     ]

@@ -997,7 +997,8 @@ them. Autosync does not restart `serve`; restart it after an engine update.
 
 ### One page for every project
 
-The hub lists the projects on this computer and opens each one's own views.
+The hub lists the projects on this computer and opens each one's own views. It
+can also gather read-only lists from the owner's other Tailscale computers.
 Register a folder once, then run the hub:
 
 ```bash
@@ -1008,6 +1009,27 @@ python3 vizzer/engine ask --example               # complete question JSON
 python3 vizzer/engine ask question.json            # file it in registered main
 python3 vizzer/engine ask --check                  # expose anything a graph hid
 ```
+
+On a computer with projects, name the one computer allowed to gather its list.
+On the main computer, name each computer to gather from. For example:
+
+```bash
+# On the computer named studio:
+python3 vizzer/engine hub share main
+# On the computer named main:
+python3 vizzer/engine hub gather studio
+python3 vizzer/engine hub list
+```
+
+Both computers must run their hubs and be signed in to Tailscale with the same
+owner login. Short or full Tailscale names work. Sharing publishes only the
+local project list on Tailscale Serve port 8471 while the hub runs. Run `hub
+share --off` to stop sharing, or `hub gather studio --off` on the main computer
+to remove that computer. Changes take effect during the next background round.
+Gathered cards can be hidden or moved locally. Their project pages and answers
+are accessed on the computer named on the card. When a computer cannot answer,
+its last known figures and questions remain readable, dated and excluded from
+the totals. `hub list` reports the sharing and gathering state.
 
 The page starts with every unanswered owner question, grouped by project, including
 malformed, historical and side-checkout-only questions with the reason a project's
