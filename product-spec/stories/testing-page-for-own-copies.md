@@ -20,7 +20,7 @@ finished stories name no test, or name one that does not exist.
 - The hub shows the testing page of a project that has its own copy of Vizzer, has reviews switched on, and has no testing page itself. The
   sidebar of that project has a link "Testing page", also when no check waits and when the project is not running.
 - The page is the same page, made from the project's own records by the hub's Vizzer. The hub writes nothing into the project.
-- The project's name on the page leads back to the hub. An older map cannot open one story from a link, so each story names its file instead
+- "All projects" at the top leads back to the hub. An older map cannot open one story from a link, so each story names its file instead
   of linking to the map, and checks that wait are listed without links.
 - The card's count and the page come from the same reading, so they never show different numbers.
 - New records change the page within a minute for a project that takes up to a few seconds to read. A project that takes longer is read again
