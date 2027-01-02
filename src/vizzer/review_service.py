@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from .config import Config
-from .record_identity import tested_commit
+from .record_identity import TEST_RUN, tested_commit
 from .velocity import parse_stamp
 from .review_adapters import load_adapter_registry, validate_plan_adapters
 from .review_operations import declared_operation
@@ -370,7 +370,7 @@ def review_testing_state(cfg: Config, root: Path) -> dict:
         latest, targets, _, checked = _index_runs(ledger["events"])
         for event in ledger["events"]:
             runs = build_runs.setdefault(event.get("target", ""), {})
-            actor = event["actor"]["kind"]
+            actor = "offer" if event["actor"]["id"] == TEST_RUN else event["actor"]["kind"]
             previous = runs.get(actor)
             if previous is None or parse_stamp(event["recordedAt"]) >= parse_stamp(previous["recordedAt"]):
                 runs[actor] = event

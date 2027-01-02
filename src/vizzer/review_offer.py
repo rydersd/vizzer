@@ -6,13 +6,13 @@ import secrets
 from pathlib import Path
 
 from .config import Config
+from .record_identity import TEST_RUN
 from .review_adapters import load_adapter_registry
 from .review_contract import ReviewContractError, StaleRevision, append_run, plan_fingerprint
 from .review_service import _index_runs, _ledger_path, _load_ledger, _load_plan_file, _plan_candidates, review_paths
 from .testing_facts import ResultIndex, machine_selectors, passed_on
 from .velocity import parse_stamp
 
-ACTOR = "test-run"
 TRIES = 5
 
 
@@ -25,7 +25,7 @@ def _event(plan, row, commit, target):
     said = ("No machine can check this row." if "machineCheck" in row else "The tests of this row passed.") + " This step is yours."
     # The steps were not done, so this is never a pass: it only says which build is ready for the owner.
     return {"eventId": f"tests-{now:%Y%m%dt%H%M%Sz}-{secrets.token_hex(4)}", "recordedAt": f"{now:%Y-%m-%dT%H:%M:%SZ}",
-            "actor": {"kind": "agent", "id": ACTOR}, "planId": plan["id"], "rowId": row["id"],
+            "actor": {"kind": "agent", "id": TEST_RUN}, "planId": plan["id"], "rowId": row["id"],
             "planFingerprint": plan_fingerprint(plan), "commit": commit, "target": target, "evidence": [], "verdict": "skipped",
             "stepResults": [{"stepId": step["id"], "outcome": "skipped", "observation": said} for step in row["steps"]]}
 
@@ -35,8 +35,8 @@ def _waiting(plan, ledger, target, commit, tested, ready):
     runs = _index_runs(ledger["events"])[1]
     for row in plan["rows"]:
         last = runs.get(row["id"], {}).get(target, {}).get("agent")
-        if last and (last.get("commit") == commit or last["actor"]["id"] != ACTOR
-                     and parse_stamp(last["recordedAt"]) > parse_stamp(tested["at"])):
+        if last and (last.get("commit") == commit or last["actor"]["id"] != TEST_RUN
+                     and parse_stamp(last["recordedAt"]) >= parse_stamp(tested["at"])):
             continue
         if row["id"] in ready:
             yield row
@@ -52,24 +52,25 @@ def offer(root: Path, commit: str, target: str) -> int:
         return 0
     paths = review_paths(cfg, root)
     registry = load_adapter_registry(cfg, root)
-    index, results = _test_index(root), ResultIndex(read_record(root))
-    tested = results.newest.get(target)
-    if tested is None or tested["commit"] != commit:
-        return 0  # Results of an older commit: the owner has a newer build to look at.
-    offered = 0
+    index, offered = _test_index(root), 0
     for path in _plan_candidates(paths):
         try:
             plan = _load_plan_file(path, registry, root)
         except ReviewContractError:
             continue  # The testing page says so.
         ledger_path = _ledger_path(paths, plan)
-        ready = {row["id"] for row in plan["rows"] if not any(need["required"] for need in row["evidenceRequirements"])
-                 and _passed(row, index, results, target, commit)}
         for attempt in range(TRIES):
             try:
                 ledger = _load_ledger(ledger_path, plan)
             except ReviewContractError:
                 break  # The testing page says so.
+            # Read after the ledger: whoever records a newer commit writes its results first and its offers second.
+            results = ResultIndex(read_record(root))
+            tested = results.newest.get(target)
+            if tested is None or tested["commit"] != commit:
+                return offered  # The owner has a newer build to look at.
+            ready = {row["id"] for row in plan["rows"] if not any(need["required"] for need in row["evidenceRequirements"])
+                     and _passed(row, index, results, target, commit)}
             revision = ledger["revision"]
             try:
                 for row in _waiting(plan, ledger, target, commit, tested, ready):

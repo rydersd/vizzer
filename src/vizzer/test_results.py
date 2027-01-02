@@ -462,7 +462,7 @@ def _offer(args):
         root = _project_root(Path(args.root))
         offered = offer(record_root(root, args.project), args.commit, args.target)
     except (OSError, ValueError, TypeError, AttributeError, RuntimeError) as error:
-        print(f"results: recorded, but no review row was offered: {error}")
+        print(f"results: recorded, but not every review row could be offered: {error}")
         return
     if offered:
         print(f"{offered} review {'row is' if offered == 1 else 'rows are'} ready for the owner on this build.")

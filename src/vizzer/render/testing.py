@@ -214,7 +214,9 @@ def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None
     merges, ref, warnings = _merges(graph, cfg, root)
     merges_known = bool(ref) and not warnings
     oldest = min((merge.at for merge in merges), default=None) if merges_known else None
-    covered = _covered_merges(root, records or [], merges, ref, oldest)
+    judged = [{"commit": run["owner"]["commit"], "at": run["owner"]["recordedAt"]} for group in rows.values() for row in group
+              for run in facts.target_runs(row).values() if run.get("owner", {}).get("commit")]
+    covered = _covered_merges(root, [*(records or []), *judged], merges, ref, oldest)
     # No product change in any merge means that the project has not said where its product source is.
     product_known = any(merge.visible for merge in merges)
     by_story = defaultdict(list)

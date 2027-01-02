@@ -2,6 +2,8 @@
 import re
 
 TARGET = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,39}")
+# The id under which recorded test results offer a review row. It never did the steps of the row.
+TEST_RUN = "test-run"
 OID = re.compile(r"[0-9a-f]{40}")
 
 

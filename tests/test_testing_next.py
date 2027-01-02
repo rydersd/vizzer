@@ -10,7 +10,7 @@ from vizzer.cli import main
 from vizzer.model import Graph, Item
 from vizzer.render.testing import collect
 from vizzer.review_contract import plan_fingerprint
-from vizzer.review_service import append_review_event, load_review_plans, review_state
+from vizzer.review_service import append_review_event, load_review_plans, review_state, review_testing_state
 from vizzer.testing_facts import ResultIndex, TestIndex as Index, machine_selectors, owner_state, passed_on, rows_on_target
 from vizzer.review_offer import offer
 from vizzer.testing_next import build_facts, next_lists, unfinished_dependencies
@@ -210,7 +210,7 @@ def test_vizzers_own_main_jobs_plan_is_valid():
         assert all(index.match(selector) == "named" for selector in r.get("tests", []))
 
 
-def test_recorded_results_offer_the_rows_and_a_story_edit_changes_nothing(tmp_path, capsys):
+def test_recorded_results_offer_the_rows_and_a_story_edit_changes_nothing(tmp_path, capsys, monkeypatch):
     root, commit = repository(tmp_path)
     story = root / "stories/draw.md"
     for path, text in {
@@ -256,6 +256,16 @@ def test_recorded_results_offer_the_rows_and_a_story_edit_changes_nothing(tmp_pa
     story.write_text(story.read_text() + "\nA note about an answer.\n")
     assert [row["title"] for row in page()["rows"]] == ["feel"]
     assert page()["lastTested"] == {"commit": commit}
+    # What the judged commit holds is looked up even without a test result of it.
+    from vizzer.render import testing
+    asked, real = [], testing._covered_merges
+    monkeypatch.setattr(testing, "_covered_merges", lambda root, entries, *rest: asked.extend(entries) or real(root, entries, *rest))
+    record_file = root / ".vizzer/runtime/test-results.json"
+    kept = record_file.read_text()
+    record_file.write_text('{"schema": 1, "results": []}')
+    page()
+    assert {entry["commit"] for entry in asked} == {commit}
+    record_file.write_text(kept)
     # A changed list starts again and keeps the page readable.
     path = root / "vizzer/reviews/plans/jobs.json"
     path.write_text(path.read_text().replace('"title": "Jobs"', '"title": "My jobs"'))
@@ -295,9 +305,13 @@ def test_an_offer_hides_no_agents_run_and_survives_another_writer(tmp_path, monk
             for n, (sha, target, at) in enumerate(runs)]}))
 
     agent("real", "mac", "2026-12-20T12:00:00Z", 0)
-    results((commit, "mac", "2026-12-19T12:00:00+00:00"))
+    results((commit, "mac", "2026-12-20T12:00:00+00:00"))
     assert offer(root, commit, "mac") == 1
-    assert latest() == {"one": {"mac": "tester"}, "two": {"mac": "test-run"}}, "older results hide no later run of an agent"
+    assert latest() == {"one": {"mac": "tester"}, "two": {"mac": "test-run"}}, "results hide no run of an agent from the same moment or later"
+    # The offer came last, and the newest build is still the one the agent ran after the tests.
+    newest = lambda: build_facts(review_testing_state(cfg, root), ResultIndex(json.loads(record.read_text())["results"]))[0]["newest"]
+    results((commit, "mac", "2026-12-19T12:00:00+00:00"))
+    assert newest() == {"build": 7}
     results((commit, "mac", "2026-12-19T12:00:00+00:00"), ("f" * 40, "mac", "2026-12-21T12:00:00+00:00"))
     assert offer(root, commit, "mac") == 0, "a newer commit was tested since"
 
@@ -312,6 +326,16 @@ def test_an_offer_hides_no_agents_run_and_survives_another_writer(tmp_path, monk
     monkeypatch.setattr(review_offer, "append_run", interrupted)
     assert offer(root, commit, "ipad") == 2
     assert latest()["one"] == {"mac": "tester", "linux": "tester", "ipad": "test-run"}
+    # That writer tested a newer commit: the older one is no longer offered.
+    def overtaken(*args, **kwargs):
+        if len(calls) == 1:
+            calls.append(1)
+            results((commit, "web", "2026-12-23T12:00:00+00:00"), ("f" * 40, "web", "2026-12-24T12:00:00+00:00"))
+            agent("overtaken", "linux", "2026-12-24T13:00:00Z", kwargs["expected_revision"])
+        return real(*args, **kwargs)
+    monkeypatch.setattr(review_offer, "append_run", overtaken)
+    results((commit, "web", "2026-12-23T12:00:00+00:00"))
+    assert offer(root, commit, "web") == 0 and "web" not in latest()["one"]
 
 
 def test_a_commit_made_during_the_recording_is_not_the_one_offered(tmp_path, monkeypatch, capsys):
