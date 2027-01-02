@@ -1,6 +1,6 @@
 # The hub lists the projects of all the owner's computers
 
-> Status: specced
+> Status: shipped
 > Deps: [project-hub](project-hub.md)
 > Release: R1
 > Tags: hub, distribution, self-hosting
@@ -79,3 +79,8 @@ Opening or answering from another computer, one home for a project, starting the
 Open the hub on the always-on Mac. See the projects of the laptop beside its own, compare one project's figures with the laptop's own hub, hide one, then close the laptop and look again after a minute.
 
 It has failed if the hub often shows old or missing projects while the computers are on.
+
+## Closed 2027-01-01
+
+Every named test passed in the full check round of 2027-01-01. Two real computers were also tried once with temporary hubs: the list
+arrived, other senders were refused, and nothing stayed published after the hub was killed. The owner's test plan above is still open.
