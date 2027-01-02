@@ -31,7 +31,7 @@ import json, os, pathlib, signal, subprocess, sys, time
 mode = os.environ.get("CHAT_MODE", "answer")
 if mode == "slow-input":
     time.sleep(.2)
-record = {"argv": sys.argv[1:], "cwd": os.getcwd(), "stdin": sys.stdin.read(), "pid": os.getpid()}
+record = {"argv": sys.argv[1:], "cwd": os.getcwd(), "stdin": sys.stdin.read(), "pid": os.getpid(), "path": os.environ["PATH"]}
 if mode == "grandchild":
     ready = pathlib.Path(os.environ["CHAT_RECORDS"]) / f"grandchild-{os.getpid()}"
     grandchild = subprocess.Popen([sys.executable, "-c", "import signal,sys,pathlib; signal.signal(signal.SIGTERM, signal.SIG_IGN); pathlib.Path(sys.argv[1]).touch(); signal.pause()", str(ready)])
@@ -107,6 +107,8 @@ class Project:
             program.write_text(FAKE, encoding="utf-8")
             program.chmod(0o755)
         monkeypatch.setenv("PATH", str(self.bin) + os.pathsep + os.environ.get("PATH", ""))
+        # Never the real programs of this computer, which would ask a real model.
+        monkeypatch.setattr(story_chat, "PROGRAM_PLACES", ())
         monkeypatch.setenv("VIZZER_STORY_CHAT_DIR", str(self.base))
         monkeypatch.setenv("CHAT_RECORDS", str(self.records))
         monkeypatch.setenv("CHAT_ANSWER", json.dumps(ANSWER))
@@ -452,6 +454,18 @@ def test_unusable_answer_and_missing_program_keep_the_owner(project, tmp_path):
     assert state["messages"][-1]["state"] == "failed"
     assert "program was not found" in state["messages"][-1]["error"]
     assert all(not agent["available"] for agent in state["agents"])
+
+
+@pytest.mark.parametrize("agent", ["claude", "codex"])
+def test_a_background_service_with_a_short_path_finds_both_programs(project, agent):
+    project.monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    assert not any(item["available"] for item in project.state()["agents"])
+    project.monkeypatch.setattr(story_chat, "PROGRAM_PLACES", (str(project.root / "missing"), str(project.bin)))
+    assert all(item["available"] for item in project.state()["agents"])
+    assert project.send(agent=agent)[0] == 202
+    assert project.done()["messages"][-1]["text"] == ANSWER["answer"]
+    call = project.call()
+    assert call["path"].split(os.pathsep) == ["/usr/bin", "/bin", str(project.root / "missing"), str(project.bin)]
 
 
 def test_damaged_file_moved_aside(project):

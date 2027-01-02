@@ -92,6 +92,7 @@ Ryder, 2027-01-01 (`question:story-chat-may-read-the-project`): "The story, and 
 - `web/tests/story-pane.spec.ts::two_tabs_keep_both_drafts_until_a_choice_and_a_save_keeps_a_newer_draft`
 - `tests/test_story_chat.py::test_stop_works_when_nothing_more_can_be_written`
 - `tests/test_story_chat.py::test_an_endless_answer_is_ended`
+- `tests/test_story_chat.py::test_a_background_service_with_a_short_path_finds_both_programs`
 - `tests/test_story_chat.py::test_three_slot_limit_across_two_processes`
 - `tests/test_story_chat.py::test_sigterm_on_a_real_serve_stops_the_model`
 - `tests/test_story_chat.py::test_restart_leaves_running_message_stopped`
