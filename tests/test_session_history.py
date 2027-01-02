@@ -29,6 +29,16 @@ class HistoryTest(unittest.TestCase):
         self.index.last_scan=time.time()
         self.now=time.time();self.path=self.base/'source.jsonl'
     def tearDown(self): self.tmp.cleanup()
+    def test_the_database_is_closed_after_each_use(self):
+        with self.index.connect() as c:
+            c.execute("INSERT INTO history_meta VALUES('kept','yes')")
+        with self.assertRaises(sqlite3.ProgrammingError):  # left to the garbage collector, hundreds stay open
+            c.execute('SELECT 1')
+        with self.assertRaises(ValueError), self.index.connect() as c:
+            c.execute("INSERT INTO history_meta VALUES('dropped','yes')")
+            raise ValueError
+        with self.index.connect() as c:
+            self.assertEqual([row[0] for row in c.execute("SELECT value FROM history_meta WHERE key IN ('kept','dropped')")], ['yes'])
     def write(self,records,mode='w'):
         with self.path.open(mode) as f:
             for r in records:f.write(json.dumps(r)+'\n')

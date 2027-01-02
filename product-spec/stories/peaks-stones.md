@@ -55,12 +55,20 @@ Built with the sorts:
 - `web/tests/peaks-stones.test.ts::lines_and_pores_stay_inside_the_outline`
 - `web/tests/peaks-land.test.ts::every_stone_rests_and_cairns_stand_clear`
 
-Planned with sizes and snow:
+Built with the sizes:
 
 - `web/tests/peaks-stones.test.ts::a_bigger_story_is_a_bigger_stone_for_every_sort`
 - `web/tests/peaks-stones.test.ts::cairns_hold_with_any_mix_of_sizes`
-- `web/tests/peaks.spec.ts::snow_lies_only_on_unfinished_stones_without_a_size_once_a_project_has_sizes`
+- `web/tests/peaks-stones.test.ts::a_size_changes_only_the_stone_of_its_story`
+- `web/tests/peaks-land.test.ts::sizes_move_neither_land_nor_trails`
+- `web/tests/peaks-model.test.ts::a_circle_gives_way_only_inside_itself`
+- `web/tests/peaks.spec.ts::pointing_at_a_stone_says_the_size_of_its_story`
 - `web/tests/peaks.spec.ts::without_any_sizes_every_stone_is_bare_and_the_key_says_so`
+- `web/tests/peaks.spec.ts::the_key_shows_sizes_once_a_project_has_one`
+
+Planned with the snow:
+
+- `web/tests/peaks.spec.ts::snow_lies_only_on_unfinished_stones_without_a_size_once_a_project_has_sizes`
 
 ## Notes from the build, 2027-01-02
 
@@ -72,6 +80,23 @@ Planned with sizes and snow:
 - No sort has more corners than a block. Notches and bumps show on stones more than about 28 pixels wide, and
   pores, lines and uneven outlines wait on a large range until it rests.
 - A stone rests on the highest one under it. At the average height, a thin slate cut through a tall neighbor.
+
+### The sizes, 2027-01-02
+
+- Snow is not built: its drawing is an open question (`question:peaks-snow-drawing`). Until then, pointing at an unfinished stone
+  without a size says "Size not recorded", and the key says that such a stone is as big as a 3.
+- By area, a stone of size 5 is eight times one of size 1, as in the forest (`question:forest-leaf-size-strength`).
+- No size moves the land, a peak or a trail, not even the first one. Only when the highest cairn grows above the room it has
+  without sizes does the whole picture move down a little, so that its top can be seen. A project without sizes looks as before.
+- When Stories need each other in a circle, only a need inside the circle gives way. Before, one outside it could be lost too.
+- With sizes, a stone belongs to its Story and keeps its sort and form when its status or another size changes. A slate
+  of size 5 is a slab, because such a slate would be wider than a small cairn. The sort is dealt by chance and still says
+  nothing about the Story; without sizes it belongs to a place in the cairn.
+- Each Story takes the lowest free place that is high enough for what it needs. Finished stones go first where their needs
+  allow it. An unfinished stone can lie lower than a finished one beside it.
+- "It may need splitting" appears only for unfinished Stories.
+- A plain sequence of 20 Stories becomes a slim cairn, up to 1.7 times as high as without sizes. An unbroken sequence of 60
+  would be more than twice as high.
 
 ## Owner check
 

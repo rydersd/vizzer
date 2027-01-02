@@ -2,7 +2,7 @@
 import { expect, test } from "vitest";
 
 import { clamp, TAU, type Point } from "../src/views/constellation/forest/numbers";
-import { pitsOf, SORT_NAMES, SORTS, stack, type LaidStone, type SortName } from "../src/views/constellation/peaks/cairn";
+import { pitsOf, roomFor, SORT_NAMES, SORTS, stack, stackSized, type LaidStone, type SortName } from "../src/views/constellation/peaks/cairn";
 import { drawSample } from "../src/views/constellation/peaks/draw";
 import { contains } from "../src/views/constellation/peaks/point";
 import type { Cairn } from "../src/views/constellation/peaks/model";
@@ -126,4 +126,98 @@ test("no_sort_costs_more_than_a_block_while_the_land_turns", () => {
     expect(points(name, 1.1), name).toBeLessThan(points("block", 1.1) * 1.2);
   }
   expect(Object.values(SORTS).every(({ rings }) => rings.reduce((sum, [corners]) => sum + corners, 0) <= 17)).toBe(true);
+});
+
+/* ---- sizes ---- */
+
+const MIX = [1, 2, 3, 4, 5, null];
+/** A cairn whose stories have these sizes, in laying order: finished first, and each needs some of those before it. */
+function sized(id: string, count: number, sizeAt: (i: number) => number | null, needs: (i: number) => number[] = () => []): Cairn {
+  const plain = cairn(id, count, (i) => i < count * 0.6);
+  return { ...plain, stones: plain.stones.map((stone, i) => ({ ...stone, id: `${id}-${i}`, size: sizeAt(i) })), needs: new Map(plain.stones.map(({ index }) => [index, needs(index)])) };
+}
+/** How much of the picture a stone covers from a usual height, over a whole turn: the area inside its outermost corners. */
+function covers({ cut }: LaidStone): number {
+  const turns = 12, tilt = 0.47;
+  return Array.from({ length: turns }, (_, turn) => {
+    const cos = Math.cos((turn / turns) * TAU), sin = Math.sin((turn / turns) * TAU);
+    const seen = cut.corners.map(([x, y, z]): Point => [x * cos - y * sin, (x * sin + y * cos) * Math.sin(tilt) - z * Math.cos(tilt)]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const side = (points: Point[]) => points.reduce<Point[]>((line, at) => {
+      for (let a = line.at(-2), b = line.at(-1); a && b && (b[0] - a[0]) * (at[1] - a[1]) <= (b[1] - a[1]) * (at[0] - a[0]); a = line.at(-2), b = line.at(-1)) line.pop();
+      return [...line, at];
+    }, []).slice(0, -1);
+    const around = [...side(seen), ...side([...seen].reverse())];
+    return Math.abs(around.reduce((sum, [x, y], i) => { const [a, b] = around[(i + 1) % around.length]!; return sum + x * b - a * y; }, 0)) / 2;
+  }).reduce((sum, area) => sum + area, 0) / turns;
+}
+
+test("a_bigger_story_is_a_bigger_stone_for_every_sort", () => {
+  const seen = new Map<number | null, Map<SortName, number[]>>(MIX.map((size) => [size, new Map()]));
+  for (const id of IDS) for (const laid of stackSized(sized(id, 24, (i) => MIX[i % 6]!), "one").stones) {
+    const sorts = seen.get(laid.stone.size!)!;
+    sorts.set(laid.cut.sort, [...(sorts.get(laid.cut.sort) ?? []), covers(laid)]);
+  }
+  const all = (size: number | null) => [...seen.get(size)!.values()].flat(), middle = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]!;
+  for (const size of [1, 2, 3, 4]) expect(Math.max(...all(size)), `no stone of size ${size} looks bigger than any of size ${size + 1}`).toBeLessThan(Math.min(...all(size + 1)));
+  for (const [size, sorts] of seen) {
+    expect([...sorts.keys()].sort(), `size ${size}: a slate of 5 is a slab`).toEqual(SORT_NAMES.filter((name) => size !== 5 || name !== "slate").sort());
+    for (const [sort, areas] of sorts) expect(middle(areas) / middle(all(size)), `${sort} of size ${size}`).toBeGreaterThan(0.85);
+    for (const [sort, areas] of sorts) expect(middle(areas) / middle(all(size)), `${sort} of size ${size}`).toBeLessThan(1.15);
+  }
+  expect(middle(all(5)) / middle(all(1)), "as strong as in the forest").toBeGreaterThan(7);
+  expect(middle(all(5)) / middle(all(1))).toBeLessThan(9);
+  expect(middle(all(null)) / middle(all(3)), "without a size it takes the room of a 3").toBeCloseTo(1, 1);
+});
+
+test("cairns_hold_with_any_mix_of_sizes", () => {
+  let tight = 0, all = 0;
+  const kinds: [name: string, size: (i: number, by: number) => number | null, needs: (i: number, by: number) => number[]][] = [
+    ["mixed", (i, by) => MIX[(i * 7 + by * 5 + (i * i) % 5) % 6]!, (i, by) => (i && (i + by) % 2 ? [(i * 5 + by) % i] : [])],
+    ["falling along a chain", (i) => 5 - (i % 5), (i) => (i ? [i - 1] : [])],
+    ["a large one among small ones", (i, by) => (i === by % 9 ? 5 : 1), (i) => (i > 2 ? [i - 1, i - 3] : [])],
+    ["tangled", (i, by) => MIX[(i * 5 + by) % 6]!, (i) => (i % 4 ? [i - 1 - ((i * 7) % 20), i - 1 - ((i * 13) % 20)].filter((needed) => needed >= 0) : [])],
+    ["only large ones", () => 5, () => []],
+  ];
+  for (const [name, size, needs] of kinds) for (const count of [1, 2, 3, 5, 6, 7, 9, 14, 30, 80]) for (let by = 0; by < 12; by += 1) {
+    const one = sized(`${name} ${count} ${by}`, count, (i) => size(i, by), (i) => needs(i, by)), made = stackSized(one, "one"), at = new Map(made.stones.map((laid) => [laid.stone.index, laid]));
+    const what = `${name}, ${count} stones, no. ${by}`;
+    expect(new Set(made.stones.map(({ stone }) => stone)), what).toEqual(new Set(one.stones));
+    expect(made.foot, `${what}: the land sees the same cairn as without sizes`).toBe(roomFor(count).foot);
+    for (const { stone, cut, at: [x, y, z] } of made.stones) {
+      for (const needed of one.needs!.get(stone.index)!) expect(z, `${what}: what it needs lies lower`).toBeGreaterThan(at.get(needed)!.at[2]);
+      const low = z - cut.tall;
+      // Here no finished story needs an unfinished one.
+      if (stone.done) expect(made.stones.some((other) => !other.stone.done && other.at[2] + other.cut.tall * 0.9 < low + cut.tall * 0.5 && Math.hypot(other.at[0] - x, other.at[1] - y) < other.cut.deep), `${what}: no finished stone lies on an unfinished one`).toBe(false);
+      expect(low, `${what}: none is in the ground`).toBeGreaterThanOrEqual(-1e-9);
+      // A passing trail keeps 4.3 from the room of a cairn.
+      for (const [a, b] of cut.corners) expect(Math.hypot(x + a, y + b), `${what}: none lies over a passing trail`).toBeLessThan(made.foot + 4.3);
+      if (low < 0.2 * cut.tall) continue;
+      const under = made.stones.filter((other) => other.at[2] < z && Math.hypot(other.at[0] - x, other.at[1] - y) < (other.cut.wide + cut.wide) * 0.9);
+      const gap = low - Math.max(...under.map((other) => other.at[2] + other.cut.tall));
+      all += 1;
+      if (gap > 0.1 * cut.tall) tight += 1;
+      expect(gap, `${what}: it floats`).toBeLessThan(cut.tall * 0.5);
+    }
+  }
+  // Needs make no pillar of a large cairn, and a plain sequence of stories becomes a slim one that is not out of scale.
+  const highest = (count: number, needs: (i: number) => number[]) => Math.max(...Array.from({ length: 12 }, (_, by) => Math.max(...stackSized(sized(`high ${by}`, count, () => null, needs), "one").stones.map((laid) => laid.at[2] + laid.cut.tall)))) / roomFor(count).height;
+  expect(highest(123, (i) => (i > 9 ? [i - 10] : []))).toBeLessThan(0.8);
+  // A tangle as in a real project: two of three stories need one or two of the twelve before them.
+  const tangle = (i: number) => (i % 3 ? [i - 1 - ((i * 7) % 12), i - 1 - ((i * 5) % 12)].filter((needed) => needed >= 0) : []);
+  expect(highest(123, tangle)).toBeLessThan(0.8);
+  expect(highest(20, (i) => (i ? [i - 1] : []))).toBeLessThan(1.8);
+  expect(tight / all, "hardly any stone has even a small gap under it").toBeLessThan(0.02);
+});
+
+test("a_size_changes_only_the_stone_of_its_story", () => {
+  for (const id of IDS.slice(0, 20)) {
+    const cuts = (size: number | null, isDone = false) => new Map(stackSized({ ...sized(id, 17, (i) => (i === 12 ? size : MIX[i % 6]!)), ...(isDone ? { stones: sized(id, 17, (i) => MIX[i % 6]!).stones.map((stone) => ({ ...stone, done: true })) } : {}) }, "one").stones.map(({ stone, cut }) => [stone.index, [cut.sort, cut.wide, cut.deep, cut.tall, ...cut.corners.map(([, , z]) => z.toFixed(6))]]));
+    const small = cuts(1), big = cuts(4);
+    for (const [index, cut] of small) {
+      if (index === 12) { expect(big.get(index)![0], "the sort stays").toBe(cut[0]); expect(big.get(index)![1]).toBeGreaterThan(cut[1] as number); }
+      else expect(big.get(index)).toEqual(cut);
+    }
+    const before = cuts(1);
+    for (const [index, cut] of cuts(1, true)) expect(cut, "nor does a status change a stone").toEqual(before.get(index));
+  }
 });
