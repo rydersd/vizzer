@@ -14,16 +14,7 @@ import { css, fade, type ForestTheme } from "./theme";
 import { drawWater, flow, waterOf } from "./water";
 import { drawLeaves, LeafRecording } from "./wind";
 import { Movement } from "./movement";
-import { readTheme } from "../land-theme";
-
-/** Calls back when the page's colours change, by its own choice or the computer's. */
-function onColorChange(changed: () => void): () => void {
-  const observer = new MutationObserver(changed), dark = matchMedia("(prefers-color-scheme: dark)");
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-  for (const sheet of document.querySelectorAll("style[data-vizzer-scheme]")) observer.observe(sheet, { attributes: true, attributeFilter: ["media"] });
-  dark.addEventListener("change", changed);
-  return () => { observer.disconnect(); dark.removeEventListener("change", changed); };
-}
+import { onColorChange, readTheme } from "../land-theme";
 
 /** Waits until the frame that shows the list and "Drawing the forest" is on the screen. */
 const nextPaint = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
