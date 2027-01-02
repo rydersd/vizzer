@@ -5,6 +5,10 @@ import { expect, test, type Page } from "@playwright/test";
 
 // Story: product-spec/stories/peaks-map.md
 test.use({ viewport: { width: 1440, height: 900 }, actionTimeout: 4_000 });
+// The machine-load bar appears with an answer from the server and makes the map lower, sometimes after the land was first drawn.
+// Without an answer there is no bar, so two pictures of the same land are the same.
+const noLoadBar = (page: Page) => page.route("**/api/cluster-load", () => {});
+test.beforeEach(({ page }) => noLoadBar(page));
 
 declare const VizzerTestDriver: { open(index: number): void; scope: { sel: number }; data(): { nodes: { id: string; t: string; role?: string; g?: string; foundation?: boolean }[] } };
 
@@ -329,6 +333,7 @@ test("keyboard_turns_tilts_and_zooms", async ({ page }) => {
 test("one_finger_turns_and_two_fingers_zoom", async ({ browser }) => {
   const context = await browser.newContext({ hasTouch: true, viewport: { width: 820, height: 1100 } }), page = await context.newPage();
   try {
+    await noLoadBar(page);
     await open(page);
     await drawn(page);
     const first = await view(page), before = await pixels(page), box = (await canvas(page).boundingBox())!, touch = await context.newCDPSession(page);
@@ -453,9 +458,6 @@ test("escape_closes_the_story_before_it_leaves_the_peak", async ({ page }) => {
 
 test("whole_range_returns_to_the_start", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  // The machine-load bar comes with an answer from the server and makes the map lower. The start is the view after that.
-  await page.goto("/map-forest.html");
-  await expect(page.getByText("LocalCluster isn't running")).toBeVisible();
   await open(page);
   await drawn(page);
   const start = await view(page), picture = await pixels(page);
@@ -866,6 +868,7 @@ test("clicking_a_stone_opens_the_story_panel_and_does_not_move_the_view", async 
 test("a_tap_on_a_stone_opens_its_story", async ({ browser }) => {
   const context = await browser.newContext({ hasTouch: true, viewport: { width: 1180, height: 900 } }), page = await context.newPage();
   try {
+    await noLoadBar(page);
     await watchReading(page);
     await readingFixture(page);
     await row(page, "Archive").click();
