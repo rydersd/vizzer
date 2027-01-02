@@ -7,7 +7,7 @@ import { useViewActions } from "../parts";
 import { Bracket, measureRows, useRows } from "../land-brackets";
 import type { Disc } from "./draw";
 import { ForestMap, type MapControls } from "./forest-map";
-import { buildForest, type Forest as ForestModel, type Grove } from "./model";
+import { forestOf, type Forest as ForestModel, type Grove } from "./model";
 import { clamp } from "./numbers";
 import { useSeeds } from "./seeds";
 import { Stories } from "./stories";
@@ -26,7 +26,7 @@ const groveText = ({ title, done, total }: Grove) => `“${title}”: ${done} of
 export function Forest({ snapshot }: { snapshot: Snapshot }) {
   const { data, selected } = snapshot, { openNode } = useViewActions();
   // Built from every story, whatever the filters show. A status only changes with a new page.
-  const forest = useMemo(() => buildForest(data, snapshot.groveName), [data]);
+  const forest = useMemo(() => forestOf(data, snapshot.groveName), [data]);
   const leaves = useMemo(() => new Set(forest.groves.flatMap((grove) => grove.trees.flatMap((tree) => tree.leaves.map((leaf) => leaf.index)))), [forest]);
   const excluded = useExcluded(leaves, snapshot.entries);
   const map = useRef<MapControls>(null);
