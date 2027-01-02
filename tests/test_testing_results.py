@@ -59,6 +59,10 @@ def test_each_machine_state_and_its_near_miss():
     swift_result = {**result("DrawTests::draws"), "file": swift_path}
     assert facts([swift_result], "## Tests\n`DrawTests`", swift, blobs={swift_path: BLOB})["machine"] == "passed"
     assert facts([swift_result], "## Tests\n`DrawTests/drawsMore`", swift)["machine"] == "test missing"
+    objective_path = "Tests/CutTests.mm"
+    objective = Index({objective_path: "@implementation CutTests\n- (void)testCuts {\n}\n@end"})
+    objective_result = {**result("CutTests::testCuts"), "file": objective_path}
+    assert facts([objective_result], "## Tests\n`CutTests`", objective, blobs={objective_path: BLOB})["machine"] == "passed"
 
 
 def test_an_unknown_commit_casts_no_doubt_on_the_test_itself():

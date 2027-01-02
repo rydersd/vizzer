@@ -240,11 +240,11 @@ def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None
     target_ready = {}
     result_groups = {}
     areas = {}
-    for item in sorted(graph.items, key=lambda item: (item.title.casefold(), item.id)):
-        if not item.id.startswith("story:") or item.role != "delivery" or item.status not in done:
-            continue
-        source = item.source.get("path")
-        text = _read_text(root, source) if source else None
+    finished = [(item, _read_text(root, item.source["path"]) if item.source.get("path") else None)
+                for item in sorted(graph.items, key=lambda item: (item.title.casefold(), item.id))
+                if item.id.startswith("story:") and item.role == "delivery" and item.status in done]
+    index.bundles = facts.test_bundles(text for _, text in finished)
+    for item, text in finished:
         story = facts.story_facts(item, text, index, rows.get(item.id, []), by_story[item.id],
                                   oldest, reviews, known, dates, today, unknown_since, product_known, recorded,
                                   result_index, covered, blobs)
@@ -301,7 +301,7 @@ def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None
                                                for entry in entries]
         story["href"] = "constellation.html#constellation?" + urlencode({"story": item.id})
         if from_hub:
-            story["file"] = source or ""
+            story["file"] = item.source.get("path") or ""
         stories[item.id] = story
         for area_id, title in _area_ids(item, configured_areas, groups):
             area = areas.setdefault(area_id, {"id": area_id, "title": title, "stories": []})

@@ -28,6 +28,8 @@ finished stories name no test, or name one that does not exist.
 - A project with its own testing page keeps using that one. A project with reviews switched off has no link and is never read.
 - Records that cannot be read: the sidebar says so, as for the count, and there is no link.
 - A project on another computer's hub shows no link.
+- Tests written in Objective-C are found like those in Swift, also in files that are included into a test class, and recorded results are
+  matched to them. The name of a whole bundle of tests, which stories write in front of a class, does not count as a test that is missing.
 
 ## What could surprise
 
@@ -46,3 +48,7 @@ Recording verdicts or test results for such a project from this page, and bringi
 - `tests/test_hub_testing_own.py::test_unreadable_records_take_the_page_away`
 - `web/tests/hub-one-screen.spec.ts::the_sidebar_leads_to_the_testing_page_of_an_own_copy`
 - `web/tests/testing-page.spec.ts::a_page_from_the_hub_names_files_instead_of_links`
+- `tests/test_testing_page.py::test_objective_c_tests_are_found`
+- `tests/test_testing_page.py::test_a_file_included_into_a_class_belongs_to_it`
+- `tests/test_testing_page.py::test_a_bundle_of_tests_is_no_test`
+- `tests/test_results_record.py::test_real_files_of_each_runner_are_read`
