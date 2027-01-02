@@ -30,7 +30,8 @@ Mist that means something, and other weather.
 - While the land moves, the mist lifts within a sixth of a second. It gathers again once the land rests. Turning a project with
   1,500 Stories already uses all the time there is for a picture, and mist left behind would lie in front of the wrong peaks.
 - The mist lies on a sheet of its own. When the land rests, the outlines of five layers of ground and stones are cut out once;
-  after that only the clouds move.
+  after that only the clouds move. This is done three milliseconds at a time, because a click in the middle of it took up to 66 ms
+  when it was done in one go. It stops when the mist is turned off or nobody sees the page.
 - It is on until someone turns it off, and the choice counts for every project in that browser.
 - A cloud needs two to four minutes to cross the land, always to the right of the view. **New land** brings other clouds.
 - The numbers of the peaks and every cairn in front of a cloud stay free of mist.
@@ -41,6 +42,11 @@ Mist that means something, and other weather.
 - `web/tests/peaks-mist.test.ts::mist_drifts_to_the_right_and_comes_back_after_fading_out`
 - `web/tests/peaks-mist.test.ts::each_bank_lies_on_the_edge_between_two_layers`
 - `web/tests/peaks-mist.test.ts::no_bank_is_before_the_open_peak_or_over_its_top`
+- `web/tests/peaks-mist.test.ts::mist_that_failed_once_gathers_when_it_is_wanted_again`
+- `web/tests/peaks-mist.test.ts::gathering_stops_at_once_when_nobody_sees_it`
+- `web/tests/peaks-mist.test.ts::mist_of_another_land_never_shows`
+- `web/tests/peaks.spec.ts::the_thickest_mist_leaves_every_stone_and_the_cut_sides_readable`
+- `web/tests/peaks.spec.ts::new_land_keeps_its_own_weather`
 - `web/tests/peaks.spec.ts::no_mist_before_the_open_peak_or_from_above`
 - `web/tests/peaks.spec.ts::mist_button_choice_is_kept`
 - `web/tests/peaks.spec.ts::mist_drifts_while_the_land_is_not_drawn_again`

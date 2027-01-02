@@ -2,7 +2,6 @@ import { project, type Camera, type Size } from "../forest/camera";
 import { Movement } from "../forest/movement";
 import { blend, type Rgb } from "../forest/theme";
 import type { Point } from "../forest/numbers";
-import { inPieces } from "../forest/plant";
 import { readTheme } from "../land-theme";
 import { facing, type Disc, type Drawing } from "./draw";
 import { BANKS, banksBehind, bankStrip, gather, PICTURE, shapeCloud, spotOver, THINNING, tiltStrength, whereabouts, type Cloud } from "./mist";
@@ -19,6 +18,26 @@ export interface Resting { raised: Raised; camera: Camera; size: Size; inside: n
 const SHAPES = 6;
 /** So much of the land behind it a cloud hides at its thickest. */
 const THICKEST = 0.84;
+/** Mist may take this long in each frame of the screen while it gathers, in milliseconds. */
+const PIECE = 3;
+
+/** Runs work a little in each frame, so that whatever a person does comes first. */
+function calmly<T>(work: Generator<void, T>, signal: AbortSignal): Promise<T> {
+  return new Promise((done, failed) => {
+    const go = () => {
+      try {
+        const until = performance.now() + PIECE;
+        do {
+          signal.throwIfAborted();
+          const step = work.next();
+          if (step.done) { done(step.value); return; }
+        } while (performance.now() < until);
+        requestAnimationFrame(go);
+      } catch (error) { failed(error); }
+    };
+    requestAnimationFrame(go);
+  });
+}
 /** Towards the edge of the map it fades out over this many pixels. */
 const EDGE = 48;
 /** So far, in pixels, the pen reaches past the outline of a hill and of a stone. Mist stays behind that too. */
@@ -91,37 +110,31 @@ function* cutOut({ size, drawing }: Resting): Generator<void, Cuts> {
     context.closePath();
   };
   // All ground of a layer is one path. Filled strip by strip, mist would show in the seams.
-  const grounds = layers.map(() => [] as Point[][]), cairns = new Map<object, Point[]>();
+  const grounds = layers.map(() => [] as Point[][]), cairns = new Map<object, { layer: number; stones: Point[][] }>(), sides: Point[][] = [];
   let layer = -1;
   for (const { strip, strips, polygon, cairn, isSide } of drawing.outlines()) {
     while (layer + 1 < BANKS && strip >= bankStrip(layer + 1, strips)) layer += 1;
     if (cairn) {
-      const points = cairns.get(cairn);
-      if (points) points.push(...polygon); else cairns.set(cairn, [...polygon]);
+      const standing = cairns.get(cairn);
+      if (standing) standing.stones.push(polygon); else cairns.set(cairn, { layer, stones: [polygon] });
     }
-    if (layer >= 0) {
-      if (cairn || isSide) {
-        const context = layers[layer]!;
-        context.beginPath();
-        path(context, polygon);
-        context.fill();
-        context.lineWidth = 2 * (cairn ? INK.stone : INK.ground);
-        context.stroke();
-      }
-      else grounds[layer]!.push(polygon);
-    }
+    else if (isSide) sides.push(polygon);
+    else if (layer >= 0) grounds[layer]!.push(polygon);
     yield;
   }
-  for (let i = 0; i < BANKS; i += 1) {
-    const context = layers[i]!;
+  const cut = (context: CanvasRenderingContext2D, polygons: Point[][], ink: number) => {
     context.beginPath();
-    for (const polygon of grounds[i]!) path(context, polygon);
+    for (const polygon of polygons) path(context, polygon);
     context.fill();
-    context.lineWidth = 2 * INK.ground;
+    context.lineWidth = 2 * ink;
     context.stroke();
-    yield;
-  }
-  for (const points of cairns.values()) {
+  };
+  for (let i = 0; i < BANKS; i += 1) { cut(layers[i]!, grounds[i]!, INK.ground); yield; }
+  for (const side of sides) { cut(layers[BANKS - 1]!, [side], INK.ground); yield; }
+  for (const { layer, stones } of cairns.values()) {
+    // The outlines of stones all run the same way round, so none cuts a hole in another.
+    if (layer >= 0) { cut(layers[layer]!, stones, INK.stone); yield; }
+    const points = stones.flat();
     const { x, y, wide, tall } = spotOver(points, INK.stone);
     thin.setTransform(wide * share, 0, 0, tall * share, x * share, y * share);
     const spot = thin.createRadialGradient(0, 0, 0, 0, 0, 1);
@@ -197,8 +210,8 @@ export class MistSheet {
     const work = this.work = new AbortController();
     try {
       const { raised, paper, ink, size, seed } = resting, colors = `${paper} ${ink}`;
-      if (this.shapes?.key !== colors) this.shapes = { key: colors, pictures: await inPieces(paintShapes(mistColors()), work.signal) };
-      const cuts = await inPieces(cutOut(resting), work.signal);
+      if (this.shapes?.key !== colors) this.shapes = { key: colors, pictures: await calmly(paintShapes(mistColors()), work.signal) };
+      const cuts = await calmly(cutOut(resting), work.signal);
       work.signal.throwIfAborted();
       this.ready = { ...resting, key: keyOf(resting), cuts, shapes: this.shapes.pictures, clouds: gather(seed, raised.land, raised.peaks.length, SHAPES) };
       this.work = null;

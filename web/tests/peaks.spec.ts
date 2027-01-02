@@ -588,7 +588,7 @@ test("no_mist_before_the_open_peak_or_from_above", async ({ page }) => {
 test("the_thickest_mist_leaves_every_stone_and_the_cut_sides_readable", async ({ page }) => {
   await page.addInitScript(() => {
     const paint = CanvasRenderingContext2D.prototype, { drawImage, beginPath, moveTo, lineTo, quadraticCurveTo, fill, clearRect } = paint;
-    const seen = Object.assign(window, { stones: [] as [number, number][][] });
+    const seen = Object.assign(window, { stones: [] as [number, number][][], solid: [] as [number, number][][] });
     let path: [number, number][] = [];
     const ours = (context: CanvasRenderingContext2D) => context.canvas.matches(".peaks-map canvas[role=application]");
     // Every cloud becomes solid mist over the whole map, so that only what the land takes away is left to see.
@@ -601,14 +601,14 @@ test("the_thickest_mist_leaves_every_stone_and_the_cut_sides_readable", async ({
         this.restore();
       } else (drawImage as (...all: unknown[]) => void).apply(this, rest);
     } as typeof drawImage;
-    paint.clearRect = function (...box) { if (ours(this)) seen.stones = []; clearRect.apply(this, box); };
+    paint.clearRect = function (...box) { if (ours(this)) { seen.stones = []; seen.solid = []; } clearRect.apply(this, box); };
     paint.beginPath = function () { path = []; beginPath.call(this); };
     paint.moveTo = function (x, y) { path.push([x, y]); moveTo.call(this, x, y); };
     paint.lineTo = function (x, y) { path.push([x, y]); lineTo.call(this, x, y); };
     paint.quadraticCurveTo = function (a, b, x, y) { path.push([x, y]); quadraticCurveTo.call(this, a, b, x, y); };
     // Only the bodies of stones are see-through.
     paint.fill = function (this: CanvasRenderingContext2D, ...rest: unknown[]) {
-      if (ours(this) && this.globalAlpha < 1) seen.stones.push(path);
+      if (ours(this) && path.length) (this.globalAlpha < 1 ? seen.stones : seen.solid).push(path);
       (fill as (...all: unknown[]) => void).apply(this, rest);
     } as typeof fill;
   });
@@ -629,15 +629,21 @@ test("the_thickest_mist_leaves_every_stone_and_the_cut_sides_readable", async ({
         for (const [px, py] of stone) { const far = Math.hypot(px - x, py - y) || 1; over = Math.max(over, at(px + (px - x) / far * 1.5, py + (py - y) / far * 1.5)); points += 1; }
       }
       for (let i = 3; i < data.length; i += 4) most = Math.max(most, data[i]! / 255);
-      // The lower half of the map's middle column: near ground and the cut side, which hide every bank.
+      // The two cut sides are filled last. Each is the edge of the ground and then the two ends of its foot.
       let front = 0;
-      for (let y = Math.round(height * 0.75); y < height; y += 1) front = Math.max(front, at(width / 2, y));
+      for (const side of (window as unknown as { solid: [number, number][][] }).solid.slice(-2)) {
+        const ground = side.slice(0, -2), [end, start] = side.slice(-2) as [[number, number], [number, number]];
+        for (let share = 0.1; share < 0.95; share += 0.1) {
+          const [x, y] = ground[Math.round(share * (ground.length - 1))]!, foot = start[1] + (end[1] - start[1]) * share;
+          front = Math.max(front, at(x, (y + foot) / 2));
+        }
+      }
       return { over, points, most, front };
     });
     expect(left.points).toBeGreaterThan(300);
     expect(left.most).toBeGreaterThan(0.95);
     expect(left.over).toBeLessThanOrEqual(0.3);
-    if (look === "Whole range") expect(left.front).toBeLessThan(0.02);
+    expect(left.front).toBeLessThan(0.02);
   }
 });
 

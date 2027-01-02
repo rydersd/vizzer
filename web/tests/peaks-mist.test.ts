@@ -109,7 +109,7 @@ function restingLand(pieces: number, fail = () => false, each: (piece: number) =
 }
 beforeEach(() => {
   vi.stubGlobal("document", { createElement: bareSheet });
-  vi.stubGlobal("requestAnimationFrame", () => 1);
+  vi.stubGlobal("requestAnimationFrame", (next: () => void) => setTimeout(next));
   vi.stubGlobal("cancelAnimationFrame", () => undefined);
   vi.stubGlobal("window", globalThis);
 });
