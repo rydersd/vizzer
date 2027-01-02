@@ -99,10 +99,10 @@
       const partial = figure.projects < eligible ? " (" + figure.projects + " of " + eligible + " projects)" : "";
       return figure.value + " " + (figure.value === 1 ? one : many) + partial;
     };
-    return [total(summary.openQuestions, "open question", "open questions", summary.projects),
+    return [total(summary.openQuestions, "open question", "open questions", summary.projects - off),
       total(summary.inProgress, "in progress", "in progress"),
       total(summary.shippedRecently, "shipped in the last 7 days", "shipped in the last 7 days"),
-      summary.oldOrNoData ? summary.oldOrNoData + " of " + counted(summary.projects, "project") + " have old or no data, not counted" : off ? "" : "all data current",
+      summary.oldOrNoData ? summary.oldOrNoData + " of " + counted(summary.projects - off, "project") + " have old or no data, not counted" : off ? "" : "all data current",
       off ? off + " of " + counted(summary.projects, "project") + " are on computers that are off, not counted" : "",
     ].filter(Boolean).join(" \u00b7 ");
   }
@@ -629,11 +629,13 @@
     return place;
   }
   function drawQuestions(shown) {
-    const count = shown.reduce((sum, project) => sum + (project.questions || []).length, 0);
-    const unread = shown.some(project => project.questionError || project.openQuestions == null && project.data !== "none");
-    questionFold.hidden = !count && !unread;
+    const online = shown.filter(project => !project.off);
+    const count = online.reduce((sum, project) => sum + (project.questions || []).length, 0);
+    const unread = online.some(project => project.questionError || project.openQuestions == null && project.data !== "none");
+    const old = shown.some(project => project.off && ((project.questions || []).length || project.questionError));
+    questionFold.hidden = !count && !unread && !old;
     byId("question-summary").textContent = unread ? (count ? "At least " + counted(count, "open question") : "Open questions could not be read")
-      : count === 1 ? "1 open question" : "All " + count + " open questions";
+      : (count === 1 ? "1 open question" : "All " + count + " open questions") + (old ? " · older questions below" : "");
     if (!changed("questions", shown.map(project => [project.id, project.name, project.questions, project.questionError, project.state, project.url, project.computer, project.off, project.asOf]))) return;
     questionGroups.replaceChildren(...shown.filter(project => (project.questions || []).length || project.questionError).map(project => {
       const group = element("li", "", "question-group"), repeats = new Map();
@@ -657,8 +659,9 @@
     if (!changed("hidden", [projects, [...opening]])) return;
     hiddenFold.hidden = !projects.length;
     if (!projects.length) hiddenFold.open = false;
-    const questions = projects.reduce((sum, project) => sum + (project.openQuestions || 0), 0);
-    const unknown = projects.some(project => project.openQuestions == null || project.questionError);
+    const online = projects.filter(project => !project.off);
+    const questions = online.reduce((sum, project) => sum + (project.openQuestions || 0), 0);
+    const unknown = online.some(project => project.openQuestions == null || project.questionError);
     const summary = element("summary", counted(projects.length, "hidden project") + " \u00b7 " + (!unknown ? counted(questions, "open question") : questions ? "at least " + counted(questions, "open question") : "questions unknown"));
     summary.dataset.focus = "hidden";
     const kept = element("ul");
@@ -739,6 +742,15 @@
     answered = turn;
     const before = rows;
     rows = payload.projects || [];
+    const present = new Set(rows.map(project => project.id));
+    for (const id of new Set([...cards.keys(), ...sorts.keys(), ...before.map(project => project.id)])) {
+      if (present.has(id)) continue;
+      cards.delete(id);
+      sorts.delete(id);
+      opening.delete(id);
+      openingAt.delete(id);
+      try { localStorage.removeItem("vizzer-hub-sort:" + id); } catch (_) { /* storage refused */ }
+    }
     if (saves.has("order")) orderRows(before.map(project => project.id));
     for (const project of rows) {
       if (saves.has(project.id)) project.nextSteps = before.find(row => row.id === project.id)?.nextSteps || project.nextSteps;

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from heapq import merge
 import os
 import re
 import secrets
@@ -126,24 +127,72 @@ class Hub:
         self._fact_versions = {}
         self._computer_lock = threading.Lock()  # registry operations, never taken by payload()
         self._computer_settings = {"gather": [], "remoteProjects": {}}
-        self._computer_lists = ([], [], "This computer")
+        self._computer_records = {}
+        self._computer_lists = ([], {}, [], "This computer", "")
         self._add_command = command("hub", "add") + " <folder>"
         self._watch_command = command("hub", "watch") + " '<project name>' on"
 
     def refresh_computer_settings(self):
         with self._computer_lock:
-            self._computer_settings = hub_registry.computer_settings()
+            settings = hub_registry.computer_settings()
+            if settings != self._computer_settings:
+                self._computer_settings = settings
+                self._shape_computers()
             return self._computer_settings
 
-    def set_computer_lists(self, records, local_name=None):
+    def _shape_computers(self, local_name=None, save_error=None):
+        preferences = self._computer_settings["remoteProjects"]
+        records = {c["id"]: self._computer_records.get(c["id"], {
+            "name": c["name"], "projects": [], "asOf": None,
+            "checkedAt": None, "reason": "waiting for an answer"})
+            for c in self._computer_settings["gather"]}
         rows = hub_computers.remote_rows(records)
-        statuses = [{"name": hub_computers.short_name(name), "asOf": record["asOf"],
+        for row in rows:
+            row["hidden"] = preferences.get(row["id"], {}).get("hidden", False)
+        places = {row["id"]: preferences.get(row["id"], {}).get("place") for row in rows}
+        placed, families = self._order_parts(rows, places)
+        statuses = [{"id": node_id, "name": record["name"], "asOf": record["asOf"],
                      "checkedAt": record["checkedAt"], "reason": record["reason"]}
-                    for name, record in records.items()]
-        self._computer_lists = (rows, statuses, local_name or self._computer_lists[2])
+                    for node_id, record in records.items()]
+        self._computer_lists = (placed, families, statuses, local_name or self._computer_lists[3],
+                                self._computer_lists[4] if save_error is None else save_error)
+
+    @staticmethod
+    def _rank(row):
+        return 0 if row["openQuestions"] else 1 if row["data"] == "fresh" else 2
+
+    @classmethod
+    def _row_key(cls, row):
+        return cls._rank(row), row["name"].lower(), row["id"]
+
+    @classmethod
+    def _order_parts(cls, rows, places):
+        placed, families = [], {}
+        for row in rows:
+            place = places[row["id"]]
+            if place is not None:
+                placed.append((place, row))
+            else:
+                families.setdefault(row["family"], []).append(row)
+        placed.sort(key=lambda pair: (pair[0], cls._row_key(pair[1])))
+        for family in families.values():
+            family.sort(key=cls._row_key)
+        return placed, families
+
+    def set_computer_lists(self, records, local_name=None, *, save_error=""):
+        with self._computer_lock:
+            self._computer_records = records
+            self._shape_computers(local_name, save_error)
+
+    def computer_status(self):
+        _, _, statuses, _, save_error = self._computer_lists
+        return {"computers": statuses, "saveError": save_error}
 
     def remote_project(self, project_id):
-        return any(row["id"] == project_id for row in self._computer_lists[0])
+        placed, families, _, _, _ = self._computer_lists
+        gathered = (any(row["id"] == project_id for _, row in placed) or
+                    any(row["id"] == project_id for rows in families.values() for row in rows))
+        return gathered and self.project(project_id) is None
 
     def _cached(self, key, identity, read):
         cached = self._files.get(key)
@@ -276,12 +325,13 @@ class Hub:
         return next((p for p in self._projects() if p.id == project_id), None)
 
     def set_hidden(self, project_id: str, hidden: bool) -> None:
-        if project_id.startswith("remote:"):
+        if self.remote_project(project_id):
             with self._computer_lock:
                 if not self.remote_project(project_id):
                     raise hub_registry.HubError("unknown gathered project")
                 hub_registry.set_remote_hidden(project_id, hidden)
                 self._computer_settings = hub_registry.computer_settings()
+                self._shape_computers()
             return
         hub_registry.set_hidden(project_id, hidden)
         with self._lock:
@@ -298,6 +348,7 @@ class Hub:
             except hub_registry.HubError as exc:
                 raise OSError(str(exc)) from exc
             self._computer_settings = hub_registry.computer_settings()
+            self._shape_computers()
             with self._lock:
                 self._changes += 1
             self._read_projects()
@@ -410,35 +461,35 @@ class Hub:
                 "retryAt": watch.retry_at,
             })
         places = {project.id: project.place for project in known.values()}
-        settings = self._computer_settings
-        gathered, computers, local_name = self._computer_lists
-        if not own_only and settings["gather"]:
+        remote_placed, remote_families, computers, local_name, _ = self._computer_lists
+        if not own_only and computers:
             for row in rows:
                 row["computer"] = local_name
-            preferences = settings["remoteProjects"]
-            for row in gathered:
-                # Generated local ids are hex; even a hand-edited registry cannot
-                # make a remote row stand in for a local one.
-                if row["id"] in places:
-                    continue
-                preference = preferences.get(row["id"], {})
-                places[row["id"]] = preference.get("place")
-                rows.append({**row, "hidden": preference.get("hidden", False)})
-        def rank(row):
-            return 0 if row["openQuestions"] else 1 if row["data"] == "fresh" else 2
-        families = {}
-        for row in rows:
+        else:
+            remote_placed, remote_families = [], {}
+        placed, families = self._order_parts(rows, places)
+        # Gathered rows already have their final display shape and order inside
+        # each family. Only merge them with current local rows and rank families.
+        remote_placed = [(place, row) for place, row in remote_placed if row["id"] not in places]
+        ordered = [row for _, row in merge(placed, remote_placed, key=lambda pair: pair[0])]
+        family_ranks = {}
+        for row in ordered:
             if not row["hidden"]:
-                families[row["family"]] = min(families.get(row["family"], 2), rank(row))
-        rows.sort(key=lambda row: (places[row["id"]] is None,
-                                   places[row["id"]] if places[row["id"]] is not None else 0,
-                                   families.get(row["family"], 2), not row["family"],
-                                   row["family"].lower(), row["family"], rank(row),
-                                   row["name"].lower(), row["id"]))
+                family_ranks[row["family"]] = min(family_ranks.get(row["family"], 2), self._rank(row))
+        for name, remote in remote_families.items():
+            families[name] = list(merge(families.get(name, []),
+                                        (row for row in remote if row["id"] not in places),
+                                        key=self._row_key))
+        for name, members in families.items():
+            family_ranks[name] = min([family_ranks.get(name, 2)] +
+                                     [self._rank(row) for row in members if not row["hidden"]])
+        rows = ordered + [row for name in sorted(families, key=lambda name: (
+            family_ranks[name], not name, name.lower(), name)) for row in families[name]]
         shown = [row for row in rows if not row["hidden"]]
-        return {"schema": 1, "ordered": any(place is not None for place in places.values()),
+        return {"schema": 1, "ordered": bool(ordered),
                 "projects": rows, "summary": hub_facts.summary(shown),
-                **({"computers": computers} if not own_only and settings["gather"] else {}),
+                **({"computers": computers}
+                   if not own_only and computers else {}),
                 "addCommand": self._add_command,
                 # Quoted, so a name with spaces works once it replaces the placeholder.
                 "watchCommand": (None if all(row["watch"] for row in shown if not row.get("remote"))
@@ -515,6 +566,8 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
                 payload = hub.payload()
                 payload["csrfToken"] = token
                 self._send_json(200, payload)
+            elif parsed.path == "/api/computer-status":
+                self._send_json(200, hub.computer_status())
             else:
                 self._send_json(404, {"error": "not found"})
 
@@ -527,7 +580,7 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
                 if not self._same_origin():
                     self._send_json(403, {"error": "same-origin CSRF check failed"})
                     return
-                if parsed.path != "/api/order" and unquote(parsed.path.split("/")[3]).startswith("remote:"):
+                if parsed.path != "/api/order" and hub.remote_project(unquote(parsed.path.split("/")[3])):
                     self._send_json(403, {"error": "This project is on another computer. Change its next steps there."})
                     return
                 try:
@@ -565,7 +618,7 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
             prefix = "/api/projects/"
             path, _, action = parsed.path.rpartition("/")
             if (not parsed.query and path.startswith(prefix) and action not in ("open", "hide", "show")
-                    and unquote(path[len(prefix):]).startswith("remote:")):
+                    and hub.remote_project(unquote(path[len(prefix):]))):
                 self._send_json(403, {"error": "This project is on another computer. Make changes to it there."})
                 return
             if (parsed.query or not path.startswith(prefix)
@@ -579,7 +632,7 @@ def make_server(port: int, hub: Hub, csrf_token: str | None = None) -> Threading
             if not self._same_origin():
                 self._send_json(403, {"error": "same-origin CSRF check failed"})
                 return
-            if project_id.startswith("remote:"):
+            if hub.remote_project(project_id):
                 if action == "open":
                     self._send_json(403, {"error": "This project is on another computer. Open it there."})
                 elif not hub.remote_project(project_id):

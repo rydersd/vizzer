@@ -57,6 +57,22 @@ Opening or answering from another computer, one home for a project, starting the
 - `tests/test_hub_computers.py::test_last_lists_survive_a_restart`
 - `tests/test_hub_computers.py::test_hiding_and_moving_another_computers_project_stays_here`
 - `tests/test_hub_computers.py::test_a_malformed_list_leaves_the_others_correct`
+- `tests/test_hub_computers.py::test_computer_identity_survives_a_rename_and_rejects_a_replacement`
+- `tests/test_hub_computers.py::test_computer_preferences_survive_an_older_registry_writer`
+- `tests/test_hub_computers.py::test_real_questions_and_next_steps_round_trip`
+- `tests/test_hub_computers.py::test_list_limits_and_relationships_refuse_the_whole_answer`
+- `tests/test_hub_computers.py::test_page_answers_with_the_largest_allowed_list`
+- `tests/test_hub_computers.py::test_publisher_group_ends_when_helper_is_killed_or_hangs`
+- `tests/test_hub_computers.py::test_publisher_does_not_signal_a_reused_group`
+- `tests/test_hub_computers.py::test_status_timeout_ends_the_whole_process_group`
+- `tests/test_hub_computers.py::test_shared_in_and_tagged_computers_are_never_owner_computers`
+- `tests/test_hub_computers.py::test_new_list_is_saved_before_display_and_save_failure_is_reported`
+- `tests/test_hub_computers.py::test_local_id_wins_even_if_it_looks_gathered`
+- `tests/test_hub_computers.py::test_publication_waits_for_the_exact_serve_target_and_times_out`
+- `tests/test_hub_computers.py::test_the_sharing_hub_reports_its_own_list_limit`
+- `tests/test_hub_computers.py::test_missing_tailscale_keeps_local_hub_available`
+- `tests/test_hub.py::test_the_page_forgets_cards_and_sort_choices_when_projects_disappear`
+- `tests/test_hub.py::test_offline_questions_are_dated_and_excluded_from_all_page_counts`
 
 ## Test plan (owner)
 

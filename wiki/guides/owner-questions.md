@@ -69,10 +69,15 @@ If the project isn't in the hub yet, add it once:
    `python3 VIZZER/vizzer/engine hub share main` on this computer (for a main
    computer named `main`), and `python3 VIZZER/vizzer/engine hub gather studio`
    on the main computer (for this computer named `studio`). Both hubs use the
-   same owner's Tailscale login. The gathered questions are readable on the
+   same owner's Tailscale login and network. The commands remember each
+   computer's stable node ID, so a renamed computer keeps its identity.
+   Rerun the commands if you configured them in the earlier name-only version.
+   The gathered questions are readable on the
    main hub, and answers are given on their home computer. `hub list` shows
-   the current state. `hub share --off` stops sharing, and `hub gather studio
-   --off` removes the remote list from the main hub.
+   the current state and any list or save errors. Questions from offline
+   computers are dated and excluded from the open-question counts.
+   `hub share --off` stops sharing, and `hub gather studio --off` removes
+   the remote list from the main hub using the configured name.
 4. Tell the agents. Add these lines to the instructions they load in every project, such
    as `~/.claude/CLAUDE.md` for Claude Code or `~/.codex/AGENTS.md` for Codex, with the
    real path in place of `VIZZER`:

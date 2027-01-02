@@ -1108,6 +1108,77 @@ setTimeout(() => {
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_page_forgets_cards_and_sort_choices_when_projects_disappear(tmp_path, served):
+    made, port = served
+    figures_project(tmp_path, "Local", work("building"))
+    rows_of(made)
+    payload = made.payload()
+    script = ask(port, "/")[1].rsplit("<script", 1)[1].split(">", 1)[1].split("</script>")[0]
+    program = tmp_path / "forget.js"
+    program.write_text(FAKE_DOM + """
+const initial = JSON.parse(process.argv[2]), id = initial.projects[0].id;
+let current = initial, poll;
+const key = "vizzer-hub-sort:" + id, storage = new Map([[key, "name"]]);
+Object.defineProperty(globalThis, "localStorage", {value: {
+  getItem: key => storage.get(key) || null,
+  setItem: (key, value) => storage.set(key, value),
+  removeItem: key => storage.delete(key)
+}});
+global.fetch = async () => ({ok: true, json: async () => JSON.parse(JSON.stringify(current))});
+global.setInterval = fn => { poll = fn; return 0; };
+""" + script + """
+setTimeout(async () => {
+  const first = byId.projects.children[0];
+  current = {...initial, projects: []};
+  await poll();
+  const forgotten = !storage.has(key);
+  current = initial;
+  await poll();
+  console.log(JSON.stringify({forgotten, newCard: first !== byId.projects.children[0]}));
+}, 20);
+""")
+    drawn = json.loads(subprocess.run(["node", str(program), json.dumps(payload)], check=True,
+                                      capture_output=True, text=True, timeout=30).stdout)
+    assert drawn == {"forgotten": True, "newCard": True}
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_offline_questions_are_dated_and_excluded_from_all_page_counts(tmp_path, served):
+    from vizzer import hub_computers
+
+    made, port = served
+    figures_project(tmp_path, "Local", work("building"))
+    rows_of(made)
+    payload = made.payload()
+    local = hub_computers.wire_row(payload["projects"][0])
+    question = {"id": "question:one", "storyId": "story:0", "prompt": "Choose?",
+                "options": [], "recommendation": {}, "default": "Wait"}
+    for name, off, hidden in (("Online", False, False), ("Offline", True, False),
+                              ("Hidden online", False, True), ("Hidden offline", True, True)):
+        payload["projects"].append({**local, "remote": True, "id": "id-" + name, "name": name,
+                                    "computer": "north", "off": off, "hidden": hidden,
+                                    "asOf": "2027-01-01T12:00:00Z", "openQuestions": 1,
+                                    "questions": [question], "todos": [question]})
+    payload["summary"] = hub.hub_facts.summary([row for row in payload["projects"] if not row["hidden"]])
+    script = ask(port, "/")[1].rsplit("<script", 1)[1].split(">", 1)[1].split("</script>")[0]
+    program = tmp_path / "counts.js"
+    program.write_text(FAKE_DOM + script + """
+setTimeout(() => console.log(JSON.stringify({
+  headline: byId.summary.textContent, questions: byId["question-summary"].textContent,
+  groups: byId["question-groups"].textContent, hidden: byId.hidden.children[0].textContent,
+  hiddenRows: byId.hidden.textContent
+})), 20);
+""")
+    drawn = json.loads(subprocess.run(["node", str(program), json.dumps(payload)], check=True,
+                                      capture_output=True, text=True, timeout=30).stdout)
+    assert drawn["headline"].startswith("1 open question ·")
+    assert drawn["questions"].startswith("1 open question ·")
+    assert "Offline · 1 question" in drawn["groups"] and "as of 2027-01-01T12:00:00Z" in drawn["groups"]
+    assert drawn["hidden"] == "2 hidden projects · 1 open question"
+    assert "as of 2027-01-01T12:00:00Z" in drawn["hiddenRows"]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
 def test_the_hub_offers_built_in_and_private_themes(tmp_path, served):
     made, port = served
     home = Path(os.environ["VIZZER_HOME"])
