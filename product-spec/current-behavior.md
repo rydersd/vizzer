@@ -84,8 +84,11 @@ it and each delivery story as a stone: a thick outline when finished, a dotted o
 the top and what a story needs below it. A text names the peak with the most left. **New land** and **New stones** give
 another drawing and are kept for the project in that browser. The range turns, tilts and zooms with the mouse, trackpad,
 fingers and keys of the forest, about the stone of the selected story or else the middle of what is shown. A number on the
-land or a row in the list goes into that peak; **Whole range** or Escape leaves it. Stones cannot be pointed at or opened
-yet; that is the rest of [reading the peaks](stories/peaks-read.md). See [the Peaks Story](stories/peaks-map.md).
+land or a row in the list goes into that peak; **Whole range** or Escape leaves it. Pointing at a
+stone names its story and what that needs; clicking or tapping it opens the story, whose links then stay drawn. The chosen
+peak opens in the list to its epics and stories, with a bracket to each peak it needs. Filters, counters and search fade
+stones and never remove them. There is no key yet. See [reading the peaks](stories/peaks-read.md) and
+[the Peaks Story](stories/peaks-map.md).
 
 ## Self-hosting acceptance contract
 

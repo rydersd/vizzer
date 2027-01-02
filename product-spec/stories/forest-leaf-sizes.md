@@ -1,6 +1,6 @@
 # A bigger story has a bigger leaf
 
-> Status: building
+> Status: shipped
 > Deps: [forest-map](forest-map.md), [forest-zoom](forest-zoom.md), [story-sizes](story-sizes.md)
 > Release: R2
 > Tags: constellation, forest

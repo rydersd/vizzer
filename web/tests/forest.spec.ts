@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
-// Stories: product-spec/stories/forest-map.md, forest-themes.md, forest-turn.md, forest-zoom.md, forest-enter-a-grove.md, forest-point-at-a-leaf.md, forest-select-a-story.md, forest-what-a-grove-needs.md, forest-filters.md, forest-list-of-stories.md, forest-leaf-sizes.md
+// Stories: product-spec/stories/forest-map.md, forest-themes.md, forest-turn.md, forest-zoom.md, forest-enter-a-grove.md, forest-point-at-a-leaf.md, forest-select-a-story.md, forest-what-a-grove-needs.md, forest-filters.md, forest-list-of-stories.md, forest-leaf-sizes.md, forest-large-projects.md
 test.use({ viewport: { width: 1440, height: 900 }, actionTimeout: 4_000 });
 
 const canvas = (page: Page) => page.locator(".forest-map canvas[role]");
@@ -1780,6 +1780,149 @@ test("leaving_before_it_is_drawn_stops_the_work", async ({ page }) => {
   await expect(canvas(page)).toHaveCount(0);
   expect(await page.locator("#viewpanel").innerText()).toBe(shown);
   expect(errors).toEqual([]);
+});
+
+test("a_newer_choice_replaces_a_drawing_in_progress", async ({ page }) => {
+  await page.addInitScript(() => {
+    const paint = CanvasRenderingContext2D.prototype, { clearRect } = paint, seen = Object.assign(window, { shown: [] as string[] });
+    // What a drawing leaves on the sheet is there once the code that made it has ended.
+    paint.clearRect = function (...box) {
+      if (this.canvas.matches(".forest-map canvas[role]")) queueMicrotask(() => seen.shown.push(this.canvas.toDataURL()));
+      clearRect.apply(this, box);
+    };
+  });
+  await open(page, "/constellation.html");
+  await drawn(page);
+  const first = await pixels(page);
+  await page.evaluate(async () => {
+    (window as unknown as { shown: string[] }).shown = [];
+    const press = (name: string) => [...document.querySelectorAll<HTMLButtonElement>(".forest-buttons button")].find((one) => one.textContent === name)!.click();
+    press("New land");
+    // The work begins after the frame that says "Drawing the forest". It takes many pieces, so the second choice comes in the middle of it.
+    while (!document.querySelector(".forest-wait")) await new Promise(requestAnimationFrame);
+    for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
+    if (document.querySelector(".forest-map canvas[data-ready]")) throw new Error("the first drawing was already done");
+    press("New trees");
+  });
+  await expect(page.locator(".forest-wait")).toHaveCount(0, { timeout: 15_000 });
+  await drawn(page);
+  const last = await pixels(page), shown = await page.evaluate(() => (window as unknown as { shown: string[] }).shown);
+  expect(last).not.toBe(first);
+  expect(shown.length).toBeGreaterThan(0);
+  expect(shown.filter((picture) => picture !== first && picture !== last), "the older one never appears").toEqual([]);
+  await page.reload();
+  await drawn(page);
+  expect(await pixels(page), "the land and the trees of both choices").toBe(last);
+});
+
+test("nothing_is_drawn_before_the_view_is_opened", async ({ page }) => {
+  await page.addInitScript(() => {
+    // Long work runs in pieces that are started by a message, or in a worker.
+    const seen = Object.assign(window, { started: { channels: 0, workers: 0 } }).started;
+    window.MessageChannel = class extends MessageChannel { constructor() { super(); seen.channels += 1; } };
+    window.Worker = class extends Worker { constructor(...from: ConstructorParameters<typeof Worker>) { super(...from); seen.workers += 1; } };
+  });
+  await page.goto("/constellation.html#constellation");
+  const started = () => page.evaluate(() => ({ ...(window as unknown as { started: { channels: number; workers: number } }).started }));
+  await expect(page.locator("#cv")).toBeVisible();
+  await page.waitForTimeout(1_500);
+  const before = await started();
+  expect(before.workers).toBe(0);
+  expect(before.channels, "only the one React has").toBeLessThanOrEqual(1);
+  await expect(canvas(page)).toHaveCount(0);
+  await page.evaluate(() => { location.hash = "#forest"; });
+  await drawn(page);
+  expect((await started()).channels, "the forest's own work is counted").toBeGreaterThan(before.channels);
+});
+
+test("the_cluster_map_is_not_painted_behind_another_view", async ({ page }) => {
+  await page.addInitScript(() => {
+    const paint = CanvasRenderingContext2D.prototype, { stroke } = paint, seen = Object.assign(window, { behind: 0 });
+    paint.stroke = function (this: CanvasRenderingContext2D, ...rest: []) { if (["cv", "bgcv"].includes(this.canvas.id)) seen.behind += 1; stroke.apply(this, rest); };
+  });
+  await open(page);
+  await drawn(page);
+  const strokesWhile = (act: () => Promise<unknown>) => page.evaluate(() => { (window as unknown as { behind: number }).behind = 0; }).then(act).then(() => page.evaluate(() => (window as unknown as { behind: number }).behind));
+  const box = (await canvas(page).boundingBox())!;
+  const move = async () => { for (let step = 0; step < 10; step += 1) await page.mouse.move(box.x + 200 + step * 20, box.y + 200); await page.waitForTimeout(300); };
+  expect(await strokesWhile(move), "in the forest").toBe(0);
+  const places = await page.evaluate(() => [0, 1].map((index) => (VizzerTestDriver as unknown as { point(at: number): { x: number; y: number } }).point(index)));
+  expect(places[0], "asked for its places, the hidden map works them out").not.toEqual(places[1]);
+  await page.evaluate(() => { location.hash = "#constellation"; });
+  await expect(page.locator("#cv")).toBeVisible();
+  expect(await strokesWhile(move), "on the cluster map itself").toBeGreaterThan(0);
+});
+
+test("the_cluster_map_comes_back_at_once_as_things_are_now", async ({ page }) => {
+  await page.addInitScript(() => {
+    const paint = CanvasRenderingContext2D.prototype, { stroke } = paint, seen = Object.assign(window, { map: { strokes: 0, colors: new Map<string, number>() } }).map;
+    paint.stroke = function (this: CanvasRenderingContext2D, ...rest: []) {
+      if (this.canvas.id === "cv") { seen.strokes += 1; const color = `${this.strokeStyle}`; seen.colors.set(color, (seen.colors.get(color) ?? 0) + 1); }
+      stroke.apply(this, rest);
+    };
+  });
+  type Seen = { map: { strokes: number; colors: Map<string, number> } };
+  /** What the map paints in the first two frames after a change, and in the time without any input after it. */
+  const painted = (change: string) => page.evaluate(async (hash) => {
+    const { map } = window as unknown as Seen;
+    map.strokes = 0;
+    map.colors.clear();
+    if (hash) location.hash = hash;
+    while (document.querySelector<HTMLElement>("#cv")!.hidden) await new Promise(requestAnimationFrame);
+    for (let frame = 0; frame < 2; frame += 1) await new Promise(requestAnimationFrame);
+    const first = { strokes: map.strokes, color: [...map.colors].sort((a, b) => b[1] - a[1])[0]?.[0] };
+    await new Promise((done) => setTimeout(done, 2_000));
+    map.strokes = 0;
+    await new Promise((done) => setTimeout(done, 600));
+    return { ...first, idle: map.strokes };
+  }, change);
+  await page.goto("/map-forest.html#constellation");
+  await page.waitForTimeout(500);
+  const before = await painted("");
+  await page.evaluate(() => { location.hash = "#forest"; });
+  await drawn(page);
+  await page.evaluate(() => { document.documentElement.dataset.theme = "cyber"; });
+  await page.waitForTimeout(500);
+  const back = await painted("#constellation");
+  expect(back.strokes, "in its first frames").toBeGreaterThan(0);
+  expect(back.color, "most lines have the color of the theme chosen meanwhile").not.toBe(before.color);
+  expect(back.color).toBe((await painted("")).color);
+  expect(back.idle, "and its glow goes on without input").toBeGreaterThan(0);
+});
+
+test("a_large_forest_has_all_its_marks_when_it_rests", async ({ page }) => {
+  await page.addInitScript(() => {
+    const paint = CanvasRenderingContext2D.prototype, { clearRect, stroke, fill } = paint, seen = Object.assign(window, { drawings: [] as { strokes: number; leaves: number }[] });
+    const isLand = (context: CanvasRenderingContext2D) => context.canvas.matches(".forest-map canvas[role]");
+    paint.clearRect = function (...box) { if (isLand(this)) seen.drawings.push({ strokes: 0, leaves: 0 }); clearRect.apply(this, box); };
+    paint.stroke = function (this: CanvasRenderingContext2D, ...rest: []) { if (isLand(this)) seen.drawings.at(-1)!.strokes += 1; stroke.apply(this, rest); };
+    // Each leaf has a path of its own, and a finished one a second for its blade.
+    paint.fill = function (this: CanvasRenderingContext2D, ...rest: unknown[]) { if (isLand(this) && rest[0] instanceof Path2D) seen.drawings.at(-1)!.leaves += 1; return (fill as (...all: unknown[]) => void).apply(this, rest); } as typeof fill;
+  });
+  const drawings = () => page.evaluate(() => (window as unknown as { drawings: { strokes: number; leaves: number }[] }).drawings.splice(0));
+  for (const [path, large] of [["/constellation.html", true], ["/map-forest.html", false]] as const) {
+    await open(page, path);
+    await drawn(page);
+    await page.waitForTimeout(400);
+    const rest = (await drawings()).at(-1)!, box = (await canvas(page).boundingBox())!;
+    await page.mouse.move(box.x + 300, box.y + 300);
+    await page.mouse.down();
+    for (let step = 1; step <= 12; step += 1) await page.mouse.move(box.x + 300 + step * 3, box.y + 300);
+    const turned = await drawings(), moving = Math.max(...turned.map(({ strokes }) => strokes));
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+    const after = (await drawings()).at(-1);
+    expect(rest.leaves).toBeGreaterThan(100);
+    if (large) {
+      expect(moving, "fewer pen changes while it turns").toBeLessThan(rest.strokes * 0.7);
+      expect(Math.min(...turned.map(({ leaves }) => leaves)), "its leaves share paths").toBeLessThan(rest.leaves * 0.5);
+      expect(after!.strokes, "all marks once it rests").toBeGreaterThan(rest.strokes * 0.9);
+      expect(after!.leaves, "and each leaf on its own").toBe(rest.leaves);
+    } else {
+      expect(moving, "a small forest turns with all its marks").toBeGreaterThan(rest.strokes * 0.9);
+      expect(new Set(turned.map(({ leaves }) => leaves))).toEqual(new Set([rest.leaves]));
+    }
+  }
 });
 
 test("a_story_outside_the_forest_says_so", async ({ page }) => {

@@ -44,6 +44,7 @@ class _Checkout:
     cfg: Config
     activity_path: Path
     raw_questions: list
+    reasons: list[tuple[str | None, str]]  # each question's fingerprint, or why it has none
     answer_ids: set[str] | None  # None when the answers could not be read
     answered: set[tuple[str, str]]
     item_ids: set[str] | None
@@ -83,10 +84,18 @@ class QuestionReader:
         self._worktrees_override = worktrees
         self._worktree_cache_seconds = worktree_cache_seconds
         self._worktree_cache: dict[Path, tuple[float, list[Path]]] = {}
-        self._file_cache: dict[Path, tuple[tuple[int, int, int], bytes]] = {}
+        # (file, what was made of it) -> (file identity, other inputs, value)
+        self._made: dict[tuple[Path, str], tuple[tuple[int, int, int], tuple, object]] = {}
         self._lock = threading.Lock()
 
-    def _bytes(self, path: Path) -> bytes:
+    def _from_file(self, path: Path, kind: str, make: Callable[[bytes], object],
+                   *inputs: object) -> object:
+        """What *make* returns for this file's content, kept until the file changes.
+
+        The hub reads every checkout every few seconds, so an unchanged file must cost
+        no parsing. *inputs* are the other values *make* uses. Callers share the kept
+        value and must not change it. A failure is not kept.
+        """
         descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
         try:
             info = os.fstat(descriptor)
@@ -94,11 +103,11 @@ class QuestionReader:
                 raise ValueError(f"not a regular file: {path}")
             if info.st_size > MAX_SOURCE_BYTES:
                 raise ValueError(f"file is larger than {MAX_SOURCE_BYTES} bytes: {path}")
-            key = (info.st_ino, info.st_mtime_ns, info.st_size)
+            identity = (info.st_ino, info.st_mtime_ns, info.st_size)
             with self._lock:
-                cached = self._file_cache.get(path)
-            if cached and cached[0] == key:
-                return cached[1]
+                kept = self._made.get((path, kind))
+            if kept and kept[:2] == (identity, inputs):
+                return kept[2]
             chunks = []
             remaining = MAX_SOURCE_BYTES + 1
             while remaining:
@@ -110,23 +119,25 @@ class QuestionReader:
             data = b"".join(chunks)
             if len(data) > MAX_SOURCE_BYTES:
                 raise ValueError(f"file is larger than {MAX_SOURCE_BYTES} bytes: {path}")
-            with self._lock:
-                self._file_cache[path] = (key, data)
-            return data
         finally:
             os.close(descriptor)
+        value = make(data)
+        with self._lock:
+            self._made[(path, kind)] = (identity, inputs, value)
+        return value
 
-    def _json(self, path: Path) -> object:
-        return json.loads(self._bytes(path).decode("utf-8"))
-
-    def _ledger(self, path: Path) -> object:
-        return json.loads(self._bytes(path).decode("utf-8"), object_pairs_hook=unique_keys)
+    @staticmethod
+    def _ledger(data: bytes) -> object:
+        return json.loads(data.decode("utf-8"), object_pairs_hook=unique_keys)
 
     def _config(self, root: Path) -> Config:
         path = root / "vizzer" / "vizzer.toml"
-        authored = parse_toml_subset(self._bytes(path).decode("utf-8"))
-        # Hub reading is intentionally tolerant of fields from newer/forked engines.
-        return Config(deep_merge(DEFAULTS, authored), path)
+
+        def make(data: bytes) -> Config:
+            # Hub reading is intentionally tolerant of fields from newer/forked engines.
+            return Config(deep_merge(DEFAULTS, parse_toml_subset(data.decode("utf-8"))), path)
+
+        return self._from_file(path, "config", make)
 
     def takes_questions(self, root: Path) -> bool:
         """False for a project that says owner questions belong elsewhere."""
@@ -180,8 +191,9 @@ class QuestionReader:
     def _answers(self, path: Path) -> tuple[set[tuple[str, str]], set[str], str]:
         if not path.exists():
             return set(), set(), ""
-        try:
-            raw = self._ledger(path)
+
+        def make(data: bytes) -> tuple[set[tuple[str, str]], set[str]]:
+            raw = self._ledger(data)
             if not isinstance(raw, dict) or not isinstance(raw.get("answers"), list):
                 raise ValueError("question answers ledger must contain an answers array")
             # Unknown fields from a newer fork are ignored; known fields retain the
@@ -199,7 +211,10 @@ class QuestionReader:
             operative, _ = _operative_answers(ledger["answers"])
             ids = {entry.get("questionId") for entry in ledger["answers"]
                    if isinstance(entry.get("questionId"), str)}
-            return set(operative), ids, ""
+            return set(operative), ids
+
+        try:
+            return (*self._from_file(path, "answers", make), "")
         except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
             return set(), set(), f"question answers could not be read: {exc}"
 
@@ -208,9 +223,15 @@ class QuestionReader:
         cfg = self._config(root)
         activity_path = _inside(root, cfg.get("activity.path", ""),
                                 "vizzer/active-work.json")
-        payload = self._ledger(activity_path)
-        if not isinstance(payload, dict) or not isinstance(payload.get("questions", []), list):
-            raise ValueError(f"{activity_path} must contain a questions array")
+
+        def read_questions(data: bytes) -> tuple[list, list[tuple[str | None, str]]]:
+            payload = self._ledger(data)
+            if not isinstance(payload, dict) or not isinstance(payload.get("questions", []), list):
+                raise ValueError(f"{activity_path} must contain a questions array")
+            questions = payload.get("questions", [])
+            return questions, [self._reason(raw)[1:] for raw in questions]
+
+        raw_questions, reasons = self._from_file(activity_path, "questions", read_questions)
         answered, answer_ids, answer_warning = self._answers(self._answers_path(root, cfg))
         warnings = [answer_warning] if answer_warning else []
 
@@ -218,25 +239,32 @@ class QuestionReader:
         item_ids: set[str] | None = None
         aliases: dict[str, str] = {}
         historical: set[str] = set()
+
+        def read_item_ids(data: bytes) -> set[str]:
+            graph = json.loads(data.decode("utf-8"))
+            items = graph.get("items") if isinstance(graph, dict) else None
+            if not isinstance(items, list):
+                raise ValueError("items must be an array")
+            return {item["id"] for item in items
+                    if isinstance(item, dict) and isinstance(item.get("id"), str)}
+
         if graph_path.exists():
             try:
-                graph = self._json(graph_path)
-                items = graph.get("items") if isinstance(graph, dict) else None
-                if not isinstance(items, list):
-                    raise ValueError("items must be an array")
-                item_ids = {item["id"] for item in items
-                            if isinstance(item, dict) and isinstance(item.get("id"), str)}
+                item_ids = self._from_file(graph_path, "item ids", read_item_ids)
                 crosswalk = cfg.get("render.story_aliases", "")
                 if (isinstance(crosswalk, str) and crosswalk
                         and not Path(crosswalk).is_absolute() and (root / crosswalk).exists()):
-                    self._bytes(root / crosswalk)  # refuses a pipe or a huge file
-                aliases, historical, _, alias_warnings = load_story_aliases(
-                    root, cfg, item_ids,
-                )
+                    # Reading it here also refuses a pipe or a huge file.
+                    loaded = self._from_file(
+                        root / crosswalk, "aliases",
+                        lambda _data: load_story_aliases(root, cfg, item_ids), item_ids)
+                else:
+                    loaded = load_story_aliases(root, cfg, item_ids)
+                aliases, historical, _, alias_warnings = loaded
                 warnings.extend(alias_warnings)
             except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
                 warnings.append(f"story not checked: built graph could not be read: {exc}")
-        return _Checkout(root, cfg, activity_path, payload.get("questions", []),
+        return _Checkout(root, cfg, activity_path, raw_questions, reasons,
                          None if answer_warning else answer_ids,
                          answered, item_ids, aliases, historical, warnings)
 
@@ -308,11 +336,10 @@ class QuestionReader:
         entries = []
         local_seen: set[str] = set()
         earlier = set(seen_ids)  # other checkouts' copies; two in this one are both listed
-        for raw in checkout.raw_questions:
+        for raw, (fingerprint, invalid) in zip(checkout.raw_questions, checkout.reasons):
             question_id = raw.get("id") if isinstance(raw, dict) else ""
             if not isinstance(question_id, str):
                 question_id = ""
-            repaired, fingerprint, invalid = self._reason(raw)
             if fingerprint and (question_id, fingerprint) in answered:
                 continue
             if side and question_id and (question_id in suppress_ids or question_id in earlier):
