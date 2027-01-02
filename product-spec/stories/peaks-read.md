@@ -84,14 +84,19 @@ Pointing, opening and keeping links in view:
 - `web/tests/peaks-point.test.ts::its_own_peak_never_hides_a_stone_and_another_one_does`
 - `web/tests/peaks-point.test.ts::the_found_outline_is_the_painted_one`
 
-The rest, planned:
+The list:
 
-- `web/tests/peaks.spec.ts::escape_lets_go_of_the_story_before_leaving_the_peak`
 - `web/tests/peaks.spec.ts::a_capability_opens_to_epics_and_stories_unfinished_first`
 - `web/tests/peaks.spec.ts::list_entries_and_stones_mark_each_other`
+- `web/tests/peaks.spec.ts::every_story_opens_from_the_keyboard`
+- `web/tests/peaks.spec.ts::escape_in_the_stories_goes_to_the_row_of_the_peak`
+- `web/tests/peaks.spec.ts::the_chosen_peak_has_a_bracket_to_each_peak_it_needs`
+- `web/tests/peaks-model.test.ts::an_epic_and_linked_stories_without_an_epic_are_told_apart`
+
+The rest, planned:
+
 - `web/tests/peaks.spec.ts::filters_fade_stones_and_keep_counts`
 - `web/tests/peaks.spec.ts::key_opens_once_for_this_view`
-- `web/tests/peaks.spec.ts::every_story_opens_from_the_keyboard`
 
 ## Owner check
 
@@ -108,4 +113,9 @@ says how much of the peak is finished; New land and New stones show the chosen p
 2027-01-01: the second part is built: pointing at a stone, opening its Story, and its links. The card and the lines are the
 forest's own, in files both views use. Decided while building, not by Ryder: the selected stone is drawn in the attention color
 with a ring, as in the forest; a peak's number comes before a stone beneath it; the part of a stone that still shows behind other
-ground can be pointed at. Not built yet: the list's Stories, brackets, filters and the key.
+ground can be pointed at.
+
+2027-01-01: the third part is built: the list opens to epics and Stories, entries and stones mark each other, and the chosen peak
+has its bracket. Decided while building, not by Ryder: the Stories of a peak are open at first, unlike in the forest, and can be
+folded; Stories without an epic come last; a marked entry shows its stone and lines without the card; the card of a finished
+Story says "It needs, still unfinished" and not "Needs first", in the forest too. Not built yet: filters and the key.

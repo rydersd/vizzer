@@ -1,4 +1,4 @@
-import { buildForest, type LeafState } from "../forest/model";
+import { buildForest, type GroveNeed, type LeafState } from "../forest/model";
 import type { StoryLinks } from "../land-links";
 import type { ConstellationData } from "../model";
 
@@ -13,6 +13,7 @@ export interface Stone {
 }
 
 export interface Cairn {
+  isEpic: boolean;
   id: string;
   title: string;
   /** In the order they are laid, the lowest first. */
@@ -24,6 +25,8 @@ export interface Peak {
   id: string;
   title: string;
   cairns: Cairn[];
+  needs: GroveNeed[];
+  needsElsewhere: string[];
   total: number;
   done: number;
 }
@@ -65,10 +68,10 @@ export function buildPeaks(data: ConstellationData, peakName: (cluster: string) 
   const { groves, needs, neededBy } = buildForest(data, peakName);
   const states = new Map(groves.flatMap((grove) => grove.trees.flatMap((tree) => tree.leaves.map(({ index, state }) => [index, state] as const))));
   // The forest divides a project the same way: a grove is a peak, a tree a cairn, and a leaf a stone.
-  const peaks = groves.map(({ no, id, title, trees, total, done }): Peak => ({
-    no, id, title, total, done,
+  const peaks = groves.map(({ no, id, title, trees, total, done, needs: peakNeeds, needsElsewhere }): Peak => ({
+    no, id, title, total, done, needs: peakNeeds, needsElsewhere,
     cairns: trees.map((tree) => ({
-      id: tree.id, title: tree.title,
+      id: tree.id, title: tree.title, isEpic: !tree.leaves.some((leaf) => leaf.id === tree.id),
       stones: inLayingOrder(tree.leaves.map((leaf) => ({ index: leaf.index, id: leaf.id, title: leaf.title, done: leaf.state === "done" })), needs),
     })),
   }));

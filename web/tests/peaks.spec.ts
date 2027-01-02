@@ -660,18 +660,20 @@ const ground = async (page: Page): Promise<[number, number]> => {
   return [box.x + 4, box.y + 4];
 };
 
+interface ReadingNode { id: string; t: string; role?: string; ek?: string; e?: string; group?: string; c?: string; g?: string; st?: string; foundation?: boolean }
 /** Keep a handful of separate cairns, with known dependencies in both directions. */
-const readingFixture = async (page: Page, extra: string[] = [], edges: [string, string][] = [[OPEN, CHOSEN], [DONE, CHOSEN], [CHOSEN, BY], [OPEN, OTHER]]) => {
+const readingFixture = async (page: Page, extra: string[] = [], edges: [string, string][] = [[OPEN, CHOSEN], [DONE, CHOSEN], [CHOSEN, BY], [OPEN, OTHER]], change?: (nodes: ReadingNode[]) => void) => {
   await page.route("**/map-forest.html", async (route) => {
     const body = await (await route.fetch()).text();
     await route.fulfill({ contentType: "text/html", body: body.replace(/^const DATA=(\{.*\});$/m, (_all, json: string) => {
-      const data = JSON.parse(json) as { nodes: { id: string; role?: string; ek?: string; g?: string; st?: string }[]; edges: [number, number][] };
+      const data = JSON.parse(json) as { nodes: ReadingNode[]; edges: [number, number][] };
       const delivery = new Set([CHOSEN, OPEN, DONE, BY, OTHER, ...extra]);
       for (const node of data.nodes) {
         node.role = delivery.has(node.id) ? "delivery" : "reference";
         if (delivery.has(node.id)) node.ek = "epic:fixture-" + node.id;
         if (node.id === CHOSEN) { node.g = "ready"; node.st = "ready"; }
       }
+      change?.(data.nodes);
       const at = (id: string) => data.nodes.findIndex((node) => node.id === id);
       data.edges = edges.map(([need, by]) => [at(need), at(by)]);
       return `const DATA=${JSON.stringify(data)};`;
@@ -759,7 +761,7 @@ const local = async (page: Page, [x, y]: [number, number]): Promise<[number, num
 
 test("pointing_at_a_stone_names_what_it_needs", async ({ page }) => {
   await page.setViewportSize({ width: 2400, height: 900 });
-  await readingFixture(page);
+  await readingFixture(page, [], [[OPEN, CHOSEN], [DONE, CHOSEN], [OPEN, DONE]]);
   await page.mouse.move(...await stoneOf(page, CHOSEN));
   await expect(card(page).locator("strong")).toHaveText("Archive story 09");
   await expect(card(page)).toContainText("Waiting. Archive, Archive basics. Status: ready.");
@@ -769,6 +771,7 @@ test("pointing_at_a_stone_names_what_it_needs", async ({ page }) => {
   await expect(card(page)).toContainText("Unfinished, with nothing in its way");
   await page.mouse.move(...await stoneOf(page, DONE));
   await expect(card(page)).toContainText("Finished");
+  await expect(card(page).locator(".peaks-needs")).toHaveText("It needs, still unfinished: Lending story 04 (Lending)");
 
   // A short map counts the needs that cannot be read, just like the forest card.
   await page.unroute("**/map-forest.html");
@@ -1029,4 +1032,193 @@ test("links_to_what_has_no_stone_are_named_below_the_map", async ({ page }) => {
   await expect(page.locator(".peaks-text")).toContainText("Linked to it without a stone: it needs “Archive story 16”; it is needed by “Archive story 15”.");
   await page.locator("#close").click();
   await expect(page.locator(".peaks-text")).not.toContainText("Linked to it");
+});
+
+/* ---- The list ---- */
+
+const entries = (page: Page) => page.locator(".peaks-stories li button");
+const entry = (page: Page, name: string) => page.locator(".peaks-stories").getByRole("button", { name, exact: true });
+const storyBox = (page: Page) => page.locator(".peaks-story-box");
+
+test("a_capability_opens_to_epics_and_stories_unfinished_first", async ({ page }) => {
+  const extra = ["00", "01", "02", "03", "04", "05", "06", "07"].map((no) => "story:archive-" + no);
+  await watchPeaks(page);
+  await readingFixture(page, extra, [[extra[6]!, extra[7]!]], (nodes) => {
+    const setup = [
+      ["Z epic", "Story 10", "ready"], ["Z epic", "Story 2", "ready"], ["Z epic", "Story 1", "shipped"],
+      ["B epic", "Open", "ready"], ["A epic", "Done", "shipped"], ["C epic", "Done too", "shipped"],
+      ["", "Loose 2", "ready"], ["", "Loose 10", "ready"], ["", "Loose 1", "shipped"],
+    ];
+    [...extra, CHOSEN].forEach((id, index) => {
+      const [epic, t, g] = setup[index]!;
+      Object.assign(nodes.find((node) => node.id === id)!, { ek: epic ? "epic:" + epic : undefined, e: epic, group: undefined, t, g, st: g });
+    });
+    Object.assign(nodes.find((node) => node.id === OPEN)!, { ek: undefined, group: undefined, e: undefined });
+  });
+  await expect(entries(page)).toHaveCount(0);
+  await row(page, "Archive").click();
+  await expect(page.locator(".peaks-stories h3")).toHaveText(["B epic, 0 of 1", "Z epic, 1 of 3", "A epic, 1 of 1", "C epic, 1 of 1", "Without an epic"]);
+  await expect(entries(page)).toHaveText(["Open", "Story 2", "Story 10", "Story 1", "Done", "Done too", "Loose 2", "Loose 10", "Loose 1"]);
+  const group = storyBox(page).getByRole("group", { name: "Z epic, 1 of 3", exact: true });
+  await expect(group.getByRole("button")).toHaveCount(3);
+  await button(page, "Stories").click();
+  await expect(entries(page)).toHaveCount(0);
+  await row(page, "Lending").click();
+  await expect(button(page, "Stories")).toHaveAttribute("aria-expanded", "false");
+  await button(page, "Stories").click();
+  await expect(entries(page)).toHaveText(["Lending story 04"]);
+  await expect(page.locator(".peaks-stories h3")).toHaveCount(0);
+  await row(page, "Archive").click();
+  await expect(entries(page)).toHaveCount(9);
+  await expect(page.locator(".peaks-stories")).toHaveCount(1);
+  const no = Number(await row(page, "Archive").locator(".peaks-no").innerText());
+  await button(page, "Whole range").click();
+  await pressDisc(page, no);
+  await expect(entries(page)).toHaveCount(9);
+});
+
+test("list_entries_and_stones_mark_each_other", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await watchReading(page);
+  const extra = Array.from({ length: 17 }, (_, i) => "story:archive-" + String(i).padStart(2, "0")).filter((id) => id !== CHOSEN);
+  await readingFixture(page, extra, [[OPEN, CHOSEN], [DONE, CHOSEN]], (nodes) => {
+    for (const node of nodes.filter((node) => node.id.startsWith("story:archive-"))) {
+      Object.assign(node, { ek: undefined, group: undefined, e: undefined, g: "ready", st: "ready" });
+      if (node.id === CHOSEN) node.t = "Z story";
+    }
+  });
+  await row(page, "Archive").click();
+  await button(page, "From above").click();
+  const at = await stoneOf(page, CHOSEN), target = entry(page, "Z story, waiting");
+  await page.mouse.move(...await ground(page));
+  const original = await pixels(page), before = await reading(page), camera = await view(page);
+  await target.hover();
+  await expect(canvas(page)).toHaveAttribute("data-faded", "true");
+  await expect(card(page)).toHaveCount(0);
+  const marked = await reading(page);
+  expect(marked.lines).toHaveLength(2);
+  const from = await local(page, at);
+  for (const line of marked.lines) expect(apart(line.from, from)).toBeLessThan(1);
+  expect(marked.bodies).toHaveLength(3);
+  await page.mouse.move(...await ground(page));
+  await expect(canvas(page)).not.toHaveAttribute("data-faded", "true");
+  // Back from the next peak's row, the way the keyboard gets there. A click alone does not mark.
+  await row(page, "Catalogue").focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(target).toBeFocused();
+  await expect(canvas(page)).toHaveAttribute("data-faded", "true");
+  await expect(card(page)).toHaveCount(0);
+  expect((await reading(page)).lines).toEqual(marked.lines);
+  await canvas(page).focus();
+  await expect(canvas(page)).not.toHaveAttribute("data-faded", "true");
+  await storyBox(page).evaluate((box) => { box.scrollTop = 0; });
+  expect(await storyBox(page).evaluate((box) => box.scrollHeight - box.clientHeight)).toBeGreaterThan(0);
+  await expect(target).not.toBeInViewport();
+  const scroll = () => page.evaluate(() => [window.scrollX, window.scrollY, document.querySelector(".peaks-list")!.scrollTop]);
+  const outer = await scroll();
+  await page.mouse.move(...at);
+  await expect(card(page).locator("strong")).toHaveText("Z story");
+  await expect(target).toHaveAttribute("data-marked", "true");
+  await expect(target).toHaveCSS("text-decoration-line", "underline");
+  await expect(target).toBeInViewport();
+  expect(await storyBox(page).evaluate((box) => box.scrollTop)).toBeGreaterThan(0);
+  expect(await scroll()).toEqual(outer);
+  expect((await reading(page)).lines).toEqual(marked.lines);
+  expect((await reading(page)).landDraws).toBe(before.landDraws);
+  expect(await pixels(page)).toBe(original);
+  expect(await view(page)).toEqual(camera);
+  await page.mouse.move(...await ground(page));
+  await expect(target).not.toHaveAttribute("data-marked", "true");
+  await expect(canvas(page)).not.toHaveAttribute("data-faded", "true");
+  // Once its story is open, the stone has its ring and the land comes back, though the mouse is still on the entry.
+  await target.click();
+  await expect(page.locator("#dossier")).toHaveClass(/open/);
+  await expect(canvas(page)).not.toHaveAttribute("data-faded", "true");
+  await page.mouse.move(...await ground(page));
+  await page.locator("#close").click();
+  await expect(target).toBeFocused();
+  await expect(canvas(page)).not.toHaveAttribute("data-faded", "true");
+});
+
+test("every_story_opens_from_the_keyboard", async ({ page }) => {
+  await readingFixture(page);
+  const expected = [
+    ["Archive", "Archive story 09, waiting", CHOSEN], ["Catalogue", "Catalogue story 01, finished", DONE],
+    ["Events", "Events story 12, waiting", OTHER], ["Lending", "Lending story 04, open", OPEN], ["Reservations", "Reservations story 05, waiting", BY],
+  ];
+  for (const [peak, name, id] of expected) {
+    await row(page, peak!).focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await expect(button(page, "Stories")).toBeFocused();
+    await page.keyboard.press("Tab");
+    const current = entry(page, name!);
+    await expect(current).toBeFocused();
+    const dot = await current.evaluate((element) => {
+      const style = getComputedStyle(element, "::before");
+      return { filled: style.backgroundColor === style.color, border: style.borderTopStyle };
+    });
+    expect(dot).toEqual({ filled: name!.endsWith(", finished"), border: name!.endsWith(", waiting") ? "dotted" : "solid" });
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#dossier")).toHaveClass(/open/);
+    expect(await selectedId(page)).toBe(id);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#dossier")).not.toHaveClass(/open/);
+    await expect(entry(page, name!)).toBeFocused();
+  }
+  await page.keyboard.press("Enter");
+  await button(page, "Stories").click();
+  await page.locator("#close").click();
+  await expect(row(page, "Reservations")).toBeFocused();
+});
+
+test("escape_in_the_stories_goes_to_the_row_of_the_peak", async ({ page }) => {
+  await readingFixture(page);
+  await row(page, "Archive").click();
+  await entry(page, "Archive story 09, waiting").focus();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".peaks-stories")).toHaveCount(0);
+  await expect(row(page, "Archive")).toBeFocused();
+  expect(await inside(page)).toEqual([]);
+});
+
+test("the_chosen_peak_has_a_bracket_to_each_peak_it_needs", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await readingFixture(page, ["story:reading-room-00", "story:childrens-corner-00"], [[DONE, CHOSEN], [BY, CHOSEN], ["doc:rules", CHOSEN]], (nodes) => {
+    Object.assign(nodes.find((node) => node.id === BY)!, { g: "ready", st: "ready" });
+    Object.assign(nodes.find((node) => node.id === "doc:rules")!, { c: "cap:ground" });
+  });
+  const bracket = page.locator(".peaks-bracket"), list = page.locator(".peaks-list");
+  await expect(bracket).toHaveCount(0);
+  await row(page, "Archive").click();
+  await expect(bracket).toHaveAccessibleName("“Archive” needs “Catalogue” (finished), “Reservations” (not finished)");
+  await expect(page.locator(".peaks-text")).toContainText("It also needs work that has no peak here: “cap:ground”.");
+  await expect(bracket.locator("[data-ring]")).toHaveCount(1);
+  const arm = async (name: string) => bracket.locator(`[data-arm~="${await row(page, name).locator(".peaks-no").innerText()}"]`);
+  const catalogue = await arm("Catalogue"), reservations = await arm("Reservations");
+  await expect(catalogue).toHaveCSS("stroke-dasharray", "none");
+  await expect(reservations).toHaveCSS("stroke-dasharray", "4px, 3px");
+  const aligned = async (name: string) => {
+    const [a, r] = [(await (await arm(name)).boundingBox())!, (await row(page, name).boundingBox())!];
+    return Math.abs(a.y - (r.y + r.height / 2)) < 2;
+  };
+  await expect.poll(() => aligned("Reservations")).toBe(true);
+  await button(page, "Stories").click();
+  await expect.poll(() => aligned("Reservations")).toBe(true);
+  await page.setViewportSize({ width: 1100, height: 330 });
+  await expect(reservations).toHaveAttribute("data-edge", "below");
+  const edge = await reservations.evaluate((path) => path.getBoundingClientRect().y);
+  const bottom = await list.evaluate((box) => box.getBoundingClientRect().bottom);
+  expect(bottom - edge).toBeGreaterThanOrEqual(0);
+  expect(bottom - edge).toBeLessThan(20);
+  await list.evaluate((box) => { box.scrollTop = box.scrollHeight; });
+  await expect(reservations).not.toHaveAttribute("data-edge", "below");
+  await expect.poll(() => aligned("Reservations")).toBe(true);
+  await page.setViewportSize({ width: 700, height: 900 });
+  await expect.poll(async () => {
+    const [a, b] = [(await list.boundingBox())!, (await bracket.boundingBox())!];
+    return Math.abs(b.x - (a.x + a.width)) < 2;
+  }).toBe(true);
+  await button(page, "Whole range").click();
+  await expect(bracket).toHaveCount(0);
 });

@@ -1,0 +1,57 @@
+import { useLayoutEffect, useRef, useId } from "react";
+import type { LeafState } from "./forest/model";
+
+const WORD: Record<LeafState, string> = { done: "finished", open: "open", waiting: "waiting" };
+
+export interface Entry { index: number; id: string; title: string; state: LeafState }
+export interface Group { id: string; title: string; stories: Entry[] }
+
+interface Props {
+  kind: "forest" | "peaks";
+  title: string;
+  stories: Entry[];
+  groups?: Group[];
+  isOpen: boolean;
+  onToggle: () => void;
+  selected: number;
+  excluded?: ReadonlySet<number>;
+  onStory: (story: number, entry: HTMLElement) => void;
+  pointed?: number;
+  onMark?: (story: number) => void;
+}
+
+/** A folding list with its own scrolling box, so the other rows stay near. */
+export function Stories({ kind, title, stories, groups, isOpen, onToggle, selected, excluded, onStory, pointed, onMark }: Props) {
+  const box = useRef<HTMLDivElement>(null), heading = useId();
+  useLayoutEffect(() => {
+    const scroll = box.current, entry = scroll?.querySelector<HTMLElement>("[data-marked]");
+    if (!scroll || !entry) return;
+    // Scroll only this box, even if the peak itself is outside the visible list.
+    const outer = scroll.getBoundingClientRect(), inner = entry.getBoundingClientRect();
+    if (inner.top < outer.top) scroll.scrollTop += inner.top - outer.top;
+    else if (inner.bottom > outer.bottom) scroll.scrollTop += inner.bottom - outer.bottom;
+  }, [pointed, isOpen, groups]);
+  const entries = (items: Entry[]) => items.map(({ index, id, title, state }) => {
+    const isOut = excluded?.has(index);
+    return <li key={id}>
+      <button type="button" data-state={state} data-out={isOut || undefined} aria-current={index === selected || undefined}
+        data-marked={index === pointed || undefined} aria-label={`${title}, ${WORD[state]}${isOut ? ", filtered out" : ""}`}
+        onPointerEnter={onMark && ((event) => { if (event.pointerType !== "touch") onMark(index); })}
+        onPointerLeave={onMark && (() => onMark(-1))} onFocus={onMark && ((event) => { if (event.currentTarget.matches(":focus-visible")) onMark(index); })} onBlur={onMark && (() => onMark(-1))}
+        onClick={(event) => onStory(index, event.currentTarget)}>
+        {title}
+        {isOut && <small> filtered out</small>}
+      </button>
+    </li>;
+  });
+  return <div className={`${kind}-stories`}>
+    <button type="button" aria-expanded={isOpen} onClick={onToggle}>Stories</button>
+    {isOpen && (kind === "forest" ? <ul aria-label={`Stories of “${title}”`}>{entries(stories)}</ul> :
+      <div className="peaks-story-box" ref={box} aria-label={`Stories of “${title}”`} role="group">
+        {groups ? groups.map((group, index) => <div key={group.id} role="group" aria-labelledby={`${heading}-${index}`}>
+          <h3 id={`${heading}-${index}`}>{group.title}</h3>
+          <ul>{entries(group.stories)}</ul>
+        </div>) : <ul>{entries(stories)}</ul>}
+      </div>)}
+  </div>;
+}

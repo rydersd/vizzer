@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useRef, useState, type PointerEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode, type Ref } from "react";
 
 import { project, type Camera, type Size } from "../forest/camera";
 import { heightAt } from "../forest/land";
@@ -49,6 +49,7 @@ interface Props {
   hidden: boolean;
   selected: number;
   inside: number;
+  marked: number;
   onPeak(peak: number): void;
   onStone(story: number, low: boolean): void;
   onStory(story: number, opener: HTMLCanvasElement): void;
@@ -57,7 +58,7 @@ interface Props {
 }
 
 /** The land with its cairns. The canvas is painted here and never by React. */
-export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, onStone, onStory, children, controls }: Props) {
+export function PeaksMap({ peaks, seeds, hidden, selected, inside, marked, onPeak, onStone, onStory, children, controls }: Props) {
   const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), raised = useRef<Raised | null>(null);
   const over = useRef<HTMLCanvasElement>(null), pointed = useRef(-1), raisedFrom = useRef<Peaks>(null);
   const attention = useRef<string>(null);
@@ -70,6 +71,8 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, onSto
   /** Another range or other stones were made, and the chosen peak is not shown on them yet. */
   const isNew = useRef(false);
   view.current ??= createView(fitPeaks, START);
+  const entry = useRef(marked);
+  entry.current = marked;
   story.current = selected;
   within.current = inside;
 
@@ -106,15 +109,17 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, onSto
     if (sheet.height !== land.height) sheet.height = land.height;
     sheet.style.width = land.style.width;
     sheet.style.height = land.style.height;
-    drawLinks(context, raised.current, camera, frame, ratio, paint, attention, raisedFrom.current, pointed.current, story.current);
+    // The open story's stone has its ring already, so its entry does not make the land step back.
+    const highlight = pointed.current >= 0 ? pointed.current : entry.current === story.current ? -1 : entry.current;
+    if (highlight >= 0) land.dataset.faded = "true";
+    else delete land.dataset.faded;
+    drawLinks(context, raised.current, camera, frame, ratio, paint, attention, raisedFrom.current, highlight, story.current);
     const { x, y } = seen(camera, held(), frame);
     land.dataset.held = `${x} ${y}`;
   };
   const point = (to: number, y = 0) => {
     if (to === pointed.current) return;
     pointed.current = to;
-    if (to < 0) delete canvas.current!.dataset.faded;
-    else canvas.current!.dataset.faded = "true";
     onStone(to, y > room().height / 2);
     drawOver();
   };
@@ -235,6 +240,8 @@ export function PeaksMap({ peaks, seeds, hidden, selected, inside, onPeak, onSto
     },
     leave,
   });
+
+  useLayoutEffect(drawOver, [marked]);
 
   // A flight goes about one place; another selected story takes over where it is now.
   useEffect(() => { settle(); view.current!.stop(); leave(); drawOver(); }, [selected]);

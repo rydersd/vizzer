@@ -19,22 +19,24 @@
 .forest-list>li>button[aria-current] .forest-no{justify-self:start;min-width:20px;margin-block:-4px;border-radius:10px;background:var(--ink);color:var(--bg);line-height:20px;text-align:center}
 .forest-list>li>button[data-marked]:not([aria-current]) .forest-no{justify-self:start;min-width:20px;margin-block:-4px;border-radius:10px;box-shadow:inset 0 0 0 1.5px var(--ink);line-height:20px;text-align:center}
 /* The stories of the chosen grove. They scroll by themselves, so that the groves it needs stay near their brackets. */
-.forest-stories{padding:0 0 8px 28px}
-.forest-stories>button{padding:2px 10px 4px 0;border:0;background:none;color:var(--mut);font-family:inherit;font-size:12px;cursor:pointer}
-.forest-stories>button::before{content:"";display:inline-block;margin-right:7px;border:4px solid transparent;border-right-width:0;border-left:6px solid var(--mut)}
-.forest-stories>button[aria-expanded="true"]::before{transform:rotate(90deg)}
-.forest-stories button:hover{text-decoration:underline;text-underline-offset:3px}
-.forest-stories ul{max-height:36vh;padding:0;overflow-y:auto;scrollbar-width:thin;list-style:none}
-.forest-stories li button{position:relative;display:block;width:100%;min-height:24px;padding:4px 8px 4px 17px;border:0;background:none;color:var(--ink);font-family:inherit;font-size:13px;line-height:1.25;text-align:left;overflow-wrap:anywhere;cursor:pointer}
+.forest-stories,.peaks-stories{padding:0 0 8px 28px}
+.forest-stories>button,.peaks-stories>button{padding:2px 10px 4px 0;border:0;background:none;color:var(--mut);font-family:inherit;font-size:12px;cursor:pointer}
+.forest-stories>button::before,.peaks-stories>button::before{content:"";display:inline-block;margin-right:7px;border:4px solid transparent;border-right-width:0;border-left:6px solid var(--mut)}
+.forest-stories>button[aria-expanded="true"]::before,.peaks-stories>button[aria-expanded="true"]::before{transform:rotate(90deg)}
+.forest-stories button:hover,.peaks-stories button:is(:hover,[data-marked]){text-decoration:underline;text-underline-offset:3px}
+.forest-stories ul,.peaks-story-box{max-height:36vh;padding:0;overflow-y:auto;scrollbar-width:thin;list-style:none}
+.forest-stories li button,.peaks-stories li button{position:relative;display:block;width:100%;min-height:24px;padding:4px 8px 4px 17px;border:0;background:none;color:var(--ink);font-family:inherit;font-size:13px;line-height:1.25;text-align:left;overflow-wrap:anywhere;cursor:pointer}
 /* As on the land: a finished leaf is filled, an open one an outline, a waiting one hangs on dots. */
-.forest-stories li button::before{content:"";position:absolute;left:1px;top:8px;width:9px;height:9px;border:1.5px solid currentColor;border-radius:50%;box-sizing:border-box}
-.forest-stories li [data-state="done"]::before{background:currentColor}
-.forest-stories li [data-state="waiting"]::before{border-style:dotted}
-.forest-stories li [data-out]{color:var(--mut)}
-.forest-stories li [data-out]::before{opacity:.5}
-.forest-stories li [aria-current]{font-weight:700}
-.forest-stories li [aria-current]::before{opacity:1;color:var(--red,var(--owner-override,var(--accent)))}
-.forest-stories small{color:var(--mut);font-size:11px;font-weight:400;font-style:italic;white-space:nowrap}
+.forest-stories li button::before,.peaks-stories li button::before{content:"";position:absolute;left:1px;top:8px;width:9px;height:9px;border:1.5px solid currentColor;border-radius:50%;box-sizing:border-box}
+.forest-stories li [data-state="done"]::before,.peaks-stories li [data-state="done"]::before{background:currentColor}
+.forest-stories li [data-state="waiting"]::before,.peaks-stories li [data-state="waiting"]::before{border-style:dotted}
+.forest-stories li [data-out],.peaks-stories li [data-out]{color:var(--mut)}
+.forest-stories li [data-out]::before,.peaks-stories li [data-out]::before{opacity:.5}
+.forest-stories li [aria-current],.peaks-stories li [aria-current]{font-weight:700}
+.forest-stories li [aria-current]::before,.peaks-stories li [aria-current]::before{opacity:1;color:var(--red,var(--owner-override,var(--accent)))}
+.forest-stories small,.peaks-stories small{color:var(--mut);font-size:11px;font-weight:400;font-style:italic;white-space:nowrap}
+.peaks-stories ul{padding:0;list-style:none}
+.peaks-stories h3{margin:6px 0 2px;color:var(--mut);font-size:12px;font-weight:600;line-height:1.25}
 .forest-no{font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
 .forest-name{padding-right:10px;font-size:14px;line-height:1.25;overflow-wrap:anywhere}
 .forest-done{color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -53,9 +55,9 @@
 .forest-map[data-hidden] *{visibility:hidden}
 .forest-wait{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 14px;background:var(--bg);color:var(--mut);font-size:14px;text-align:center}
 /* What the chosen grove needs, in the gutter beside the list, and the line from a grove in the list to its number on the land. */
-.forest-bracket,.forest-join{position:absolute;overflow:visible;pointer-events:none;fill:none;stroke:var(--ink);stroke-width:1.5}
-.forest-bracket{width:var(--bracket)}
-.forest-bracket [data-unfinished]{stroke-dasharray:4 3}
+.forest-bracket,.peaks-bracket,.forest-join{position:absolute;overflow:visible;pointer-events:none;fill:none;stroke:var(--ink);stroke-width:1.5}
+.forest-bracket,.peaks-bracket{width:var(--bracket)}
+.forest-bracket [data-unfinished],.peaks-bracket [data-unfinished]{stroke-dasharray:4 3}
 .forest-join{inset:0;width:100%;height:100%;overflow:hidden}
 .forest-join[data-number] circle{fill:var(--bg)}
 .forest-join text{fill:var(--ink);stroke:none;font-size:12px;font-weight:700;text-anchor:middle;dominant-baseline:central}
@@ -73,7 +75,7 @@
   .forest-buttons button{padding:4px 8px}
   .forest-list{grid-row:3;margin:0 var(--bracket) 0 12px}
   .forest-none{grid-column:1;padding:14px}
-  .forest-stories ul{max-height:18vh}
+  .forest-stories ul,.peaks-story-box{max-height:18vh}
 }
 /* The forest has its own words for a project without stories. */
 :root[data-view="forest"]:has(.forest-none) #viewempty{display:none}
