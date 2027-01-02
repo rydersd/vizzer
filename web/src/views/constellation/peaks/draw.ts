@@ -75,9 +75,18 @@ export function drawLinks(context: CanvasRenderingContext2D, raised: Raised, cam
     for (const cairn of raised.cairns) {
       const laid = cairn.stones.find(({ stone }) => stone.index === index);
       if (!laid) continue;
+      const at = stoneMiddle(cairn, laid);
       return {
-        at: stoneMiddle(cairn, laid), title: laid.stone.title, group: cairn.peak, done: laid.stone.done,
+        at, title: laid.stone.title, group: cairn.peak, done: laid.stone.done,
         draw: (selected) => drawStone(scene, cairn, laid, 0, 1, selected ? attention : paint.ink),
+        // In a pile, a dotted outline alone is hard to find.
+        ring() {
+          context.beginPath();
+          context.arc(scene.view.x(at[0], at[1]), scene.view.y(...at), Math.max(9, laid.cut.wide * camera.scale * 0.7), 0, TAU);
+          context.strokeStyle = attention;
+          context.lineWidth = 1.8;
+          context.stroke();
+        },
       };
     }
     return null;

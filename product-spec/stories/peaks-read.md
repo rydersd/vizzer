@@ -103,5 +103,9 @@ garden shows how it would work.
 2027-01-01: the first part is built: turn, tilt, zoom, go into a peak, and the three buttons. It uses the forest's controls,
 which both views now share. A Story selected in another drawing is what the view turns about. Decided while building, not by
 Ryder: inside a peak the other cairns are faint and only its own number stays on the land, as in the forest; the text below
-says how much of the peak is finished; New land and New stones show the chosen peak whole again from the same angle. Not built
-yet: pointing at stones, opening them, links, the list's Stories, brackets, filters and the key.
+says how much of the peak is finished; New land and New stones show the chosen peak whole again from the same angle.
+
+2027-01-01: the second part is built: pointing at a stone, opening its Story, and its links. The card and the lines are the
+forest's own, in files both views use. Decided while building, not by Ryder: the selected stone is drawn in the attention color
+with a ring, as in the forest; a peak's number comes before a stone beneath it; the part of a stone that still shows behind other
+ground can be pointed at. Not built yet: the list's Stories, brackets, filters and the key.

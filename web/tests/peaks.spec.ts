@@ -688,6 +688,7 @@ interface Link { from: [number, number]; to: [number, number]; color: string; wi
 interface PaintLog {
   lines: Link[]; names: string[]; dots: { at: [number, number]; color: string }[];
   arrows: { points: [number, number][]; color: string }[];
+  rings: { at: [number, number]; color: string }[];
   outlines: string[];
   bodies: { left: number; right: number; rightY: number; top: number; bottom: number; alpha: number }[];
   landDraws: number;
@@ -696,15 +697,15 @@ interface PaintLog {
 /** Observe the actual pen, separating one curved link from a many-cornered stone. */
 const watchReading = (page: Page) => page.addInitScript(() => {
   const paint = CanvasRenderingContext2D.prototype, { beginPath, clearRect, moveTo, lineTo, quadraticCurveTo, stroke, fill, arc, fillText } = paint;
-  const seen: PaintLog = { lines: [], names: [], dots: [], arrows: [], outlines: [], bodies: [], landDraws: 0 };
+  const seen: PaintLog = { lines: [], names: [], dots: [], arrows: [], rings: [], outlines: [], bodies: [], landDraws: 0 };
   Object.assign(window, { readingPaint: seen });
   type XY = [number, number];
-  const paths = new WeakMap<CanvasRenderingContext2D, { points: XY[]; moves: number; straight: number; curves: number; dot?: XY }>();
+  const paths = new WeakMap<CanvasRenderingContext2D, { points: XY[]; moves: number; straight: number; curves: number; dot?: XY; ring?: XY }>();
   const layer = (context: CanvasRenderingContext2D) => context.canvas.matches(".peaks-over");
   const base = (context: CanvasRenderingContext2D) => context.canvas.matches(".peaks-map canvas[role=application]");
   paint.beginPath = function () { paths.set(this, { points: [], moves: 0, straight: 0, curves: 0 }); beginPath.call(this); };
   paint.clearRect = function (...args) {
-    if (layer(this)) { seen.lines = []; seen.names = []; seen.dots = []; seen.arrows = []; seen.outlines = []; seen.bodies = []; }
+    if (layer(this)) { seen.lines = []; seen.names = []; seen.dots = []; seen.arrows = []; seen.rings = []; seen.outlines = []; seen.bodies = []; }
     if (base(this)) seen.landDraws += 1;
     clearRect.apply(this, args);
   };
@@ -712,12 +713,13 @@ const watchReading = (page: Page) => page.addInitScript(() => {
   paint.lineTo = function (x, y) { const path = paths.get(this); if (path) { path.straight += 1; path.points.push([x, y]); } lineTo.call(this, x, y); };
   paint.quadraticCurveTo = function (a, b, x, y) { const path = paths.get(this); if (path) { path.curves += 1; path.points.push([a, b], [x, y]); } quadraticCurveTo.call(this, a, b, x, y); };
   paint.arc = function (x, y, radius, start, end, reverse) {
-    const path = paths.get(this); if (path && radius === 3.2) path.dot = [x, y];
+    const path = paths.get(this); if (path) path[radius === 3.2 ? "dot" : "ring"] = [x, y];
     arc.call(this, x, y, radius, start, end, reverse);
   };
   paint.stroke = function (this: CanvasRenderingContext2D, ...args: []) {
     const path = paths.get(this);
     if (layer(this) && path) {
+      if (path.ring) seen.rings.push({ at: path.ring, color: String(this.strokeStyle) });
       if (path.moves === 1 && !path.straight && path.curves === 1) seen.lines.push({ from: path.points[0]!, to: path.points.at(-1)!, color: String(this.strokeStyle), width: Math.round(this.lineWidth * 100) / 100, dash: this.getLineDash() });
       else if (path.curves > 2 || path.straight > 3) seen.outlines.push(String(this.strokeStyle));
     }
@@ -911,6 +913,9 @@ test("links_of_the_selected_story_stay_while_turning_and_zooming", async ({ page
   const first = await reading(page), from = await local(page, own);
   expect(first.lines).toHaveLength(3);
   expect(first.outlines).toContain(attention);
+  expect(first.rings).toHaveLength(1);
+  expect(first.rings[0]!.color).toBe(attention);
+  expect(apart(first.rings[0]!.at, from)).toBeLessThan(1);
   const places = await Promise.all(ends.map((at) => local(page, at)));
   expect(first.lines.map(({ width, color, dash }) => ({ width, color, dash }))).toEqual([
     { width: 1.8, color: attention, dash: [7, 5] }, { width: 1.8, color: attention, dash: [] }, { width: 1, color: ink, dash: [7, 5] },
