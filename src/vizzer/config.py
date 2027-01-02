@@ -58,6 +58,8 @@ DEFAULT_STATUSES = [
 DEFAULTS = {
     "sizes": {"enabled": True, "path": "vizzer/story-sizes.json",
               "model": "claude-sonnet-5-5", "per_request": 15, "daily_limit": 200},
+    "story_chat": {"enabled": True, "agent": "claude",
+                   "claude_model": "claude-sonnet-5-5", "codex_model": "gpt-6.1-terra"},
     "radar": {"enabled": False},
     "project": {"name": "project", "id": ""},
     "vision": {"path": ""},
@@ -704,6 +706,14 @@ class Config:
             value = self.get("sizes." + key)
             if type(value) is not int or value < (1 if key == "per_request" else 0):
                 raise ConfigError("sizes." + key + " must be a valid number")
+        if not isinstance(self.get("story_chat.enabled"), bool):
+            raise ConfigError("story_chat.enabled must be true or false")
+        if self.get("story_chat.agent") not in ("claude", "codex"):
+            raise ConfigError("story_chat.agent must be claude or codex")
+        for key in ("claude_model", "codex_model"):
+            value = self.get("story_chat." + key)
+            if not isinstance(value, str) or not value.strip():
+                raise ConfigError("story_chat." + key + " must be a non-empty string")
         if not isinstance(self.get("assessment.enabled"), bool):
             raise ConfigError("assessment.enabled must be true or false")
         if not isinstance(self.get("developer_flow.enabled"), bool):

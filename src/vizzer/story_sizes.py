@@ -212,24 +212,27 @@ def validate_answers(document, request):
     return accepted, len(request) - len(accepted)
 
 
-def _command(model, schema, answer):
+def _command(model, schema, answer, *, agent=None, instructions=INSTRUCTIONS,
+             response_schema=SCHEMA, effort="low", claude_tools="", claude_extra=()):
     """How to ask a model: Claude's command line for its own models, else Codex.
 
     A story is text to rate. Whatever it says, the model gets no tools to read files or reach the network.
     """
-    if model.startswith("claude"):
-        return ["claude", "-p", "--model", model, "--effort", "low", "--tools", "", "--strict-mcp-config",
+    agent = agent or ("claude" if model.startswith("claude") else "codex")
+    if agent == "claude":
+        return ["claude", "-p", "--model", model, "--effort", effort, "--tools", claude_tools, "--strict-mcp-config",
                 "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
-                "--system-prompt", INSTRUCTIONS, "--json-schema", json.dumps(SCHEMA), "--output-format", "json"]
+                "--system-prompt", instructions, "--json-schema", json.dumps(response_schema),
+                "--output-format", "json", *claude_extra]
     return ["codex", "exec", "-s", "read-only", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config",
             "--disable", "shell_tool", "--disable", "unified_exec", "--disable", "apps", "--disable", "plugins",
             "--disable", "multi_agent", "-c", 'web_search="disabled"', "-c", 'approval_policy="never"',
-            "-m", model, "-c", "model_reasoning_effort=low", "--output-schema", str(schema), "-o", str(answer), "-"]
+            "-m", model, "-c", f"model_reasoning_effort={effort}", "--output-schema", str(schema), "-o", str(answer), "-"]
 
 
-def _read_answer(model, printed, answer):
+def _read_answer(model, printed, answer, *, agent=None):
     try:
-        if model.startswith("claude"):
+        if (agent or ("claude" if model.startswith("claude") else "codex")) == "claude":
             return json.loads(printed.read_text(encoding="utf-8")).get("structured_output")
         return json.loads(answer.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, ValueError, AttributeError):
