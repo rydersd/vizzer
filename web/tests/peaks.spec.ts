@@ -1704,8 +1704,8 @@ test.describe("peaks key", () => {
   test("the_map_keeps_its_height_when_a_peak_is_chosen", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1440, height: 900 });
-    await open(page);
-    await drawn(page);
+    await readingFixture(page);
+    await button(page, "Whole range").click();
     const height = async () => { await view(page); return (await page.locator(".peaks-map").boundingBox())!.height; };
     const before = await height(), first = await canvas(page).getAttribute("data-camera");
     let isColored = false;

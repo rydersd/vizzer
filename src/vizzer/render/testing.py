@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, datetime, timezone
 from importlib.resources import files
+import hashlib
 import json
 import os
 from pathlib import Path
 import stat
 import subprocess
+import time
 from urllib.parse import urlencode
 
 from .. import testing_facts as facts
@@ -17,7 +19,8 @@ from ..review_contract import ReviewContractError
 from .perspective_common import capability_for
 from .vision import _script_safe, _style_safe
 from .velocity import _merges
-from ..velocity import parse_stamp
+from ..velocity import PR_SUBJECT, parse_stamp
+from ..test_results import read_record
 
 
 READY_PATH = Path(".vizzer/runtime/testing-ready.json")
@@ -37,15 +40,113 @@ def _read_text(root: Path, relative: str | Path) -> str | None:
         return None
 
 
-def _test_index(root: Path) -> facts.TestIndex:
+def _test_index(root: Path, blobs=None) -> facts.TestIndex:
     try:
         result = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=root, check=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
         paths = result.stdout.decode("utf-8").split("\0")
     except (OSError, subprocess.SubprocessError, UnicodeError):
         return facts.TestIndex(None)
-    return facts.TestIndex({path: _read_text(root, path) for path in set(paths)
-                            if facts.is_test_file(path) and os.path.lexists(root / path)})
+    texts = {}
+    for relative in set(paths):
+        path = root / relative
+        if not facts.is_test_file(relative) or not os.path.lexists(path):
+            continue
+        texts[relative] = None
+        try:
+            if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
+                continue
+            status = path.stat()
+            if not stat.S_ISREG(status.st_mode) or status.st_size > MAX_TEXT_BYTES:
+                continue
+            raw = path.read_bytes()
+            if len(raw) > MAX_TEXT_BYTES:
+                continue
+            if blobs is not None:
+                blobs[relative] = hashlib.sha1(f"blob {len(raw)}\0".encode() + raw).hexdigest()
+            texts[relative] = raw.decode("utf-8")
+        except (OSError, UnicodeError, ValueError):
+            pass
+    return facts.TestIndex(texts)
+
+
+def _commit_metadata(root, commits, deadline):
+    """Look up all tested trees and dates together, including missing objects."""
+    result = subprocess.run(["git", "cat-file", "--batch"], cwd=root, check=True,
+                            input=("".join(commit + "\n" for commit in commits)).encode(),
+                            capture_output=True, timeout=max(0.01, deadline - time.monotonic()))
+    data = result.stdout
+    offset = 0
+    metadata = {}
+    for commit in commits:
+        end = data.index(b"\n", offset)
+        header = data[offset:end].split()
+        offset = end + 1
+        if len(header) == 2 and header[1] == b"missing":
+            continue
+        size = int(header[2])
+        body = data[offset:offset + size]
+        offset += size + 1
+        if header[1] != b"commit":
+            continue
+        tree = body.split(b"\n", 1)[0].split()[1].decode("ascii")
+        committer = next(line for line in body.split(b"\n\n", 1)[0].splitlines() if line.startswith(b"committer "))
+        at = datetime.fromtimestamp(int(committer.rsplit(b" ", 2)[1]), timezone.utc)
+        metadata[commit] = tree, at
+    return metadata
+
+
+def _covered_merges(root, results, merges, ref, oldest):
+    """One bounded range log per recent tested commit, with shared metadata lookup."""
+    times = {}
+    for entry in results:
+        at = parse_stamp(entry["at"])
+        times[entry["commit"]] = max(at, times.get(entry["commit"], at))
+    commits = sorted(times, key=times.get, reverse=True)
+    coverage = dict.fromkeys(commits, "tested commit exceeds refresh history limit")
+    if not ref or oldest is None:
+        return dict.fromkeys(commits, "merge history unavailable")
+    recent = commits[:50]
+    if not recent:
+        return coverage
+    deadline = time.monotonic() + 5
+    try:
+        metadata = _commit_metadata(root, recent, deadline)
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError, StopIteration, OverflowError):
+        return dict.fromkeys(commits, "tested commit metadata unavailable")
+    numbers = {merge.number for merge in merges}
+    for commit in recent:
+        if commit not in metadata:
+            coverage[commit] = "tested commit unavailable"
+            continue
+        tree, at = metadata[commit]
+        if oldest > at:
+            coverage[commit] = "merge history does not reach back to the tested commit"
+            continue
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            coverage[commit] = "merge history lookup timed out"
+            continue
+        try:
+            log = subprocess.run(["git", "log", "--format=%H%x09%P%x09%T%x09%s", "--max-count=100001",
+                                  f"{commit}..{ref}", "--"], cwd=root, check=True,
+                                 capture_output=True, timeout=remaining).stdout.decode("utf-8", errors="replace")
+            rows = [line.split("\t", 3) for line in log.splitlines()]
+            if len(rows) > 100000 or any(len(row) != 4 for row in rows):
+                raise ValueError("merge log exceeds limit")
+            outside = {row[0] for row in rows}
+            absent = set()
+            for _, parents, merge_tree, subject in rows:
+                match = PR_SUBJECT.search(subject)
+                if not match:
+                    continue
+                parents = parents.split()
+                if merge_tree != tree and not (len(parents) > 1 and all(parent not in outside for parent in parents[1:])):
+                    absent.add(int(match.group(1) or match.group(2)))
+            coverage[commit] = numbers - absent
+        except (OSError, subprocess.SubprocessError, ValueError):
+            coverage[commit] = "cannot compare tested commit with merge history"
+    return coverage
 
 
 def _ready_history(root: Path) -> dict | None:
@@ -79,7 +180,13 @@ def _area_ids(item, configured, groups):
 
 def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None = None) -> tuple[dict, tuple[Path, str] | None]:
     today = today or date.today()
-    index = _test_index(root)
+    blobs = {}
+    index = _test_index(root, blobs)
+    try:
+        records = read_record(root)
+    except (OSError, ValueError, TypeError, OverflowError, RuntimeError):
+        records = None
+    result_index = facts.ResultIndex(records)
     reviews = cfg.get("reviews.enabled", False)
     state = None
     if reviews:
@@ -103,6 +210,7 @@ def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None
     merges, ref, warnings = _merges(graph, cfg, root)
     merges_known = bool(ref) and not warnings
     oldest = min((merge.at for merge in merges), default=None) if merges_known else None
+    covered = _covered_merges(root, records or [], merges, ref, oldest)
     # No product change in any merge means that the project has not said where its product source is.
     product_known = any(merge.visible for merge in merges)
     by_story = defaultdict(list)
@@ -120,6 +228,7 @@ def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None
         if values:
             configured_areas = [{"facet": facet, "values": values}]
     stories = {}
+    result_groups = {}
     areas = {}
     for item in sorted(graph.items, key=lambda item: (item.title.casefold(), item.id)):
         if not item.id.startswith("story:") or item.role != "delivery" or item.status not in done:
@@ -127,7 +236,14 @@ def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None
         source = item.source.get("path")
         text = _read_text(root, source) if source else None
         story = facts.story_facts(item, text, index, rows.get(item.id, []), by_story[item.id],
-                                  oldest, reviews, known, dates, today, unknown_since, product_known, recorded)
+                                  oldest, reviews, known, dates, today, unknown_since, product_known, recorded,
+                                  result_index, covered, blobs)
+        # Stories often name the same file. Embed its results only once.
+        for test in story["tests"]:
+            entries = test.pop("results")
+            if entries and test["name"] not in result_groups:
+                result_groups[test["name"]] = [{key: value for key, value in entry.items() if key != "blob"}
+                                               for entry in entries]
         story["href"] = "constellation.html#constellation?" + urlencode({"story": item.id})
         stories[item.id] = story
         for area_id, title in _area_ids(item, configured_areas, groups):
@@ -137,11 +253,15 @@ def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None
     for area in areas.values():
         if titles[area["title"]] > 1:  # the same name in two parts of the product
             area["title"] += f" ({area['id'].split(':', 1)[-1].split('/')[0]})"
-        area.update(facts.area_totals([stories[item_id] for item_id in area["stories"]]))
+        area.update(facts.area_totals([stories[item_id] for item_id in area["stories"]], sorted(result_index.targets)))
+    reasons = list(facts.BLIND_ORDER if reviews else
+                   (facts.FAIL_REASON, *facts.REASONS[:2], facts.REASONS[3], facts.NO_RUN_REASON))
+    if records == []:
+        reasons = [reason for reason in reasons if reason not in (facts.FAIL_REASON, facts.NO_RUN_REASON)]
     blind_groups = [{"reason": reason, "stories": [story["id"] for story in stories.values()
                     if story["reasons"] and story["reasons"][0] == reason],
                     "unknown": any(reason in story["uncertainReasons"] for story in stories.values())}
-                    for reason in (facts.REASONS if reviews else facts.REASONS[:2])]
+                    for reason in reasons]
     first_row = next((row for plan in (state or {}).get("plans", []) for row in plan["rows"]), None)
     first_plan = next((plan for plan in (state or {}).get("plans", []) if plan["rows"]), None)
     start = "constellation.html#reviews"
@@ -153,7 +273,8 @@ def collect(graph, cfg, root: Path, *, refresh: bool = False, today: date | None
         group["also"] = also[group["reason"]]
     unchecked = [story["id"] for story in stories.values() if story["checked"] is False]
     return {"projectName": cfg.get("project.name", "Project"), "reviews": reviews,
-            "stories": stories, "areas": sorted(areas.values(), key=lambda area: area["title"].casefold()),
+            "stories": stories, "resultGroups": result_groups, "resultStatus": "unknown" if records is None else "recorded" if records else "empty",
+            "targets": sorted(result_index.targets), "areas": sorted(areas.values(), key=lambda area: area["title"].casefold()),
             "blindGroups": blind_groups, "unchecked": unchecked if reviews and known else None,
             "unknownChecks": sum(story["owner"] is not None and story["checked"] is None for story in stories.values()),
             "unnamedMerges": sum(not merge.stories for merge in merges) if merges_known else None,

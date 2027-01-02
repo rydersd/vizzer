@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { resize } from "./resize";
 
 // Story: product-spec/stories/hub-hide-and-group-projects.md
 const question = {
@@ -83,7 +84,7 @@ test("projects sit under their family, and a hidden one can be brought back", as
   await expect(list).toContainText("7 in progress", { timeout: 10_000 });
   const show = hidden.getByRole("button", { name: "Show Tin", exact: true });
   await expect(show).toBeVisible();
-  await page.setViewportSize({ width: 390, height: 800 });
+  await resize(page, { width: 390, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await show.press("Enter");
   await expect(page.locator("#projects .project").getByRole("button", { name: "Tin", exact: true })).toBeFocused();
@@ -102,7 +103,7 @@ test("projects sit under their family, and a hidden one can be brought back", as
   });
   await hide.focus();
   await page.keyboard.press("Enter");
-  await page.setViewportSize({ width: 1200, height: 800 }); // on a phone the details cover the menu
+  await resize(page, { width: 1200, height: 800 }); // on a phone the details cover the menu
   await page.getByLabel("Theme").focus();
   await expect.poll(() => { saved(); return failNext === false && tin.hidden; }).toBe(true);
   release();

@@ -137,7 +137,7 @@ def _head(root: Path) -> str:
 def _configured_files(root: Path, cfg: Config) -> set[Path]:
     """Files read by refresh's configured source adapters and overlays."""
     excluded = _generated_paths(root, cfg)
-    paths: set[Path] = {root / "vizzer" / "vizzer.toml"}
+    paths: set[Path] = {root / "vizzer" / "vizzer.toml", root / ".vizzer/runtime/test-results.json"}
     source_globs = (
         ("spec_tree", "glob"),
         ("ledgers", "glob"),

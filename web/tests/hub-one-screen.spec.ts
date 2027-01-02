@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { resize } from "./resize";
 
 // The hub on one screen: cards, the sidebar, and the owner's own order.
 const LONG = "Published artwork keeps its identity and coordinate frame across every source edit and every later export";
@@ -73,7 +74,7 @@ test("every_project_fits_without_scrolling", async ({ page }) => {
     return root.scrollHeight <= innerHeight && root.scrollWidth <= innerWidth && list.scrollHeight <= list.clientHeight + 1;
   });
   for (const [width, height] of [[1280, 720], [1440, 900], [1194, 834], [3440, 1300], [390, 844]]) {
-    await page.setViewportSize({ width, height });
+    await resize(page, { width, height });
     await expect.poll(fits, `${width}x${height}`).toBe(true);
     await expect.poll(() => cutParts(page), `${width}x${height}`).toEqual([]);
     // A question for the owner is on every card that has one, without opening anything.
@@ -87,7 +88,7 @@ test("every_project_fits_without_scrolling", async ({ page }) => {
   // The largest text on the smallest screens.
   await page.locator("#typesize button").last().click();
   for (const [width, height] of [[1194, 834], [390, 844]]) {
-    await page.setViewportSize({ width, height });
+    await resize(page, { width, height });
     await expect.poll(() => cutParts(page), `large text, ${width}x${height}`).toEqual([]);
     for (const n of [5, 7, 13]) await expect(card(page, n).locator(".you")).toBeVisible();
     if (width === 390) continue;
@@ -115,7 +116,7 @@ test("the_sidebar_holds_all_details_and_returns_focus", async ({ page }) => {
   await expect(name).toBeFocused();
 
   // On a phone it covers the page, takes the focus along and brings it back.
-  await page.setViewportSize({ width: 390, height: 844 });
+  await resize(page, { width: 390, height: 844 });
   await name.press("Enter");
   expect(await side.boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 });
   expect(await side.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
@@ -190,8 +191,11 @@ test("moving_a_step_switches_to_my_order", async ({ page }) => {
   await expect(card(page, 0).locator(".card-next li").first()).toHaveText("Story 2");
 
   // By dragging, and with the revision the last save returned.
-  const box = async (id: string) => (await page.locator(`.side-steps li[data-id="${id}"]`).boundingBox())!;
-  const from = await box("story:1"), to = await box("story:2");
+  // Both in one go: the page may draw the list again in between.
+  const [from, to] = await page.locator(".side-steps").evaluate(list => ["story:1", "story:2"].map(id => {
+    const { x, y } = list.querySelector(`li[data-id="${id}"]`)!.getBoundingClientRect();
+    return { x, y };
+  }));
   saved = post();
   await page.mouse.move(from.x + 60, from.y + 14);
   await page.mouse.down();
@@ -337,7 +341,7 @@ test("on_a_phone_everything_is_in_reach_over_the_details", async ({ page }) => {
   const hub = await setup(page, 2);
   const asked = [1, 2, 3, 4, 5].map(n => ({ id: `question:${n}`, storyId: "story:1", prompt: `Question ${n}?`, reason: "", options: [], url: "/opened#question" }));
   Object.assign(hub.projects[1], { openQuestions: 5, questions: asked, todos: asked.slice(0, 3), moreQuestions: 2 });
-  await page.setViewportSize({ width: 390, height: 844 });
+  await resize(page, { width: 390, height: 844 });
   await page.reload();
   await card(page, 1).locator("h2 button").click();
   // Tab stays in the details: nothing under them can be focused.
@@ -371,7 +375,7 @@ test("cards_show_less_as_they_get_smaller", async ({ page }) => {
   const seen: string[] = [];
   for (const [width, height] of [[1900, 1100], [1500, 900], [1280, 720], [1000, 700], [820, 700], [720, 560]]) {
     for (const details of [false, true]) {
-      await page.setViewportSize({ width, height });
+      await resize(page, { width, height });
       if (details) await openCard(page, 0);
       await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))); // the new size is laid out
       const at = `${width}x${height}${details ? " with details" : ""}`;
@@ -397,7 +401,7 @@ test("the_narrowest_cards_keep_a_readable_name_beside_a_large_count", async ({ p
   await page.reload();
   const narrowest: number[] = [];
   for (const [width, height] of [[1000, 420], [1280, 420], [900, 360], [720, 420]]) {
-    await page.setViewportSize({ width, height });
+    await resize(page, { width, height });
     const at = `${width}x${height}`;
     await expect(page.locator("#projects"), at).toHaveAttribute("data-detail", "least");
     const cards = await page.locator("#projects .project").evaluateAll(nodes => nodes.map(node => {
@@ -416,7 +420,7 @@ test("the_narrowest_cards_keep_a_readable_name_beside_a_large_count", async ({ p
 
 test("a_font_that_arrives_late_cuts_nothing", async ({ page }) => {
   await setup(page);
-  await page.setViewportSize({ width: 1500, height: 900 });
+  await resize(page, { width: 1500, height: 900 });
   await expect.poll(() => cutParts(page)).toEqual([]);
   // What a wider, taller font does once it is there.
   await page.evaluate(() => {
@@ -433,7 +437,7 @@ test("a_failed_project_with_a_question_and_a_card_without_steps_look_whole", asy
   Object.assign(hub.projects[1], { name: "Spurious Interrupt", state: "failed", refreshError: "no", shipped: null, total: null });
   await page.reload();
   for (const [width, height] of [[390, 844], [1000, 640], [1440, 900]]) {
-    await page.setViewportSize({ width, height });
+    await resize(page, { width, height });
     await expect.poll(() => cutParts(page), `${width}x${height}`).toEqual([]);
     await expect(card(page, 1).locator(".you")).toBeVisible();
     // No line above nothing.
@@ -455,7 +459,7 @@ test("light_dark_and_system_on_the_hub", async ({ page }) => {
   await expect(dark).toHaveAccessibleDescription("Rez has one version only");
   await page.keyboard.press("Enter");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "rez");
-  await page.setViewportSize({ width: 390, height: 844 });
+  await resize(page, { width: 390, height: 844 });
   expect((await page.locator("#top").boundingBox())!.height).toBeLessThanOrEqual(92); // two rows
 });
 
@@ -484,13 +488,13 @@ test("each_card_has_a_menu_that_hides_it", async ({ page }) => {
   const more = card(page, 1).getByRole("button", { name: "Actions for Project 1" }), menu = page.getByRole("menu", { name: "Actions for Project 1" });
   // At the upper right, at every size, on a card that is not cut by it.
   for (const [width, height] of [[1900, 1100], [1000, 700], [390, 844]]) {
-    await page.setViewportSize({ width, height });
+    await resize(page, { width, height });
     await expect.poll(() => cutParts(page)).toEqual([]);
     const [at, box] = [(await more.boundingBox())!, (await card(page, 1).boundingBox())!];
     expect(box.x + box.width - at.x - at.width).toBeLessThanOrEqual(8);
     expect(at.y - box.y).toBeLessThanOrEqual(Math.max(9, (box.height - at.height) / 2 + 1));
   }
-  await page.setViewportSize({ width: 1280, height: 720 });
+  await resize(page, { width: 1280, height: 720 });
   await more.click();
   await expect(menu.getByRole("menuitem", { name: "Hide" })).toBeFocused();
   await expect(more).toHaveAttribute("aria-expanded", "true");

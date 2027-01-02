@@ -29,3 +29,5 @@ body { margin: 0; background: var(--vizzer-theme-bg); color: var(--vizzer-theme-
 .testing-areas th:last-child { width: 18%; }
 @media (max-width: 480px) { .testing-areas th:last-child { width: 24%; } }
 @media (max-width: 480px) { .testing-page { padding: 8px; } }
+
+.testing-target + .testing-target { margin-top: 8px; }
