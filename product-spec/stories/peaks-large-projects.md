@@ -65,6 +65,9 @@ Measured on the 1,500-story test project, as the forest is:
   39 ms. The range is drawn about half a second after opening. Turning has no time to spare for more marks.
 - Measured again with [the key](peaks-key.md) open, as on a first visit, one run: the list, counts and text show within 18 ms of
   opening. Actions take up to 24 ms, returning 32 to 44 ms, turning is as before, and the longest pause is 56 ms, when a peak is chosen.
+- Measured again with [eight sorts of stone](peaks-stones.md), one run on a quiet Mac: actions take up to 26 ms, returning 33 to
+  46 ms, turning is as before, and the longest pause is 57 ms, when the theme changes. An earlier run, while another program used
+  a whole core, had two pauses of 62 and 64 ms, so a busy computer can go over the limit.
 
 ## Owner check
 
