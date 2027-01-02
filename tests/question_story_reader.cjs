@@ -1,7 +1,7 @@
 // Runs the real markdown.js + story_reader.js against a stub DOM-free harness.
 const vm=require('vm');
 const read=require('./constellation_node_loader.cjs').source;
-const sandbox={SERVED:true,console,setTimeout,clearTimeout};
+const sandbox={SERVED:true,DATA:{root:'/project'},console,setTimeout,clearTimeout};
 sandbox.window=sandbox;sandbox.document={};sandbox.VizzerReact={renderStoryReader:model=>{sandbox.lastModel=model;},clearStoryReader(){}};
 vm.createContext(sandbox);
 const stateJsEsc="const esc = s => String(s).replace(/[&<>\"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));";
