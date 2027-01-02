@@ -6,6 +6,7 @@ import { clamp, lerp, TAU, type Point, type Point3 } from "./numbers";
 import { leafOf, type Planted, type PlantedGrove, type PlantedTree } from "./plant";
 import { css, fade, type ForestTheme, type Rgb } from "./theme";
 import type { DrawnLeaf, Limb } from "./tree";
+import { curveOutline, type LeafRecording } from "./wind";
 
 /** Paints the forest as line art, from far to near. Paper hides what stands behind a hill, a trunk or a limb. */
 
@@ -20,6 +21,8 @@ export interface Paint {
   excluded?: ReadonlySet<number>;
   /** While a large forest moves: every mark is in its place, with fewer changes of the pen. Bark and hatching wait until it stops. */
   quick?: boolean;
+  /** At rest, blades go on the moving sheet in their original painter order. */
+  record?: LeafRecording;
 }
 /** Where the number of a grove is. While one grove is looked at, only its own and those it needs are drawn. */
 export interface Disc { grove: number; x: number; y: number; radius: number; drawn: boolean }
@@ -186,7 +189,9 @@ function drawGround(scene: Scene): void {
     const near = edge(strip), far = edge(strip + 1);
     let one: Point[] = [], other: Point[] = [], faces = false;
     const outline = () => {
-      trace(context, faces ? [...other, ...one.reverse()] : [...one, ...other.reverse()]);
+      const points = faces ? [...other, ...one.reverse()] : [...one, ...other.reverse()];
+      trace(context, points);
+      scene.paint.record?.cover(points, 1, 0.4);
       context.closePath();
     };
     for (let u = 0; u < along.length; u += 1) {
@@ -294,15 +299,23 @@ function drawLines({ context, view, pen, tone, inside, paint }: Scene, lines: Co
 }
 
 /** The banks of the water in one strip, in three weights that change along the river. */
-function drawBanks({ context, planted, view, paper, paint }: Scene, pieces: BankPiece[], color: string, pen: number): void {
+function drawBanks({ context, planted, view, paint, paper }: Scene, pieces: BankPiece[], color: string, pen: number): void {
   if (!pieces.length) return;
   const at = ([x, y, z]: Point3): Point => [view.x(x, y), view.y(x, y, z)];
   context.beginPath();
-  for (const { corners } of pieces) { trace(context, corners.map(at)); context.closePath(); }
+  for (const { corners } of pieces) {
+    const points = corners.map(at);
+    trace(context, points); context.closePath();
+    paint.record?.cover(points, 1, 0.4);
+  }
+  // Reveal the water sheet. Later ground and wood cover it in the usual order.
+  context.globalAlpha = 1;
+  context.globalCompositeOperation = "destination-out";
   context.fillStyle = context.strokeStyle = paper;
   context.fill();
   context.lineWidth = 0.8;
   context.stroke();
+  context.globalCompositeOperation = "source-over";
   context.strokeStyle = color;
   for (const weight of paint.quick ? [1] : [0, 1, 2]) {
     context.beginPath();
@@ -333,7 +346,9 @@ function drawSlab(scene: Scene): void {
     const foot = ([px, py]: Point3): Point => [view.x(px, py), view.y(px, py, SLAB)];
     const first = foot(points[0]!), last = foot(points[count]!), middle = points[count >> 1]!, away = scene.away(middle[0], middle[1]);
     context.beginPath();
-    trace(context, [...ground, last, first]);
+    const outline = [...ground, last, first];
+    trace(context, outline);
+    scene.paint.record?.cover(outline, 1);
     context.closePath();
     context.fillStyle = paper;
     context.fill();
@@ -489,7 +504,13 @@ function drawTree(scene: Scene, tree: PlantedTree): void {
       context.globalAlpha = presence;
       return;
     }
-    for (const drawn of list) drawBlade(scene, tree, drawn, dark, colors[drawn.shade], strength, presenceOf(drawn));
+    for (const drawn of list) {
+      const color = colors[drawn.shade];
+      if (scene.paint.record) {
+        scene.paint.record.leaf(tree, { drawn, transform: bladeAt(scene, tree, drawn), ...pathsOf(drawn), ink: dark,
+          color: css(color), strength: color === theme.ink ? TINT.ink : strength, presence: presenceOf(drawn) });
+      } else drawBlade(scene, tree, drawn, dark, color, strength, presenceOf(drawn));
+    }
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.globalAlpha = presence;
   };
@@ -531,6 +552,7 @@ function drawTree(scene: Scene, tree: PlantedTree): void {
       curve(middleLine);
       context.lineWidth = limb.width < 0.2 ? 0.6 * pen : Math.max(0.75 * pen, limb.width * 1.5 * scale);
       context.stroke();
+      if (scene.paint.record && context.lineWidth >= 1) scene.paint.record.line(curveOutline(middleLine), context.globalAlpha, context.lineWidth);
       return;
     }
     const one: Point[] = [], other: Point[] = [];
@@ -543,6 +565,7 @@ function drawTree(scene: Scene, tree: PlantedTree): void {
       other.push([px + nx, py - ny]);
     });
     const back = [...other].reverse();
+    if (scene.paint.record) scene.paint.record.cover([...curveOutline(one), ...curveOutline(back)], context.globalAlpha, 0.5 * pen);
     context.beginPath();
     // The paper behind a limb needs fewer points than its outline.
     context.moveTo(...one[0]!);
@@ -627,7 +650,9 @@ function drawTree(scene: Scene, tree: PlantedTree): void {
     const side = (i: number, sign: number): Point => { const { x, y, half } = points[i]!; return [x + nx * half * sign, y + ny * half * sign]; };
     const steps = points.map((_, i) => i);
     context.beginPath();
-    trace(context, [...steps.map((i) => side(i, 1)), ...steps.reverse().map((i) => side(i, -1))]);
+    const outline = [...steps.map((i) => side(i, 1)), ...steps.reverse().map((i) => side(i, -1))];
+    trace(context, outline);
+    scene.paint.record?.cover(outline, context.globalAlpha, 0.6 * pen);
     context.closePath();
     context.fillStyle = paper;
     context.fill();
@@ -715,6 +740,7 @@ function drawDiscs({ context, planted, view, camera, paint, paper, ink, inside }
     }
     discs.push({ grove: index, x, y, radius, drawn });
     if (!drawn) return;
+    paint.record?.disc(x, y, radius + 3.5);
     for (const [reach, color] of [[radius + 3.5, paper], [radius, isNeeded ? paper : ink]] as const) {
       context.beginPath();
       context.arc(x, y, reach, 0, TAU);

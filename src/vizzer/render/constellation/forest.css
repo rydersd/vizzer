@@ -40,12 +40,14 @@
 .forest-no{font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
 .forest-name{padding-right:10px;font-size:14px;line-height:1.25;overflow-wrap:anywhere}
 .forest-done{color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
-.forest-map{position:relative;min-width:0;min-height:0;overflow:hidden}
+.forest-map{position:relative;min-width:0;min-height:0;overflow:hidden;background:var(--bg)}
 .forest-map canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
 .forest-map canvas[data-number]{cursor:pointer}
 /* While a leaf is pointed at, the land steps back. The leaf and what it needs are drawn on a sheet above it. */
-.forest-map canvas[data-faded]{opacity:.38}
-.forest-map .forest-over{pointer-events:none}
+.forest-sheets{position:absolute;inset:0}
+/* Fade the composed drawing so the water stays hidden behind its ground and trees. */
+.forest-sheets:has(canvas[data-faded]){opacity:.38}
+.forest-map .forest-water,.forest-map .forest-leaves,.forest-map .forest-over{pointer-events:none}
 .forest-card,.peaks-card{position:absolute;left:16px;bottom:0;max-width:min(80ch,calc(100% - 32px));max-height:100%;overflow:hidden;padding:10px 14px;border-top:3px solid var(--ink);background:var(--bg);color:var(--ink);font-size:14px;line-height:1.4;pointer-events:none}
 .forest-card[data-top],.peaks-card[data-top]{top:0;bottom:auto}
 .forest-card p,.peaks-card p{margin-top:2px;color:var(--mut)}
