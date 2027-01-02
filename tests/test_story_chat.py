@@ -456,6 +456,15 @@ def test_unusable_answer_and_missing_program_keep_the_owner(project, tmp_path):
     assert all(not agent["available"] for agent in state["agents"])
 
 
+def test_a_relative_folder_in_the_path_never_starts_a_program(project, monkeypatch):
+    monkeypatch.chdir(project.bin.parent)
+    project.monkeypatch.setenv("PATH", os.pathsep.join(("bin", "", "/usr/bin", "/bin")))
+    assert not any(item["available"] for item in project.state()["agents"])
+    assert project.send(project=True)[0] == 202
+    assert "program was not found" in project.done()["messages"][-1]["error"]
+    assert project.calls() == []
+
+
 @pytest.mark.parametrize("agent", ["claude", "codex"])
 def test_a_background_service_with_a_short_path_finds_both_programs(project, agent):
     project.monkeypatch.setenv("PATH", "/usr/bin:/bin")

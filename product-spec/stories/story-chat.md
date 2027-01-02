@@ -93,6 +93,7 @@ Ryder, 2027-01-01 (`question:story-chat-may-read-the-project`): "The story, and 
 - `tests/test_story_chat.py::test_stop_works_when_nothing_more_can_be_written`
 - `tests/test_story_chat.py::test_an_endless_answer_is_ended`
 - `tests/test_story_chat.py::test_a_background_service_with_a_short_path_finds_both_programs`
+- `tests/test_story_chat.py::test_a_relative_folder_in_the_path_never_starts_a_program`
 - `tests/test_story_chat.py::test_three_slot_limit_across_two_processes`
 - `tests/test_story_chat.py::test_sigterm_on_a_real_serve_stops_the_model`
 - `tests/test_story_chat.py::test_restart_leaves_running_message_stopped`

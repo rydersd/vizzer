@@ -440,8 +440,8 @@ _available = {}
 
 def _search_path():
     # A background service starts with a short PATH, without the folders people install programs in.
-    # An empty entry would mean the current folder, so none is kept.
-    return os.pathsep.join(filter(None, (*os.environ.get("PATH", os.defpath).split(os.pathsep), *PROGRAM_PLACES)))
+    # A relative or empty entry would mean a folder inside the project, so none is kept.
+    return os.pathsep.join(filter(os.path.isabs, (*os.environ.get("PATH", os.defpath).split(os.pathsep), *PROGRAM_PLACES)))
 
 
 def agents(cfg):
