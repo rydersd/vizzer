@@ -56,6 +56,8 @@ export function useLandKey(kind: string, rows: readonly KeyRow[], icon: readonly
     const move = (to: boolean) => {
       open = to;
       say();
+      // The box leaves the page, so the keyboard goes to the button that brings it back.
+      if (!open && panel.contains(document.activeElement)) trigger.focus({ preventScroll: true });
       panel.inert = !open;
       if (motion.matches) { finish(); return; }
       if (jobs.length) {
@@ -118,9 +120,12 @@ export function useLandKey(kind: string, rows: readonly KeyRow[], icon: readonly
     const size = new ResizeObserver(() => {
       panel.parentElement?.style.setProperty("--land-key-height", `${panel.offsetHeight}px`);
     });
+    // The marks fly to where the button was when they left. If the view changes its size meanwhile, they arrive at once.
+    const view = new ResizeObserver(() => { if (jobs.length) finish(); });
     say();
     finish();
     size.observe(panel);
+    view.observe(panel.parentElement!);
     pages.observe(document.documentElement, { attributes: true, attributeFilter: ["data-story-page"] });
     document.addEventListener("visibilitychange", count);
     document.addEventListener("focusin", focus);
@@ -140,6 +145,7 @@ export function useLandKey(kind: string, rows: readonly KeyRow[], icon: readonly
       stopCount();
       clearMovement();
       size.disconnect();
+      view.disconnect();
       pages.disconnect();
       document.removeEventListener("visibilitychange", count);
       document.removeEventListener("focusin", focus);

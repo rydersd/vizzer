@@ -2296,6 +2296,46 @@ test.describe("forest key", () => {
     await expect(page.locator(".land-key-flight")).toHaveCount(0);
   });
 
+  test("closing_the_key_gives_the_keyboard_to_its_button", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page);
+    await key(page).focus();
+    await expect(key(page)).toBeFocused();
+    // As a screen reader presses it, without moving the focus there first.
+    await press(page);
+    await expect(key(page)).toBeHidden();
+    await expect(button(page)).toBeFocused();
+  });
+
+  test("the_key_arrives_at_once_when_the_view_changes_its_size", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await open(page);
+    await drawn(page);
+    // Slowed down, so that only the new size can end it within the time of this test.
+    await press(page);
+    await page.evaluate(() => { for (const one of document.getAnimations()) one.playbackRate = 0.01; });
+    await expect(page.locator(".land-key-flight").first()).toBeAttached();
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await expect(page.locator(".land-key-flight")).toHaveCount(0);
+    await expect(key(page)).toBeHidden();
+    await expanded(page, false);
+  });
+
+  test("the_card_of_a_leaf_stays_beside_the_open_key", async ({ page }) => {
+    await withData(page, (data) => { for (const node of data.nodes) node.t += " with a title that goes on and on until the card of its leaf is as wide as it may become on this map"; });
+    await open(page);
+    await drawn(page);
+    await button(page).click();
+    await expect(key(page)).toBeHidden();
+    await button(page).click();
+    await expect(page.locator(".land-key-flight")).toHaveCount(0);
+    const map = (await page.locator(".forest-map").boundingBox())!, card = page.locator(".forest-card"), box = (await key(page).boundingBox())!;
+    for (let step = 0; step < 400 && !(await card.count()); step += 1) await page.mouse.move(map.x + map.width * (0.2 + ((step * 37) % 50) / 100), map.y + map.height * (0.15 + ((step * 53) % 40) / 100));
+    const { x, width } = (await card.boundingBox())!;
+    expect(width, "the card is as wide as it may be").toBeGreaterThan(300);
+    expect(x + width).toBeLessThanOrEqual(box.x);
+  });
+
   test("key_closes_after_the_same_time_without_movement", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await clock(page);

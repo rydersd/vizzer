@@ -40,6 +40,9 @@ A help page for the forest.
 - `web/tests/forest.spec.ts::a_key_opened_by_hand_stays_open`
 - `web/tests/forest.spec.ts::the_count_stops_while_the_page_is_hidden`
 - `web/tests/forest.spec.ts::the_key_follows_a_change_of_theme`
+- `web/tests/forest.spec.ts::closing_the_key_gives_the_keyboard_to_its_button`
+- `web/tests/forest.spec.ts::the_key_arrives_at_once_when_the_view_changes_its_size`
+- `web/tests/forest.spec.ts::the_card_of_a_leaf_stays_beside_the_open_key`
 - `web/tests/forest.spec.ts::the_key_shows_sizes_only_in_a_project_with_sizes`
 
 ## State
